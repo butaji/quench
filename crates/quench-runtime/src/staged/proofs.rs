@@ -29,9 +29,9 @@ mod call_target;
 mod facts;
 mod rep;
 mod row;
-pub use call_target::Target;
+pub use call_target::{MessageSource, Target};
 pub use facts::RegisterFacts;
-pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
+pub use rep::{ClosedRep, HeldClass, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
 
@@ -49,7 +49,7 @@ pub struct Proofs<'a> {
 /// once, by reference or by move; the solve hands out a fresh one per query.
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
-pub enum Exit {
+pub enum BodyExit {
     /// It returns normally on some path.
     Returns,
     /// No path returns normally: every path leaves abruptly or never leaves.
@@ -58,8 +58,9 @@ pub enum Exit {
     Throws(Caught),
 }
 
-/// Frequency of a body: how often one run of the program enters it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Frequency of a body: how often one run of the program enters it. The one temperature of a body: the image's
+/// compile level and layout (`native_object::Temperature`) are this type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Frequency {
     /// At most once per run, and holds no backward target.
     Once,
@@ -195,12 +196,12 @@ impl<'a> Proofs<'a> {
     }
 
     /// How body `function` leaves, or `None` where the solve does not reach it.
-    pub fn exit_of(&self, function: u32) -> Option<Exit> {
+    pub fn exit_of(&self, function: u32) -> Option<BodyExit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(_), _) => Exit::Throws(exits.kinds),
-            (None, Some(_)) => Exit::Returns,
-            (None, None) => Exit::NoReturn,
+            (Some(_), _) => BodyExit::Throws(exits.kinds),
+            (None, Some(_)) => BodyExit::Returns,
+            (None, None) => BodyExit::NoReturn,
         })
     }
 
@@ -472,7 +473,7 @@ impl<'a> Proofs<'a> {
     /// gives it a word, so a word home of it is not read.
     pub fn word_unproven(&self, function: u32, pc: usize, register: Register) -> bool {
         self.slot(function, pc, register).is_some_and(|slot| {
-            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(RepProof::Word)))
+            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(ClosedRep::Word)))
         })
     }
 
@@ -494,7 +495,7 @@ impl<'a> Proofs<'a> {
                     .stage
                     .captured_parameter(source, parameter)
                     .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
-                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(RepProof::Static) {
+                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(ClosedRep::Static) {
                     return Err(format!("a dynamic environment parameter {parameter}"));
                 }
             }

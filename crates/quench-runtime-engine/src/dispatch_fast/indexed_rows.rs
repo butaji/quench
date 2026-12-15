@@ -178,7 +178,7 @@ pub(super) fn requicken_typed(
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
     let handler = element_typed_row(field_site_at(cx, ip), read, index);
-    requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
+    requicken(cx, ip, handler);
 }
 
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for
@@ -221,8 +221,8 @@ fn store_indexed<const TYPED: bool>(
     ip: Ip,
     i: &LaneInstruction,
 ) -> bool {
-    let (object, key) = (r.get(i.b), r.get(i.c));
-    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(i.a));
+    let (object, key) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
+    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(Register::from_raw(i.a)));
     if stored {
         quicken_ordinary_store::<TYPED>(cx, ip, i, object);
     }
@@ -256,7 +256,7 @@ fn quicken_ordinary_store<const TYPED: bool>(
     // SAFETY: `ip` is a record of the running view.
     let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.ordinary_elements_hint(pc, element_protocol_row(false, TYPED));
+        view.retiring_hint(pc, element_protocol_row(false, TYPED));
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }

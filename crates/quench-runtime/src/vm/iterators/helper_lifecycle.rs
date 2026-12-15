@@ -56,13 +56,13 @@ impl Vm {
                 record.ext.helper_phase() == HelperPhase::Running,
                 record.is_done(),
             ),
-            _ => return Err(self.type_error(p, "iterator helper receiver is invalid".into())),
+            _ => return Err(self.expected_error(p, Expected::IteratorHelperReceiverIsInvalid)),
         };
         if done {
             return self.iterator_result(Value::UNDEFINED, true);
         }
         if running {
-            return Err(self.type_error(p, "iterator helper is already executing".into()));
+            return Err(self.expected_error(p, Expected::IteratorHelperIsAlreadyExecuting));
         }
         self.set_helper_phase(iterator, HelperPhase::Running);
         let result = self.iterator_helper_run(p, iterator, source, state, args);
@@ -142,8 +142,7 @@ impl Vm {
             } => self
                 .iterator_helper_zip(p, iterator, iterators, padding, mode, keys, opened, done)
                 .map_err(IteratorHelperFailure::Abrupt),
-            _ => Err(self
-                .type_error(p, "RegExp string iterator is not a helper".into())
+            _ => Err(self.expected_error(p, Expected::RegExpStringIteratorIsNotAHelper)
                 .into()),
         }
     }
@@ -169,13 +168,13 @@ impl Vm {
                     active,
                 )
             }
-            _ => return Err(self.type_error(p, "iterator helper receiver is invalid".into())),
+            _ => return Err(self.expected_error(p, Expected::IteratorHelperReceiverIsInvalid)),
         };
         if done {
             return self.iterator_result(Value::UNDEFINED, true);
         }
         if running {
-            return Err(self.type_error(p, "iterator helper is already executing".into()));
+            return Err(self.expected_error(p, Expected::IteratorHelperIsAlreadyExecuting));
         }
         self.set_helper_phase(iterator, HelperPhase::Running);
         let result = (|| {
@@ -231,7 +230,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Option<Value>, JsError> {
         if !self.is_function(next) {
-            return Err(self.type_error(p, "iterator next method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable));
         }
         // The caller roots `source` and `next` for the call (`with_call_roots`).
         let result = self.call_value(p, next, source, args)?;

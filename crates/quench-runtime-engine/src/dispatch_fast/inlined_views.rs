@@ -89,14 +89,14 @@ fn inlined_binding(
     // SAFETY: the context's program outlives the lane run.
     let target = inlined_callee_target(vm, unsafe { &*(*cx).code }, &call);
     let parent = call.parent_base(frames);
-    let this = super::call_this_in_lane(vm, &target, registers.get(call.receiver - parent))
+    let this = super::call_this_in_lane(vm, &target, registers.get(super::body_targets_and_rooms::rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
     // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
     // holds its values.
     unsafe {
         let passed = registers
             .0
-            .add(usize::from(call.window - parent))
+            .add(super::body_targets_and_rooms::rebased(call.window, parent).index())
             .cast_const();
         (
             target,
@@ -198,8 +198,8 @@ fn inlined_call_step(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -
     use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
     let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
     let words = InlinedCallWords {
-        callee: r.get(i.a).to_bits(),
-        receiver: r.get((i.imm() >> RECEIVER_SHIFT) as u16).to_bits(),
+        callee: r.get(Register::from_raw(i.a)).to_bits(),
+        receiver: r.get(Register::from_raw((i.imm() >> RECEIVER_SHIFT) as u16)).to_bits(),
         arguments: r.0.wrapping_add(usize::from(i.b)) as u64,
         window: r.0.wrapping_add(usize::from(i.c)) as u64,
     };

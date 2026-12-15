@@ -18,7 +18,7 @@
 //! no superinstructions (whose nested writes the solve does not decode), and a liveness mask that
 //! names the entry-live registers precisely (not windowed).
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::{Function, ImmediateRole, Register, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_rows::{Dep, Stable};
 use quench_runtime::staged::{
@@ -47,9 +47,9 @@ pub(crate) struct IntKinds {
 
 impl IntKinds {
     /// The folding value of `register`'s int32 fact before `pc`; `None` is `Dyn`.
-    pub(crate) fn int32(&self, pc: usize, register: u16) -> Option<Stable<Int32Holds, Dep>> {
-        if self.permitted.contains(usize::from(register)) {
-            self.region.int32(pc, usize::from(register))
+    pub(crate) fn int32(&self, pc: usize, register: Register) -> Option<Stable<Int32Holds, Dep>> {
+        if self.permitted.contains(register.index()) {
+            self.region.int32(pc, register.index())
         } else {
             None
         }
@@ -63,12 +63,12 @@ impl IntKinds {
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
-    pub(crate) fn proven(&self, pc: usize, register: u16) -> bool {
+    pub(crate) fn proven(&self, pc: usize, register: Register) -> bool {
         self.int32(pc, register).is_some()
     }
 
     /// Whether the int32 fact of `register` before `pc` rests on the speculative operand kinds.
-    pub(crate) fn speculating_at(&self, pc: usize, register: u16) -> bool {
+    pub(crate) fn speculating_at(&self, pc: usize, register: Register) -> bool {
         self.int32(pc, register)
             .is_some_and(|fact| fact.dependency() == OPERAND_KINDS)
     }

@@ -2,6 +2,8 @@
 //! connect, names, receive control, queue sizes, disconnect and open.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::handle_state::RefState;
 
 fn connect(
     c: &mut Context<'_>,
@@ -58,11 +60,29 @@ fn name(
         Ok(a) => {
             let out = args.first().copied().unwrap_or_else(|| c.undefined());
             let ip = c.string_rooted(&crate::modules::udp_transport::display_ip(a));
-            define(c, out, "address", ip)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("address"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[ip],
+            )?;
             let family = c.string_rooted(if a.is_ipv4() { "IPv4" } else { "IPv6" });
-            define(c, out, "family", family)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("family"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[family],
+            )?;
             let port = c.number(f64::from(a.port()));
-            define(c, out, "port", port)?;
+            install_members(
+                c,
+                out,
+                &[Member::Data(Key::Name("port"), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[port],
+            )?;
             Ok(c.number(0.0))
         }
         Err(e) => Ok(status(c, Err(e))),
@@ -103,7 +123,7 @@ pub(crate) fn reference(
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
     if let Some(socket) = state.modules.udp.endpoints.get_mut(&id) {
-        socket.io.referenced = referenced;
+        socket.io.referenced = RefState::from(referenced);
     } else {
         crate::modules::net_shared_vm::udp_close_reference(&mut state.tcp, id, referenced);
     }
@@ -118,7 +138,7 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId) -> Result<RootId, RootedEr
         .udp
         .endpoints
         .get(&id)
-        .map(|s| s.io.referenced)
+        .map(|s| s.io.referenced.has_ref())
         .or_else(|| crate::modules::net_shared_vm::udp_close_has_ref(&state.tcp, id))
         .unwrap_or(false);
     Ok(c.boolean(referenced))

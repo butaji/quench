@@ -61,8 +61,8 @@ fn chain_read(
         holder,
         depth: chain.depth,
     };
-    let object = (u64::from(scratch) * SLOT)
-        | ((u64::from(receiver) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
+    let object = (u64::from(scratch.raw()) * SLOT)
+        | ((u64::from(receiver.raw()) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
     let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
     Ok(Some(ChainRead {
         callee: value.to_bits(),
@@ -74,7 +74,7 @@ fn chain_read(
 
 /// The site read of a method call's callee (`call_plan::Method`): the field cache entry `cache` answers for the
 /// receiver register `receiver`, written to the frame slot of `scratch`, where the call's direct row checks it. A miss
-/// leaves with nothing written (`Exit::At` the call), so the interpreter runs the call instruction again.
+/// leaves with nothing written (`HoleKind::At` the call), so the interpreter runs the call instruction again.
 pub fn method_read(
     receiver: Register,
     cache: u16,
@@ -87,7 +87,7 @@ pub fn method_read(
         b: Place::Mem,
         entry: false,
     };
-    let (dst_hole, a_hole) = (u64::from(scratch) * SLOT, u64::from(receiver) * SLOT);
+    let (dst_hole, a_hole) = (u64::from(scratch.raw()) * SLOT, u64::from(receiver.raw()) * SLOT);
     let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
     let upper = quench_runtime::value::narrow_upper_words() as u64;
     let entry = super::decode::site_read_row(receiver, cache, scratch).hole;

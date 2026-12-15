@@ -4,7 +4,7 @@
 //! the rest copy its record with their own parent, name and source, which skips the whole
 //! front end per stub (babylonjs-startup makes some 38,000 of them).
 use super::ImplicitBody;
-use crate::bytecode::{Function as BcFunction, SourceSpan};
+use crate::bytecode::{Function as BcFunction, FunctionKind, SourceSpan};
 use crate::compile::Compiler;
 
 /// Template slots per implicit body: one sloppy, one strict.
@@ -59,8 +59,7 @@ pub(in crate::compile) struct StubOwn<'n> {
     pub(in crate::compile) name: Option<&'n str>,
     pub(in crate::compile) parent: Option<u32>,
     pub(in crate::compile) source_span: Option<SourceSpan>,
-    /// Whether `new` may call it, as `compile_function` gives it before its caller marks it.
-    pub(in crate::compile) constructible: bool,
+    pub(in crate::compile) kind: FunctionKind,
 }
 
 fn slot(body: ImplicitBody, strict: bool) -> Option<usize> {
@@ -91,7 +90,7 @@ impl Compiler<'_> {
             function.parent = own.parent;
             function.name = own.name.map(|name| self.atom(name));
             function.source_span = own.source_span;
-            function.constructible = own.constructible;
+            function.kind = own.kind;
             let id = self.functions.reserve();
             self.functions.set(id, function);
             self.record_function_exit(id);

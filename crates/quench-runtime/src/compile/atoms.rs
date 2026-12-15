@@ -36,7 +36,7 @@ impl AtomPrefix for NoAtomPrefix {
     }
 
     fn name(&self, atom: Atom) -> &str {
-        unreachable!("atom {atom} lies outside the empty prefix")
+        unreachable!("atom {atom:?} lies outside the empty prefix")
     }
 
     fn find(&self, _name: &str) -> Option<Atom> {
@@ -101,7 +101,7 @@ impl<'a> CompilerAtoms<'a> {
     /// The atom already interned under `name`, whose hash is `hash`.
     fn indexed(&self, hash: u64, name: &str) -> Option<Atom> {
         self.index
-            .find(hash, |&(h, atom)| h == hash && &self[atom as usize] == name)
+            .find(hash, |&(h, atom)| h == hash && &self[atom.index()] == name)
             .map(|&(_, atom)| atom)
     }
 
@@ -120,7 +120,7 @@ impl<'a> CompilerAtoms<'a> {
         let atom = match self.prefix.find(name) {
             Some(atom) => atom,
             None => {
-                let atom = self.len() as Atom;
+                let atom = Atom::from_raw(self.len() as u32);
                 self.added.push(Rc::from(name));
                 atom
             }
@@ -145,7 +145,7 @@ impl Index<usize> for CompilerAtoms<'_> {
     fn index(&self, atom: usize) -> &str {
         match atom.checked_sub(self.prefix_len) {
             Some(added) => &self.added[added],
-            None => self.prefix.name(atom as Atom),
+            None => self.prefix.name(Atom::from_raw(atom as u32)),
         }
     }
 }

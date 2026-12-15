@@ -1,8 +1,10 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
+use crate::temporal_difference_options::DEFAULT_ROUNDING_MODE;
 
 /// The unit span a calendar rounding reads: largest and smallest unit, increment, mode, and
 /// whether the smallest unit was written.
-type CalendarUnitSpan<'a> = (usize, usize, i128, &'a str, bool);
+type CalendarUnitSpan = (usize, usize, i128, RoundingMode, bool);
 
 #[quench_macros::ext(TemporalDurationRoundRelativeVm)]
 impl Vm {
@@ -13,7 +15,7 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
         relative_date: TemporalRelativeDate,
         explicit_smallest_unit: bool,
     ) -> Result<Value, JsError> {
@@ -44,7 +46,7 @@ impl Vm {
             usize,
             usize,
             i128,
-            &str,
+            RoundingMode,
             bool,
         ),
         relative_date: TemporalRelativeDate,
@@ -73,10 +75,10 @@ impl Vm {
     fn round_calendar_target_fields(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
         zoned_duration_nanoseconds: Option<i128>,
-        (largest, smallest, increment, mode, explicit_smallest_unit): CalendarUnitSpan<'_>,
+        (largest, smallest, increment, mode, explicit_smallest_unit): CalendarUnitSpan,
     ) -> Result<Value, JsError> {
         let (target, time_remainder) = if explicit_smallest_unit {
             self.round_calendar_span(p, relative, fields_i128, smallest, increment, mode)?
@@ -124,11 +126,11 @@ impl Vm {
     fn round_calendar_months(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
-        (largest, smallest, increment, mode): (usize, usize, i128, &str),
+        (largest, smallest, increment, mode): (usize, usize, i128, RoundingMode),
     ) -> Result<Value, JsError> {
-        let total = quench_temporal::total_duration(relative, fields_i128, smallest)
+        let total = quench_temporal::total_duration(relative, fields_i128, TemporalUnit::VARIANTS[smallest])
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         let rounded_units =
             round_duration_number(total / increment as f64, mode) * increment as f64;
@@ -156,7 +158,7 @@ impl Vm {
     fn round_calendar_days(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
     ) -> Result<(crate::temporal_date::IsoDate, i128), JsError> {
         let total = quench_temporal::relative_duration_nanoseconds(relative, fields_i128)
@@ -176,11 +178,11 @@ impl Vm {
     fn round_calendar_span(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
     ) -> Result<(crate::temporal_date::IsoDate, i128), JsError> {
         let total = quench_temporal::relative_duration_nanoseconds(relative, fields_i128)
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
@@ -209,9 +211,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         zoned_duration_nanoseconds: Option<i128>,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         fields_i128: [i128; TEMPORAL_DURATION_FIELDS],
-        (largest, smallest, increment, mode): (usize, usize, i128, &str),
+        (largest, smallest, increment, mode): (usize, usize, i128, RoundingMode),
     ) -> Result<Value, JsError> {
         let total = zoned_duration_nanoseconds
             .or_else(|| quench_temporal::relative_duration_nanoseconds(relative, fields_i128))
@@ -229,7 +231,7 @@ impl Vm {
     fn round_calendar_difference(
         &mut self,
         p: &ResidualProgram,
-        round: CalendarRound<'_>,
+        round: CalendarRound,
     ) -> Result<Value, JsError> {
         let CalendarRound {
             start: relative,
@@ -263,7 +265,7 @@ impl Vm {
     fn calendar_date_difference_fields(
         &mut self,
         p: &ResidualProgram,
-        relative: &quench_temporal::IsoDate,
+        relative: &crate::temporal_date::IsoDate,
         target: &crate::temporal_date::IsoDate,
         largest: usize,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
@@ -274,7 +276,7 @@ impl Vm {
         let internal_options = self.plain_difference_options(largest)?;
         let date_difference = self.temporal_plain_date_difference(
             p,
-            Native::TemporalPlainDateUntil,
+            DifferenceDirection::Until,
             start,
             &[end, internal_options],
         )?;
@@ -298,10 +300,10 @@ impl Vm {
     fn rounded_weeks(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         target: crate::temporal_date::IsoDate,
         result: &[f64; TEMPORAL_DURATION_FIELDS],
-        (time_remainder, smallest, increment, mode): (i128, usize, i128, &str),
+        (time_remainder, smallest, increment, mode): (i128, usize, i128, RoundingMode),
     ) -> Result<f64, JsError> {
         let months = i128::from(result[DURATION_YEARS_FIELD] as i64)
             * i128::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
@@ -316,7 +318,7 @@ impl Vm {
             .ok_or_else(|| self.range_error(p, "Duration is out of range".into()))?;
         let quantum =
             self.checked_quantum(p, duration_round_unit_nanoseconds(smallest), increment)?;
-        let rounded_weeks = round_duration_integer(remainder, quantum, mode)
+        let rounded_weeks = quench_temporal::round_temporal_nanoseconds(remainder, quantum, mode)
             .checked_mul(increment)
             .ok_or_else(|| self.range_error(p, "Duration is out of range".into()))?;
         Ok(rounded_weeks as f64)
@@ -326,7 +328,7 @@ impl Vm {
     fn shift_by_whole_days(
         &mut self,
         p: &ResidualProgram,
-        relative: quench_temporal::IsoDate,
+        relative: crate::temporal_date::IsoDate,
         whole_days: i128,
     ) -> Result<crate::temporal_date::IsoDate, JsError> {
         let days = i64::try_from(whole_days)
@@ -341,7 +343,7 @@ impl Vm {
         for (name, value) in [
             ("largestUnit", DURATION_FIELDS[largest]),
             ("smallestUnit", "day"),
-            ("roundingMode", "trunc"),
+            ("roundingMode", DEFAULT_ROUNDING_MODE.name()),
         ] {
             let atom = self.intern_atom(name);
             let value = self.allocate_string(value.into());
@@ -368,22 +370,22 @@ impl Vm {
         p: &ResidualProgram,
         value: i128,
         quantum: i128,
-        mode: &str,
+        mode: RoundingMode,
     ) -> Result<i128, JsError> {
-        round_duration_integer(value, quantum, mode)
+        quench_temporal::round_temporal_nanoseconds(value, quantum, mode)
             .checked_mul(quantum)
             .ok_or_else(|| self.range_error(p, "Duration is out of range".into()))
     }
 }
 
 /// The inputs of the calendar difference that ends a calendar rounding.
-struct CalendarRound<'a> {
-    start: quench_temporal::IsoDate,
+struct CalendarRound {
+    start: crate::temporal_date::IsoDate,
     target: crate::temporal_date::IsoDate,
     largest: usize,
     smallest: usize,
     explicit_smallest_unit: bool,
     time_remainder: i128,
     increment: i128,
-    mode: &'a str,
+    mode: RoundingMode,
 }

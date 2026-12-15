@@ -2,6 +2,7 @@
 //! growth edge (`Homes::grow`), and the write goes on among the values the header then holds. The store row's two
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
+use quench_runtime::staged::optic::{ElementLens, Lens};
 
 use crate::compiled::object_slots::Emit;
 
@@ -28,7 +29,7 @@ pub(super) fn write_element(
     value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     let address = staged::sealed::element(stage, elements, index);
-    staged::sealed::write_element(stage, address, place, value);
+    ElementLens(place).put(stage, address, value);
 }
 
 /// A growing array's store of `word` at `grow`'s key, which lies past the length word where `grow` says: a key inside

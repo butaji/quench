@@ -1,8 +1,8 @@
 //! Objects, arrays and property access.
 
-use super::abi::{PropertyDescriptor, node_api};
+use super::abi::{node_api, PropertyDescriptor};
 use super::values::value_type;
-use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
+use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use quench_runtime::{RootId, ValueType};
 use std::ffi::c_char;
 
@@ -20,7 +20,13 @@ const KEY_NUMBERS_TO_STRINGS: i32 = 1;
 pub(super) fn object(c: &mut Context<'_>, value: RootId) -> Result<RootId, Status> {
     match value_type(c, value)? {
         ValueType::Object | ValueType::Function => Ok(value),
-        _ => Err(Status::ObjectExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt => Err(Status::ObjectExpected),
     }
 }
 
@@ -108,7 +114,11 @@ fn to_object(env: &Env, c: &mut Context<'_>, value: RootId) -> Result<RootId, St
     match value_type(c, value)? {
         ValueType::Object | ValueType::Function => Ok(value),
         ValueType::Undefined | ValueType::Null => Err(Status::ObjectExpected),
-        _ => {
+        ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt => {
             let constructor = intrinsic(env, c, &["Object"])?;
             c.call_rooted(constructor, constructor, &[value])
                 .napi(env, c)
@@ -399,7 +409,7 @@ node_api! {
             let constructor = object(c, env.value(constructor)?)?;
             if value_type(c, constructor)? != ValueType::Function {
                 let kind = super::errors::Kind::TypeError;
-                super::errors::throw_coded(env, c, kind, Some(crate::modules::codes::NAPI_CONS_FUNCTION), "Constructor must be a function");
+                super::errors::throw_coded(env, c, kind, Some(crate::modules::codes::NAPI_CONS_FUNCTION.as_str()), "Constructor must be a function");
                 return Err(Status::FunctionExpected);
             }
             out(result, c.instance_of_rooted(value, constructor).napi(env, c)?)

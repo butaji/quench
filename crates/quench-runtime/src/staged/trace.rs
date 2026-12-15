@@ -3,10 +3,12 @@
 //! its operand values never change; this stage is the check (the same row over two sites
 //! gives one trace, and only the hole values differ).
 
+use quench_rows::ShapeId;
+
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -110,6 +112,18 @@ impl Stage for Trace {
     type Cond = u32;
     type Miss = ();
     type Imm = Imm;
+    fn call(&mut self, kind: CallKind) {
+        self.ops.push(format!("call {kind:?}"));
+    }
+    fn allocate(&mut self, kind: AllocKind) {
+        self.ops.push(format!("allocate {kind:?}"));
+    }
+    fn heap_read(&mut self) {
+        self.ops.push("heap_read".to_owned());
+    }
+    fn heap_write(&mut self) {
+        self.ops.push("heap_write".to_owned());
+    }
 
     fn site(&mut self, v: u64) -> Imm {
         self.holes.push(v);
@@ -197,13 +211,13 @@ impl Stage for Trace {
     fn number_truthy(&mut self, bits: u32) -> u32 {
         self.word(format!("number_truthy w{bits}"))
     }
-    fn shape_in(&mut self, shape: u32, shapes: &[u32]) -> u32 {
+    fn shape_in(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         self.word(format!("shape_in w{shape} {shapes:?}"))
     }
-    fn shape_in_site(&mut self, shape: u32, shapes: &[u32]) -> u32 {
+    fn shape_in_site(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         let mut found = None;
         for &candidate in shapes {
-            let candidate = self.site(u64::from(candidate));
+            let candidate = self.site(u64::from(candidate.word()));
             let same = self.eq_imm(shape, candidate);
             found = Some(found.map_or(same, |any| self.any(any, same)));
         }

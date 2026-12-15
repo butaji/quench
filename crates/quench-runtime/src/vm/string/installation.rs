@@ -1,6 +1,7 @@
 //! String builtins: installation.
 
 use super::*;
+use crate::vm::meta_hooks::PrimitiveCell;
 
 impl Vm {
     pub(in crate::vm) fn install_string(
@@ -8,12 +9,13 @@ impl Vm {
         program: &ResidualProgram,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.proto.string = self.install_string_prototype(
+        let prototype = self.install_string_prototype(
             program,
             constructor,
             self.proto.object,
             self.realm.globals,
         )?;
+        self.set_primitive_prototype(PrimitiveCell::String, prototype);
         let iterator = self.native_value(Native::StringValues);
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
         Ok(())

@@ -9,6 +9,8 @@
 //! record, its shape, its layout) is read back through the frame, so a guard the frame holds
 //! the proof of is not emitted twice.
 
+#[path = "property/callout.rs"]
+mod callout;
 #[path = "property/frame.rs"]
 mod frame;
 #[path = "property/owned.rs"]
@@ -24,13 +26,14 @@ mod step;
 
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
-use read::{arms_at, callout_read, hold_arms, nested_read, proven_arm, record_read};
+use callout::callout_read;
 use crate::staged::ArenaStage;
+use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
 pub use plan::{
-    Arm, EntryKind, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
+    Arm, EntryLookup, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
     StorePlan,
 };
 pub use read::receiver;
@@ -38,7 +41,7 @@ pub use read::receiver;
 pub(crate) use read::{inherited, ops_read};
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
-pub(super) use step::{PROPERTY_KINDS, property_step_of};
+pub(super) use step::{PropertyKinds_, property_step_of};
 
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
 /// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
@@ -54,17 +57,17 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     match plan {
         FieldPlan::Arms(list) => {
+            stage.heap_read();
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
             hold_arms(stage, frame, list, miss)?;
-            let proven = frame.proven_shape(stage, owner);
-            let hit = proven.and_then(|(shape, fact)| {
-                list.iter()
-                    .find(|arm| arm.shapes.contains(&shape))
-                    .map(|arm| (arm, fact))
-            });
+            stage.heap_read();
+            let records = frame.object_records(stage);
+            let hit = frame
+                .proven_shape(stage, owner)
+                .and_then(|shape| list.iter().find(|arm| arm.shapes.contains(&shape)));
             match hit {
-                Some((arm, fact)) => proven_arm(stage, arm, (at, fact), miss),
-                None => arms_at(stage, list, at, !readable, miss),
+                Some(arm) => proven_arm(stage, arm, at, records, miss),
+                None => arms_at(stage, list, at, records, miss),
             }
         }
         FieldPlan::Ops(_)
@@ -76,7 +79,13 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Readable(_) | FieldPlan::Probed { .. } | FieldPlan::Chain(_) => {
             nested_read(stage, frame, (owner, readable), object, plan, miss)
         }
-        _ => callout_read(stage, frame, owner, object, plan, miss),
+        super::FieldPlan::Entry { .. } |
+        super::FieldPlan::Known { .. } |
+        super::FieldPlan::Host { .. } |
+        super::FieldPlan::Geometry { .. } |
+        super::FieldPlan::Length { .. } |
+        super::FieldPlan::Private { .. } |
+        super::FieldPlan::Sealed { .. } => callout_read(stage, frame, owner, object, plan, miss),
     }
 }
 
@@ -110,7 +119,8 @@ pub fn step_local_field_miss_of<S: LocalFieldMiss>(stage: &mut S) -> Option<S::V
         }
         FieldSiteTier::Holder => stage.hit_holder(object),
         FieldSiteTier::Inherited => stage.hit_inherited(object),
-        _ => None,
+        FieldSiteTier::Nested { .. } | FieldSiteTier::General { .. } |
+        FieldSiteTier::Getter { .. } | FieldSiteTier::Polymorphic { .. } => None,
     };
     cached.or_else(|| stage.plain(object))
 }

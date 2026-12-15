@@ -2,6 +2,7 @@
 //! the words of a source's values become the target's words, with no decode. The
 //! write barrier and the storage replacement are those of `initialize_object_properties`.
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// The epoch under which slot encodings are current (`ValueArena::owner_epoch`).
@@ -22,7 +23,7 @@ impl Heap {
     /// needs no join: the words are the source's, whose owners hold their types, and the target's
     /// owners hold the same types (`encodings_match`). `false`, before any effect, for a source
     /// whose values are not one compact wide run.
-    pub(crate) fn copy_slot_words(&mut self, target: Value, source: Value, shape: u32) -> bool {
+    pub(crate) fn copy_slot_words(&mut self, target: Value, source: Value, shape: ShapeId) -> bool {
         let Some(source_vector) = self.object(source).map(|object| object.properties(&self.extras_arena)) else {
             return false;
         };

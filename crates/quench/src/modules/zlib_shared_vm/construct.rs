@@ -1,6 +1,7 @@
 //! Construction of the zlib classes: the mode dispatch, binding handles, parameter arrays and the Brotli and Zstd engines.
 
 use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::stream_shared_vm::put_number;
 use crate::modules::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -91,7 +92,7 @@ pub(super) fn parameters(
     options: RootId,
     largest: f64,
     invalid: fn(&str) -> String,
-    code: &'static str,
+    code: Code,
 ) -> Outcome {
     let mut values = vec![UNSET_PARAMETER; largest as usize + 1];
     let given = if c.truthy_rooted(options)? {

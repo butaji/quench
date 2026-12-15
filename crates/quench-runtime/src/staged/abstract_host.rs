@@ -4,6 +4,7 @@
 //! the executable's and the entry's), so a value read from them is typed at the edge and trusted
 //! past it.
 
+use crate::bytecode::Atom;
 use super::abstract_program::Location;
 use super::Allocation;
 use super::abstract_frame::{Effect, Slot};
@@ -91,7 +92,13 @@ impl HostObject {
     fn ty(self) -> Type {
         Type::language(match self {
             Self::ConsoleLog | Self::Operation(..) => ValueType::Function,
-            _ => ValueType::Object,
+            Self::Globals { .. } |
+            Self::Library { .. } |
+            Self::Console { .. } |
+            Self::Process { .. } |
+            Self::Arguments { .. } |
+            Self::ArgumentSlice { .. } |
+            Self::ScriptArguments { .. } => ValueType::Object,
         })
     }
 }
@@ -154,14 +161,10 @@ impl Abstract {
         bare.installed.clear();
         let count = set.function_count() as u32;
         for body in bare.bodies {
-            let found = (0..count).rev().find(|&global| {
-                let header = set.header(global);
-                let file = set.file(global);
-                // A body is a child of its own file's root, and is named by its file's atom.
-                header.parent.map(|parent| set.sibling(global, parent)) == Some(set.global(file, 0))
-                    && header.name.and_then(|atom| {
-                        set.names().get(set.atom(file, atom) as usize).map(|name| &**name)
-                    }) == Some(body.name)
+            let found = program.functions.iter().rposition(|slot| {
+                let header = slot.header();
+                header.parent == Some(0)
+                    && header.name.and_then(|atom| program.atoms.get(atom.index())) == Some(body.name)
             });
             if let Some(index) = found {
                 bare.installed.insert(body.name, index);
@@ -179,7 +182,15 @@ impl Abstract {
     pub fn host(&self, site: super::abstract_stage::Site) -> Option<HostObject> {
         match self.sites.get(site as usize)?.0 {
             Position::Host(object) => Some(object),
-            _ => None,
+            Position::Allocation { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Intrinsic { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } => None,
         }
     }
 
@@ -260,7 +271,14 @@ impl Abstract {
                             })
                     })
             }),
-            _ => false,
+            None |
+            Some(HostObject::Globals { .. }) |
+            Some(HostObject::Library { .. }) |
+            Some(HostObject::Console { .. }) |
+            Some(HostObject::Process { .. }) |
+            Some(HostObject::Arguments { .. }) |
+            Some(HostObject::ArgumentSlice { .. }) |
+            Some(HostObject::ScriptArguments { .. }) => false,
         }
     }
 
@@ -275,13 +293,20 @@ impl Abstract {
                 self.release(arguments);
                 Some(super::abstract_objects::undefined())
             }
-            _ => None,
+            HostObject::Globals { .. } |
+            HostObject::Operation { .. } |
+            HostObject::Library { .. } |
+            HostObject::Console { .. } |
+            HostObject::Process { .. } |
+            HostObject::Arguments { .. } |
+            HostObject::ArgumentSlice { .. } |
+            HostObject::ScriptArguments { .. } => None,
         }
     }
 
     /// A host input is valid only before any program store, including
     /// through aliases or unknown keys. The abstract store is flow-insensitive.
-    fn input_source(&mut self, base: Slot, atom: u32) -> Option<HostObject> {
+    fn input_source(&mut self, base: Slot, atom: Atom) -> Option<HostObject> {
         let object = self.host_value(base)?;
         let &[site] = self.sites(base.value) else {
             return None;
@@ -304,12 +329,12 @@ impl Abstract {
     pub(super) fn field_read(
         &mut self,
         base: Slot,
-        atom: u32,
+        atom: Atom,
         destination: crate::bytecode::Register,
         read: Slot,
     ) -> Effect {
         if let Some(bare) = &self.bare
-            && let Some(name) = self.objects.names.get(atom as usize)
+            && let Some(name) = self.objects.names.get(atom.index())
             && let Some(&index) = bare.literals.get(&**name)
             && self.input_source(base, atom) == Some(HostObject::Globals)
         {
@@ -356,30 +381,41 @@ impl Abstract {
                 }
                 Input::FixedArgument(index.checked_add(1)?)
             }
-            _ => return None,
+            HostObject::Globals { .. } |
+            HostObject::Operation { .. } |
+            HostObject::Library { .. } |
+            HostObject::Console { .. } |
+            HostObject::ConsoleLog { .. } |
+            HostObject::Process { .. } |
+            HostObject::Arguments { .. } => return None,
         };
         Some(Effect::Input(input))
     }
 
     /// The values installed on the host objects.
     pub(super) fn host_own(&mut self, object: HostObject, atom: u32, name: &str) -> Option<Slot> {
-        match (object, name) {
-            (HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments, _) if atom == ELEMENTS => {
+        match object {
+            HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments if atom == ELEMENTS => {
                 Some(Slot::of_type(Type::language(ValueType::String)))
             }
-            (HostObject::ScriptArguments, _) => Some(super::abstract_objects::undefined()),
-            (HostObject::Globals, _) if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
-            (HostObject::Globals, _) => Some(self.host_global(name).unwrap_or(Slot::ANY)),
-            (HostObject::Library(table), _) => {
+            HostObject::ScriptArguments => Some(super::abstract_objects::undefined()),
+            HostObject::Globals if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
+            HostObject::Globals => Some(self.host_global(name).unwrap_or(Slot::ANY)),
+            HostObject::Library(table) => {
                 let method = self.bare.as_ref()?.methods.get(table)?.get(name).copied();
                 Some(method.map_or(Slot::ANY, |op| self.host_object(op)))
             }
-            (HostObject::Console, "log") => Some(self.host_object(HostObject::ConsoleLog)),
-            (HostObject::Process, "argv") => Some(self.host_object(HostObject::Arguments)),
-            (HostObject::Arguments, "length") => {
+            HostObject::Console if name == "log" => Some(self.host_object(HostObject::ConsoleLog)),
+            HostObject::Process if name == "argv" => Some(self.host_object(HostObject::Arguments)),
+            HostObject::Arguments if name == "length" => {
                 IntRange::bounds(LEAST_ARGUMENTS, i64::from(i32::MAX)).map(Slot::of_ints)
             }
-            _ => None,
+            HostObject::ConsoleLog
+            | HostObject::Operation(..)
+            | HostObject::Arguments
+            | HostObject::ArgumentSlice { .. }
+            | HostObject::Console
+            | HostObject::Process => None,
         }
     }
 }

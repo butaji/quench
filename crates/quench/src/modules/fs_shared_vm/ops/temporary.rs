@@ -1,5 +1,7 @@
 //! Temporary directories: `mkdtemp` and the disposable form whose removal the host calls back.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn mkdtemp(c: &mut Context<'_>, args: &[RootId]) -> Call {
@@ -122,7 +124,7 @@ fn install_disposers(
         name,
         &[absolute, settles],
     )?;
-    c.define_data_property_rooted(result, key, dispose, true, true, true)?;
+    define_data(c, result, &[(Key::Rooted(key), dispose)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

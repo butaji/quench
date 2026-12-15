@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::RoundingMode;
 
 const DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT: f64 = 1_000_000_000.0;
 const DATE_MONTH_ROUNDING_INCREMENT_LIMIT: f64 = 100_000_000.0;
@@ -9,7 +10,7 @@ pub(super) struct DateDifferenceOptions {
     pub(super) largest: DateUnit,
     pub(super) smallest: DateUnit,
     pub(super) increment: f64,
-    pub(super) rounding_mode: DateRoundingMode,
+    pub(super) rounding_mode: RoundingMode,
 }
 
 pub(super) enum ParsedOption<T> {
@@ -35,14 +36,14 @@ impl DateDifferenceOptions {
         largest: DateUnit::Day,
         smallest: DateUnit::Auto,
         increment: 1.0,
-        rounding_mode: DateRoundingMode::Trunc,
+        rounding_mode: RoundingMode::Trunc,
     };
     /// A year-month difference's defaults: years and months, truncated to the month.
     pub(super) const YEAR_MONTH: Self = Self {
         largest: DateUnit::Year,
         smallest: DateUnit::Month,
         increment: 1.0,
-        rounding_mode: DateRoundingMode::Trunc,
+        rounding_mode: RoundingMode::Trunc,
     };
 }
 
@@ -52,7 +53,7 @@ pub(super) fn year_month_difference_settings(
     largest: ParsedOption<DateUnit>,
     smallest: ParsedOption<DateUnit>,
     increment: f64,
-    rounding_mode: ParsedOption<DateRoundingMode>,
+    rounding_mode: RoundingMode,
 ) -> Result<DateDifferenceOptions, JsError> {
     let largest = match largest {
         ParsedOption::Missing | ParsedOption::Valid(DateUnit::Auto) => DateUnit::Year,
@@ -68,9 +69,6 @@ pub(super) fn year_month_difference_settings(
             return Err(vm.range_error(p, "Invalid smallestUnit".into()));
         }
     };
-    let rounding_mode = rounding_mode
-        .resolve(DateRoundingMode::Trunc)
-        .ok_or_else(|| vm.range_error(p, "Invalid roundingMode".into()))?;
     if !increment.is_finite()
         || !(1.0..=DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT).contains(&increment)
         || !valid_date_unit_order(largest, smallest)
@@ -91,7 +89,7 @@ pub(super) fn validate_date_difference_options(
     largest: ParsedOption<DateUnit>,
     smallest: ParsedOption<DateUnit>,
     increment: f64,
-    rounding_mode: ParsedOption<DateRoundingMode>,
+    rounding_mode: RoundingMode,
 ) -> Result<DateDifferenceOptions, JsError> {
     let largest = largest
         .resolve(DateUnit::Auto)
@@ -99,9 +97,6 @@ pub(super) fn validate_date_difference_options(
     let smallest = smallest
         .resolve(DateUnit::Auto)
         .ok_or_else(|| vm.range_error(p, "Invalid smallestUnit".into()))?;
-    let rounding_mode = rounding_mode
-        .resolve(DateRoundingMode::Trunc)
-        .ok_or_else(|| vm.range_error(p, "Invalid roundingMode".into()))?;
     if !increment.is_finite()
         || !(1.0..=DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT).contains(&increment)
     {
@@ -127,9 +122,9 @@ pub(super) fn validate_date_difference_options(
 fn date_difference_smallest_unit(
     smallest: DateUnit,
     increment: f64,
-    rounding_mode: DateRoundingMode,
+    rounding_mode: RoundingMode,
 ) -> DateUnit {
-    if smallest == DateUnit::Auto && (increment != 1.0 || !is_trunc(rounding_mode)) {
+    if smallest == DateUnit::Auto && (increment != 1.0 || rounding_mode != RoundingMode::Trunc) {
         DateUnit::Day
     } else {
         smallest

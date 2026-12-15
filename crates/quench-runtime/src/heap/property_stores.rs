@@ -4,7 +4,7 @@ use super::property_writes::direct_referent;
 use super::*;
 use crate::staged::{Arenas, Concrete};
 use crate::typed_ir::Referent;
-use quench_edge::class_of;
+use quench_edge::ShapeId;
 
 /// Bits per radix pass when ordering property owners by arena offset. Each
 /// pass counts into a table of `2^bits` buckets, which every compacting
@@ -58,7 +58,7 @@ pub(super) fn append_property(
     elements: &mut ElementArena,
     slot: usize,
     value: Value,
-    shape: u32,
+    shape: ShapeId,
     want: usize,
     referent: Referent,
 ) {
@@ -96,7 +96,7 @@ pub(super) fn outgrow_inline_storage(
     extras: &mut ExtrasArena,
     elements: &mut ElementArena,
     slot: usize,
-    shape: u32,
+    shape: ShapeId,
     value: Value,
 ) {
     debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);

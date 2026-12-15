@@ -174,11 +174,7 @@ impl Vm {
         p: &ResidualProgram,
         descriptor: Value,
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(descriptor) {
-            return Err(
-                self.type_error(p, "WebAssembly.Tag(): descriptor must be an object".into())
-            );
-        }
+        self.require_object(p, descriptor, Expected::WebAssemblyTagDescriptorMustBeAnObject)?;
         let atom = self.intern_atom("parameters");
         let parameters = self.get_property(p, descriptor, atom)?;
         let parameters = self.create_list_from_array_like(
@@ -190,7 +186,7 @@ impl Vm {
         for parameter in parameters {
             let name = self.to_string(p, parameter)?;
             let Some(ty) = tag_parameter_type(&name) else {
-                return Err(self.type_error(p, "WebAssembly.Tag(): invalid parameter type".into()));
+                return Err(self.expected_error(p, Expected::WebAssemblyTagInvalidParameterType));
             };
             types.push(ty);
         }

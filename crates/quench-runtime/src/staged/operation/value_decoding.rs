@@ -6,6 +6,10 @@ use crate::staged::numeric::{
     BitwiseNotOperation, IncDecOperation, ToNumericOperation, UnaryOperation,
 };
 
+#[path = "value_decoding/unnamed.rs"]
+mod unnamed;
+use unnamed::unnamed_ops;
+
 impl<W, P> Operation<W, P> {
     /// The value-level operations of `decode`.
     #[inline(always)]
@@ -29,33 +33,32 @@ impl<W, P> Operation<W, P> {
                 slot: instruction.capture_slot(),
             },
             Op::Unary => Self::decode_unary(instruction),
-            _ => return Self::decode_number_or_capture(instruction),
-        })
-    }
-
-    /// The Number operations and the capture read of `decode_value`: a numeric conversion or increment, and a
-    /// `LoadCapture` whose record leaves its result flags to the frame.
-    #[inline(always)]
-    fn decode_number_or_capture(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
             Op::ToNumeric => Self::Number(NumberOperation::ToNumeric(ToNumericOperation {
                 destination: instruction.result_register(),
                 source: instruction.register_b(),
             })),
             Op::IncDec => Self::decode_inc_dec(instruction)?,
-            _ if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD)
-                && instruction.result_flags() == 0 =>
-            {
-                Self::LoadCapture {
-                    destination: instruction.result_register(),
-                    depth: instruction.capture_depth(),
-                    slot: instruction.capture_slot(),
-                    root: false,
-                }
-            }
-            _ => return None,
+            Op::LoadLocalPlain { .. } | Op::StoreLocalPlain { .. } | Op::LoadLocal { .. } |
+            Op::StoreLocal { .. } | Op::InitializeTdz { .. } | unnamed_ops!() => return Self::decode_capture(instruction),
         })
     }
+
+    /// The capture read `decode_value` leaves its other rows to: a `LoadCapture` whose record leaves its result
+    /// flags to the frame; `None` for any other row.
+    #[inline(always)]
+    fn decode_capture(instruction: WideInstruction) -> Option<Self> {
+        if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0 {
+            Some(Self::LoadCapture {
+                destination: instruction.result_register(),
+                depth: instruction.capture_depth(),
+                slot: instruction.capture_slot(),
+                root: false,
+            })
+        } else {
+            None
+        }
+    }
+
 
     /// The `IncDec` record as its Number operation, or as the increment of a numeric local target.
     #[inline(always)]
@@ -214,7 +217,9 @@ impl<W, P> Operation<W, P> {
             Op::InitializeTdz => Self::InitializeLocal {
                 slot: window_slot(instruction.imm()),
             },
-            _ => return None,
+            Op::LoadThis { .. } | Op::LoadCallee { .. } | Op::RequireObjectCoercible { .. } |
+            Op::RequireIteratorResult { .. } | Op::StoreCapture { .. } | Op::Unary { .. } |
+            Op::ToNumeric { .. } | Op::IncDec { .. } | unnamed_ops!() => return None,
         })
     }
 }

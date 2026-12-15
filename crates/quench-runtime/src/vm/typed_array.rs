@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::LayoutId;
 
 /// The index of the third argument, the optional end of a range.
 const END_ARGUMENT_INDEX: usize = 2;
@@ -23,13 +24,12 @@ const TYPED_ARRAY_GEOMETRY_ENTRIES: usize = 8;
 
 /// That reading `atom` from a typed array whose own shape lacks it, with prototype
 /// `prototype`, calls `getter`: every prototype before the holder lacks the name, which the
-/// holder keeps as that accessor. Held (`HeldCache`) on the links up to the holder
-/// (`Vm::hold_chain`), which a change to one of them, or its death, empties.
-#[derive(Clone, Copy)]
+/// holder keeps as that accessor. Held under the cell of the links up to the holder
+/// (`Vm::chain_cell`), which a change to one of them, or its death, retires.
 struct TypedArrayGeometryProof {
     /// The receiver's layout id (`Object::layout_id`): its own shape, which proved itself
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
-    layout: u32,
+    layout: LayoutId,
     atom: Atom,
     /// The intrinsic accessor's native (`Vm::pure_native_getter`), fixed with the getter.
     native: Native,
@@ -38,15 +38,14 @@ struct TypedArrayGeometryProof {
 /// The proof slot of `atom` read from a receiver of layout `layout`: a lookup and the proof
 /// it finds share it.
 #[inline(always)]
-fn geometry_slot(atom: Atom, layout: u32) -> usize {
+fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
-    ((atom as usize) ^ (layout as usize)) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
+    ((atom as usize) ^ (layout.index())) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
 }
 
 #[derive(Default)]
 pub(super) struct TypedArrayGeometryProofs(
-    [std::cell::RefCell<Option<crate::vm::cache_dependents::HeldCache<TypedArrayGeometryProof>>>;
-        TYPED_ARRAY_GEOMETRY_ENTRIES],
+    [std::cell::RefCell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES],
 );
 
 impl Vm {
@@ -159,11 +158,11 @@ impl Vm {
         ) && matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {
-            return Err(self.type_error(p, "typed array backing buffer is immutable".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayBackingBufferIsImmutable));
         }
         Ok(())
     }
@@ -176,10 +175,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or_default();
         self.array_to_locale_string_with_length(p, this, length, args)
@@ -279,7 +278,7 @@ impl Vm {
         let current_length = self.typed_array_length(this).unwrap_or_default();
         if count > 0 && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
         {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let copy_count = count.min(current_length.saturating_sub(start));
         self.typed_array_copy_slice(p, this, target, target_buffer, buffer, start, copy_count)?;
@@ -294,11 +293,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         let (buffer, kind) = (*buffer, object.native.kind());
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         let length = self.typed_array_length(this).unwrap_or_default();
         if native == Native::TypedArrayAt {
@@ -393,7 +392,7 @@ impl Vm {
             && let Some(value) = comparator
             && !self.is_function(value)
         {
-            return Err(self.type_error(p, "sort comparator is not callable".into()));
+            return Err(self.expected_error(p, Expected::SortComparatorIsNotCallable));
         }
         let source = self.heap.root(this);
         let comparator = if native == Native::TypedArrayToSorted {

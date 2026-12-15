@@ -141,7 +141,7 @@ impl Vm {
     }
 
     /// `register` of `owner`'s register file: the interpreter frame's, or the window's.
-    pub(super) fn owner_register(&self, owner: VarOwner, register: u16) -> Value {
+    pub(super) fn owner_register(&self, owner: VarOwner, register: Register) -> Value {
         match self.live_owner(owner) {
             VarOwner::Frame(index) => self.read(index, register),
             VarOwner::Window => self.window().register(register),
@@ -151,7 +151,12 @@ impl Vm {
         }
     }
 
-    pub(super) fn set_owner_register(&mut self, owner: VarOwner, register: u16, value: Value) {
+    pub(super) fn set_owner_register(
+        &mut self,
+        owner: VarOwner,
+        register: Register,
+        value: Value,
+    ) {
         match self.live_owner(owner) {
             VarOwner::Frame(index) => self.write(index, register, value),
             VarOwner::Window => self.window().set_register(register, value),

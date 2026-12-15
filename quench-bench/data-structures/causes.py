@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Buckets the self Ir of a callgrind profile (cgself.py output) by cause, per op.
+"""Buckets the self Ir of a callgrind profile (callgrind.py self output) by cause, per op.
 
-usage: causes.py OPS FILE [FILE...]   (FILE = cgself.py output with -n large)
+usage: causes.py OPS FILE [FILE...]   (FILE = callgrind.py self output with -n large)
 Prints `cause ir_per_op share` lines. Buckets are matched in order; the first match wins.
 """
 import re, sys

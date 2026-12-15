@@ -3,6 +3,8 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
+use quench_rows::ShapeId;
+
 use super::ArenaStage;
 use super::object::{
     Form, PackedAccess, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
@@ -12,7 +14,7 @@ use super::region::Region;
 
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
@@ -34,7 +36,7 @@ pub use concrete::{
 pub enum IcOp<'a> {
     /// The record's exact shape (`Object::exact_shape`) is this one, else the read misses.
     GuardShape(u32),
-    /// The record's layout id is this one (`Object::hint_shape`, a lane record's own-field
+    /// The record's layout id is this one (`Object::hint_layout`, a lane record's own-field
     /// hint), else the read misses: one compare of the record's own word proves the exact
     /// shape, the storage form, the prototype link and the flags, and the `LoadSlot` after it
     /// reads the form's layout, which the id's table entry names, with no test.
@@ -47,15 +49,14 @@ pub enum IcOp<'a> {
     /// run (no extras, not inline, not narrow), so the `LoadSlot` after it reads the run with no form test. A
     /// site whose observed form is that run (`Form::Arena`) guards this way: a record in another form missed
     /// the run's form tests anyway (`object::plain_slots`), so only the tests go.
-    GuardShapeFormed(u32),
+    GuardShapeFormed(ShapeId),
     /// The record's layout id is the one an ahead image's loader resolves for field guard key
     /// `key` (`ImageWord::Layout`): a construction's exact shape, a plain arena run and its
     /// prototype link, proved by one compare, so the `LoadSlot` after it reads the run untested.
     GuardImageLayout(u32),
-    /// The read of the one object whose record is at `record` as `value` (`own_constant_read`): an
-    /// own constant, as an enum member or a namespace export. A plan that starts from the
-    /// receiver's word compares the word with the object's own instead. Its site rests on the
-    /// object's shape, so a write to its values retires the read.
+    /// The read of the one object whose record is at `record` as `value`, while its hint holds
+    /// (`own_constant_read`): an own constant, as an enum member or a namespace export. A plan
+    /// that starts from the receiver's word compares the word with the object's own instead.
     OwnConstant { record: u64, value: u64 },
     /// A direct array's `length` from the receiver's word, its record among the array records
     /// (`elements::array_length`); any other receiver or form misses.
@@ -72,7 +73,7 @@ pub enum IcOp<'a> {
         slot: u16,
         form: Form,
         storage_len: usize,
-        rep: Representation,
+        rep: Rep,
     },
     /// The value at `slot` of a prototype record, which keeps its values in the arena past its
     /// extras (`Object::extras_storage_start`), else the read misses; it ends the read.
@@ -83,25 +84,25 @@ pub enum IcOp<'a> {
     /// An ahead image's prototype method read, by its holder guard key: the value the holder
     /// held when the image linked, for a receiver whose prototype link is the holder's, both
     /// words the loader resolves (`stage::ImageWord`). The fact is proven at link and retired by
-    /// the holder's prototype-value watch, so the read loads neither the holder nor its slot.
+    /// the holder's prototype-value dependency, so the read loads neither the holder nor its slot.
     HolderConstant(u32),
     /// The value a prototype hint recorded (`holder::holder_read`): the record's layout is
     /// `guard` (its exact shape, storage form and prototype link at once), else the read misses.
-    /// The site rests on the prototype's shape, which a write to its values retires. It ends the read.
+    /// The hint's retirement retires the code that holds it. It ends the read.
     Held { guard: u64, value: u64 },
     /// The value `String.prototype` answered for a string receiver's read (`string_read`): the
     /// reached word is a direct string, whose one prototype stands for the shape and link
-    /// guards. The site rests on `String.prototype`'s shape. The read starts from the receiver's
-    /// word, not an object record. It ends the read.
+    /// guards, else the read misses. The read starts from the receiver's word, not an object
+    /// record. It ends the read.
     HeldString { value: u64 },
     /// The value `Number.prototype` answered for a number primitive's read (`number_read`): the
     /// reached word is a Number (an int32 or a double), whose one prototype stands for the shape
-    /// and link guards. The site rests on `Number.prototype`'s shape. The read starts from the
-    /// receiver's word, not an object record. It ends the read.
+    /// and link guards, else the read misses. The read starts from the receiver's word, not an
+    /// object record. It ends the read.
     HeldNumber { value: u64 },
     /// The own field at `slot` of the record, which a getter's hint returned for a receiver of
     /// layout `guard` (`getter_own_read`): the record's layout is `guard`, else the read misses.
-    /// The site rests on the getter's prototype's shape. It ends the read.
+    /// It ends the read.
     GetterOwn { guard: u64, slot: u16 },
 }
 
@@ -213,7 +214,7 @@ fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
 pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -235,7 +236,7 @@ pub(crate) fn own_field<S: ArenaStage>(
                 slots: super::object::Slots::Flat(run),
                 storage_len: usize::from(slot) + 1,
             };
-            Some(read_slot(stage, layout, slot, Representation::Tagged))
+            Some(read_slot(stage, layout, slot, Rep::Tagged))
         },
         #[inline(always)]
         |stage| own_field_miss(stage, record, word, expected, slot, miss),
@@ -265,7 +266,7 @@ fn own_field_miss<S: ArenaStage>(
         PackedAccess::Reload,
         miss,
     )?;
-    Some(read_slot(stage, layout, slot, Representation::Tagged))
+    Some(read_slot(stage, layout, slot, Rep::Tagged))
 }
 
 /// `concrete_hinted_own_field_hit`'s form: the one the hint's bits name at run time.

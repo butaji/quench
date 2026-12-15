@@ -1,5 +1,6 @@
 //! `Histogram`'s percentile readers (`lib/internal/histogram.js`): `percentile(p)` and its
 //! bigint form, and the `percentiles` map refilled from the histogram's iteration.
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 
 /// A percentile's bounds: above zero, at most 100.
@@ -11,7 +12,7 @@ fn percentile_argument(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, Root
     let value = arg(c, args, 0);
     let percentile = validate_number(c, value, "percentile")?;
     if percentile.is_nan() || percentile <= 0.0 || percentile > MAX_PERCENTILE {
-        return Err(out_of_range(c, "percentile", PERCENTILE_RANGE, value));
+        return Err(out_of_range(c, "percentile", PERCENTILE_RANGE, value, Decoration::Shown));
     }
     Ok(percentile)
 }

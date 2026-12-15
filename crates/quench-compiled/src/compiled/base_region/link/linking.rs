@@ -1,5 +1,6 @@
 use super::*;
 use crate::compiled::Refusal;
+use quench_rows::residual::Certificate;
 
 /// The branch target of each part, in part order (see `branch_target`).
 pub(super) fn branch_targets(
@@ -43,13 +44,14 @@ pub(super) fn place_proven<'a>(
     Ok(())
 }
 
-/// Puts the placed rows into code: the exits and symbols that go with them, then `place_rows`; the linked body they make.
+/// Puts the placed rows into code: the exits and symbols that go with them, then `place_rows`; the linked body they make,
+/// with the certificate of its exits.
 pub(super) fn place_linked(
     layout: &Layout,
     (planned, starts, labels): (&[Planned], &[usize], &[String]),
     entry: &[EntryRow],
     body: &[&Planned],
-    (body_exits, routines): (Vec<Vec<Target>>, Vec<Vec<u8>>),
+    (body_exits, routines, certificate): (Vec<Vec<Target>>, Vec<Vec<u8>>, Certificate),
     leaves: usize,
     stubs: &[Stub],
     proven: &Option<Proven>,
@@ -79,5 +81,6 @@ pub(super) fn place_linked(
         number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(entry)),
         proven_entry: region_proven_offset(layout.ending),
         rows: row_map(layout, planned, labels, (&offsets, g), body),
+        certificate,
     })
 }

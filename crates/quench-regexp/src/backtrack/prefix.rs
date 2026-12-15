@@ -4,9 +4,9 @@ use super::*;
 /// The ASCII units every match of `expr` begins with (`PrefixUnit`), whether matched
 /// exactly or without case. Every unit compiles to one `Inst::Unit`, so a run whose start
 /// the prefix scan found may begin after them (`Program::entry`).
-pub(super) fn literal_prefix(expr: &Expr, flags: Flags, prefix: &mut Vec<PrefixUnit>) -> bool {
+pub(super) fn literal_prefix(expr: &Expr, flags: RegExpFlags, prefix: &mut Vec<PrefixUnit>) -> bool {
     match expr {
-        Expr::Literal(value) if !flags.ignore_case && *value < ASCII_UNITS => {
+        Expr::Literal(value) if !flags.contains(RegExpFlags::IGNORE_CASE) && *value < ASCII_UNITS => {
             prefix.push(PrefixUnit {
                 folded: *value as u8,
                 case_bit: 0,
@@ -17,7 +17,7 @@ pub(super) fn literal_prefix(expr: &Expr, flags: Flags, prefix: &mut Vec<PrefixU
             // An ASCII subject holds only the literal's ASCII forms (`Beyond::ascii_mask`).
             let forms = Beyond::Literal {
                 value: *value,
-                unicode: flags.unicode,
+                unicode: flags.contains(RegExpFlags::UNICODE),
             }
             .ascii_mask();
             let Some(unit) = PrefixUnit::of(forms) else {
@@ -45,7 +45,7 @@ pub(super) fn literal_prefix(expr: &Expr, flags: Flags, prefix: &mut Vec<PrefixU
 /// as a sequence that can match empty anywhere does.
 pub(super) fn sequence_consuming_starts(
     parts: &[Expr],
-    flags: Flags,
+    flags: RegExpFlags,
 ) -> Option<(Option<Starts>, bool)> {
     let mut found: Option<Starts> = None;
     let add = |found: &mut Option<Starts>, more: Starts| {

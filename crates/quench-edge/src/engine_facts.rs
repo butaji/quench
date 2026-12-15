@@ -20,7 +20,7 @@ impl Fact for ConstantReturn {
     type Subject = ReturnShape;
 }
 impl Holds for ConstantReturn {
-    fn holds(self, shape: &ReturnShape) -> bool {
+    fn holds(&self, shape: &ReturnShape) -> bool {
         shape.loads && shape.returns && shape.same_register && shape.returns_value
     }
 }
@@ -34,7 +34,7 @@ impl Fact for UnsharedArrayProof {
     type Subject = usize;
 }
 impl Holds for UnsharedArrayProof {
-    fn holds(self, sharers: &usize) -> bool {
+    fn holds(&self, sharers: &usize) -> bool {
         *sharers == 0
     }
 }
@@ -47,7 +47,7 @@ impl Fact for PlacedAllocation {
     type Subject = bool;
 }
 impl Holds for PlacedAllocation {
-    fn holds(self, first_kind: &bool) -> bool {
+    fn holds(&self, first_kind: &bool) -> bool {
         *first_kind
     }
 }
@@ -60,7 +60,7 @@ impl Fact for EnvironmentEntry {
     type Subject = bool;
 }
 impl Holds for EnvironmentEntry {
-    fn holds(self, is_environment: &bool) -> bool {
+    fn holds(&self, is_environment: &bool) -> bool {
         *is_environment
     }
 }
@@ -73,7 +73,7 @@ impl Fact for ForwardingTarget {
     type Subject = bool;
 }
 impl Holds for ForwardingTarget {
-    fn holds(self, forwards: &bool) -> bool {
+    fn holds(&self, forwards: &bool) -> bool {
         *forwards
     }
 }
@@ -86,7 +86,7 @@ impl Fact for NameLands {
     type Subject = bool;
 }
 impl Holds for NameLands {
-    fn holds(self, lands: &bool) -> bool {
+    fn holds(&self, lands: &bool) -> bool {
         *lands
     }
 }
@@ -102,7 +102,7 @@ impl Fact for ImmediateFlag {
     type Subject = u32;
 }
 impl Holds for ImmediateFlag {
-    fn holds(self, imm: &u32) -> bool {
+    fn holds(&self, imm: &u32) -> bool {
         self.set == (*imm != 0)
     }
 }
@@ -125,7 +125,7 @@ impl Fact for OneArgumentField {
     type Subject = ArgumentShape;
 }
 impl Holds for OneArgumentField {
-    fn holds(self, shape: &ArgumentShape) -> bool {
+    fn holds(&self, shape: &ArgumentShape) -> bool {
         shape.one_argument && shape.copies && shape.reads_callee && shape.distinct
     }
 }

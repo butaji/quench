@@ -1,7 +1,7 @@
 //! `process.cpuUsage(prevValue)` and `process.threadCpuUsage(prevValue)`: the CPU reading less
 //! the previous reading, which is validated the way Node validates it.
 use super::*;
-use crate::modules::{console_format_shared_vm, node_errors_shared_vm, perf_hooks, util_shared_vm};
+use crate::modules::{console_format_shared_vm, node_errors_shared_vm, util_shared_vm};
 
 /// `process.cpuUsage()`'s and `process.threadCpuUsage()`'s fields.
 const CPU_FIELDS: [&str; 2] = ["user", "system"];
@@ -31,7 +31,7 @@ fn public_cpu(
             };
             if !previous_value_is_valid(c, value) {
                 if index == 0 {
-                    perf_hooks::validate_object(c, previous, "prevValue")?;
+                    crate::modules::util_shared_vm::validate_object(c, previous, "prevValue")?;
                 }
                 let name = format!("prevValue.{field}");
                 if c.rooted_value(value)

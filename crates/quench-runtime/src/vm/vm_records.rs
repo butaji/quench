@@ -1,6 +1,7 @@
 //! Records the VM returns and keys by: call targets, step outcomes, method guards and property attributes.
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[quench_macros::test_visible]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,8 +15,10 @@ pub enum StepResult {
     TailCall,
     #[cfg_attr(not(feature = "native-execution"), allow(dead_code))]
     ResumeFrames(Box<dispatch_frame::RecoveredCalls>),
+    /// A frame the step pushed, which the loop runs; `callee` is the handle its push minted.
     PushFrame {
         destination: Register,
+        callee: dispatch_frame::FrameHandle<dispatch_frame::Live>,
         call_guard: crate::stack::GuestCallGuard,
         completion: CallCompletion,
     },
@@ -79,7 +82,7 @@ pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
 
 #[quench_macros::test_visible]
 pub(in crate::vm) const EMPTY_METHOD_CACHE: MethodCache = MethodCache {
-    shape: u32::MAX,
+    shape: ShapeId::MAX,
     atom: u32::MAX,
     proto: Value::UNDEFINED,
     callee: Value::NULL,

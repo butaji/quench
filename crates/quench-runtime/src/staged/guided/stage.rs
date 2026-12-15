@@ -2,12 +2,16 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
+use crate::staged::ArenaStage;
+use crate::staged::LoadCell;
+use crate::staged::Resolve;
+use crate::staged::StoreCell;
+use quench_edge::Held;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{ArenaStage, Float64, ImageWord, LoadCell, NumberFact, Passed, Resolve};
-use crate::staged::{Stage, StagedRecordSpace, StoreCell, Table};
+use crate::staged::{AllocKind, CallKind, Float64, ImageWord, Passed, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -36,6 +40,22 @@ impl<S: Stage> Stage for Guided<S> {
     type Cond = GuidedCond<S>;
     type Miss = S::Miss;
     type Imm = GuidedImm<S::Imm>;
+    fn call(&mut self, kind: CallKind) {
+        self.inner().call(kind);
+        self.abstract_op(|f| Stage::call(f, kind));
+    }
+    fn allocate(&mut self, kind: AllocKind) {
+        self.inner().allocate(kind);
+        self.abstract_op(|f| Stage::allocate(f, kind));
+    }
+    fn heap_read(&mut self) {
+        self.inner().heap_read();
+        self.abstract_op(|f| Stage::heap_read(f));
+    }
+    fn heap_write(&mut self) {
+        self.inner().heap_write();
+        self.abstract_op(|f| Stage::heap_write(f));
+    }
 
     fn site(&mut self, v: u64) -> Self::Imm {
         GuidedImm {
@@ -43,7 +63,7 @@ impl<S: Stage> Stage for Guided<S> {
             bits: v,
         }
     }
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         let inner = self.inner().shape_site(shape);
         let bits = self.abstract_op(|f| f.shape_site(shape));
         GuidedImm { inner, bits }
@@ -151,13 +171,8 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, f64_from_bits, bits)
     }
     fn box_number(&mut self, number: Float64<Self::Word>) -> Self::Word {
-        let (inner, abstract_word) = number.word();
-        paired!(
-            self,
-            box_number,
-            (Float64::by_fact(inner, NumberFact::float64_home())),
-            (Float64::by_fact(abstract_word, NumberFact::float64_home()))
-        )
+        let (inner, abstract_word) = number.split();
+        paired!(self, box_number, (inner), (abstract_word))
     }
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word {
         paired!(self, clamp_u8, a)
@@ -165,10 +180,10 @@ impl<S: Stage> Stage for Guided<S> {
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond {
         paired!(self, number_truthy, bits)
     }
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in, (shape.0, shapes), (shape.1, shapes))
     }
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in_site, (shape.0, shapes), (shape.1, shapes))
     }
 

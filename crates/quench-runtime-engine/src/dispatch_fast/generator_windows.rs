@@ -7,10 +7,10 @@ use super::*;
 pub(crate) mod plans;
 mod step_results;
 mod window_plans;
+use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, Gen, GeneratorRecord, generator_state};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
-use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use step_results::{
     delegate_in_place_in_lane, generator_returned_in_lane, suspend_generator_in_lane,
 };
@@ -116,7 +116,7 @@ pub(crate) fn resume_called_generator(
     i: &LaneInstruction,
     native: Native,
 ) -> Option<Resumed> {
-    let (method, generator) = (r.get(i.b), r.get(i.c));
+    let (method, generator) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
     if native != Native::GeneratorNext
         || !quench_runtime::staged::call_iteration::resumes_at_site(i.a)
         || !unsafe { hosts_script_calls_in_lane(cx) }
@@ -136,7 +136,11 @@ pub(crate) fn resume_called_generator(
         generator,
         method,
         sent,
-        (Completion::Steps, super::lane_frames::SidePayload::None, Entering::Resumes),
+        (
+            Completion::Steps,
+            super::lane_frames::SidePayload::None,
+            Entering::Resumes,
+        ),
     )
 }
 
@@ -156,7 +160,7 @@ pub(crate) fn start_called_generator(
     // SAFETY: the call's window is registers of the running function, copied before the
     // generator's frame takes them.
     let arguments = unsafe { call_window_in_lane(r, i) };
-    start_passed_generator(cx, ip, i, (callee, r.get(i.c)), arguments)
+    start_passed_generator(cx, ip, i, (callee, r.get(Register::from_raw(i.c))), arguments)
 }
 
 /// `start_called_generator` over the `passed` values with receiver `this`, which a forwarded or
@@ -172,19 +176,20 @@ pub(crate) fn start_passed_generator(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let returns = i.returns_from_frame();
-    if !unsafe { hosts_script_calls_in_lane(cx) }
-        || returns && !returning_call_admitted(cx)
-    {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || returns && !returning_call_admitted(cx) {
         return None;
     }
     let (program, function, env) = vm.same_realm_user_target(callee)?;
     // SAFETY: the context's program outlives the lane run.
     let body = unsafe { &*(*cx).code }.function_get(function as usize)?;
-    if program != unsafe { (*cx).program } || !body.is_generator || body.parameter_end_pc != 0 {
+    if program != unsafe { (*cx).program }
+        || !body.kind.is_generator()
+        || body.parameter_end_pc != 0
+    {
         return None;
     }
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
-    let context = CallContext::user_function(function, callee);
+    let context = CallOrigin::user_function(function, callee);
     match unwound_in_place(cx, ip, |vm, code| {
         vm.call_generator(code, function, env, this, arguments.as_slice(), context)
     }) {

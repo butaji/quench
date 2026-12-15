@@ -1,5 +1,6 @@
 //! No guest property access during owned clone metadata/materialization.
 use super::*;
+use crate::heap::BufferState;
 use crate::owned_clone::{Metadata, Node};
 /// What an owned clone's view covers of its backing buffer, whose byte length is `bytes_len`: from
 /// `offset` bytes, `length` units, or the buffer's length when `tracking` it.
@@ -21,11 +22,8 @@ impl Vm {
         if self.error_is_error(v) {
             return Ok(Some(Metadata::Error(self.error_clone_kind(v).into())));
         }
-        if let Some(Cell::ArrayBuffer {
-            bytes,
-            shared: true,
-            ..
-        }) = self.heap.get(v)
+        if let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(v)
+            && state.shared()
             && let Some(backing) = bytes.shared_backing()
         {
             return Ok(Some(Metadata::SharedBuffer(backing)));
@@ -56,19 +54,13 @@ impl Vm {
     fn cell_clone_metadata(&self, v: Value) -> Option<Metadata<Value>> {
         match self.heap.get(v) {
             Some(Cell::RegExp { meta, .. }) => Some(regexp_clone_metadata(meta)),
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                detached,
-                max_byte_length,
-                resizable,
-                ..
-            }) => Some(Metadata::Buffer {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Some(Metadata::Buffer {
                 bytes: bytes.to_vec(),
-                shared: *shared,
-                detached: *detached,
-                maximum: *max_byte_length,
-                resizable: *resizable,
+                // An immutable buffer clones as a mutable one of the same length form.
+                state: match *state {
+                    BufferState::Immutable => BufferState::Fixed,
+                    state => state,
+                },
             }),
             Some(Cell::TypedArray {
                 object,
@@ -96,10 +88,10 @@ impl Vm {
             || (digits.len() > 1 && digits.starts_with('0'))
             || text == "-0"
         {
-            return Err(self.type_error(&program, "Invalid owned clone BigInt".into()));
+            return Err(self.expected_error(&program, Expected::InvalidOwnedCloneBigInt));
         }
         let Ok(value) = text.parse() else {
-            return Err(self.type_error(&program, "Invalid owned clone BigInt".into()));
+            return Err(self.expected_error(&program, Expected::InvalidOwnedCloneBigInt));
         };
         Ok(self.heap.alloc(Cell::bigint(value)))
     }
@@ -118,11 +110,7 @@ impl Vm {
             Node::Date(n) => Ok(self.embedding_clone_date(*n)),
             Node::Boxed(_) => self.embedding_clone_boxed(operands),
             Node::RegExp(source, flags) => self.embedding_clone_regexp(&p, source, flags),
-            Node::Buffer {
-                bytes,
-                maximum,
-                resizable,
-            } => self.embedding_clone_buffer(&p, bytes, *maximum, *resizable),
+            Node::Buffer { bytes, state } => self.embedding_clone_buffer(&p, bytes, *state),
             Node::View {
                 kind,
                 offset,
@@ -169,11 +157,7 @@ impl Vm {
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(proto)),
             bytes: crate::heap::BufferBytes::from_shared(backing.clone()),
-            shared: true,
-            detached: false,
-            max_byte_length: backing.maximum(),
-            resizable: backing.growable(),
-            immutable: false,
+            state: BufferState::new(true, backing.growable().then_some(backing.maximum())),
         })
     }
 
@@ -236,21 +220,16 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         bytes: &[u8],
-        maximum: usize,
-        resizable: bool,
+        state: BufferState,
     ) -> Result<Value, JsError> {
-        if bytes.len() > maximum || (!resizable && bytes.len() != maximum) {
+        if state.max_byte_length().is_some_and(|maximum| bytes.len() > maximum) {
             return Err(self.range_error(p, "Invalid owned ArrayBuffer bounds".into()));
         }
         let proto = self.intrinsic_builtin_prototype(Native::ArrayBuffer);
         Ok(self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(proto)),
             bytes: bytes.to_vec().into(),
-            shared: false,
-            detached: false,
-            max_byte_length: maximum,
-            resizable,
-            immutable: false,
+            state,
         }))
     }
 
@@ -262,17 +241,11 @@ impl Vm {
         buffer: Value,
         (kind, offset, length, tracking): (&str, usize, usize, bool),
     ) -> Result<Value, JsError> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached,
-            resizable,
-            ..
-        }) = self.heap.get(buffer)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer) else {
             return Err(self.type_error(p, "Owned view needs ArrayBuffer".into()));
         };
         let bytes_len = bytes.len();
-        if *detached || (tracking && !*resizable) {
+        if state.detached() || (tracking && !state.resizable()) {
             return Err(self.type_error(p, "Invalid owned view backing".into()));
         }
         let span = ViewSpan {
@@ -337,7 +310,7 @@ impl Vm {
             .find(|row| row.name.strip_suffix("Array") == Some(stem))
             .map(|row| row.kind)
         else {
-            return Err(self.type_error(p, "Unknown owned view kind".into()));
+            return Err(self.expected_error(p, Expected::UnknownOwnedViewKind));
         };
         self.embedding_clone_typed_fit(p, kind.width(), span)?;
         let proto = self.typed_array_proto(kind);
@@ -389,7 +362,7 @@ impl Vm {
             "SyntaxError" => Native::SyntaxError,
             "TypeError" => Native::TypeError,
             "URIError" => Native::URIError,
-            _ => return Err(self.type_error(p, "Unknown owned Error kind".into())),
+            _ => return Err(self.expected_error(p, Expected::UnknownOwnedErrorKind)),
         };
         let proto = self.intrinsic_builtin_prototype(native);
         Ok(self.heap.alloc_error_object(proto))
@@ -421,7 +394,7 @@ fn regexp_clone_metadata(meta: &crate::heap::RegExpMeta) -> Metadata<Value> {
     let units = meta.source.units();
     Metadata::RegExp(
         (0..units.len()).map(|i| units.at(i)).collect(),
-        meta.flags.text(),
+        meta.flags.to_source_string(),
     )
 }
 

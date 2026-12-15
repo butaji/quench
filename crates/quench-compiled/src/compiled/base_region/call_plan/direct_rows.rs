@@ -62,5 +62,5 @@ pub(super) fn direct_part(
     let mut holes = [0; HOLES];
     holes[DirectHole::Record as usize] = std::ptr::from_ref(&*record).addr() as u64;
     holes[DirectHole::CallPc as usize] = u64::from(shape.call_pc);
-    Ok((part(stencil, holes, vec![Exit::Status]), record))
+    Ok((part(stencil, holes, vec![HoleKind::Status]), record))
 }

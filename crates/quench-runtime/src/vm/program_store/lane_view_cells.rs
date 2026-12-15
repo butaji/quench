@@ -129,9 +129,9 @@ pub(super) fn store_lane_view<'s>(
 
 impl LaneViews {
     /// Notifies every derived view that shape compaction invalidated its bindings.
-    pub(super) fn invalidate_shape_bindings(&self) {
+    pub(super) fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) {
         for view in self.arena.borrow().iter().flatten() {
-            view.invalidate_shape_bindings();
+            view.invalidate_shape_bindings(codes);
         }
     }
 

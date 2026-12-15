@@ -1,4 +1,5 @@
 use super::callgrind::Dump;
+use crate::ir::Ir;
 use super::*;
 
 /// Instructions per iteration of each op, in `ops` order (every op of ops.js when empty). Each op
@@ -187,7 +188,7 @@ fn measured_window(totals: &[Dump], marks: usize, mode: &str, index: usize) -> (
     let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
     let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
     (
-        (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
+        Ir::per_iter(longer.total, shorter.total, ITERATIONS),
         split(shorter, longer),
         records,
     )

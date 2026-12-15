@@ -86,10 +86,10 @@ fn membership_keys(code: &[WideInstruction], constants: &[Value]) -> Vec<Option<
                             quench_runtime::staged::Operation::<(), ()>::decode_constant_load(load)
                                 .map(|(_, index)| index)?
                         }
-                        _ => return None,
+                        Origin::Entry | Origin::Merged => return None,
                     }
                 }
-                _ => return None,
+                OperandRef::Field(_) | OperandRef::Local(_) => return None,
             };
             constants.get(key).copied()
         })
@@ -119,7 +119,7 @@ pub fn held_holders(decoded: &[Decoded]) -> Box<[u32]> {
 
 /// The prototype chains the folded rows read their answers through (`Folded::chain`) and the adding stores'
 /// chain proofs hold for (`adds::Add::chain`): the Stable facts the code takes, which a layout change or the
-/// death of a prototype on one retires it (`Heap::subscribe_prototype_chain`).
+/// death of a prototype on one retires it (`Heap::record_prototype_chain`).
 pub fn held_chains(
     decoded: &[Decoded],
 ) -> Box<[quench_runtime::code_dependencies::PrototypeChain]> {
@@ -325,7 +325,7 @@ impl Vm {
                     {
                         self.global_value(program, load)
                     }
-                    Origin::Entry => parameters.get(usize::from(register)).copied(),
+                    Origin::Entry => parameters.get(register.index()).copied(),
                     Origin::Written(_) | Origin::Merged => None,
                 };
                 named.filter(|constructor| self.function_record(*constructor).is_some())
@@ -349,7 +349,8 @@ impl Vm {
     fn global_value(&mut self, program: &ResidualProgram, load: WideInstruction) -> Option<Value> {
         match self.global_name_read(program, load.atom_index(), load.cache_site_index()) {
             quench_runtime::vm::field_cache::GlobalNameRead::Value(value, _) => Some(value),
-            _ => None,
+            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized
+            | quench_runtime::vm::field_cache::GlobalNameRead::Miss => None,
         }
     }
 }

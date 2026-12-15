@@ -1,7 +1,7 @@
 //! A derived constructor whose body constructs its parent, then only initializes `this`
 //! (`Function::super_initializer`).
 use super::{
-    AtomTable, Constant, ConstructArguments, Function, ImmediateLayout, InitializerConstant,
+    Atom, AtomTable, Constant, ConstructArguments, Function, ImmediateLayout, InitializerConstant,
     InitializerStore, InitializerValue, Register, RegisterWindow, SUPER_BASE_BINDING, Traits,
     WideInstruction,
 };
@@ -30,18 +30,15 @@ pub(super) fn calls_super_base(
 ) -> bool {
     active.op().traits().has(Traits::CAPTURE_LOAD)
         && base.op().traits().has(Traits::NAME_LEAF)
-        && usize::try_from(base.atom_index())
-            .ok()
-            .and_then(|atom| atoms.get(atom))
-            == Some(SUPER_BASE_BINDING)
+        && atoms.get(base.atom_index().index()) == Some(SUPER_BASE_BINDING)
         && receiver.op().traits().has(Traits::CONSTANT_LOAD)
         && matches!(
             constants.get(receiver.constant_index()),
             Some(Constant::Undefined)
         )
         && call.op().traits().has(Traits::PLAIN_CALL)
-        && call.b() == base.result_register()
-        && call.c() == receiver.result_register()
+        && call.register_b() == base.result_register()
+        && call.register_c() == receiver.result_register()
         && ImmediateLayout::argument_count(call.imm()) == 1
         && Some(ImmediateLayout::call_window_base(call.imm())) == window
 }
@@ -66,7 +63,7 @@ impl Temporaries<'_> {
     /// The values of a construction's argument window, in order.
     fn window_values(&self, window: RegisterWindow) -> Option<SmallVec<[InitializerValue; 4]>> {
         (0..window.count)
-            .map(|index| self.value(window.base + index))
+            .map(|index| self.value(window.base.offset(index)))
             .collect()
     }
 
@@ -163,7 +160,7 @@ impl Function {
     /// nothing a `SuperInitializer` leaves out: no handler, `arguments`, rest list, or fields
     /// and private elements of its own.
     fn constructs_parent_plainly(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.handlers.is_empty()
             && self.arguments_slot.is_none()
             && self.instance_initializer().is_none()
@@ -175,7 +172,7 @@ impl Function {
     /// nothing a forwarding `SuperInitializer` leaves out: no handler, `arguments`, or fields
     /// and private elements of its own.
     fn constructs_parent_with_rest(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.rest
             && self.params == 1
             && self.handlers.is_empty()
@@ -267,10 +264,10 @@ fn binds_parent_construct(
     construct.op().traits().has(Traits::CONSTRUCTION)
         && construct.is_super_construct()
         && construct.result_flags() == 0
-        && construct.b() == parent
+        && construct.register_b() == parent
         && check.op().traits().has(Traits::SUPER_CALL_CHECK)
         && binds.op().traits().has(Traits::BINDS_THIS)
-        && binds.a() == construct.result_register()
+        && binds.register_a() == construct.result_register()
 }
 
 /// The register of the array `super(...args)` builds from the rest list: its creation, the load
@@ -308,7 +305,7 @@ fn this_stores(
                 .then_some(stores);
         }
         stores.push(InitializerStore {
-            atom: record.imm(),
+            atom: Atom::from_raw(record.imm()),
             site: record.c(),
             value: temporaries.value(record.register_a())?,
             home: None,

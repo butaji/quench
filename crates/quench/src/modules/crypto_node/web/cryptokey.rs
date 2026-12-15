@@ -18,7 +18,12 @@ pub(super) fn crypto_key_state(
             state.extractable,
             state.usages.clone(),
         )),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..) => None,
     })?;
     Ok(found.flatten())
 }

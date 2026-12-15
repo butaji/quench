@@ -5,15 +5,12 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use quench_runtime::{
-    BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError,
-    SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput,
-    WireOutput,
-};
+use quench_runtime::{BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput, WireOutput};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -191,7 +188,13 @@ fn class(
     c.delete_property_rooted(prototype, key)?;
     functions(c, prototype, methods)?;
     let key = c.string_rooted("constructor");
-    c.define_data_property_rooted(prototype, key, class, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[class],
+    )?;
     Ok(class)
 }
 
@@ -243,7 +246,13 @@ fn bind_handle(c: &mut Context<'_>, receiver: RootId) -> Result<(u64, HostWeakRo
     let id = state(c).borrow_mut().modules.serdes.allocate();
     let key = handle_key(c)?;
     let value = c.number(id as f64);
-    c.define_data_property_rooted(receiver, key, value, false, false, false)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[value],
+    )?;
     Ok((id, c.host_weak_root(receiver)?))
 }
 
@@ -386,17 +395,18 @@ impl State {
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         require_quiescent(self.is_empty(), "a v8 serializer")?;
-        self.next_id.write(writer)
+        self.next_id.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_id = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{observe_node_source, observe_source};
 
 /// A warmed for-of or destructuring step over built-in iterators (arrays with holes, a hole a
@@ -15,6 +15,6 @@ fn warmed_iteration_steps_keep_iteration_semantics() {
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }

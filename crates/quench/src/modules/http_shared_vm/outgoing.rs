@@ -221,7 +221,41 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let error = arg(c, args, 0);
             destroy(c, this, error)
         }
-        _ => writable_member(c, this, args, member),
+        Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::RenderHeaders
+        | Member::Send
+        | Member::WriteRaw
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::Write
+        | Member::AddTrailers
+        | Member::End
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => writable_member(c, this, args, member),
     }
 }
 

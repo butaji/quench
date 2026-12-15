@@ -8,16 +8,16 @@ use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
 use quench_rows::admission::{Admission, CodeBudget};
-use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
+use quench_rows::depth_state::{Full, Zero};
+use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
+use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
-use quench_edge::ArgFactBits;
-use quench_rows::specialization::{Observed, Site, SiteFact, observe};
+use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
-use std::collections::HashMap;
-use std::ops::RangeInclusive;
+use quench_edge::SiteId;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -38,7 +38,7 @@ const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
-    Some(Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? })
+    Some(Instr { function: FunctionId::from_raw(function), pc: SiteId::from_raw(u32::try_from(pc).ok()?) })
 }
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
@@ -59,15 +59,13 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 /// The memo. Private: a row is installed only through `install`.
 #[derive(Default)]
 pub struct Specializations {
-    installed: Memo<Key<GuardedLeaf>, LaneRow>,
-    /// The non-row facts the sites proved (a store site's shape, a call site's argument kinds), one per site, stamped in
-    /// the same registry. The residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, Specialization>,
-    /// The dense owner of each call site's argument observation (`call_site_dependency`), in first-observed order.
-    call_owners: HashMap<Site, u32>,
+    installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
+    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
+    /// residual names its site, so a retirement reports which sites it evicted.
+    facts: Memo<Site, Zero, (Site, SiteFact)>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
-    regions: Memo<Key, Rc<LoopRegion>>,
+    regions: Memo<Key, Full, Rc<LoopRegion>>,
     /// The megamorphic read stub cache (`field_stubs`): copies of site entries by receiver shape and name, each
     /// resting on its receiver's shape in the registry, so a retirement of the shape evicts it.
     pub(in crate::vm) stubs: FieldStubs,
@@ -88,7 +86,7 @@ impl Specializations {
         site: impl Into<Site>,
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
-    ) -> Option<Specialization> {
+    ) -> Option<Observation> {
         let proven = quench_edge::prove_site(fact, seen)?;
         registry(|registry| observe(registry, site, dependency, proven))
     }
@@ -99,16 +97,15 @@ impl Specializations {
         &mut self,
         specialization: &Specialization,
         leaf: RowRef,
-        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
+        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        self.sweep_retired();
-        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
+        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
-                .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
-                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
+                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().share()]);
                     build(&request, &snapshot)
                 })
                 .ok()
@@ -200,9 +197,9 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
-        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId(function)));
-        Some(Key::single(combinator, specialization.stamp()))
+        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
+        Some(Key::single(combinator, observation.specialization().stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.
@@ -288,7 +285,7 @@ impl Vm {
         self.invalidate_method_caches();
         for site in retired.sites {
             if let Site::Instr(Instr { function, pc }) = site {
-                self.programs.reset_field_hint(function.0, pc);
+                self.programs.reset_field_hint(function.raw(), pc.raw());
             }
         }
     }

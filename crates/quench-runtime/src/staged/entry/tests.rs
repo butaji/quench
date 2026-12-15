@@ -1,10 +1,12 @@
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
 use crate::vm::NATIVE_FIELD_CACHE_LAYOUT as ENTRY;
 
 /// A field cache entry as the site table stores it: each word complemented.
-fn stored(shape: u32, holder: u32, slot: u32) -> [u32; 4] {
+fn stored(shape: ShapeId, holder: u32, slot: u32) -> [u32; 4] {
     let mut words = [0; 4];
     words[ENTRY.receiver_offset / 4] = shape ^ ENTRY.receiver_complement;
     words[ENTRY.holder_offset / 4] = holder ^ ENTRY.holder_complement;
@@ -14,7 +16,7 @@ fn stored(shape: u32, holder: u32, slot: u32) -> [u32; 4] {
 
 fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
     for shape in 1..=count as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let object = heap.alloc_object(Object::new(Value::NULL));
     for shape in 1..=count as u32 {
@@ -62,7 +64,7 @@ fn a_site_read_follows_a_holder_entry_to_the_prototype_and_misses_on_any_other()
     let mut heap = Heap::new();
     let wide = crate::value_vec::INLINE_PROPERTY_COUNT + 2;
     for shape in 1..=wide as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let stray = heap.alloc_object(Object::new(Value::NULL));
     for count in [crate::value_vec::INLINE_PROPERTY_COUNT, wide] {

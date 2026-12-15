@@ -6,6 +6,7 @@ publish = false
 description = "Tests of the abstract solve of the staged rows (staged::abstract_program) that link quench-runtime alone: an edit to the runtime rebuilds the runtime, not quench-runtime-engine, which the runtime's own integration tests link through quench-layers"
 
 [dev-dependencies]
+quench-facts = { path = "../quench-facts" }
 quench-runtime = { path = "../quench-runtime" }
 
 [lints]

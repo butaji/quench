@@ -31,9 +31,9 @@ impl Vm {
             if self.raw_meta_hook(hook, MetaHook::Call).is_some() {
                 return self.call_value(p, hook, Value::UNDEFINED, &[current, key]);
             }
-            return Err(self.type_error(p, "attempt to index a value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToIndexAValue));
         }
-        Err(self.type_error(p, "loop in gettable".into()))
+        Err(self.expected_error(p, Expected::LoopInGettable))
     }
 
     /// Writes an absent key via `MetaHook::NewIndex` if registered on `target`'s descriptor chain.
@@ -70,9 +70,9 @@ impl Vm {
                 self.call_value(p, hook, Value::UNDEFINED, &[current, key, value])?;
                 return Ok(true);
             }
-            return Err(self.type_error(p, "attempt to newindex a value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToNewindexAValue));
         }
-        Err(self.type_error(p, "loop in settable".into()))
+        Err(self.expected_error(p, Expected::LoopInSettable))
     }
 
     /// Keyed read under `KeyRule::TypedValue`: no string-to-index coercion; checks `Index` on miss.
@@ -104,7 +104,7 @@ impl Vm {
             if self.invoke_meta_newindex(p, object, key, value)? {
                 return Ok(());
             }
-            return Err(self.type_error(p, "attempt to index a non-table value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToIndexANonTableValue));
         }
         let own_absent = self.raw_get_value(object, key).is_undefined();
         if own_absent && self.invoke_meta_newindex(p, object, key, value)? {

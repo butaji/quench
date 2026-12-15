@@ -41,8 +41,8 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     // SAFETY: `ip` is the running record of `r`'s registers (`resolve_script_call_prove_miss`'s callers).
     unsafe { note_call_arguments(cx, r, ip, i) };
     let vm = unsafe { vm(cx) };
-    let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
-        return match resolved_call_form(cx, ip, i, r.get(i.b)) {
+    let Some(target) = vm.linked_script_call_entry(r.get(Register::from_raw(i.b)), &i.call_link) else {
+        return match resolved_call_form(cx, ip, i, r.get(Register::from_raw(i.b))) {
             Some(form) => RowOutcome::Sibling(form),
             None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         };
@@ -103,7 +103,7 @@ pub(crate) fn resolve_script_call_full_miss(
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     if constructing_in_lane(vm, callee) {
         return RowOutcome::Sibling(lane_row!(native_call_miss));
     }
@@ -146,7 +146,7 @@ fn full_form_of(
     if target.forwards() {
         return RowOutcome::Sibling(lane_row!(script_call_keeping_miss));
     }
-    let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
+    let Some(this) = direct_call_this_in_lane(vm, target, r.get(Register::from_raw(i.c))) else {
         return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     };
     value_or_activation(cx, r, ip, i, view, target, this)
@@ -204,7 +204,7 @@ fn activation_in_place(
         requicken(cx, ip, row, Why::quicken(proof));
     }
     // SAFETY: the call's window of `r` holds its `argc` values.
-    let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+    let passed = unsafe { r.0.add(arguments.index()).cast_const() };
     let (registers, base) = LanePlainEntry::<false, false>::new(cx, (r, ip), target, passed, (this, false))
         .enter(argc.min(target.params));
     RowOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
@@ -220,7 +220,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     view: Carried,
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     let target = vm
         .linked_script_call_entry(callee, &i.call_link)
         .filter(|_| !constructing_in_lane(vm, callee));
@@ -241,7 +241,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     if !activation_room_in_lane(vm, &target) {
         return RowOutcome::Frame(script_call_frame_in_lane(ip, usize::from(target.room)));
     }
-    let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
+    let Some(this) = call_this_in_lane(vm, &target, r.get(Register::from_raw(i.c))) else {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     settling_activation(cx, r, ip, i, view, &target, this)
@@ -298,7 +298,7 @@ pub(crate) fn resolve_script_call_leaf_prove_miss<const LEAF: u8, const ARGC: u1
     i: &LaneInstruction,
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     let target = vm.linked_script_call_entry(callee, &i.call_link);
     debug_assert!(unsafe { hosts_script_calls_in_lane(cx) } || target.is_none());
     // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
@@ -311,7 +311,7 @@ pub(crate) fn resolve_script_call_leaf_prove_miss<const LEAF: u8, const ARGC: u1
     prove_leaf(vm, i, target);
     // A proved leaf site is one its function's inlined view may splice in (N7a).
     crate::dispatch_fast::inlined_views::note_leaf_site(cx, ip);
-    let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(i.c)) else {
+    let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(Register::from_raw(i.c))) else {
         return RowOutcome::Sibling(lane_row!(script_call_full_miss));
     };
     debug_assert!(!crosses_in_lane::<true>(cx, target));

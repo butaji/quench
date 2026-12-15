@@ -11,7 +11,7 @@ fn an_own_plan_reads_its_slot_and_leaves_for_any_other_shape_or_a_primitive() {
         Some(Value::integer(8))
     );
     assert_eq!(
-        read(&heap, own(shape + 1, 1, 2), object),
+        read(&heap, own(ShapeId::from_word(shape.word() + 1), 1, 2), object),
         None,
         "another shape"
     );
@@ -37,7 +37,7 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
                 slot: 0,
                 form: Form::Either,
                 storage_len: 1,
-                rep: crate::typed_ir::Representation::Tagged,
+                rep: crate::typed_ir::Rep::Tagged,
             }]),
             holds: None,
         },
@@ -47,7 +47,7 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
                 slot: 1,
                 form: Form::Either,
                 storage_len: 2,
-                rep: crate::typed_ir::Representation::Tagged,
+                rep: crate::typed_ir::Rep::Tagged,
             }]),
             holds: None,
         },
@@ -95,7 +95,7 @@ fn a_guard_is_recorded_as_the_owners_proof_and_a_proven_shape_is_not_tested_agai
         (Some(Value::integer(8)), vec![shape]),
         "a guard that holds is recorded"
     );
-    let (read, proved) = read_owned_by(&heap, own(shape + 1, 1, 2), object, None);
+    let (read, proved) = read_owned_by(&heap, own(ShapeId::from_word(shape.word() + 1), 1, 2), object, None);
     assert_eq!(
         (read, proved),
         (None, vec![]),
@@ -103,6 +103,6 @@ fn a_guard_is_recorded_as_the_owners_proof_and_a_proven_shape_is_not_tested_agai
     );
     // A frame that holds the proof makes no guard: the read does not leave for a shape it was
     // told is proved, and records nothing again.
-    let (read, proved) = read_owned_by(&heap, own(shape + 1, 1, 2), object, Some(shape + 1));
+    let (read, proved) = read_owned_by(&heap, own(ShapeId::from_word(shape.word() + 1), 1, 2), object, Some(ShapeId::from_word(shape.word() + 1)));
     assert_eq!((read, proved), (Some(Value::integer(8)), vec![]));
 }

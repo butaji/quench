@@ -211,7 +211,7 @@ fn tier_enter_in_lane(cx: *mut LaneContext, function: u32, own: Option<&LaneView
     if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
     {
-        if !specialize_in_lane(cx, own, function, false, parameters, None) {
+        if !specialize_in_lane(cx, own, function, BodyTrigger::Prologue(parameters)) {
             own.release_from_tier();
         }
         return;

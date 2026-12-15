@@ -11,9 +11,9 @@ const MOVE_PAIR_SPAN: usize = 2;
 /// The links of a move pair followed by a jump, the `FUSED_CHAINS` entry (`fuse_chains`) whose head record
 /// `fused_into` tests.
 const MOVE_PAIR_JUMP: [u16; quench_rows::image::CHAIN_LINKS] = [
-    quench_runtime::staged::MOVE_ROW,
-    quench_runtime::staged::MOVE_ROW,
-    quench_runtime::staged::JUMP_ROW,
+    quench_runtime::bytecode::index::MOVE,
+    quench_runtime::bytecode::index::MOVE,
+    quench_runtime::bytecode::index::JUMP,
     quench_rows::image::NO_OP,
 ];
 
@@ -284,7 +284,7 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    rewrite::draft(jump, loop_jump_row(), Why::INSTALL.rule());
+    rewrite::draft::<rewrite::Install>(jump, loop_jump_row(), rewrite::UNCONDITIONAL);
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);

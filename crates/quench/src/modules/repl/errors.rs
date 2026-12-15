@@ -3,6 +3,7 @@
 use super::input::set_buffered;
 use super::prompt::display_prompt;
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -93,7 +94,13 @@ fn decorate_stack(
     }
     let stack = c.string_rooted(&stack);
     let key = c.string_rooted("stack");
-    c.define_data_property_rooted(shown, key, stack, true, false, true)?;
+    install_members(
+        c,
+        shown,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[stack],
+    )?;
     Ok(())
 }
 

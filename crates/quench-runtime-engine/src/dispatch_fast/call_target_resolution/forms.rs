@@ -73,7 +73,7 @@ fn construct_forms(
         && !(site.cross && (body.rest || plan.keeps_arguments));
     (u8::from(constructs) * TARGET_CONSTRUCTS)
         | (u8::from(constructs && environment) * TARGET_CONSTRUCTS_IN_ENVIRONMENT)
-        | (u8::from(constructs && body.derived_constructor) * TARGET_DERIVED)
+        | (u8::from(constructs && body.kind.derived()) * TARGET_DERIVED)
         | initializes_form(body, shape, site, facts)
 }
 

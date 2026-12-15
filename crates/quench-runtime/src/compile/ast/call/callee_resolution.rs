@@ -159,20 +159,26 @@ impl FunctionCompiler<'_, '_> {
             {
                 let value = self.regexp_argument_literal(literal, callee);
                 if value != target {
-                    self.emit(Op::Move, target, value, 0, 0);
+                    self.emit(Op::Move, target, value, Register::from_raw(0), 0);
                 }
                 continue;
             }
             match Self::primitive_literal(expression) {
                 Some(constant) => {
                     let id = self.owner.constant(constant);
-                    self.emit(Op::LoadConst, target, 0, 0, id);
+                    self.emit(
+                        Op::LoadConst,
+                        target,
+                        Register::from_raw(0),
+                        Register::from_raw(0),
+                        id,
+                    );
                 }
                 None => self.expression_into(expression, target),
             }
         }
         // The arguments' temporaries are dead once their values sit in the window.
-        self.regs.next_reg = base + count;
+        self.regs.next_reg = base.offset(count);
         (base, count)
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainYearMonthFromVm)]
 impl Vm {
@@ -18,8 +19,7 @@ impl Vm {
             ..
         }) = self.heap_reads().get(value)
         {
-            let (year, month, calendar, day) =
-                (*year, *month, calendar.to_string(), *reference_iso_day);
+            let (year, month, calendar, day) = (*year, *month, *calendar, *reference_iso_day);
             let _ = self.plain_date_overflow(p, options)?;
             return self.make_plain_year_month(p, constructor, year, month, calendar, day);
         }
@@ -27,7 +27,7 @@ impl Vm {
             let text = text.host_string().to_owned();
             let (date, calendar) = parse_plain_year_month_string(self, p, &text)?;
             let _ = self.plain_date_overflow(p, options)?;
-            let reference = self.year_month_string_reference(p, date, &calendar)?;
+            let reference = self.year_month_string_reference(p, date, calendar)?;
             return self.make_plain_year_month(
                 p,
                 constructor,
@@ -45,9 +45,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         date: crate::temporal_date::IsoDate,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<(i32, u32, u32), JsError> {
-        if calendar == "iso8601" {
+        if calendar == CalendarId::Iso8601 {
             return Ok((date.year, date.month, DEFAULT_REFERENCE_ISO_DAY));
         }
         quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar)
@@ -56,7 +56,7 @@ impl Vm {
                     fields.year,
                     fields.month,
                     calendar,
-                    true,
+                    Overflow::Constrain,
                 )
             })
             .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))
@@ -75,7 +75,7 @@ impl Vm {
         let calendar_atom = self.intern_atom("calendar");
         let calendar_value = self.get_property(p, bag, calendar_atom)?;
         let calendar = self.temporal_calendar_property(p, calendar_value)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, bag, &calendar)?;
+        let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
         let month_atom = self.intern_atom("month");
         let month_value = self.get_property(p, bag, month_atom)?;
         let month = self.plain_date_optional_integer(p, month_value)?;
@@ -85,17 +85,13 @@ impl Vm {
         let year_atom = self.intern_atom("year");
         let year_value = self.get_property(p, bag, year_atom)?;
         let year = self.plain_date_optional_integer(p, year_value)?;
-        let constrain = self.plain_date_overflow(p, options)?;
-        let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
+        let overflow = self.plain_date_overflow(p, options)?;
+        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
         let month =
-            self.bag_year_month_month(p, (month, month_code), (&calendar, year, constrain))?;
-        let iso = quench_intl::calendar_year_month_reference_date(
-            year,
-            month as u32,
-            &calendar,
-            constrain,
-        )
-        .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
+            self.bag_year_month_month(p, (month, month_code), (calendar, year, overflow))?;
+        let iso =
+            quench_intl::calendar_year_month_reference_date(year, month as u32, calendar, overflow)
+                .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.make_plain_year_month(p, constructor, iso.0, iso.1, calendar, iso.2)
     }
 
@@ -104,10 +100,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (month, month_code): (Option<i32>, Option<i32>),
-        (calendar, year, constrain): (&str, i32, bool),
+        (calendar, year, overflow): (CalendarId, i32, Overflow),
     ) -> Result<i32, JsError> {
         let month_code = month_code
-            .map(|code| self.calendarized_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.calendarized_month_code(p, code, calendar, year, overflow))
             .transpose()?;
         let month = self.temporal_month(p, month, month_code)?;
         if month <= 0 {

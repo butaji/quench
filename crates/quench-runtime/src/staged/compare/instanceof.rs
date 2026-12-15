@@ -20,6 +20,8 @@ pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
 ) -> Option<S::Cond> {
     let [value, constructor] = operands;
     let left = frame.operand_word(stage, value);
+    // The chain walk reads the prototype links in the object records (guest code is the VM's fallback, below).
+    stage.heap_read();
     if let (Some(left), Some(right)) = (left, frame.operand_word(stage, constructor))
         && let Some(holds) = frame.instance_of(stage, left, right)
     {
@@ -29,6 +31,11 @@ pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
         .register_index()
         .and_then(|register| frame.stable_prototype(stage, register));
     let Some(target) = target else {
+        return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
+    };
+    // The object record table is the heap's; the walk below reads it.
+    stage.heap_read();
+    let Some(records) = frame.object_records(stage) else {
         return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
     };
     let call = register_decision(operands, INSTANCEOF_OPERATOR)?;

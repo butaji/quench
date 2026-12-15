@@ -293,7 +293,7 @@ fn failure_fields(code: Option<i32>, signal: Option<String>) -> Vec<(String, Yam
         ("error".to_owned(), Yaml::Scalar(quoted(FILE_FAILURE))),
         (
             "code".to_owned(),
-            Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE)),
+            Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE.as_str())),
         ),
     ]
 }

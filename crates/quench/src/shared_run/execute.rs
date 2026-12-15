@@ -93,7 +93,8 @@ fn input_flags(input: &SharedInput) -> InputFlags {
         ),
         inline_source: match input {
             SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
-            _ => crate::host::node_host::InlineSource::Eval,
+            SharedInput::Eval { .. }
+            | SharedInput::File { .. } => crate::host::node_host::InlineSource::Eval,
         },
     }
 }

@@ -270,6 +270,7 @@ impl Heap {
     }
 
     /// The base of the function record reservation (`NATIVE_FUNCTION_LAYOUT`).
+    #[inline]
     pub fn function_record_base(&self) -> Option<*const FunctionRecord> {
         self.function_records.base_ptr()
     }

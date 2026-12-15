@@ -306,7 +306,7 @@ pub fn held_paths(
             .filter(|(_, path)| {
                 path.steps
                     .iter()
-                    .all(|(atom, _)| !stored_names.contains(*atom as usize))
+                    .all(|(atom, _)| !stored_names.contains(atom.index()))
             })
             .collect();
     let paths = rooted

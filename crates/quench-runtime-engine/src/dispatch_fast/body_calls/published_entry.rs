@@ -1,7 +1,7 @@
 //! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
 //! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
 use super::*;
-use crate::compiled::{EntryCall, EntryKind, EntrySite};
+use crate::compiled::{EntryCall, EntryPath, EntrySite};
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
 /// (`enter_frame_body`); an AOT image's body installs at the first entry. The lane continues where the run ends.
@@ -25,7 +25,7 @@ pub(crate) fn enter_published_body(
     }
     let mut leased = None;
     let Some(method) = entry_method(own, &mut leased) else {
-        own.settle_retired_body();
+        own.settle_retired_body(unsafe { code_memo(cx) });
         return Resumed::At(r, base, Carried::script_in(cx, view));
     };
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
@@ -35,7 +35,11 @@ pub(crate) fn enter_published_body(
             // The lane grew in place: its registers moved, so the entry runs again from them. A second
             // entry finds the room grown, and does not grow again.
             // SAFETY: the context is the running lane's, and its registers are the grown window.
-            return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
+            return Resumed::At(
+                unsafe { (*cx).registers },
+                base,
+                Carried::script_in(cx, view),
+            );
         }
         drop(leased);
         vm.programs.tier_events().record(Event::Refused);
@@ -78,7 +82,7 @@ fn image_body_declined(
         && own.body_view_in_lane().is_none()
         && !own.declined_in_lane()
         && vm.holds_ahead_image(program, code)
-        && !specialize_in_lane(cx, own, function, true, &[], None)
+        && !specialize_in_lane(cx, own, function, BodyTrigger::Respecialize)
 }
 
 /// Runs the entry body `method` of the entered frame over `registers`: nested under a body that is
@@ -95,11 +99,11 @@ fn run_entry_body(
     let receiver = entry_receiver_in_lane(cx, binds_this);
     // SAFETY: the activation just set the context to its own captures.
     let captures = unsafe { (*cx).registers }.capture();
-    // A frame entered while another body runs keeps that body's entry words (`EntryKind::Nested`).
+    // A frame entered while another body runs keeps that body's entry words (`EntryPath::Nested`).
     let kind = if crate::compiled::body_running_in_lane() {
-        EntryKind::Nested
+        EntryPath::Nested
     } else {
-        EntryKind::Top
+        EntryPath::Top
     };
     let site = EntrySite {
         method,
@@ -241,26 +245,27 @@ fn enter_stub_in_lane(
 /// `enter_stub_in_lane` and `enter_frame_body` pass).
 fn function_binds_this(code: &ResidualProgram, function: u32) -> bool {
     code.function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow)
+        .is_some_and(|body| !body.kind.is_arrow())
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit
 /// the run continues at after `enter_published_body`; `None` without an image.
 pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip> {
     // SAFETY: the context is the root frame's (`context_for_start`); the program's views outlive the lane run.
-    let (program, base, code, registers) = unsafe {
-        (
-            (*cx).program,
-            (*cx).base,
-            &*(*cx).code,
-            (*cx).registers,
-        )
-    };
+    let (program, base, code, registers) =
+        unsafe { ((*cx).program, (*cx).base, &*(*cx).code, (*cx).registers) };
     unsafe { vm(cx) }.programs.ahead_images(program, code)?;
     unsafe { own_view_in_lane(cx, function) }?;
     let binds_this = function_binds_this(code, function);
     Some(resumed_start_in_lane(
         cx,
-        enter_published_body(cx, base, registers, Carried::script(cx), function, binds_this),
+        enter_published_body(
+            cx,
+            base,
+            registers,
+            Carried::script(cx),
+            function,
+            binds_this,
+        ),
     ))
 }

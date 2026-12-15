@@ -146,7 +146,7 @@ fn own_name_reads_load_the_callee() {
         .find(|function| {
             function
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize][..] == "from")
+                .is_some_and(|atom| &program.atoms[atom.index()][..] == "from")
         })
         .unwrap();
     assert!(from.self_binding_slot.is_none());

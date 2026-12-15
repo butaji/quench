@@ -2,6 +2,7 @@
 //! physical transport.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u64, RootedError> {
     if let Some(id) = physical_owner(context, socket)? {
@@ -75,7 +76,13 @@ pub(super) fn copy_options(
     }
     for key in context.enumerable_own_keys_rooted(source, true, true)? {
         let value = context.get_property_rooted(source, key)?;
-        context.define_data_property_rooted(target, key, value, true, true, true)?;
+        install_members(
+            context,
+            target,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(())
 }
@@ -99,7 +106,13 @@ pub(super) fn allow_unauthorized(
     if allowed && !context.truthy_rooted(warned)? {
         let yes = context.boolean(true);
         let key = context.string_rooted(ALLOW_UNAUTHORIZED_WARNED);
-        context.define_data_property_rooted(api, key, yes, true, false, true)?;
+        install_members(
+            context,
+            api,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[yes],
+        )?;
         let warning = context.string_rooted(
             "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS \
              connections and HTTPS requests insecure by disabling certificate verification.",

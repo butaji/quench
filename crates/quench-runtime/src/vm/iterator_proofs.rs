@@ -40,14 +40,14 @@ impl Vm {
         if proto.is_null() || self.iterator_absence_proved(proto, key) {
             return true;
         }
-        self.prove_iterator_absence(proto, atom);
+        self.prove_iterator_absence(proto, Atom::from_raw(atom));
         true
     }
 
     /// Holds that the chain from `proto` lacks the key `atom`, which the caller found, on the
     /// whole chain's layouts: marking a link that was no prototype yet changes no layout, so the
     /// finding holds under the hold made after it.
-    fn prove_iterator_absence(&mut self, proto: Value, atom: u32) {
+    fn prove_iterator_absence(&mut self, proto: Value, atom: Atom) {
         let held = HeldCache::hold((proto, atom), |dependent| {
             self.hold_chain_to_end(proto, dependent)
         });
@@ -121,7 +121,7 @@ impl Vm {
         if self.plain_property_lookup(proto, key) != Some(None) {
             return false;
         }
-        self.prove_iterator_absence(proto, atom);
+        self.prove_iterator_absence(proto, Atom::from_raw(atom));
         true
     }
 

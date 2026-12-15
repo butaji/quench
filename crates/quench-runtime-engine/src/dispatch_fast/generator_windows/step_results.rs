@@ -101,11 +101,11 @@ fn resume_step_reads_in_lane(
     // SAFETY: the step's records follow its call in the caller's live view (`for_of_step_in_lane`).
     let (done_read, value_read) =
         unsafe { (&*call.add(FOR_OF_DONE_READ), &*call.add(form.value_read())) };
-    caller.set(done_read.a, if done { Value::TRUE } else { Value::FALSE });
+    caller.set(Register::from_raw(done_read.a), if done { Value::TRUE } else { Value::FALSE });
     if done {
         return resume_at_in_lane(frame, memory, unsafe { call.add(form.exit()) }, None);
     }
-    caller.set(value_read.a, value);
+    caller.set(Register::from_raw(value_read.a), value);
     resume_at_in_lane(frame, memory, unsafe { call.add(form.records()) }, None)
 }
 

@@ -3,11 +3,12 @@
 //! answers, and the release of an object operand, whose conversion to a primitive may run code
 //! the solve does not see (`valueOf`, `toString`).
 
-use quench_edge::Lattice;
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
-use super::{Float64, GeneralBinary, Int32, IntFact, IntOf, NumberFact, NumberOf, NumericUpdate};
+use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
+use quench_edge::{int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -113,8 +114,8 @@ impl AbstractFrame {
                 return None;
             }
             let &[index] = stage.string_indices(&slot.value)? else { return None };
-            let atom = stage.objects.string_key(index)?;
-            stage.objects.names.get(atom as usize)
+            let atom = (*stage.objects.string_keys.get(index as usize)?)?;
+            stage.objects.names.get(atom.index())
         };
         let (a, b) = (text(binary.left)?, text(binary.right)?);
         match super::Comparison::of_operator(binary.operator) {
@@ -124,7 +125,13 @@ impl AbstractFrame {
             super::Comparison::Equality { negated, .. } | super::Comparison::ValueEquality { negated } => {
                 Some((a == b) != negated)
             }
-            _ => None,
+            super::Comparison::Nullish { .. }
+            | super::Comparison::Bitwise(_)
+            | super::Comparison::Boolean { .. }
+            | super::Comparison::Instanceof
+            | super::Comparison::Membership
+            | super::Comparison::Decided(_)
+            | super::Comparison::Operator(_) => None,
         }
     }
 
@@ -276,22 +283,25 @@ impl Abstract {
     }
 }
 
-impl super::ArithFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
+    type Number = super::Proven<AbstractValue>;
     fn general_operators(&self) -> bool {
         true
     }
     fn general_binary(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         binary: GeneralBinary,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         Some(self.operated(stage, binary))
     }
     fn general_decision(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         binary: GeneralBinary,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let boolean = Type::language(ValueType::Boolean);
         if let Some(answer) = self.text_decision(stage, binary) {
             let bits = crate::Value::boolean(answer).to_bits();
@@ -302,10 +312,11 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     }
     fn general_update(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         _update: NumericUpdate,
         source: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let operand = self.slot(source);
         let ty = numeric_of(&[operand.ty]);
         stage.converted([operand]);
@@ -313,10 +324,11 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     }
     fn general_unary(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         operator: u32,
         source: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let operand = self.slot(source);
         if operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH {
             return Some((AbstractValue::TOP, stage.sequence_type(operand)));
@@ -332,34 +344,37 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     }
     fn int_operand(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         operand: Operand,
         _miss: (),
     ) -> Option<IntOf<Abstract>> {
+        let stage = stage.abstract_half();
         let slot = self.operand_in(stage, operand)?;
-        let int = Int32::by_fact(slot.value, IntFact::of_type(slot.ty.machine())?);
+        let int = Int32::by_fact(int32_of_type(slot.ty.machine(), slot.value)?);
         self.read_number(operand, slot.value);
         Some(int)
     }
     /// An int32 register holds its machine int word, so the int it holds is what `int_operand` reads.
-    fn held_int(&mut self, stage: &mut Abstract, operand: Operand) -> Option<IntOf<Abstract>> {
+    fn held_int(&mut self, stage: &mut T, operand: Operand) -> Option<IntOf<Abstract>> {
+        let stage = stage.abstract_half();
         self.int_operand(stage, operand, ())
     }
     fn number_operand(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         operand: Operand,
         _miss: (),
     ) -> Option<NumberOf<Abstract>> {
+        let stage = stage.abstract_half();
         let slot = self.operand_in(stage, operand)?;
         if slot.ty.is_int32() {
-            let int = Int32::by_fact(slot.value, IntFact::of_type(Type::INT32)?);
+            let int = Int32::by_fact(int32_of_type(Type::INT32, slot.value)?);
             let mut word = Float64::of_int(stage, int).word();
             word.reals = Reals::of_ints(slot.ty.int_range().unwrap_or(IntRange::FULL));
             self.read_number(operand, word);
-            return Some(Float64::by_fact(word, NumberFact::float64_home()));
+            return Some(Float64::of_row(word));
         }
-        let number = Float64::by_fact(slot.value, NumberFact::of_type(slot.ty)?);
+        let number = Float64::by_fact(number_of_type(slot.ty, slot.value)?);
         self.read_number(operand, slot.value);
         Some(number)
     }
@@ -372,23 +387,29 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     /// ToInt32 of a Number operand: an int32 as it is, a binary64 by the stage's truncation.
     fn int32_operand(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         operand: Operand,
         miss: (),
     ) -> Option<IntOf<Abstract>> {
+        let stage = stage.abstract_half();
         let slot = self.operand_in(stage, operand)?;
         if slot.ty.is_int32() {
             return self.int_operand(stage, operand, miss);
         }
         let number = slot.ty.is_subtype(Type::NUMBER).then_some(slot.value)?;
         let word = super::NumericStage::to_int32(stage, number, miss)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::of_row(word))
     }
-    fn prove_number(&mut self, _stage: &mut Abstract, register: Register, _miss: ()) -> Option<()> {
-        self.slot(register)
-            .ty
+    fn prove_number(
+        &mut self,
+        _stage: &mut T,
+        register: Register,
+        _miss: (),
+    ) -> Option<Self::Number> {
+        let slot = self.slot(register);
+        slot.ty
             .is_subtype(Type::NUMBER)
-            .then_some(())
+            .then(|| super::Proven::of(slot.value))
     }
     fn miss(&self) {}
     fn int_fact(&self) -> Type {
@@ -400,7 +421,7 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     /// Two numbers compare in int32 where both are, else in binary64.
     fn static_operands(
         &mut self,
-        _stage: &mut Abstract,
+        _stage: &mut T,
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
@@ -418,7 +439,7 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     #[cfg(not(stencil_build))]
     fn absent_equal(
         &mut self,
-        _stage: &mut Abstract,
+        _stage: &mut T,
         [left, right]: [Operand; 2],
         _strict: bool,
     ) -> Option<AbstractCond> {

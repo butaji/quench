@@ -83,9 +83,9 @@ impl ModuleBindings<'_> {
             tags: self.tags,
             layout: self.layout(),
             handlers: vec![],
-            depth: frame.reserved,
+            depth: frame.reserved.raw(),
             // The function base register always exists: it carries a void result.
-            registers: frame.reserved + 1,
+            registers: frame.reserved.raw() + 1,
             controls: vec![Control::function(frame.reserved, frame.results)],
             path: Reachability::Live,
         }
@@ -118,9 +118,9 @@ fn frame_of(
         .ok_or_else(|| Diagnostic::unsupported(name, "too many Wasm locals"))?;
     let (memory_registers, global_registers, mut reserved) = reserve_bindings(form);
     let local_base =
-        (usize::from(reserved) + usize::from(locals) <= MAX_REGISTER_LOCALS).then_some(reserved);
+        (reserved.index() + usize::from(locals) <= MAX_REGISTER_LOCALS).then_some(reserved);
     if local_base.is_some() {
-        reserved += locals;
+        reserved = reserved.offset(locals);
     }
     Ok(Frame {
         locals,
@@ -139,10 +139,10 @@ fn reserve_bindings(
     form: &inline::Form,
 ) -> (Vec<Option<Register>>, Vec<(u32, Register)>, Register) {
     // Instance bindings the body uses get registers loaded once per call.
-    let mut reserved: Register = 0;
+    let mut reserved = Register::from_raw(0);
     let mut reserve = |used: bool| {
         let register = used.then_some(reserved);
-        reserved += Register::from(used);
+        reserved = reserved.offset(u16::from(used));
         register
     };
     let memory_registers: Vec<_> = (0..form.memories.len())
@@ -175,8 +175,8 @@ fn initialize_frame(
         for (index, ty) in form.locals.iter().copied().enumerate() {
             if ty.is_defaultable() {
                 let slot = usize::from(params) + index;
-                lowering.load_default(0, ty)?;
-                lowering.emit_emission(wasm_emit::store_local(0, slot as u16))?;
+                lowering.load_default(Register::from_raw(0), ty)?;
+                lowering.emit_emission(wasm_emit::store_local(Register::from_raw(0), slot as u16))?;
             }
         }
     }

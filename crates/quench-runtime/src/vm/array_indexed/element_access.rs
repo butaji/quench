@@ -1,6 +1,7 @@
 //! indexed array builtins: element access.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     pub(in crate::vm) fn array_indexed_native(
@@ -72,7 +73,7 @@ impl Vm {
             let to_key = Value::number(to as f64);
             if self.has_property(p, object, from_key)? {
                 let value = self.get_index(p, object, from_key)?;
-                self.set_index_mode(p, object, to_key, value, true)?;
+                self.set_index_mode::<Strict>(p, object, to_key, value)?;
             } else {
                 self.delete_array_like_property(p, object, to_key)?;
             }

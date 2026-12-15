@@ -219,7 +219,15 @@ fn helper_of_step(step: Step, decoded: &Decoded, helpers: LaneHelpers) -> LaneHe
     match step {
         Step::CallOut => LaneHelper::VmStep,
         Step::Allocate => LaneHelper::AllocateStep,
-        _ => step_helper(decoded, helpers),
+        Step::Helper
+        | Step::Fast(_)
+        | Step::Guard(_)
+        | Step::Leave
+        | Step::Return
+        | Step::Call(_)
+        | Step::Throw
+        | Step::Catch
+        | Step::Switch => step_helper(decoded, helpers),
     }
 }
 
@@ -360,7 +368,7 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, R
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
     let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
         .then(|| {
-            call_plan::spill_part(place, layout.homes.orig[usize::from(web)]).map(Planned::of_part)
+            call_plan::spill_part(place, layout.homes.orig[web.index()]).map(Planned::of_part)
         })
         .transpose()?;
     let stop = Planned {
@@ -385,7 +393,7 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
     };
     let mut row = helper_chain(layout, pc, &[], (raise, helpers), None)?;
     row.post.push(Planned {
-        exits: vec![Exit::At(layout.record(pc))],
+        exits: vec![HoleKind::At(layout.record(pc))],
         ..Planned::single(call::stencil(CallRow::Here).map_err(|_| Refusal::Unlowered(None))?, [0; HOLES], None, None)
     });
     Ok(row)

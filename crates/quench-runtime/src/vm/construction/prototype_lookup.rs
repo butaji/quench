@@ -1,6 +1,9 @@
 //! Function construction: prototype lookup.
 
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `Get(constructor, "prototype")` of GetPrototypeFromConstructor: an own data property
@@ -30,21 +33,19 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return self
                 .heap
-                .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+                .property_get(object, self.prototype_data_slot(constructor, shape, key)?.index());
         }
-        let memo = &self.shapes[shape as usize];
+        let memo = &self.shapes[shape.index()];
         let slot = match memo.prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN => {
                 let slot = self
                     .prototype_data_slot(constructor, shape, key)
-                    .map_or(PROTOTYPE_SLOT_NONE, |slot| {
-                        u32::try_from(slot).unwrap_or(PROTOTYPE_SLOT_UNKNOWN)
-                    });
+                    .map_or(PROTOTYPE_SLOT_NONE, |slot| slot.word());
                 if slot == PROTOTYPE_SLOT_UNKNOWN {
                     // A slot past every memo: read it unmemoized.
                     return self
                         .heap
-                        .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+                        .property_get(object, self.prototype_data_slot(constructor, shape, key)?.index());
                 }
                 memo.set_prototype_slot(slot);
                 slot
@@ -64,9 +65,9 @@ impl Vm {
     pub(super) fn prototype_data_slot(
         &self,
         constructor: Value,
-        shape: u32,
+        shape: ShapeId,
         key: PropertyKey,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         self.property_attributes(constructor, key)
             .filter(|attributes| !attributes.accessor)
             .and_then(|_| self.property_shape_slot(shape, key))
@@ -74,7 +75,7 @@ impl Vm {
 
     /// `constructor`'s own shape and the slot of its own data `prototype` there, for a shape
     /// that fixes both (not a dictionary) once `own_function_prototype_data` has found it.
-    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(u32, usize)> {
+    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, usize)> {
         let shape = self.heap.function(constructor)?.object.shape();
         if self.shape_is_dictionary(shape) {
             return None;
@@ -82,12 +83,12 @@ impl Vm {
         // A shape whose `prototype` slot is not yet memoized learns it here, as the first
         // construction of the shape would (`own_function_prototype_data`), so a plain function's
         // first plan is recorded as a class's is.
-        if self.shapes[shape as usize].prototype_slot() == PROTOTYPE_SLOT_UNKNOWN
+        if self.shapes[shape.index()].prototype_slot() == PROTOTYPE_SLOT_UNKNOWN
             && let Some(prototype_atom) = self.known_prototype_atom()
         {
             let _ = self.own_function_prototype_data(constructor, prototype_atom);
         }
-        match self.shapes[shape as usize].prototype_slot() {
+        match self.shapes[shape.index()].prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN | PROTOTYPE_SLOT_NONE => None,
             slot => Some((shape, slot as usize)),
         }
@@ -202,7 +203,7 @@ impl Vm {
             && let Some((buffer, offset, length)) = self.data_view_view(result)
         {
             if self.array_buffer_detached(buffer) {
-                return Err(self.type_error(p, "Cannot use a detached ArrayBuffer".into()));
+                return Err(self.expected_error(p, Expected::CannotUseADetachedArrayBuffer));
             }
             if self.array_buffer_out_of_bounds(buffer, offset, length) {
                 return Err(self.range_error(p, "Invalid DataView byte length".into()));

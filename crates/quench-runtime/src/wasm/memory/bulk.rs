@@ -24,7 +24,7 @@ impl super::super::Lowering<'_> {
         let output = self.pop()?;
         let depth = self.depth;
         // Keep the consumed three operands intact while loading heap bindings.
-        self.depth = length + 1;
+        self.depth = length.raw() + 1;
         let memory = self.memory_binding(destination)?;
         let source = self.bulk_source(bulk, source, input)?;
         let emission = match bulk {

@@ -158,7 +158,7 @@ mod tests {
                 .position(|body| {
                     body.header()
                         .name
-                        .is_some_and(|atom| &program.atoms[atom as usize] == "add")
+                        .is_some_and(|atom| &program.atoms[atom.index()] == "add")
                 })
                 .unwrap();
             let base = &images

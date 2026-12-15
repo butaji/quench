@@ -1,6 +1,7 @@
 //! Objects with their initial properties, the property shapes they register, and the narrowing of their runs.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// `alloc_object` of `Object::with_property_storage`, with the object's extras taken from the arena.
@@ -30,7 +31,7 @@ impl Heap {
     pub(crate) fn alloc_object_pair(
         &mut self,
         proto: Value,
-        shape: u32,
+        shape: ShapeId,
         first: Value,
         second: Value,
     ) -> Value {
@@ -56,7 +57,7 @@ impl Heap {
     pub fn alloc_object_with_properties(
         &mut self,
         proto: Value,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) -> Value {
         self.properties.assert_shape_length(shape, values.len());
@@ -104,7 +105,7 @@ impl Heap {
     pub(crate) fn alloc_array_with_properties(
         &mut self,
         mut array: ArrayObject,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) -> Value {
         let (properties, inline_properties) = self.initial_object_storage(shape, values, false);
@@ -122,7 +123,7 @@ impl Heap {
     pub(crate) fn initialize_object_properties(
         &mut self,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) {
         // An array's payload holds its element backing, so its properties live in the arena.
@@ -147,7 +148,7 @@ impl Heap {
     /// allows it, else the arena.
     pub(crate) fn initial_object_storage(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
         inline: bool,
     ) -> (ValueVec, [Value; INLINE_PROPERTY_COUNT]) {
@@ -170,9 +171,9 @@ impl Heap {
     /// owners it extends (`ValueArena::register_derived_shape`).
     pub(crate) fn register_property_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         length: usize,
-        parent: Option<(u32, usize)>,
+        parent: Option<(ShapeId, usize)>,
     ) {
         self.properties
             .register_derived_shape(shape, length, parent);
@@ -182,7 +183,7 @@ impl Heap {
     /// Keeps slot representations from now on (`ValueArena::track`), over the shape table
     /// `layouts` (`register_shape_layouts`), from what live objects hold.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn track_slot_representations(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
+    pub(crate) fn track_slot_representations(&mut self, layouts: &[(usize, Option<(ShapeId, usize)>)]) {
         self.properties.track();
         self.refresh_store_watch();
         self.register_shape_layouts(layouts);

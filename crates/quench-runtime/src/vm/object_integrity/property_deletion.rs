@@ -2,6 +2,7 @@
 
 use super::*;
 use std::ops::ControlFlow;
+use crate::staged::Strictness;
 
 impl Vm {
     /// `delete atom` in the activation `owner` (`DeleteName`): its result.
@@ -78,7 +79,7 @@ impl Vm {
             self.object_property_slot(target, property_key)
                 .filter(|(_, slot)| {
                     self.object_data(target)
-                        .and_then(|object| self.heap.property_get(object, *slot))
+                        .and_then(|object| self.heap.property_get(object, slot.index()))
                         .is_some()
                 })
         else {
@@ -110,7 +111,7 @@ impl Vm {
             return self.delete_property_key(p, target, key);
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy deleteProperty trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyDeletePropertyTrapIsNotCallable));
         }
         let result = self.call_value(p, trap, handler, &[target, key])?;
         if !self.truthy(result) {
@@ -221,21 +222,20 @@ impl Vm {
         key: Value,
     ) -> Result<Value, JsError> {
         if base.is_null() || base.is_undefined() {
-            return Err(self.type_error(p, "Cannot convert undefined or null to object".into()));
+            return Err(self.expected_error(p, Expected::CannotConvertUndefinedOrNullToObject));
         }
         let target = self.box_object(base)?;
         self.object_delete_property(p, &[target, key])
     }
 
-    pub(in crate::vm) fn delete_reference_property_mode(
+    pub(in crate::vm) fn delete_reference_property_mode<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         base: Value,
         key: Value,
-        strict: bool,
     ) -> Result<Value, JsError> {
         let result = self.delete_reference_property(p, base, key)?;
-        if strict && !self.truthy(result) {
+        if S::STRICT && !self.truthy(result) {
             // V8 names the object the delete reached: a primitive base by its wrapper.
             let target = self.box_object(base)?;
             let receiver = self.diagnostic_object_receiver(target);

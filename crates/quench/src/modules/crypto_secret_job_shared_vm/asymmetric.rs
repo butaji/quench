@@ -19,7 +19,7 @@ pub(crate) fn create_rsa_cipher(
         job,
         &[("mode", mode_arg)],
         "RSA_CIPHERREQUEST",
-        Some(NativeRequest::RsaCipher(request)),
+        Some(PlainRequest::RsaCipher(request).into()),
     )
 }
 /// The validated RSA-OAEP cipher job: its direction, key, data, digest and label.
@@ -101,7 +101,7 @@ pub(crate) fn create_dh_bits(
         job,
         &[("mode", mode_arg)],
         "DHBITSREQUEST",
-        Some(NativeRequest::DhBits(request)),
+        Some(PlainRequest::DhBits(request).into()),
     )
 }
 /// The private and public keys of a Diffie-Hellman bits job, imported from its key arguments.
@@ -159,7 +159,7 @@ pub(crate) fn create_kem_encapsulate(
         job,
         &[("mode", mode_arg)],
         "KEM_ENCAPSULATEJOB",
-        Some(NativeRequest::Kem(request)),
+        Some(PlainRequest::Kem(request).into()),
     )
 }
 
@@ -185,7 +185,7 @@ pub(crate) fn create_kem_decapsulate(
         job,
         &[("mode", mode_arg)],
         "KEM_DECAPSULATEJOB",
-        Some(NativeRequest::Kem(request)),
+        Some(PlainRequest::Kem(request).into()),
     )
 }
 /// A KEM job runs in the async, sync or WebCrypto mode.

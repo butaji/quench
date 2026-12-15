@@ -47,7 +47,7 @@ fn suspension_row_in_lane(
 ) -> Resumed {
     let mut stage = read_stage(cx);
     let mut frame = LaneFrame::<ACC_NONE>::suspending(cx, r, ip, (kind, suspender));
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+    let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
     match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b)
     {
         Step::Value(_) => Resumed::At(r, following(ip), Carried::script(cx)),
@@ -278,7 +278,7 @@ fn suspend_settling(
     let promise = vm.settling_promise(top.payload().settles());
     let continuation = vm.suspend_activation(
         frame,
-        quench_runtime::vm::activation::Completion::Await(value),
+        quench_runtime::vm::activation::Resumption::Await(value),
         Some(destination),
         promise,
     );
@@ -336,7 +336,7 @@ fn settling_frame(
     let argc = usize::from(script.argc);
     // SAFETY: the activation's window holds its registers, which nothing writes until the frame takes them.
     let window = unsafe { activation.window(count) };
-    let context = CallContext::user_function(activation.function, script.callee);
+    let context = CallOrigin::user_function(activation.function, script.callee);
     let detached = if script.environment {
         None
     } else {
@@ -390,7 +390,7 @@ fn pushed_settling_frame(
     } else {
         &window[..argc.min(count)]
     };
-    let context = CallContext::user_function(activation.function, script.callee);
+    let context = CallOrigin::user_function(activation.function, script.callee);
     vm.push_script_frame_with_registers(
         code,
         activation.function,

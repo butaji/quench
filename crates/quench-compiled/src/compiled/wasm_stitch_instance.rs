@@ -64,7 +64,7 @@ pub fn instance_op(
     let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
     let mut planned = row(
         (codes::MEMORY_GROW, 0, codes::W64, codes::REGISTER),
-        [slot(instruction.a()), slot(instruction.c()), grow],
+        [slot(instruction.register_a()), slot(instruction.register_c()), grow],
         None,
     );
     planned.holes[EXTRA_HOLE] = length;

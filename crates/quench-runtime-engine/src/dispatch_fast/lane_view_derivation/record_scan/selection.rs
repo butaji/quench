@@ -282,22 +282,22 @@ fn selected_group_3(sel: Selection<'_, '_>) -> Option<Pick> {
 fn iteration_step_row(decoded: &[WideInstruction], pc: usize) -> LaneRow {
     match for_of_step_in_lane(decoded, pc) {
         Some(ForOfTest::Emitted) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::READS_EMITTED as u16 },
         >(),
         Some(ForOfTest::Threaded) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::READS_THREADED as u16 },
         >(),
         None if binding_step_in_lane(decoded, pc) => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::BINDING as u16 },
         >(),
         None => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ITERATION | protocol_misses::iteration::STEP as u16 },
         >(),

@@ -198,10 +198,13 @@ pub(super) fn validate_hex_length(
     // inspection, without loading the general object inspector.
     let undefined = c.undefined();
     let inspected = super::util_shared_vm::inspect_quote(c, undefined, &[encoding])?;
-    let name: Vec<_> = "encoding".encode_utf16().collect();
     let reason = format!("is invalid for data of length {length}");
-    let error =
-        super::util_shared_vm::argument_value_error_inspected_units(c, &name, &reason, inspected)?;
+    let error = super::util_shared_vm::argument_value_error_inspected(
+        c,
+        "encoding",
+        &reason,
+        inspected,
+    )?;
     if let Some(exception) = error.exception {
         super::node_errors_shared_vm::hide_type_error(
             c,

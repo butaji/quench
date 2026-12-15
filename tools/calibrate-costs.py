@@ -27,6 +27,10 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import callgrind
+from tiers import TIERS
 TABLE = os.path.join(ROOT, "crates", "quench-rows", "src", "cost_table.txt")
 QUENCH = "target/experiment/quench"
 
@@ -66,32 +70,18 @@ class Micro:
 
 
 MICROS = {
-    "InterpPerBytecode": Micro(P1, ["--no-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BasePerBytecode": Micro(P1, ["--b-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "AheadPerBytecode": Micro(P1, ["--u-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "InterpPerBytecode": Micro(P1, TIERS["no-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "BasePerBytecode": Micro(P1, TIERS["b-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "AheadPerBytecode": Micro(P1, TIERS["u-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
     # A u-jit body compiled without the mid-end: the wasm root-only mode (wasm_jit_modes.rs). Confirm the
     # root selection before trusting this row.
-    "QuickPerBytecode": Micro(P1, ["--u-jit"], dict(SYNC, QUENCH_DEV="wasm-root-only"),
+    "QuickPerBytecode": Micro(P1, TIERS["u-jit"], dict(SYNC, QUENCH_DEV="wasm-root-only"),
                               product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BodyEntry": Micro(P14, ["--b-jit"], SYNC, P14_ENTRIES_PER_N,
+    "BodyEntry": Micro(P14, TIERS["b-jit"], SYNC, P14_ENTRIES_PER_N,
                        deduct=(("BasePerBytecode", P14_BYTECODES_PER_ENTRY),)),
 }
 # Kinds with no micro program wired yet: RegionEntry, CompilePerIr, PlanPerIr, GuardRead, ProbeRead,
 # ExitReplay (speculation's costs need a guard/exit micro), and CompileWallShare (not Ir).
-
-
-def callgrind_ir(path):
-    """The Ir total of a callgrind output: the last `totals:` (or `summary:`) line, Ir's column."""
-    events, total = None, None
-    with open(path, encoding="utf-8", errors="replace") as out:
-        for line in out:
-            if line.startswith("events:"):
-                events = line.split()[1:]
-            elif line.startswith(("totals:", "summary:")):
-                total = line.split()[1:]
-    if events is None or total is None or "Ir" not in events:
-        raise ValueError(f"{path}: not a callgrind output with Ir")
-    return int(total[events.index("Ir")])
 
 
 def parse_runs(args):
@@ -102,7 +92,7 @@ def parse_runs(args):
         kind, _, n = label.partition("@")
         if not (kind and n.isdigit() and path):
             sys.exit(f"bad run '{arg}': expected KIND@N=PATH")
-        runs[(kind, int(n))] = callgrind_ir(path)
+        runs[(kind, int(n))] = callgrind.profile_total(path)
     return runs
 
 
@@ -135,7 +125,7 @@ def value_of(kind, micro, runs, current):
     if lo is None or hi is None:
         return f"missing {kind}@{LO} or {kind}@{HI}"
     delta_units = micro.units_per_n * (HI - LO)
-    value = (hi - lo) / delta_units
+    value = callgrind.per_iter(hi, lo, delta_units)
     for other, per_unit in micro.deduct:
         if per_unit is None:
             return f"deduction {other} per unit unknown"

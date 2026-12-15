@@ -13,7 +13,7 @@ use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
-/// refusal the solver gave it. The closed layer's `Rep` is the solver's `RepProof`, so the proof is the representation.
+/// refusal the solver gave it. The closed layer's `Rep` is the solver's `Rep`, so the proof is the representation.
 pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
     proof.map_err(|why| Missing::Representation(why.to_string()))
 }
@@ -199,15 +199,9 @@ impl Registers<'_> {
         self.wrapped.as_ref().is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
     }
 
-    /// The facts the solve proves of `register` before the step, asked once for the whole read (`Proofs::register_facts`).
-    fn facts(&self, register: Register) -> RegisterFacts {
-        let (function, pc) = self.at;
-        self.module.world.proven(|proofs| proofs.register_facts(function, pc, register))
-    }
-
-    /// The home holding `register`'s value before the step: the one its slot's class names, read from its `facts`.
-    fn home(&self, register: Register, facts: &RegisterFacts) -> Option<(Variable, Rep)> {
-        let at = usize::from(register);
+    /// The home holding `register`'s value before the step: the one its slot's class names.
+    fn home(&self, register: Register) -> Option<(Variable, Rep)> {
+        let at = register.index();
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
@@ -232,9 +226,20 @@ impl Registers<'_> {
         register: Register,
         facts: &RegisterFacts,
     ) -> Option<Option<(ir::Value, Rep)>> {
-        let home = self.fact_of(register, facts);
-        if let Some(absent) = facts.absent() {
-            return Some(Some((code::absent(builder, absent), Rep::Word)));
+        let home = self.fact(register);
+        let slot = *self.before.slots.get(register.index())?;
+        let constant = slot.value.word.as_constant().is_some();
+        let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
+        let objects = Type::language(quench_runtime::ValueType::Object)
+            .join(Type::language(quench_runtime::ValueType::Function));
+        let mut absent = |absent: Absent| Some(Some((code::absent(builder, absent), Rep::Word)));
+        match () {
+            _ if constant && words(quench_runtime::ValueType::Undefined) => absent(Absent::Undefined),
+            _ if constant && words(quench_runtime::ValueType::Null) => absent(Absent::Null),
+            _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
+                Some(None)
+            }
+            _ => None,
         }
         (home != Rep::Word && facts.object()).then_some(None)
     }
@@ -269,13 +274,17 @@ impl Homes for Registers<'_> {
     }
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
-        Some(self.module.image.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
+        Some(self.module.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
+    }
+
+    fn proven_type(&self, register: Register) -> Option<Type> {
+        self.before.slots.get(register.index()).map(|slot| slot.ty)
     }
 
     fn int32_home(&self, operand: Operand) -> bool {
         match operand.register_index() {
-            Some(reg) => self.reps.get(usize::from(reg)).and_then(Reps::one) == Some(Rep::Int32),
-            None => constant_is_int32(self.module.set.function(self.source).0, operand),
+            Some(reg) => self.reps.get(reg.index()).and_then(Reps::one) == Some(Rep::Int32),
+            None => constant_is_int32(self.module.program, operand),
         }
     }
 
@@ -300,7 +309,12 @@ impl Homes for Registers<'_> {
     fn fit(&self, register: Register) -> Fit {
         // A wrapped sum is the int32 of the exact sum's low 32 bits, which its readers alone read.
         if self.wraps(register) {
-            return Fit::Wrapped;
+            return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
+        }
+        let rep = self.fact(register);
+        match self.before.slots.get(register.index()) {
+            Some(&slot) if slot != Slot::UNSET => fitted(slot, rep),
+            _ => rep_slot(rep, None),
         }
         fit_of(self.fact(register))
     }
@@ -332,7 +346,7 @@ impl Homes for Registers<'_> {
         value: ir::Value,
         rep: Rep,
     ) {
-        let at = usize::from(register);
+        let at = register.index();
         if rep == Rep::Static {
             return;
         }

@@ -70,7 +70,7 @@ fn counts_join_the_three_runs_per_op() {
 #[test]
 fn an_empty_list_is_seeded_on_a_write_run_only() {
     let faults = set(&["a b-jit"]);
-    let seeded = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", true);
+    let seeded = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", LedgerMode::Record);
     assert_eq!(
         seeded,
         Debt {
@@ -78,7 +78,7 @@ fn an_empty_list_is_seeded_on_a_write_run_only() {
             kept: faults.clone()
         }
     );
-    let plain = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", false);
+    let plain = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", LedgerMode::Hold);
     assert_eq!(plain.failures, vec!["a b-jit: not listed in list"]);
     assert!(plain.kept.is_empty());
 }
@@ -91,7 +91,7 @@ fn a_write_run_never_adds_to_a_list_with_entries() {
         &set(&["a b-jit", "b u-jit"]),
         &set(&["a", "b"]),
         "list",
-        true,
+        LedgerMode::Record,
     );
     assert_eq!(debt.failures, vec!["b u-jit: not listed in list"]);
     assert_eq!(debt.kept, listed);
@@ -104,7 +104,7 @@ fn a_write_run_removes_an_entry_that_no_longer_faults() {
         &set(&["c u-jit"]),
         &set(&["a", "c"]),
         "list",
-        true,
+        LedgerMode::Record,
     );
     assert!(debt.failures.is_empty());
     assert_eq!(debt.kept, set(&["c u-jit"]));
@@ -113,7 +113,7 @@ fn a_write_run_removes_an_entry_that_no_longer_faults() {
 #[test]
 fn a_plain_run_fails_on_a_stale_entry_and_keeps_it() {
     let listed = set(&["a b-jit"]);
-    let debt = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", false);
+    let debt = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Hold);
     assert_eq!(
         debt.failures,
         vec!["a b-jit: no longer faults; remove it from list"]
@@ -124,8 +124,8 @@ fn a_plain_run_fails_on_a_stale_entry_and_keeps_it() {
 #[test]
 fn an_entry_for_an_unmeasured_op_is_not_judged() {
     let listed = set(&["z u-jit"]);
-    let plain = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", false);
+    let plain = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Hold);
     assert!(plain.failures.is_empty());
-    let write = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", true);
+    let write = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Record);
     assert_eq!(write.kept, listed);
 }

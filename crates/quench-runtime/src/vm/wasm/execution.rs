@@ -134,7 +134,7 @@ impl Vm {
                 environment,
                 Value::UNDEFINED,
                 &args,
-                CallContext::Internal,
+                CallOrigin::Internal,
             ),
             (_, Some(callee)) => self.call_value(program, callee, Value::UNDEFINED, &args),
             _ => unreachable!("validated Wasm function target"),

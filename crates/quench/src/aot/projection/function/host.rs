@@ -63,8 +63,39 @@ impl Definer<'_, '_, '_> {
         Ok(Some((self.edge(Edge::ArgumentString, &[index])[0], Rep::Word)))
     }
 
-    /// Calls the support object's `edge` with `arguments`: its results. Under the handler of the row's try, where it
-    /// may throw (`Definer::catching`).
+    /// A line whose host row has admitted every argument.
+    pub(super) fn line(
+        &mut self,
+        arguments: impl Iterator<Item = Register>,
+        before: &quench_runtime::staged::abstract_frame::Snapshot,
+    ) -> Result<bool, Missing> {
+        for (at, argument) in arguments.enumerate() {
+            if at > 0 {
+                self.edge(Edge::LineSpace, &[]);
+            }
+            let rep = self.signature.reps[argument.index()].at(before.slots[argument.index()]);
+            match rep {
+                Some(Rep::Int32) => {
+                    let value = self.operand(Operand::register(argument), Rep::Int32, before)?;
+                    let wide = code::sign_extended(self.builder, value);
+                    self.edge(Edge::LineInteger, &[wide]);
+                }
+                Some(Rep::Float64) => {
+                    let value = self.operand(Operand::register(argument), Rep::Float64, before)?;
+                    self.edge(Edge::LineNumber, &[value]);
+                }
+                Some(Rep::Word) if homes::text_word(before.slots[argument.index()].ty) => {
+                    let value = self.operand(Operand::register(argument), Rep::Word, before)?;
+                    self.edge(Edge::LineString, &[value]);
+                }
+                other => return Err(Missing::LineOutput(other)),
+            }
+        }
+        self.edge(Edge::LineEnd, &[]);
+        Ok(true)
+    }
+
+    /// Calls the support object's `edge` with `arguments`: its results.
     pub(super) fn edge(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         self.module.image.call_edge_at(self.builder, edge, arguments, self.catching)
     }

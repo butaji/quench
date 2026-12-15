@@ -89,9 +89,9 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             .into_boxed_slice();
         for region in &regions {
-            rewrite::draft(
+            rewrite::draft::<rewrite::Install>(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(), Why::INSTALL.rule(),
+                vector_region::region_handler(), rewrite::UNCONDITIONAL,
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -108,7 +108,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), Why::INSTALL.rule());
+                rewrite::draft::<rewrite::Install>(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::UNCONDITIONAL);
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -132,6 +132,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         );
         if !self.facts.wasm {
             specialize_frame_locals(
+                crate::dispatch_fast::quickening::SiteEdge::new(specializations, function_id),
                 &self.facts.decoded,
                 self.facts.function,
                 &mut self.scanned.records,
@@ -179,10 +180,13 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The script handlers of a JavaScript body.
-    pub(super) fn specialize_script_handlers(&mut self) {
+    pub(super) fn specialize_script_handlers(
+        &mut self,
+        edge: crate::dispatch_fast::quickening::SiteEdge<'_>,
+    ) {
         // The fused records are script handlers; Wasm bodies run none.
         if !self.facts.wasm {
-            specialize_constant_returns(&mut self.scanned.records);
+            specialize_constant_returns(edge, &mut self.scanned.records);
             specialize_script_calls(
                 &mut self.scanned.records,
                 self.facts.function.undefined_register,
@@ -217,7 +221,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The fusion passes, then the compare proofs. Returns the fused spans.
-    pub(super) fn fuse_records(&mut self) -> Vec<(usize, usize)> {
+    pub(super) fn fuse_records(&mut self, edge: crate::dispatch_fast::quickening::SiteEdge<'_>) -> Vec<(usize, usize)> {
         // Adjacent generated rows the staged pair list names run as one generated record.
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
@@ -234,6 +238,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         });
         if let Some(kinds) = self.spec.int_kinds.as_ref() {
             int_steps::prove_compare_jumps(
+                edge,
                 self.facts.constants,
                 &mut self.scanned.records,
                 kinds,
@@ -273,8 +278,8 @@ impl<'a, 'live> Lane<'a, 'live> {
             ) else {
                 continue;
             };
-            if let Some(plain) = handler_in_lane(self.facts.typed, backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
+            if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
+                rewrite::draft::<rewrite::Install>(&mut self.scanned.records[pc], plain.handler, rewrite::UNCONDITIONAL);
             }
         }
     }
@@ -375,9 +380,11 @@ impl<'a, 'live> Lane<'a, 'live> {
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
+        function_id: u32,
     ) -> LaneView {
         let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
+            function: quench_rows::FunctionId::from_raw(function_id),
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
             field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),

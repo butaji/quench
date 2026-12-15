@@ -32,7 +32,7 @@ impl Vm {
         )
         .map_err(|diagnostics| self.compile_error(p, diagnostics, "invalid script source"))?;
         let Some(program_id) = self.store_dynamic_program(residual) else {
-            return Err(self.type_error(p, "dynamic program store is full".into()));
+            return Err(self.expected_error(p, Expected::DynamicProgramStoreIsFull));
         };
         self.run_global_script_program(program_id)
     }
@@ -81,7 +81,7 @@ impl Vm {
         }
         source_name.clone_into(&mut Rc::make_mut(&mut prepared.program).source_name);
         let Some(id) = self.store_prepared_script(&prepared)? else {
-            return Err(self.type_error(p, "dynamic program store is full".into()));
+            return Err(self.expected_error(p, Expected::DynamicProgramStoreIsFull));
         };
         self.run_global_script_program(id)
     }
@@ -215,7 +215,7 @@ impl Vm {
         let caller = key.caller.clone();
         let Some(program_id) = self.store_dynamic_program_shared(code) else {
             return Some(Err(
-                self.type_error(p, "dynamic program store is full".into())
+                self.expected_error(p, Expected::DynamicProgramStoreIsFull)
             ));
         };
         self.programs.cache_strict_direct_eval_code(key, program_id);
@@ -273,7 +273,7 @@ impl Vm {
         let direct_key = facts.key.take().filter(|_| cacheable);
         let caller = direct_key.as_ref().map(|key| key.caller.clone());
         let Some(program_id) = self.store_dynamic_program(residual) else {
-            return Err(self.type_error(p, "dynamic program store is full".into()));
+            return Err(self.expected_error(p, Expected::DynamicProgramStoreIsFull));
         };
         if let Some(key) = direct_key {
             self.programs.cache_direct_eval(key, program_id);

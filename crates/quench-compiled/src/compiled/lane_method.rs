@@ -104,7 +104,9 @@ fn lane_dependencies(
 fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
     let amortizes = amortizes_entry(facts.tiers, &facts.unit, facts.function, &facts.direct);
     let (dependencies, recovery_space) = lane_dependencies(&facts);
+    let certificate = crate::compiled::checks_certificate::leaves_certificate(&facts.exits);
     LaneMethod {
+        certificate,
         dependencies,
         entry_facts: quench_runtime::vm::engine_types::EntryFacts::of(facts.addresses_locals),
         stable: facts.stable,

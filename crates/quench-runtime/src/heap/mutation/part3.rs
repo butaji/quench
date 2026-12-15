@@ -1,7 +1,7 @@
 //! Mutation-edge operations (slice 3): each writes one observable or metadata part of an object through `Mutation`.
 
 use super::Mutation;
-use crate::heap::{ArrayElements, ElementArena, Heap, StructuredSerialization};
+use crate::heap::{Heap, StructuredSerialization};
 use crate::value::Value;
 
 impl Heap {
@@ -46,20 +46,5 @@ impl Mutation<'_> {
                 .make_mut(self.elements)
                 .set(self.elements, slot, Value::DELETED);
         }
-    }
-
-    /// The elements for an in-place store by a loop region: `None` unless they are ordinary, no
-    /// prototype's dependents read them and their backing is owned alone.
-    pub(crate) fn ordinary_elements_for_store(
-        &mut self,
-    ) -> Option<(&mut ArrayElements, &mut ElementArena)> {
-        if !self.object.holds_ordinary_elements(self.extras)
-            || self.object.was_used_as_prototype(self.extras)
-        {
-            return None;
-        }
-        let arena = &mut *self.elements;
-        let elements = self.object.elements_mut(self.extras, arena);
-        (elements.owner_count(arena) == 1).then_some((elements, arena))
     }
 }

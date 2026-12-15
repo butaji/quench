@@ -22,9 +22,7 @@ impl Vm {
         list: Value,
         element_kind: ArrayLikeElementKind,
     ) -> Result<Vec<Value>, JsError> {
-        if !self.is_object_like(list) {
-            return Err(self.type_error(p, "array-like list must be an object".into()));
-        }
+        self.require_object(p, list, Expected::ArrayLikeListMustBeAnObject)?;
         // A hole-free array or arguments object answers every read below from its own data,
         // which no guest code observes.
         if let Some(values) = self.dense_apply_arguments(list)
@@ -71,7 +69,7 @@ impl Vm {
         let length = crate::units::to_length(length_number);
         elements
             .try_reserve(length)
-            .map_err(|_| self.type_error(p, "array-like list is too large".into()))?;
+            .map_err(|_| self.expected_error(p, Expected::ArrayLikeListIsTooLarge))?;
         for index in 0..length {
             let atom = self.index_key_atom(index);
             let element = self.get_property(p, self.heap.root_value(object).unwrap(), atom)?;
@@ -80,7 +78,7 @@ impl Vm {
                 && !self.heap.is_symbol(element)
             {
                 return Err(
-                    self.type_error(p, "array-like list contains an invalid property key".into())
+                    self.expected_error(p, Expected::ArrayLikeListContainsAnInvalidPropertyKey)
                 );
             }
             elements.push(self.heap.root(element));

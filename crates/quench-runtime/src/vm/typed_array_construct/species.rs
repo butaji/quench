@@ -70,7 +70,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let kind = self
             .typed_array_kind(source)
-            .ok_or_else(|| self.type_error(p, "typed array species source is invalid".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::TypedArraySpeciesSourceIsInvalid))?;
         let constructor_atom = self.atom.runtime.constructor;
         let mut constructor = self.get_property(p, source, constructor_atom)?;
         if self.is_object_like(constructor) {
@@ -84,16 +84,16 @@ impl Vm {
             constructor = self.native_value(native);
         }
         if !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "typed array species is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::TypedArraySpeciesIsNotAConstructor));
         }
         let target = self.construct_value(p, constructor, args)?;
         let Some(target_kind) = self.typed_array_kind(target) else {
             return Err(
-                self.type_error(p, "typed array species result is not a typed array".into())
+                self.expected_error(p, Expected::TypedArraySpeciesResultIsNotATypedArray)
             );
         };
         if !kind.same_content_type(target_kind) {
-            return Err(self.type_error(p, "typed array species content type differs".into()));
+            return Err(self.expected_error(p, Expected::TypedArraySpeciesContentTypeDiffers));
         }
         self.validate_typed_array_result(p, target, minimum_length, false)?;
         Ok(target)

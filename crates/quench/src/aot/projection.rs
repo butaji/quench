@@ -80,9 +80,10 @@ fn program_object(
             return Err(rule.into());
         }
     }
-    let contract = tier::contract(&closed)?;
-    let mut aot = tier::Aot { target };
-    quench_rows::lifecycle::specialize(&closed, &contract, &mut aot).map_err(|decline| match decline {
+    let contract = tier::contract(&program)?;
+    let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
+    let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
+    quench_rows::lifecycle::specialize::<quench_rows::depth_state::Closed, _, _>(&program, &contract, &mut aot).map_err(|decline| match decline {
         quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
         quench_rows::lifecycle::Decline::NothingToSpecialize => {
             ProgramRefusal::Program(Rule::NoFactToSpecialize)
@@ -156,12 +157,12 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     }
     let cached = Cached::of(entry)?;
     let image = cached.resolve(entry)?;
-    if quench_runtime::trace::Channel::Jones.on() {
+    if quench_runtime::trace::Trace::Jones.on() {
         if let Ok(census) = std::fs::read_to_string(&cached.census) {
             eprint!("{census}");
         }
     }
-    if quench_runtime::trace::Channel::JsJit.on() {
+    if quench_runtime::trace::Trace::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }
@@ -256,7 +257,7 @@ fn specialized(entry: &Path) -> Result<(quench_runtime::ResidualProgram, Realm),
     let name = entry.display().to_string();
     if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
         let chunk = quench_lua::file_chunk_name(&name);
-        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk).map_err(Rule::Frontend)?;
+        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk).map_err(|error| Rule::Frontend(error.to_string()))?;
         return Ok((program, lua_realm));
     }
     script(entry, &source, &name).map(|program| (program, node_realm as Realm))

@@ -1,6 +1,9 @@
+use crate::intl_list_format::{ListStyle, ListType};
+use crate::intl_number::{UnitDisplay, hidden_option};
 use crate::intl_prelude::*;
 use crate::temporal::DURATION_FIELDS;
 use quench_runtime::units::DECIMAL_RADIX;
+use quench_temporal::{OptionEnum, option_enum};
 
 mod options;
 mod parts;
@@ -15,32 +18,61 @@ const DURATION_FORMAT_STYLE_SLOT: &str = "\0quench:intl-duration-format-style";
 const DURATION_FORMAT_BOUND_SLOT: &str = "\0quench:intl-duration-format-bound";
 const DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT: &str =
     "\0quench:intl-duration-format-fractional-digits";
-const DURATION_OPTION_ORDER: &[&str] = &[
-    "localeMatcher",
-    "numberingSystem",
-    "style",
-    "years",
-    "yearsDisplay",
-    "months",
-    "monthsDisplay",
-    "weeks",
-    "weeksDisplay",
-    "days",
-    "daysDisplay",
-    "hours",
-    "hoursDisplay",
-    "minutes",
-    "minutesDisplay",
-    "seconds",
-    "secondsDisplay",
-    "milliseconds",
-    "millisecondsDisplay",
-    "microseconds",
-    "microsecondsDisplay",
-    "nanoseconds",
-    "nanosecondsDisplay",
-    "fractionalDigits",
-];
+option_enum! {
+    /// The `style` option: unit labels, or the digital clock form.
+    pub(crate) enum DurationStyle {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+        Digital = ["digital"],
+    }
+}
+
+impl DurationStyle {
+    /// The list style that joins this style's unit groups. A digital style never joins groups.
+    fn list_style(self) -> ListStyle {
+        match self {
+            Self::Long | Self::Digital => ListStyle::Long,
+            Self::Short => ListStyle::Short,
+            Self::Narrow => ListStyle::Narrow,
+        }
+    }
+}
+
+option_enum! {
+    /// A unit's style: a label style, or a numeric style for the clock units.
+    pub(crate) enum DurationUnitStyle {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+        Numeric = ["numeric"],
+        TwoDigit = ["2-digit"],
+    }
+}
+
+impl DurationUnitStyle {
+    /// Whether the unit shows as a number with no label.
+    fn is_numeric(self) -> bool {
+        matches!(self, Self::Numeric | Self::TwoDigit)
+    }
+
+    /// The label style of a unit. A numeric unit has no label of its own and takes the short one.
+    fn label_display(self) -> UnitDisplay {
+        match self {
+            Self::Long => UnitDisplay::Long,
+            Self::Narrow => UnitDisplay::Narrow,
+            Self::Short | Self::Numeric | Self::TwoDigit => UnitDisplay::Short,
+        }
+    }
+}
+
+option_enum! {
+    /// A unit's `*Display` option: whether a zero value is shown.
+    pub(crate) enum DurationDisplay {
+        Auto = ["auto"],
+        Always = ["always"],
+    }
+}
 
 const DAYS_INDEX: usize = 3;
 const HOURS_INDEX: usize = 4;
@@ -56,9 +88,9 @@ const FRACTION_DIGITS_MICROSECONDS: usize = 3;
 struct DurationFormatOptions {
     locale: String,
     numbering_system: String,
-    style: String,
-    units: Vec<String>,
-    displays: Vec<String>,
+    style: DurationStyle,
+    units: Vec<DurationUnitStyle>,
+    displays: Vec<DurationDisplay>,
     fractional_digits: Option<usize>,
 }
 
@@ -148,37 +180,6 @@ impl Vm {
         })
     }
 
-    fn duration_format_options(
-        &mut self,
-        p: &ResidualProgram,
-        value: Option<Value>,
-        locale: &str,
-    ) -> Result<DurationFormatOptions, JsError> {
-        let options = self.get_options_object(p, value)?;
-        let mut raw = FxHashMap::default();
-        for name in DURATION_OPTION_ORDER {
-            let atom = self.intern_atom(name);
-            let value = self.get_property(p, options, atom)?;
-            if value.is_undefined() {
-                continue;
-            }
-            let value = if *name == "fractionalDigits" {
-                let number = self.to_number(p, value)?;
-                if !number.is_finite()
-                    || number.fract() != 0.0
-                    || !(0.0..=FRACTIONAL_DIGITS_MAX).contains(&number)
-                {
-                    return Err(self.range_error(p, "invalid fractionalDigits".into()));
-                }
-                number.to_string()
-            } else {
-                self.to_string(p, value)?
-            };
-            raw.insert(*name, value);
-        }
-        self.resolve_duration_format_options(p, raw, locale)
-    }
-
     fn write_duration_format_slots(
         &mut self,
         instance: Value,
@@ -190,7 +191,7 @@ impl Vm {
                 DURATION_FORMAT_NUMBERING_SLOT,
                 options.numbering_system.as_str(),
             ),
-            (DURATION_FORMAT_STYLE_SLOT, options.style.as_str()),
+            (DURATION_FORMAT_STYLE_SLOT, options.style.name()),
         ] {
             self.set_hidden_string(instance, slot, value)?;
         }
@@ -199,8 +200,8 @@ impl Vm {
             .zip(options.units.iter())
             .zip(options.displays.iter())
         {
-            self.set_hidden_string(instance, &unit_slot(unit), style)?;
-            self.set_hidden_string(instance, &display_slot(unit), display)?;
+            self.set_hidden_string(instance, &unit_slot(unit), style.name())?;
+            self.set_hidden_string(instance, &display_slot(unit), display.name())?;
         }
         if let Some(digits) = options.fractional_digits {
             self.set_hidden_value(
@@ -212,25 +213,41 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn intl_duration_format_native(
+    pub(super) fn intl_duration_format_format_getter(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.duration_format_getter(p, this)
+    }
+
+    pub(super) fn intl_duration_format_format(
+        &mut self,
+        p: &ResidualProgram,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native != Native::IntlDurationFormatFormatGetter {
-            self.duration_format_locale(p, this)?;
-        }
-        match native {
-            Native::IntlDurationFormatFormatGetter => self.duration_format_getter(p, this),
-            Native::IntlDurationFormatFormat => self.duration_format_format(p, this, args),
-            Native::IntlDurationFormatFormatToParts => self.duration_format_to_parts(p, this, args),
-            Native::IntlDurationFormatResolvedOptions => {
-                self.duration_format_resolved_options(p, this)
-            }
-            _ => Err(JsError("invalid Intl.DurationFormat method".into())),
-        }
+        self.duration_format_locale(p, this)?;
+        self.duration_format_format(p, this, args)
+    }
+
+    pub(super) fn intl_duration_format_format_to_parts(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.duration_format_locale(p, this)?;
+        self.duration_format_to_parts(p, this, args)
+    }
+
+    pub(super) fn intl_duration_format_resolved_options(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.duration_format_locale(p, this)?;
+        self.duration_format_resolved_options(p, this)
     }
 
     fn duration_format_getter(
@@ -316,21 +333,18 @@ impl Vm {
         let numbering_system = self
             .hidden_string(formatter, DURATION_FORMAT_NUMBERING_SLOT)
             .unwrap_or_else(|| "latn".into());
-        let style = self
-            .hidden_string(formatter, DURATION_FORMAT_STYLE_SLOT)
-            .unwrap_or_else(|| "short".into());
+        let style = hidden_option(self, formatter, DURATION_FORMAT_STYLE_SLOT)
+            .unwrap_or(DurationStyle::Short);
         let units = DURATION_FIELDS
             .iter()
             .map(|unit| {
-                self.hidden_string(formatter, &unit_slot(unit))
-                    .unwrap_or_else(|| "short".into())
+                hidden_option(self, formatter, &unit_slot(unit)).unwrap_or(DurationUnitStyle::Short)
             })
             .collect();
         let displays = DURATION_FIELDS
             .iter()
             .map(|unit| {
-                self.hidden_string(formatter, &display_slot(unit))
-                    .unwrap_or_else(|| "auto".into())
+                hidden_option(self, formatter, &display_slot(unit)).unwrap_or(DurationDisplay::Auto)
             })
             .collect();
         let fractional_digits = self
@@ -355,19 +369,19 @@ impl Vm {
         let options = self.duration_format_read_options(p, formatter)?;
         let result = self.object();
         for (key, value) in [
-            ("locale", options.locale),
-            ("numberingSystem", options.numbering_system),
-            ("style", options.style),
+            ("locale", options.locale.as_str()),
+            ("numberingSystem", options.numbering_system.as_str()),
+            ("style", options.style.name()),
         ] {
-            self.set_intl_string_property(result, key, &value)?;
+            self.set_intl_string_property(result, key, value)?;
         }
         for ((unit, style), display) in DURATION_FIELDS
             .iter()
             .zip(options.units.iter())
             .zip(options.displays.iter())
         {
-            self.set_intl_string_property(result, unit, style)?;
-            self.set_intl_string_property(result, &format!("{unit}Display"), display)?;
+            self.set_intl_string_property(result, unit, style.name())?;
+            self.set_intl_string_property(result, &format!("{unit}Display"), display.name())?;
         }
         if let Some(digits) = options.fractional_digits {
             let atom = self.intern_atom("fractionalDigits");
@@ -385,7 +399,6 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "not a DurationFormat object".into()))
     }
 }
-
 
 fn unit_slot(unit: &str) -> String {
     format!("\0quench:intl-duration-format:{unit}")

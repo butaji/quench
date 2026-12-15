@@ -7,7 +7,8 @@ impl Vm {
     /// Reports whether the active coroutine can currently suspend without crossing a host boundary.
     #[inline]
     pub fn is_yieldable(&self) -> bool {
-        self.call.coroutines
+        self.call
+            .coroutines
             .active
             .last()
             .is_some_and(|active| active.host_call_depth == self.call.coroutines.host_call_depth)
@@ -58,7 +59,9 @@ impl Vm {
             return Err(JsError("attempt to yield from outside a coroutine".into()));
         }
         if !self.is_yieldable() {
-            return Err(JsError("attempt to yield across a host call boundary".into()));
+            return Err(JsError(
+                "attempt to yield across a host call boundary".into(),
+            ));
         }
         self.call.coroutines.pending_yield = Some(CoroutineYieldCapture {
             values: values.to_vec(),
@@ -87,7 +90,12 @@ impl Vm {
         let ins = func.widened(func.code[throwing_pc as usize]);
         let yield_returns = ins.returns_from_frame();
         let yield_destination = (!yield_returns).then(|| ins.defined_register()).flatten();
-        let base_frame = self.call.coroutines.active.last().map_or(0, |a| a.base_frame);
+        let base_frame = self
+            .call
+            .coroutines
+            .active
+            .last()
+            .map_or(0, |a| a.base_frame);
         let saved_pending = super::frames::drain_pending_calls(pending_calls, base_frame);
         if let Some(capture) = self.call.coroutines.pending_yield.as_mut() {
             capture.saved_pending = saved_pending;
@@ -201,7 +209,7 @@ impl Vm {
         self.reset_extra_returns_if_set();
         let prev_prog = self.replace_active_program(target_program);
         let roots = [co, entry_callee].into_iter().chain(args.iter().copied());
-        let context = CallContext::user_function(id, entry_callee);
+        let context = CallOrigin::user_function(id, entry_callee);
         let activated = self.with_call_roots(roots, |vm| {
             vm.activate_user_frame(target_p, id, env, Value::UNDEFINED, args, context)
         });
@@ -210,7 +218,8 @@ impl Vm {
             self.end_coroutine(co, caller_cell);
             return Err(err);
         }
-        let outcome = self.execute_coroutine_frames(target_p, co, base_frame, base_frame, Vec::new(), None);
+        let outcome =
+            self.execute_coroutine_frames(target_p, co, base_frame, base_frame, Vec::new(), None);
         drop(guard);
         self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
         self.complete_coroutine_outcome(co, base_frame, outcome)
@@ -259,7 +268,7 @@ impl Vm {
             return None;
         }
         let func = retained.as_deref().unwrap_or(p).function(id as usize);
-        if func.is_async || func.is_generator || func.is_class_constructor {
+        if func.kind.is_async() || func.kind.is_generator() || func.kind.is_class_constructor() {
             return None;
         }
         Some((program_id, id, env, retained))
@@ -307,7 +316,14 @@ impl Vm {
             .then(|| self.programs.get(top_program))
             .flatten();
         let top_p = retained.as_deref().unwrap_or(p);
-        let outcome = self.execute_coroutine_frames(top_p, co, base_frame, top_frame, pending, initial_return);
+        let outcome = self.execute_coroutine_frames(
+            top_p,
+            co,
+            base_frame,
+            top_frame,
+            pending,
+            initial_return,
+        );
         drop(guard);
         self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
         self.complete_coroutine_outcome(co, base_frame, outcome)
@@ -319,15 +335,18 @@ impl Vm {
         co: Value,
         args: &[Value],
     ) -> Result<(usize, usize, Vec<PendingGeneralCall>, Option<Value>), JsError> {
-        let (saved_frames, saved_pending, yield_dest, yield_returns) = self.take_saved_coroutine(co)?;
+        let (saved_frames, saved_pending, yield_dest, yield_returns) =
+            self.take_saved_coroutine(co)?;
         let base_frame = self.frames.len();
+        let mut callees = Vec::with_capacity(saved_frames.len());
         for record in saved_frames {
             let with_base = self.with_stack.len();
             let mut frame = record.into_frame(with_base, self.enter_region());
             self.with_stack.append(&mut frame.with_objects);
-            self.frames.push(frame);
+            callees.push(Some(self.push_frame(frame)));
         }
-        let restored_pending = self.rebuild_pending_calls(p, base_frame, saved_pending)?;
+        let restored_pending =
+            self.rebuild_pending_calls(p, base_frame, saved_pending, &mut callees)?;
         let first = self.set_return_values(args);
         let top_frame = self.frames.len() - 1;
         let initial_return = if yield_returns {
@@ -357,7 +376,9 @@ impl Vm {
                 self.mark_coroutine_dead(co);
                 Ok(CoroutineStep::Returned(self.collect_all_returns(value)))
             }
-            Ok(other) => self.fail_coroutine_outcome(co, base_frame, other.into_value().unwrap_err()),
+            Ok(other) => {
+                self.fail_coroutine_outcome(co, base_frame, other.into_value().unwrap_err())
+            }
             Err(error) => self.fail_coroutine_outcome(co, base_frame, error),
         }
     }
@@ -375,7 +396,10 @@ impl Vm {
         Err(error)
     }
 
-    pub(in crate::vm) fn with_coroutine_host_depth<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+    pub(in crate::vm) fn with_coroutine_host_depth<R>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let entered = !self.call.coroutines.active.is_empty();
         self.call.coroutines.host_call_depth += u32::from(entered);
         let result = run(self);

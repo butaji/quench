@@ -1,6 +1,9 @@
 //! Array builtins over dense backings: `concat` of arrays no `@@isConcatSpreadable` reaches,
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
+use quench_edge::ShapeId;
+
+use super::*;
 use crate::vm::cache_dependents::ClearOnRetire;
 
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
@@ -258,9 +261,8 @@ impl Vm {
     /// `concat_spreadable_absent` for an ordinary Array of `shape`: the recorded proof for that
     /// shape answers while it is not cleared (its dependent holds), else the proof is made.
     #[inline(always)]
-    fn concat_spreadable_absent_shape(&mut self, shape: u32, symbol: Value) -> bool {
-        let proved = self
-            .proof
+    fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
+        self.proof
             .concat_spreadable
             .borrow()
             .as_ref()
@@ -270,7 +272,7 @@ impl Vm {
 
     #[cold]
     #[inline(never)]
-    fn prove_concat_spreadable_absent(&mut self, shape: u32, symbol: Value) -> bool {
+    fn prove_concat_spreadable_absent(&mut self, shape: ShapeId, symbol: Value) -> bool {
         let key = PropertyKey::symbol(symbol);
         if self.shape_is_dictionary(shape) || self.property_shape_slot(shape, key).is_some() {
             return false;

@@ -69,7 +69,15 @@ impl HostScan {
                         .push((ipv6_text(Ipv6Addr::from(*octets)), record.ttl));
                 }
             }
-            _ => {}
+            RecordData::Name(..)
+            | RecordData::Soa(..)
+            | RecordData::Mx { .. }
+            | RecordData::Txt(..)
+            | RecordData::Srv { .. }
+            | RecordData::Naptr { .. }
+            | RecordData::Tlsa { .. }
+            | RecordData::Caa { .. }
+            | RecordData::Other => {}
         }
     }
 

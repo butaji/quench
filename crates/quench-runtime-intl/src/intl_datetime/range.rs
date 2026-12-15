@@ -1,6 +1,12 @@
 use super::*;
 use crate::intl_datetime_parts::{DateTimePartOptions, TemporalKind};
 
+/// What a formatRange call returns: the joined text, or a parts array.
+pub(crate) enum RangeOutput {
+    Text,
+    Parts,
+}
+
 /// The parts a range separator adds.
 const RANGE_SEPARATOR_PARTS: usize = 1;
 /// The parts a date and time separator adds.
@@ -8,12 +14,12 @@ const DATE_TIME_SEPARATOR_PARTS: usize = 1;
 
 #[quench_macros::ext(IntlDatetimeRangeVm)]
 impl Vm {
-    fn date_time_format_range(
+    pub(crate) fn date_time_format_range(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
+        output: RangeOutput,
     ) -> Result<Value, JsError> {
         if self.date_time_locale(this).is_none() {
             return Err(self.type_error(p, "incompatible DateTimeFormat receiver".into()));
@@ -25,14 +31,15 @@ impl Vm {
             return Err(self.type_error(p, "formatRange arguments have different types".into()));
         }
         let parts = self.date_time_range_parts(p, this, start, end)?;
-        if native == Native::IntlDateTimeFormatFormatRangeToParts {
-            self.date_time_parts_array_with_sources(parts)
-        } else {
-            let text = parts
-                .into_iter()
-                .map(|(_, value, _)| value)
-                .collect::<String>();
-            Ok(self.allocate_string(text.into()))
+        match output {
+            RangeOutput::Parts => self.date_time_parts_array_with_sources(parts),
+            RangeOutput::Text => {
+                let text = parts
+                    .into_iter()
+                    .map(|(_, value, _)| value)
+                    .collect::<String>();
+                Ok(self.allocate_string(text.into()))
+            }
         }
     }
 

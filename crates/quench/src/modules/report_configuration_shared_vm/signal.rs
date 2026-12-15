@@ -5,7 +5,6 @@ use super::api::write;
 use super::header::Trigger;
 use super::*;
 use crate::modules::js::{arg, Context};
-use crate::modules::keys::SIGNAL;
 use quench_runtime::{RootId, RootedError};
 
 /// The `builtin_cache` key of the report signal's listener.
@@ -43,16 +42,16 @@ pub(super) fn add_signal_listener(
     context: &mut Context<'_>,
     signal: Option<&str>,
 ) -> Result<(), RootedError> {
-    if !flag(context, REPORT_ON_SIGNAL) {
+    if !flag(context, Flag::ReportOnSignal) {
         return Ok(());
     }
-    let signal = signal.map_or_else(|| text(context, SIGNAL), str::to_owned);
+    let signal = signal.map_or_else(|| text(context, Text::Signal), str::to_owned);
     listen(context, "on", &signal)
 }
 
 /// `removeSignalHandler()`: stop listening for the configured signal.
 pub(super) fn remove_signal_listener(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let signal = text(context, SIGNAL);
+    let signal = text(context, Text::Signal);
     if signal.is_empty() {
         return Ok(());
     }

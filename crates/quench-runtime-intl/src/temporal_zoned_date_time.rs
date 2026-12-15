@@ -49,20 +49,11 @@ const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
     ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
 ];
 pub(super) const NANOSECONDS_PER_DAY: i128 = HOURS_PER_DAY * NANOSECONDS_PER_HOUR;
-const FRACTIONAL_MILLISECOND_DIGITS: usize = 3;
-const FRACTIONAL_MICROSECOND_DIGITS: usize = 6;
-const SMALLEST_UNITS: [&str; 5] = [
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_MODE, DifferenceOptions, ROUNDING_MODES, read_option,
-};
+use crate::option_read::{read_option, read_string_option};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;
+use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit};
 const OFFSET_DISPLAY_OPTIONS: [&str; 2] = ["auto", "never"];
 const TIME_ZONE_NAME_OPTIONS: [&str; 3] = ["auto", "never", "critical"];
 use quench_runtime::units::DECIMAL_RADIX;
@@ -72,15 +63,15 @@ struct ZonedDateTimeStringOptions {
     calendar_name: String,
     fractional_second_digits: Option<usize>,
     offset: String,
-    rounding_mode: String,
-    smallest_unit: Option<String>,
+    rounding_mode: RoundingMode,
+    smallest_unit: Option<StringUnit>,
     time_zone_name: String,
 }
 
 struct ZonedDateTimeOptions {
     disambiguation: String,
     offset: String,
-    overflow: String,
+    overflow: Overflow,
 }
 
 impl Default for ZonedDateTimeOptions {
@@ -88,7 +79,7 @@ impl Default for ZonedDateTimeOptions {
         Self {
             disambiguation: "compatible".into(),
             offset: "reject".into(),
-            overflow: "constrain".into(),
+            overflow: Overflow::Constrain,
         }
     }
 }
@@ -99,7 +90,7 @@ impl Default for ZonedDateTimeStringOptions {
             calendar_name: "auto".into(),
             fractional_second_digits: None,
             offset: "auto".into(),
-            rounding_mode: "trunc".into(),
+            rounding_mode: RoundingMode::Trunc,
             smallest_unit: None,
             time_zone_name: "auto".into(),
         }
@@ -107,7 +98,6 @@ impl Default for ZonedDateTimeStringOptions {
 }
 pub(super) const DISAMBIGUATION_OPTIONS: [&str; 4] = ["compatible", "earlier", "later", "reject"];
 const OFFSET_OPTIONS: [&str; 4] = ["prefer", "use", "ignore", "reject"];
-const OVERFLOW_OPTIONS: [&str; 2] = ["constrain", "reject"];
 
 const ZONED_DATE_TIME_GETTERS: [(&str, Native); 28] = [
     (
@@ -192,16 +182,6 @@ const ZONED_DATE_TIME_METHODS: &[(&str, Native)] = &[
     ("valueOf", Native::TemporalZonedDateTimeValueOf),
 ];
 
-/// The clock getters of a ZonedDateTime, in the order of its hour-to-nanosecond fields.
-const ZONED_CLOCK_GETTERS: [Native; 6] = [
-    Native::TemporalZonedDateTimeHourGetter,
-    Native::TemporalZonedDateTimeMinuteGetter,
-    Native::TemporalZonedDateTimeSecondGetter,
-    Native::TemporalZonedDateTimeMillisecondGetter,
-    Native::TemporalZonedDateTimeMicrosecondGetter,
-    Native::TemporalZonedDateTimeNanosecondGetter,
-];
-
 fn zoned_iso_date(year: i32, month: i32, day: i32) -> crate::temporal_date::IsoDate {
     crate::temporal_date::IsoDate {
         year,
@@ -221,7 +201,7 @@ enum ZonedFieldValue {
 struct ZonedWithOptions {
     disambiguation: String,
     offset_mode: String,
-    overflow: String,
+    overflow: Overflow,
     primitive: bool,
 }
 
@@ -291,7 +271,7 @@ pub(crate) use zone::*;
 pub(super) struct ZonedDateTimeRecord {
     pub(super) epoch_nanoseconds: i128,
     pub(super) time_zone: String,
-    pub(super) calendar: String,
+    pub(super) calendar: CalendarId,
 }
 
 #[derive(Clone, Copy)]
@@ -308,6 +288,6 @@ struct IsoZonedDateTimeBase {
 
 struct ParsedZonedDateTimeString {
     time_zone: String,
-    calendar: String,
+    calendar: CalendarId,
     local: IsoZonedDateTimeBase,
 }

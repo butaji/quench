@@ -40,7 +40,11 @@ impl AbstractFrame {
             HostRow::ParseNumber(parser) => {
                 stage.parsed_number((callee, parser), site, args, program)
             }
-            _ => None,
+            HostRow::PackTrailingReturns { .. } |
+            HostRow::TakeFirstExtraReturn { .. } |
+            HostRow::AsciiLine { .. } |
+            HostRow::AsciiOrIntegerLine { .. } |
+            HostRow::PlainText { .. } => None,
         }
     }
 }

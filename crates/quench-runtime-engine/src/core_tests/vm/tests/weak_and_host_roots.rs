@@ -18,7 +18,7 @@ fn closures_share_on_demand_function_source_and_program_roots_it() {
             function.parent.is_some()
                 && function
                     .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == "inner")
+                    .is_some_and(|atom| &program.atoms[atom.index()] == "inner")
         })
         .unwrap() as u32;
     let mut vm = Vm::new(TestHost::default());

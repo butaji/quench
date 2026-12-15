@@ -21,7 +21,7 @@ pub(super) fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
         plan,
         plans: request.plans,
         reference_site_ids: request.reference_site_ids,
-        diagnostics_enabled: request.diagnostics_enabled,
+        diagnostics: request.diagnostics,
         base,
         length,
         grows: function_grows_memory(analysis, index),

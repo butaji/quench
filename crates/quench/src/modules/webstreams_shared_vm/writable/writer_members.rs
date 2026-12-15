@@ -63,12 +63,34 @@ pub(super) fn writer_member(
         Member::WriterClose => writer_close_method(c, this),
         Member::WriterReleaseLock => writer_release_method(c, this),
         Member::WriterWrite => writer_write_method(c, this, args),
-        _ => writer_inspect(c, this, args),
+        Member::Construct
+        | Member::Locked
+        | Member::Abort
+        | Member::Close
+        | Member::GetWriter
+        | Member::Inspect
+        | Member::IsErrored
+        | Member::IsWritable
+        | Member::WriterInspect
+        | Member::ControllerConstruct
+        | Member::ControllerSignal
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::WriteFulfilled
+        | Member::WriteRejected
+        | Member::CloseFulfilled
+        | Member::CloseRejected
+        | Member::AbortFulfilled
+        | Member::AbortRejected => writer_inspect(c, this, args),
     }
 }
 
 pub(super) fn construct_writer(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    super::super::require_new(c, Brand::Writer.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::Writer.name(), None)?;
     let stream = arg(c, args, 0);
     let Some(stream) = state_of(c, stream, Brand::WritableStream)? else {
         return Err(throw(

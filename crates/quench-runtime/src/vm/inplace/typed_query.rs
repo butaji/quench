@@ -3,6 +3,7 @@
 //! native runs. Every path reads or writes a fixed-length view of an attached, non-resizable
 //! buffer, whose length cannot change during the call.
 use super::super::typed_array_access::TypedArrayElement;
+use crate::heap::BufferState;
 use super::super::*;
 
 use crate::vm::array_indexed::NOT_FOUND;
@@ -85,7 +86,7 @@ impl Vm {
         if matches!(
             self.heap.get(view.buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {

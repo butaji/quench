@@ -23,6 +23,7 @@ use super::flow::FunctionFlow;
 use super::value::{Class, Key, Origin};
 use crate::ValueType;
 use crate::bitset::BitSet;
+use crate::bytecode::Atom;
 use crate::dense_map::DenseMap;
 use crate::typed_ir::Type;
 use std::collections::BTreeMap;
@@ -156,7 +157,7 @@ impl Types {
 
     /// The class a read of field `atom` off class `class`'s instances (`instance`) or static object holds, a
     /// guess: the join of that class's stores of it (`Key::MemberOn`), none where none is seen.
-    pub(super) fn class_on(&self, class: u32, instance: bool, atom: u32) -> Option<Class> {
+    pub(super) fn class_on(&self, class: u32, instance: bool, atom: Atom) -> Option<Class> {
         self.classes
             .get(&Key::MemberOn {
                 class,
@@ -176,7 +177,7 @@ impl Types {
     }
 
     /// The type a read of field `atom` takes: the join of its stores, `unseen` where none is seen.
-    pub(super) fn field(&self, atom: u32) -> Type {
+    pub(super) fn field(&self, atom: Atom) -> Type {
         self.fields.get(&atom).copied().unwrap_or(self.unseen)
     }
 

@@ -1,7 +1,8 @@
 //! `t.waitFor(condition[, { interval, timeout }])`: poll `condition` until it returns or
 //! fulfills, rejecting with `ERR_TEST_FAILURE` once `timeout` elapses.
 use super::function;
-use crate::modules::js::{define, get, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
 
 const DEFAULT_INTERVAL_MS: f64 = 50.0;
@@ -77,7 +78,17 @@ pub(crate) fn wait_for(
         ("promise", promise),
         ("poller", undefined),
     ] {
-        define(c, state, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     arm_timeout(c, state, timeout)?;
     poll(c, state)?;
@@ -93,7 +104,13 @@ fn arm_timeout(c: &mut Context<'_>, state: RootId, timeout: RootId) -> Result<()
         state,
     )?;
     let timer = timer(c, "setTimeout", expire, timeout)?;
-    define(c, state, "timer", timer)
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("timer"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[timer],
+    )
 }
 
 fn poll(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
@@ -158,7 +175,13 @@ pub(crate) fn fulfilled(
     let state = c.host_function_data()?;
     if !settled(c, state)? {
         let yes = c.boolean(true);
-        define(c, state, "done", yes)?;
+        install_members(
+            c,
+            state,
+            &[Member::Data(Key::Name("done"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[yes],
+        )?;
         clear(c, state)?;
         let promise = get(c, state, "promise")?;
         let value = args.first().copied().unwrap_or_else(|| c.undefined());
@@ -175,7 +198,13 @@ pub(crate) fn rejected(
     let state = c.host_function_data()?;
     if !settled(c, state)? {
         let cause = args.first().copied().unwrap_or_else(|| c.undefined());
-        define(c, state, "cause", cause)?;
+        install_members(
+            c,
+            state,
+            &[Member::Data(Key::Name("cause"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[cause],
+        )?;
         let interval = get(c, state, "interval")?;
         let again = function(
             c,
@@ -184,7 +213,13 @@ pub(crate) fn rejected(
             state,
         )?;
         let poller = timer(c, "setTimeout", again, interval)?;
-        define(c, state, "poller", poller)?;
+        install_members(
+            c,
+            state,
+            &[Member::Data(Key::Name("poller"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[poller],
+        )?;
     }
     Ok(c.undefined())
 }
@@ -199,7 +234,13 @@ pub(crate) fn timed_out(
         return Ok(c.undefined());
     }
     let yes = c.boolean(true);
-    define(c, state, "done", yes)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("done"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     clear(c, state)?;
     let error = c.error_rooted(TIMED_OUT)?;
     crate::modules::node_errors_shared_vm::decorate_error(
@@ -208,11 +249,26 @@ pub(crate) fn timed_out(
         crate::modules::codes::TEST_FAILURE,
     )?;
     let failure = c.string_rooted(TIMEOUT_FAILURE);
-    define(c, error, "failureType", failure)?;
+    install_members(
+        c,
+        error,
+        &[Member::Data(
+            Key::Name("failureType"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[failure],
+    )?;
     let key = c.string_rooted("cause");
     let cause = get(c, state, "cause")?;
     if c.has_property_rooted(state, key)? {
-        define(c, error, "cause", cause)?;
+        install_members(
+            c,
+            error,
+            &[Member::Data(Key::Name("cause"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[cause],
+        )?;
     }
     let promise = get(c, state, "promise")?;
     c.reject_promise_rooted(promise, error)?;

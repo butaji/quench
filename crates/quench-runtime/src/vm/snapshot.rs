@@ -65,7 +65,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         entry: &ResidualProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<ResidualProgram> {
         self.restore_snapshot_state(bytes, None, read_host)?;
         let main = self.rebased_entry(entry)?;
@@ -77,7 +77,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         native: Option<&ResidualProgram>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
         let mut reader = Reader::new(
             (*bytes).as_ref(),
@@ -95,9 +95,7 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
-        self.read_host_state(&mut reader, read_host)?;
-        reader.finish()?;
-        Ok(())
+        self.read_host_state(reader, read_host)
     }
 
     /// Reads the realm, its runtime tables and then the programs, each after a dump-phase boundary.
@@ -205,12 +203,13 @@ impl Vm {
     /// the snapshot.
     fn read_host_state(
         &mut self,
-        reader: &mut Reader<'_>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        mut reader: Reader<'_>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
-        self.private.homes = Snap::unsnap(reader)?;
-        self.private.classes = Snap::unsnap(reader)?;
-        let [module, instance, memory, table, global, tag, js_tag] = <[Value; 7]>::unsnap(reader)?;
+        self.private.homes = Snap::unsnap(&mut reader)?;
+        self.private.classes = Snap::unsnap(&mut reader)?;
+        let [module, instance, memory, table, global, tag, js_tag] =
+            <[Value; 7]>::unsnap(&mut reader)?;
         self.module.wasm_js = wasm_js::WasmJsIntrinsics {
             module,
             instance,
@@ -223,15 +222,9 @@ impl Vm {
         let holder = reader.value()?;
         self.set_instanceof_has_instance_holder(holder);
         quench_alloc::align_dump_phase();
-        read_host(
-            &mut *self.host,
-            &mut crate::SnapshotReader {
-                reader: &mut *reader,
-                heap: &self.heap,
-            },
-        )
-        .map_err(SnapshotError)?;
-        Ok(())
+        let mut reader = reader.with_heap(&self.heap);
+        read_host(&mut *self.host, &mut reader)?;
+        reader.finish()
     }
 
     /// Reads the function cache: each key's functions, held weakly as the running VM holds them.
@@ -297,7 +290,7 @@ impl Vm {
         self.atom.classes.resize_with(base, Default::default);
         let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
+            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
         }
         for _ in 0..appended {
             let name = JsString::read_snapshot(reader)?;
@@ -317,7 +310,7 @@ impl Vm {
             // A parent precedes its children, and only the first shape, the root, has none.
             if shape
                 .parent()
-                .map_or(id != 0, |parent| parent as usize >= id)
+                .map_or(id != 0, |parent| parent.index() >= id)
             {
                 return Err(SnapshotError("snapshot shape follows no parent".into()));
             }
@@ -330,6 +323,7 @@ impl Vm {
         if shapes.is_empty() {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
+        self.shape_ids = ShapeMint::resumed(shapes.len() as u32);
         self.shapes = shapes;
         self.shape.constructors = Snap::unsnap(reader)?;
         self.shape.accessors = Snap::unsnap(reader)?;

@@ -13,8 +13,8 @@ pub use algebra::{Fragment, Piece, straight};
 
 /// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
-pub enum Exit<T = usize> {
-    External(T),
+pub enum ResolvedExit {
+    Address(usize),
     Row(usize),
 }
 
@@ -62,22 +62,32 @@ pub fn place_routine(
 pub fn place_rows(
     code: &mut [u8],
     at: usize,
-    layout: &quench_bjit::Layout<'_>,
-    exit: impl Fn(usize, u32) -> Exit,
-) {
-    let out = code[at..][..layout.code_len()].as_mut_ptr();
-    // SAFETY: the slice above covers the entire layout, disjoint from its borrowed stencils.
-    unsafe {
-        layout.copy_patch(out, |row, kind| match exit(row, kind) {
-            Exit::External(address) => address,
-            Exit::Row(index) => out as usize + layout.starts()[index],
-        });
-    }
+    rows: &[Row],
+    exit: impl Fn(usize, u32) -> ResolvedExit,
+) -> (usize, Vec<usize>) {
+    assert!(
+        code.len() >= at + room(rows),
+        "the code has room for every row"
+    );
+    let (len, starts) = placement(rows);
+    let base = code.as_ptr() as usize + at;
+    let address = |target: ResolvedExit| match target {
+        ResolvedExit::Address(address) => address,
+        ResolvedExit::Row(row) => base + starts[row],
+    };
+    // SAFETY: `code` holds every stencil's full length past `at` (asserted above), which bounds the copy.
+    let (copied, copied_starts) = unsafe {
+        quench_bjit::copy_patch(rows, code.as_mut_ptr().add(at), |row, kind| {
+            address(exit(row, kind))
+        })
+    };
+    debug_assert_eq!((copied, &copied_starts), (len, &starts));
+    (len, starts.into_iter().map(|start| at + start).collect())
 }
 
 #[derive(Clone, Copy)]
 pub struct Routine(pub usize);
-pub type Behind = Exit<Routine>;
+pub type Behind = HoleExit<Routine>;
 
 /// Routines then rows in one code buffer, as the Wasm and regexp families lay a unit out: the entry
 /// routine first (its holes, its call the first row), then `routines` copied as they are, then the
@@ -101,8 +111,8 @@ pub fn stitch_behind(
         code[*at..*at + routine.code.len()].copy_from_slice(&routine.code);
     }
     let exit = match exit {
-        Behind::External(Routine(index)) => Exit::External(code.as_ptr() as usize + routine_at[index]),
-        Behind::Row(row) => Exit::Row(row),
+        Behind::Routine(index) => ResolvedExit::Address(code.as_ptr() as usize + routine_at[index]),
+        Behind::Row(row) => ResolvedExit::Row(row),
     };
     place_rows(&mut code, rows_at, &layout, |_, _| exit);
     Ok((code, routine_at, layout.into_starts(rows_at)))

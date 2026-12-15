@@ -2,7 +2,7 @@
 
 use super::helpers::raise_msg;
 use quench_runtime::{
-    HostFunctionId, HostIntrinsic, META_HOOK_COUNT, NativeContext, RootId, RootedError,
+    HostFunctionId, HostIntrinsic, META_HOOK_COUNT, MetaHook, NativeContext, RootId, RootedError,
 };
 
 /// The metatable field each `MetaHook` names, by the hook's index.
@@ -110,7 +110,7 @@ pub(super) fn library_names() -> Vec<&'static str> {
 
 fn string_prototype(cx: &mut NativeContext<'_>, string: RootId) -> Result<(), RootedError> {
     let metatable = cx.create_bare_object();
-    let index = cx.string_rooted("__index");
+    let index = cx.string_rooted(METAMETHOD_NAMES[MetaHook::Index as usize]);
     cx.raw_set(metatable, index, string)?;
     cx.install_host_functions(metatable, entries::STRING_ARITH)?;
     cx.set_string_prototype(metatable);
@@ -149,8 +149,26 @@ fn library_table(
     Ok(table)
 }
 
-fn data_field(cx: &mut NativeContext<'_>, data: RootId, name: &str) -> RootId {
-    let key = cx.string_rooted(name);
+/// A field of the data a lazy library initializer carries.
+#[derive(Clone, Copy)]
+enum LazyField {
+    Name,
+    Holder,
+    Cache,
+}
+
+impl LazyField {
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Holder => "holder",
+            Self::Cache => "cache",
+        }
+    }
+}
+
+fn data_field(cx: &mut NativeContext<'_>, data: RootId, field: LazyField) -> RootId {
+    let key = cx.string_rooted(field.key());
     cx.raw_get(data, key)
 }
 
@@ -162,12 +180,12 @@ pub(super) fn host_library_initialize(
     _args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = cx.host_function_data()?;
-    let name_root = data_field(cx, data, "name");
+    let name_root = data_field(cx, data, LazyField::Name);
     let Some(name) = cx.string_text(name_root)? else {
         return Err(raise_msg(cx, "library initializer without a name"));
     };
-    let cache = data_field(cx, data, "cache");
-    let holder = data_field(cx, data, "holder");
+    let cache = data_field(cx, data, LazyField::Cache);
+    let holder = data_field(cx, data, LazyField::Holder);
     let table = library_table(cx, cache, &name)?;
     cx.raw_set(holder, name_root, table)?;
     Ok(cx.undefined())
@@ -183,8 +201,12 @@ fn define_lazy_library(
 ) -> Result<(), RootedError> {
     let data = cx.create_bare_object();
     let name_value = cx.string_rooted(name);
-    for (field, value) in [("name", name_value), ("holder", holder), ("cache", cache)] {
-        let key = cx.string_rooted(field);
+    for (field, value) in [
+        (LazyField::Name, name_value),
+        (LazyField::Holder, holder),
+        (LazyField::Cache, cache),
+    ] {
+        let key = cx.string_rooted(field.key());
         cx.raw_set(data, key, value)?;
     }
     let initializer = cx.host_function_with_data(LIBRARY_INITIALIZE_ID, data)?;

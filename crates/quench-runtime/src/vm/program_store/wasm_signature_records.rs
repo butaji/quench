@@ -211,7 +211,7 @@ fn wasm_array_new_valid(
             };
             valid
                 && (!crate::staged::wasm_array_new_fixed(instruction.op())
-                    || usize::from(instruction.register_b())
+                    || instruction.register_b().index()
                         .checked_add(usize::from(instruction.register_window().count))
                         .is_some_and(|end| end <= usize::from(function.registers)))
         })

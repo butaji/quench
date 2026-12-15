@@ -50,7 +50,7 @@ pub(crate) fn loop_compile_in_lane(
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     tier: &mut LoopTier,
-    promotion: Promotion<LoopResidual>,
+    promotion: Promotion,
 ) {
     if !cfg!(feature = "jit") {
         // no run-time compile without the JIT: the loop stays on its image body or the lane

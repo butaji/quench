@@ -145,7 +145,7 @@ impl Vm {
         // (tr46's 34 Unicode classes were 3.3% of the whatwg-url npm scenario).
         let meta = Rc::new(crate::heap::RegExpMeta {
             source,
-            flags: RegExpFlags::validated(flags),
+            flags: validated_flags(flags),
             legacy_constructor: owner,
             matcher: crate::heap::RegExpMatcher::default(),
         });
@@ -372,7 +372,7 @@ impl Vm {
         ] {
             let symbol = self.well_known_symbols.get(symbol)?;
             let slot = self.verify_regexp_symbol_layout(object, prototype, symbol)?;
-            let method = self.heap.property_get(self.object_data(prototype)?, slot)?;
+            let method = self.heap.property_get(self.object_data(prototype)?, slot.index())?;
             if !self.is_current_realm_native(method, native) {
                 return None;
             }

@@ -7,7 +7,7 @@ use super::*;
 use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
 use quench_runtime::bytecode::ValueStep;
 use quench_runtime::staged::meaning_fast::{ElementAccess, element_access};
-use quench_runtime::staged::{DecodeContext, Operation};
+use quench_runtime::staged::{DecodeContext, Operation, Sloppy, Strict, Strictness};
 
 /// A value step's operands: left and right (a unary step's is its operand twice).
 const OPERANDS: usize = 2;
@@ -275,13 +275,13 @@ unsafe fn activation_field_read(
 ///
 /// # Safety
 /// As `activation_value_step`.
-unsafe fn set_field_in_lane(
+unsafe fn set_field_in_lane<S: Strictness>(
     cx: *mut LaneContext,
     call_pc: u64,
     r: Registers,
     object: Option<quench_runtime::bytecode::Register>,
     value: quench_runtime::bytecode::Register,
-    (atom, site, strict): (u32, u16, bool),
+    (atom, site): (u32, u16),
 ) -> Option<u64> {
     let receiver = match object {
         Some(register) => r.get(register),
@@ -293,7 +293,7 @@ unsafe fn set_field_in_lane(
     let value = r.get(value);
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
     if in_place_in_lane(cx, ip, |vm, code| {
-        vm.set_field_cached(code, receiver, atom, value, site, strict)
+        vm.set_field_cached::<S>(code, receiver, atom, value, site)
     })
     .is_none()
     {
@@ -321,10 +321,14 @@ unsafe fn activation_field_write(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
-    let (value, object, atom, site, strict) =
+    let (value, object, atom, site) =
         quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())?;
     let r = unsafe { (*cx).registers };
-    unsafe { set_field_in_lane(cx, call_pc, r, object, value, (atom, site, strict)) }
+    if instruction.op().is_strict_store() {
+        unsafe { set_field_in_lane::<Strict>(cx, call_pc, r, object, value, (atom, site)) }
+    } else {
+        unsafe { set_field_in_lane::<Sloppy>(cx, call_pc, r, object, value, (atom, site)) }
+    }
 }
 
 /// Apply a decoded literal effect to the innermost activation's registers.
@@ -402,23 +406,20 @@ unsafe fn element_read_in_lane(
 ///
 /// # Safety
 /// As `activation_value_step`.
-unsafe fn element_write_in_lane(
+unsafe fn element_write_in_lane<S: Strictness>(
     cx: *mut LaneContext,
     ip: Ip,
     r: Registers,
     value: quench_runtime::bytecode::Register,
     base: quench_runtime::bytecode::Register,
     key: quench_runtime::bytecode::Register,
-    strict: bool,
 ) -> Option<u64> {
     let object = r.get(base);
     if !unsafe { vm(cx) }.is_object_like(object) {
         return None;
     }
     let (key, value) = (r.get(key), r.get(value));
-    if in_place_in_lane(cx, ip, |vm, code| {
-        vm.set_index_mode(code, object, key, value, strict)
-    })
+    if in_place_in_lane(cx, ip, |vm, code| vm.set_index_mode::<S>(code, object, key, value))
     .is_none()
     {
         return Some(raised_step_status(cx, r, ip));
@@ -454,11 +455,12 @@ unsafe fn activation_element_step(
             key,
             destination,
         } => unsafe { element_read_in_lane(cx, ip, r, base, key.0, destination) },
-        ElementAccess::Write {
-            value,
-            base,
-            key,
-            strict,
-        } => unsafe { element_write_in_lane(cx, ip, r, value, base, key, strict) },
+        ElementAccess::Write { value, base, key } => {
+            if instruction.op().is_strict_store() {
+                unsafe { element_write_in_lane::<Strict>(cx, ip, r, value, base, key) }
+            } else {
+                unsafe { element_write_in_lane::<Sloppy>(cx, ip, r, value, base, key) }
+            }
+        }
     }
 }

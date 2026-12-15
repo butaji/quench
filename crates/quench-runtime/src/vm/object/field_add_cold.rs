@@ -1,8 +1,12 @@
 //! Cold field-add and store fallbacks: prototype guards, class-field adds, keyed adds, and the through-proxy, primitive, and accessor store paths.
 
+use quench_rows::SlotIndex;
+
 use super::field_cache_steps::retire_field_step;
 use super::*;
+use crate::staged::Strictness;
 use crate::vm::private_slots::refusals::PrivateAccess;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -13,14 +17,11 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private()
+        if self.own_property(object, atom).is_none() && self.profile.nonextensible_applies_to_private
         {
             let extensible = self.object_is_extensible(p, &[object])?;
             if !self.truthy(extensible) {
-                return Err(self.type_error(
-                    p,
-                    "Cannot add private field to a non-extensible object".into(),
-                ));
+                return Err(self.expected_error(p, Expected::CannotAddPrivateFieldToANonExtensibleObject));
             }
         }
         self.set_shape_property(object, PropertyKey::string(atom), value)
@@ -28,7 +29,7 @@ impl Vm {
 
     /// The store of `set_field_uncached` on a proxy base, which the proxy mediates unless the name
     /// is private.
-    pub(super) fn set_field_through_proxy(
+    pub(super) fn set_field_through_proxy<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
@@ -36,42 +37,39 @@ impl Vm {
         handler: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             return self.set_private_field_on_object(p, object, atom, value);
         }
-        let written = self.proxy_set_mode(
+        let written = self.proxy_set_mode::<S>(
             p,
             target,
             handler,
             object,
             PropertyKey::string(atom),
             value,
-            strict,
         )?;
-        if written || !strict {
+        if written || !S::STRICT {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot assign property through proxy".into()))
+            Err(self.expected_error(p, Expected::CannotAssignPropertyThroughProxy))
         }
     }
 
     /// The store of `set_field_uncached` on a primitive base, which writes through its box.
-    pub(super) fn set_field_on_primitive(
+    pub(super) fn set_field_on_primitive<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             self.check_private_brand(p, object, atom, PrivateAccess::Write)?;
         }
         let boxed = self.box_primitive_object(object)?;
         let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-        if succeeded || !strict {
+        if succeeded || !S::STRICT {
             Ok(())
         } else {
             Err(self.primitive_assignment_error(p, object, atom))
@@ -81,54 +79,52 @@ impl Vm {
     /// The writes `set_field_uncached` settles before the ordinary store: an accessor the object
     /// or its chain holds, and a data property the write cannot change. `true` where the write is
     /// settled.
-    pub(super) fn set_accessor_or_refusal(
+    pub(super) fn set_accessor_or_refusal<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
         own: bool,
     ) -> Result<bool, JsError> {
         if let Some(attributes) = self.property_accessor(object, atom) {
-            return self.write_accessor(p, object, atom, value, site, strict, attributes);
+            return self.write_accessor::<S>(p, object, atom, value, site, attributes);
         }
         if own
             && self
                 .property_attributes(object, PropertyKey::string(atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
-            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
+            return self.refuse_assignment(p, object, atom, S::STRICT || self.is_private_name(atom));
         }
         if !own && self.inherited_write_blocked(object, atom) {
-            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
+            return self.refuse_assignment(p, object, atom, S::STRICT || self.is_private_name(atom));
         }
         if !own
             && self
                 .object_data(object)
                 .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
         {
-            return self.refuse_assignment(p, object, atom, strict);
+            return self.refuse_assignment(p, object, atom, S::STRICT);
         }
         Ok(false)
     }
 
     /// The write of `set_accessor_or_refusal` to an accessor: its setter is called, or the write is
     /// refused where it has none and must throw. Always settles.
-    pub(super) fn write_accessor(
+    pub(super) fn write_accessor<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
         attributes: PropertyAttributes,
     ) -> Result<bool, JsError> {
         if let Some(setter) = attributes.setter {
             self.call_stored_setter(p, site, setter, object, value)?;
-        } else if strict || self.is_private_name(atom) {
+        } else if S::STRICT || self.is_private_name(atom) {
             return Err(self.rejected_assignment_error(p, object, atom, false));
         }
         Ok(true)
@@ -160,18 +156,17 @@ impl Vm {
     }
 
     /// The store of `set_field_uncached` to an array's length.
-    pub(super) fn set_array_length_field(
+    pub(super) fn set_array_length_field<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let succeeded = self.set_array_length(p, object, value)?;
-        if succeeded || !strict {
+        if succeeded || !S::STRICT {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot delete non-configurable array element".into()))
+            Err(self.expected_error(p, Expected::CannotDeleteNonConfigurableArrayElement))
         }
     }
 
@@ -182,7 +177,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         source: (u32, u32),
-        target_shape: u32,
+        target_shape: ShapeId,
         slot: usize,
         prototype_guard: &AddPrototypeGuard,
     ) {
@@ -194,7 +189,7 @@ impl Vm {
                 atom,
                 source_shape,
                 target_shape,
-                slot: slot as u16,
+                slot: slot.word() as u16,
                 layouts: Object::add_layouts(layout, target_shape),
                 ..guarded
             },
@@ -238,7 +233,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         value: Value,
-        transition: (u32, u32, u32, u16),
+        transition: (u32, u32, u32, SlotIndex),
     ) {
         let (shape, layout, target_shape, slot) = transition;
         // Once per transition: the add that creates `target_shape` seeds its slot from the
@@ -246,7 +241,7 @@ impl Vm {
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
             self.heap
-                .seed_declared_slot(target_shape, usize::from(slot), ty, value);
+                .seed_declared_slot(target_shape, slot.index(), ty, value);
         }
         self.record_field_add_cache(
             site,
@@ -254,7 +249,7 @@ impl Vm {
                 atom,
                 source_shape: shape,
                 target_shape,
-                slot,
+                slot: slot.word() as u16,
                 layouts: Object::add_layouts(layout, target_shape),
                 ..FieldAddCache::EMPTY
             },
@@ -277,13 +272,9 @@ impl Vm {
             && attributes.writable
             && attributes.enumerable
             && attributes.configurable)
-            .then(|| {
-                Some(FieldCache::own(
-                    data.exact_shape(),
-                    u16::try_from(slot).ok()?,
-                ))
-            })
-            .flatten()
+            .then_some(slot)
+            .filter(|slot| slot.index() < FIELD_CACHE_SLOT_CAPACITY)
+            .map(|slot| FieldCache::own(data.exact_shape(), slot))
     }
 
     /// The prototype shapes a cached add of `key` to `object` must find again, as the depth and
@@ -352,7 +343,7 @@ impl Vm {
         {
             return false;
         }
-        let index = shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS);
+        let index = shape_key_index(shape, atom.raw(), KEYED_ADD_INDEX_BITS);
         let cache = self.field.tables.borrow().keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
@@ -364,7 +355,8 @@ impl Vm {
             self.field.tables.borrow_mut().keyed_adds[index].proved = Some(link);
             self.rest_on(key, FieldRest::Keyed(index));
         }
-        self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
+        let slot = SlotIndex::from_word(u32::from(cache.slot));
+        self.apply_cached_field_add(object, atom, shape, cache.target_shape, slot, value);
         true
     }
 
@@ -396,7 +388,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        shape: u32,
+        shape: ShapeId,
         guard: AddPrototypeGuard,
     ) {
         let Some(target_shape) = self.heap.object_record(object).map(Object::shape) else {
@@ -407,15 +399,16 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape as usize].storage_len()
+            || slot != self.shapes[shape.index()].storage_len()
         {
             return;
         }
-        let Ok(slot) = u16::try_from(slot) else {
+        let Ok(slot) = u16::try_from(slot.index()) else {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.field.tables.borrow_mut().keyed_adds[shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS)] = FieldAddCache {
+        let index = shape_key_index(shape, atom.raw(), KEYED_ADD_INDEX_BITS);
+        self.field.tables.borrow_mut().keyed_adds[index] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

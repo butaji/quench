@@ -49,7 +49,7 @@ pub(super) fn meet_relations(
 pub(super) fn hold_contracts(contracts: &[Contract], pc: usize, types: &mut [Type]) -> bool {
     let mut changed = false;
     for &(_, register, required) in contracts.iter().filter(|(at, _, _)| *at == pc) {
-        let known = &mut types[usize::from(register)];
+        let known = &mut types[register.index()];
         if !known.is_subtype(required) {
             *known = required;
             changed = true;
@@ -100,7 +100,7 @@ pub fn numberless(ty: Type) -> bool {
 pub fn prove_number(types: &mut [Type], operands: [Operand; 2]) {
     for register in operands.into_iter().filter_map(register) {
         if !types
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
         {
             set(types, register, Type::NUMBER);
@@ -110,7 +110,7 @@ pub fn prove_number(types: &mut [Type], operands: [Operand; 2]) {
 
 #[quench_macros::test_visible]
 pub(super) fn set(types: &mut [Type], register: Register, ty: Type) {
-    if let Some(slot) = types.get_mut(usize::from(register)) {
+    if let Some(slot) = types.get_mut(register.index()) {
         *slot = ty;
     }
 }

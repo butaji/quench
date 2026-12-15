@@ -3,6 +3,7 @@
 //! calls these with itself as the machine; the rule's words are the primitives' words, so no
 //! builder emits a primitive by hand. Every primitive call passes `Staged::WITNESS`.
 
+use quench_rows::ShapeId;
 use super::machine::{
     Binary, CallTarget, EntrySource, Lane, MachineAccess, MachineFlow, MachineScalar,
     Relation, SlowPath, Staged, Unary,
@@ -336,8 +337,8 @@ const SHAPE_SET_WORD_BITS: u32 = u64::BITS;
 /// compare for one shape, a range check and a bit of a constant bitset over the span the
 /// shapes cover, else a compare per shape. Flag bits above the shape id put a header outside
 /// every span.
-pub fn shape_in_set<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[u32]) -> M::Word {
-    let (low, high) = (shapes[0], shapes[shapes.len() - 1]);
+pub fn shape_in_set<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[ShapeId]) -> M::Word {
+    let (low, high) = (shapes[0].word(), shapes[shapes.len() - 1].word());
     let span = u64::from(high - low) + 1;
     if shapes.len() == 1 || span > SHAPE_SET_WORDS as u64 * u64::from(SHAPE_SET_WORD_BITS) {
         return any_shape_compare(m, shape, shapes);
@@ -346,10 +347,10 @@ pub fn shape_in_set<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[u32])
 }
 
 /// `shape` compared equal to each of `shapes` (non-empty), the comparisons or-ed together.
-fn any_shape_compare<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[u32]) -> M::Word {
+fn any_shape_compare<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[ShapeId]) -> M::Word {
     let mut any: Option<M::Word> = None;
     for &known in shapes {
-        let test = compare_imm(m, Relation::Equal, shape, i64::from(known));
+        let test = compare_imm(m, Relation::Equal, shape, i64::from(known.word()));
         any = Some(match any {
             None => test,
             Some(any) => binary(m, Binary::Or, any, test),
@@ -363,13 +364,13 @@ fn any_shape_compare<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[u32]
 fn bitset_membership<M: MachineScalar>(
     m: &mut M,
     shape: M::Word,
-    shapes: &[u32],
+    shapes: &[ShapeId],
     low: u32,
     span: u64,
 ) -> M::Word {
     let mut words = [0_u64; SHAPE_SET_WORDS];
     for &known in shapes {
-        let offset = known - low;
+        let offset = known.word() - low;
         words[(offset / SHAPE_SET_WORD_BITS) as usize] |= 1 << (offset % SHAPE_SET_WORD_BITS);
     }
     let used = span.div_ceil(u64::from(SHAPE_SET_WORD_BITS)) as usize;

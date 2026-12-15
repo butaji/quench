@@ -8,6 +8,8 @@
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
     node_state,
@@ -167,9 +169,9 @@ fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
     // V8's prototype template lists `constructor` after the methods.
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
-    c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
     let key = c.string_rooted("ContextifyScript");
-    c.define_data_property_rooted(binding, key, constructor, true, true, true)?;
+    define_data(c, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -201,14 +203,14 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        _: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
+        _: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         crate::host::startup_snapshot::require_quiescent(self.scripts.is_empty(), "a vm.Script")
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        _: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        _: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         Ok(())
     }
 }
@@ -335,9 +337,12 @@ pub(crate) fn make_context(
     c.assign_named_property_rooted(record, record::SANDBOX, sandbox)?;
     let intrinsic = c.null_object_rooted()?;
     let yes = c.boolean(true);
-    for key in c.own_keys_rooted(global)? {
-        c.define_data_property_rooted(intrinsic, key, yes, true, true, true)?;
-    }
+    let entries: Vec<(Key, RootId)> = c
+        .own_keys_rooted(global)?
+        .into_iter()
+        .map(|key| (Key::Rooted(key), yes))
+        .collect();
+    define_data(c, intrinsic, &entries, Attrs::ENUMERABLE)?;
     c.assign_named_property_rooted(record, record::INTRINSIC, intrinsic)?;
     let forwarded = c.null_object_rooted()?;
     c.assign_named_property_rooted(record, record::FORWARDED, forwarded)?;
@@ -348,7 +353,7 @@ pub(crate) fn make_context(
         c.set_prototype_rooted(global, scope)?;
     }
     let key = slot_key(c, slot::CONTEXT)?;
-    c.define_data_property_rooted(sandbox, key, record, false, false, false)?;
+    define_data(c, sandbox, &[(Key::Rooted(key), record)], Attrs::of(&[]))?;
     Ok(sandbox)
 }
 
@@ -377,7 +382,7 @@ fn remember(
     descriptor: RootId,
 ) -> Result<(), RootedError> {
     let forwarded = get(c, record, record::FORWARDED)?;
-    c.define_data_property_rooted(forwarded, key, descriptor, true, true, true)?;
+    define_data(c, forwarded, &[(Key::Rooted(key), descriptor)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

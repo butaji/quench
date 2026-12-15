@@ -8,12 +8,13 @@ use crate::layout::{
     JS_STEP_ARRAY_RECORD_BASE, JS_STEP_COLLECTION_RECORD_BASE, JS_STEP_ITERATOR_RECORD_BASE, JS_STEP_STRING_RECORD_BASE, JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
     JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
+    JS_STEP_STRING_LATIN1_BASE, JS_STEP_STRING_WIDE_BASE,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{ArenaStage, LoadCell, Passed, Resolve, Stage, StoreCell, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, CallKind, Passed, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
@@ -148,10 +149,9 @@ crate::projection!([A] StencilStage<A> => StencilStage);
 impl<A> crate::staged::requicken_trait::Requicken for StencilStage<A> {
     type Record = ();
     type Row = ();
-    type Rule = ();
 
     #[inline(always)]
-    fn requicken(&mut self, _record: (), _to: (), _rule: (), _miss: ()) -> Option<()> {
+    fn requicken<A: Copy>(&mut self, _record: (), _to: (), _assumed: A, _miss: ()) -> Option<()> {
         None
     }
 }
@@ -167,6 +167,10 @@ impl<A> Stage for StencilStage<A> {
     type Cond = bool;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     #[inline(always)]
     fn site(&mut self, _v: u64) -> u64 {
@@ -436,6 +440,17 @@ impl<A> ArenaStage for StencilStage<A> {
                 Region::Dispatch.mutable(),
                 self.dispatch(),
                 JS_STEP_COLLECTION_RECORD_BASE as i32,
+            ),
+            // The Latin-1 and wide unit arenas' bases, which the dispatch head holds beside the string record base.
+            Table::LatinUnits => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_STRING_LATIN1_BASE as i32,
+            ),
+            Table::WideUnits => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_STRING_WIDE_BASE as i32,
             ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,

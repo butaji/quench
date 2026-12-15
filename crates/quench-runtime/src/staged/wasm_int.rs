@@ -33,7 +33,9 @@ pub(crate) fn decode(instruction: WideInstruction) -> Option<WasmIntOperation> {
             matches!(form, Form::Register | Form::Immediate | Form::Short)
         }
         WasmOperation::Unary { .. } | WasmOperation::BitField => true,
-        _ => false,
+        WasmOperation::FloatBinary { .. } | WasmOperation::FloatUnary { .. } |
+        WasmOperation::Convert { .. } | WasmOperation::AddBranch { .. } |
+        WasmOperation::Test { .. } => false,
     };
     integer_row.then_some(WasmIntOperation {
         operation,
@@ -97,7 +99,9 @@ fn computed<F: WasmFrame<Concrete<Arenas>>>(
             computed_unary(stage, frame, instruction, raw, operator, width)
         }
         WasmOperation::BitField => computed_bit_field(stage, frame, instruction),
-        _ => None,
+        WasmOperation::FloatBinary { .. } | WasmOperation::FloatUnary { .. } |
+        WasmOperation::Convert { .. } | WasmOperation::AddBranch { .. } |
+        WasmOperation::Test { .. } => None,
     }
 }
 

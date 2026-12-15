@@ -82,9 +82,9 @@ pub(super) fn install_console(c: &mut Context<'_>, global: RootId) -> Result<(),
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let name = c.string_rooted("console");
-    c.define_data_property_rooted(console, tag, name, false, false, true)?;
+    define_data(c, console, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
     let key = c.string_rooted("console");
-    c.define_data_property_rooted(global, key, console, true, false, true)?;
+    define_data(c, global, &[(Key::Rooted(key), console)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -105,10 +105,12 @@ pub(super) fn disallow_code_generation(
     let operation = crate::host::shared_vm::operation!("contextifyRejectCodeGeneration");
     let eval = c.host_function_named_with_data(operation, "eval", eval_error)?;
     let function = c.host_constructor_named_with_data(operation, "Function", eval_error)?;
-    for (name, reject) in [("eval", eval), ("Function", function)] {
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, reject, true, false, true)?;
-    }
+    define_data(
+        c,
+        global,
+        &[(Key::Name("eval"), eval), (Key::Name("Function"), function)],
+        Attrs::HIDDEN,
+    )?;
     Ok(())
 }
 

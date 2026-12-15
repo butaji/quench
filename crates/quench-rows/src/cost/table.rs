@@ -42,18 +42,54 @@ pub enum CostKind {
     BytesPerOpStencil,
     /// The resident bytes one op's Cranelift code takes (`Depth::Full`).
     BytesPerOpFull,
+    /// One arithmetic, compare or bit operation a staged row computes (`Stage::operate` and kin).
+    AluOp,
+    /// One word loaded from memory (`Stage::load_*`, `Stage::heap_read`).
+    LoadWord,
+    /// One word stored to memory (`Stage::store_*`, `Stage::heap_write`).
+    StoreWord,
+    /// A call of guest code: the body entry a call crosses (`Stage::call` with `CallKind::Guest`).
+    CallGuest,
+    /// A call of a host function (`Stage::call` with `CallKind::Host`).
+    CallHost,
+    /// A call of a runtime helper that runs no guest code (`Stage::call` with `CallKind::Helper`).
+    CallHelper,
+    /// An allocation of one object record (`Stage::allocate` with `AllocKind::Record`).
+    AllocRecord,
+    /// An allocation of element, text or cell storage (`Stage::allocate` with `AllocKind::Storage`).
+    AllocStorage,
 }
 
 impl CostKind {
     /// The number of kinds, one row each in a `CostTable`.
-    pub const COUNT: usize = Self::BytesPerOpFull as usize + 1;
+    pub const COUNT: usize = Self::AllocStorage as usize + 1;
 
     /// The quantity this kind's row holds.
     const fn quantity(self) -> Quantity {
         match self {
             Self::CompileWallShare => Quantity::PerMille,
             Self::BytesPerOpStencil | Self::BytesPerOpFull => Quantity::Bytes,
-            _ => Quantity::Ir,
+            Self::InterpPerBytecode
+            | Self::BasePerBytecode
+            | Self::AheadPerBytecode
+            | Self::QuickPerBytecode
+            | Self::BodyEntry
+            | Self::RegionEntry
+            | Self::CompilePerIr
+            | Self::PlanPerIr
+            | Self::GuardRead
+            | Self::ProbeRead
+            | Self::ExitReplay
+            | Self::CompilePerOpStencil
+            | Self::CompilePerOpFull
+            | Self::AluOp
+            | Self::LoadWord
+            | Self::StoreWord
+            | Self::CallGuest
+            | Self::CallHost
+            | Self::CallHelper
+            | Self::AllocRecord
+            | Self::AllocStorage => Quantity::Ir,
         }
     }
 }
@@ -84,6 +120,14 @@ const KIND_NAMES: [(&str, CostKind); CostKind::COUNT] = [
     ("CompilePerOpFull", CostKind::CompilePerOpFull),
     ("BytesPerOpStencil", CostKind::BytesPerOpStencil),
     ("BytesPerOpFull", CostKind::BytesPerOpFull),
+    ("AluOp", CostKind::AluOp),
+    ("LoadWord", CostKind::LoadWord),
+    ("StoreWord", CostKind::StoreWord),
+    ("CallGuest", CostKind::CallGuest),
+    ("CallHost", CostKind::CallHost),
+    ("CallHelper", CostKind::CallHelper),
+    ("AllocRecord", CostKind::AllocRecord),
+    ("AllocStorage", CostKind::AllocStorage),
 ];
 
 /// One row per `CostKind`: the costs the tier models read. A table is data: a recalibration edits

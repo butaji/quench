@@ -89,7 +89,7 @@ fn a_deletion_keeps_a_shared_shape_until_vacated_slots_outnumber_properties() {
     assert_eq!(first, second);
     // Two vacated slots and no property: the object's storage is all holes.
     assert_eq!(
-        vm.shapes[emptied as usize].dictionary_trigger(),
+        vm.shapes[emptied.index()].dictionary_trigger(),
         Some(super::super::DictionaryTrigger::DeletionPattern)
     );
     assert_eq!(output.borrow().as_slice(), ["14 false a,c"]);

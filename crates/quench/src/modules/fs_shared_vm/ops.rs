@@ -192,6 +192,92 @@ fn pad_arguments(c: &mut Context<'_>, given: &[RootId]) -> Vec<RootId> {
     padded
 }
 
+/// The permission operations.
+#[derive(Clone, Copy)]
+enum PermissionOp {
+    Access,
+    Exists,
+    Chmod,
+    Fchmod,
+    Lchmod,
+    Chown,
+    Lchown,
+    Fchown,
+}
+
+/// The metadata operations.
+#[derive(Clone, Copy)]
+enum MetadataOp {
+    Utimes,
+    Lutimes,
+    Futimes,
+    Stat,
+    Lstat,
+    Fstat,
+    Statfs,
+}
+
+/// The tree operations.
+#[derive(Clone, Copy)]
+enum TreeOp {
+    Readdir,
+    Mkdir,
+    Rmdir,
+    Rm,
+    Mkdtemp,
+    MkdtempDisposable,
+    Opendir,
+    Glob,
+}
+
+/// The path operations.
+#[derive(Clone, Copy)]
+enum PathOp {
+    CopyFile,
+    Cp,
+    Symlink,
+    Link,
+    Rename,
+    Unlink,
+    Readlink,
+    Realpath,
+    RealpathNative,
+}
+
+/// The descriptor operations.
+#[derive(Clone, Copy)]
+enum DescriptorOp {
+    Truncate,
+    Ftruncate,
+    Open,
+    Close,
+    Fsync,
+    Fdatasync,
+}
+
+/// The transfer operations.
+#[derive(Clone, Copy)]
+enum TransferOp {
+    Read,
+    Write,
+    Readv,
+    Writev,
+    ReadFile,
+    WriteFile,
+    AppendFile,
+}
+
+/// The family that answers an operation, with the operation as its family sees it.
+#[derive(Clone, Copy)]
+enum Family {
+    Permission(PermissionOp),
+    Metadata(MetadataOp),
+    Tree(TreeOp),
+    Path(PathOp),
+    Descriptor(DescriptorOp),
+    Transfer(TransferOp),
+}
+
 impl Op {
     pub(crate) const ALL: [Self; 45] = [
         Self::Access,
@@ -266,123 +352,157 @@ impl Op {
     pub(crate) fn call(self, c: &mut Context<'_>, given: &[RootId], flavor: Flavor) -> Call {
         let padded = pad_arguments(c, given);
         let args = &padded[..];
-        if let Some(call) = self.permission_call(c, args, flavor) {
-            return call;
+        match self.family() {
+            Family::Permission(op) => Self::permission_call(c, op, args, flavor),
+            Family::Metadata(op) => Self::metadata_call(c, op, args, flavor),
+            Family::Tree(op) => Self::tree_call(c, op, args, flavor),
+            Family::Path(op) => Self::path_call(c, op, args, flavor),
+            Family::Descriptor(op) => Self::descriptor_call(c, op, args),
+            Family::Transfer(op) => Self::transfer_call(c, op, given, args, flavor),
         }
-        if let Some(call) = self.metadata_call(c, args, flavor) {
-            return call;
-        }
-        if let Some(call) = self.tree_call(c, args, flavor) {
-            return call;
-        }
-        if let Some(call) = self.path_call(c, args, flavor) {
-            return call;
-        }
-        if let Some(call) = self.descriptor_call(c, args) {
-            return call;
-        }
-        match self.transfer_call(c, given, args, flavor) {
-            Some(call) => call,
-            None => unreachable!("every operation belongs to a family"),
+    }
+
+    /// The family that answers each operation, and the operation within it.
+    fn family(self) -> Family {
+        match self {
+            Self::Access => Family::Permission(PermissionOp::Access),
+            Self::Exists => Family::Permission(PermissionOp::Exists),
+            Self::Chmod => Family::Permission(PermissionOp::Chmod),
+            Self::Fchmod => Family::Permission(PermissionOp::Fchmod),
+            Self::Lchmod => Family::Permission(PermissionOp::Lchmod),
+            Self::Chown => Family::Permission(PermissionOp::Chown),
+            Self::Lchown => Family::Permission(PermissionOp::Lchown),
+            Self::Fchown => Family::Permission(PermissionOp::Fchown),
+            Self::Utimes => Family::Metadata(MetadataOp::Utimes),
+            Self::Lutimes => Family::Metadata(MetadataOp::Lutimes),
+            Self::Futimes => Family::Metadata(MetadataOp::Futimes),
+            Self::Stat => Family::Metadata(MetadataOp::Stat),
+            Self::Lstat => Family::Metadata(MetadataOp::Lstat),
+            Self::Fstat => Family::Metadata(MetadataOp::Fstat),
+            Self::Statfs => Family::Metadata(MetadataOp::Statfs),
+            Self::Readdir => Family::Tree(TreeOp::Readdir),
+            Self::Mkdir => Family::Tree(TreeOp::Mkdir),
+            Self::Rmdir => Family::Tree(TreeOp::Rmdir),
+            Self::Rm => Family::Tree(TreeOp::Rm),
+            Self::Mkdtemp => Family::Tree(TreeOp::Mkdtemp),
+            Self::MkdtempDisposable => Family::Tree(TreeOp::MkdtempDisposable),
+            Self::Opendir => Family::Tree(TreeOp::Opendir),
+            Self::Glob => Family::Tree(TreeOp::Glob),
+            Self::CopyFile => Family::Path(PathOp::CopyFile),
+            Self::Cp => Family::Path(PathOp::Cp),
+            Self::Symlink => Family::Path(PathOp::Symlink),
+            Self::Link => Family::Path(PathOp::Link),
+            Self::Rename => Family::Path(PathOp::Rename),
+            Self::Unlink => Family::Path(PathOp::Unlink),
+            Self::Readlink => Family::Path(PathOp::Readlink),
+            Self::Realpath => Family::Path(PathOp::Realpath),
+            Self::RealpathNative => Family::Path(PathOp::RealpathNative),
+            Self::Truncate => Family::Descriptor(DescriptorOp::Truncate),
+            Self::Ftruncate => Family::Descriptor(DescriptorOp::Ftruncate),
+            Self::Open => Family::Descriptor(DescriptorOp::Open),
+            Self::Close => Family::Descriptor(DescriptorOp::Close),
+            Self::Fsync => Family::Descriptor(DescriptorOp::Fsync),
+            Self::Fdatasync => Family::Descriptor(DescriptorOp::Fdatasync),
+            Self::Read => Family::Transfer(TransferOp::Read),
+            Self::Write => Family::Transfer(TransferOp::Write),
+            Self::Readv => Family::Transfer(TransferOp::Readv),
+            Self::Writev => Family::Transfer(TransferOp::Writev),
+            Self::ReadFile => Family::Transfer(TransferOp::ReadFile),
+            Self::WriteFile => Family::Transfer(TransferOp::WriteFile),
+            Self::AppendFile => Family::Transfer(TransferOp::AppendFile),
         }
     }
 
     /// Permissions and existence: `access`, `chmod` and `chown` in their path, descriptor and
     /// callback forms.
-    fn permission_call(self, c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Option<Call> {
-        Some(match self {
-            Self::Access => attributes::access(c, args),
-            Self::Exists => super::stats::exists(c, args, flavor),
-            Self::Chmod => attributes::chmod(c, args),
-            Self::Fchmod => attributes::fchmod(c, args),
-            Self::Lchmod => Err(failure::plain(
+    fn permission_call(c: &mut Context<'_>, op: PermissionOp, args: &[RootId], flavor: Flavor) -> Call {
+        match op {
+            PermissionOp::Access => attributes::access(c, args),
+            PermissionOp::Exists => super::stats::exists(c, args, flavor),
+            PermissionOp::Chmod => attributes::chmod(c, args),
+            PermissionOp::Fchmod => attributes::fchmod(c, args),
+            PermissionOp::Lchmod => Err(failure::plain(
                 c,
                 crate::modules::codes::METHOD_NOT_IMPLEMENTED,
                 "The lchmod() method is not implemented",
                 false,
             )),
-            Self::Chown => attributes::chown(c, args, Some(Follow::Yes)),
-            Self::Lchown => attributes::chown(c, args, Some(Follow::No)),
-            Self::Fchown => attributes::chown(c, args, None),
-            _ => return None,
-        })
+            PermissionOp::Chown => attributes::chown(c, args, Some(Follow::Yes)),
+            PermissionOp::Lchown => attributes::chown(c, args, Some(Follow::No)),
+            PermissionOp::Fchown => attributes::chown(c, args, None),
+        }
     }
 
     /// Timestamps and stat: `utimes`, `stat`, `fstat` and `statfs`.
-    fn metadata_call(self, c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Option<Call> {
-        Some(match self {
-            Self::Utimes => attributes::utimes(c, args, Some(Follow::Yes)),
-            Self::Lutimes => attributes::utimes(c, args, Some(Follow::No)),
-            Self::Futimes => attributes::utimes(c, args, None),
-            Self::Stat => inspect::stat(c, args, Follow::Yes, flavor),
-            Self::Lstat => inspect::stat(c, args, Follow::No, flavor),
-            Self::Fstat => inspect::fstat(c, args),
-            Self::Statfs => inspect::statfs(c, args),
-            _ => return None,
-        })
+    fn metadata_call(c: &mut Context<'_>, op: MetadataOp, args: &[RootId], flavor: Flavor) -> Call {
+        match op {
+            MetadataOp::Utimes => attributes::utimes(c, args, Some(Follow::Yes)),
+            MetadataOp::Lutimes => attributes::utimes(c, args, Some(Follow::No)),
+            MetadataOp::Futimes => attributes::utimes(c, args, None),
+            MetadataOp::Stat => inspect::stat(c, args, Follow::Yes, flavor),
+            MetadataOp::Lstat => inspect::stat(c, args, Follow::No, flavor),
+            MetadataOp::Fstat => inspect::fstat(c, args),
+            MetadataOp::Statfs => inspect::statfs(c, args),
+        }
     }
 
     /// Directories and temporary directories: listing, making, removing and their promises.
-    fn tree_call(self, c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Option<Call> {
-        Some(match self {
-            Self::Readdir => directory::readdir(c, args),
-            Self::Mkdir => directory::mkdir(c, args),
-            Self::Rmdir => directory::rmdir(c, args),
-            Self::Rm => directory::rm(c, args),
-            Self::Mkdtemp => temporary::mkdtemp(c, args),
-            Self::MkdtempDisposable => temporary::mkdtemp_disposable(c, args, flavor),
-            Self::Opendir => super::dir::opendir(c, args),
-            Self::Glob => super::glob::glob(c, args),
-            _ => return None,
-        })
+    fn tree_call(c: &mut Context<'_>, op: TreeOp, args: &[RootId], flavor: Flavor) -> Call {
+        match op {
+            TreeOp::Readdir => directory::readdir(c, args),
+            TreeOp::Mkdir => directory::mkdir(c, args),
+            TreeOp::Rmdir => directory::rmdir(c, args),
+            TreeOp::Rm => directory::rm(c, args),
+            TreeOp::Mkdtemp => temporary::mkdtemp(c, args),
+            TreeOp::MkdtempDisposable => temporary::mkdtemp_disposable(c, args, flavor),
+            TreeOp::Opendir => super::dir::opendir(c, args),
+            TreeOp::Glob => super::glob::glob(c, args),
+        }
     }
 
     /// Paths that name paths: copies, links, renames, symbolic links and `realpath`.
-    fn path_call(self, c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> Option<Call> {
-        Some(match self {
-            Self::CopyFile => links::copy_file(c, args),
-            Self::Cp => super::copy::cp(c, args, flavor == Flavor::Sync),
-            Self::Symlink => links::symlink(c, args),
-            Self::Link => links::link(c, args, Op::Link),
-            Self::Rename => links::link(c, args, Op::Rename),
-            Self::Unlink => links::unlink(c, args),
-            Self::Readlink => links::readlink(c, args),
-            Self::Realpath => links::realpath(c, args, false),
-            Self::RealpathNative => links::realpath(c, args, true),
-            _ => return None,
-        })
+    fn path_call(c: &mut Context<'_>, op: PathOp, args: &[RootId], flavor: Flavor) -> Call {
+        match op {
+            PathOp::CopyFile => links::copy_file(c, args),
+            PathOp::Cp => super::copy::cp(c, args, flavor == Flavor::Sync),
+            PathOp::Symlink => links::symlink(c, args),
+            PathOp::Link => links::link(c, args, Op::Link),
+            PathOp::Rename => links::link(c, args, Op::Rename),
+            PathOp::Unlink => links::unlink(c, args),
+            PathOp::Readlink => links::readlink(c, args),
+            PathOp::Realpath => links::realpath(c, args, false),
+            PathOp::RealpathNative => links::realpath(c, args, true),
+        }
     }
 
     /// Descriptors: opening, closing, resizing and syncing them.
-    fn descriptor_call(self, c: &mut Context<'_>, args: &[RootId]) -> Option<Call> {
-        Some(match self {
-            Self::Truncate => descriptors::truncate(c, args),
-            Self::Ftruncate => descriptors::ftruncate(c, args),
-            Self::Open => descriptors::open(c, args),
-            Self::Close => descriptors::close(c, args),
-            Self::Fsync => descriptors::sync(c, args, false),
-            Self::Fdatasync => descriptors::sync(c, args, true),
-            _ => return None,
-        })
+    fn descriptor_call(c: &mut Context<'_>, op: DescriptorOp, args: &[RootId]) -> Call {
+        match op {
+            DescriptorOp::Truncate => descriptors::truncate(c, args),
+            DescriptorOp::Ftruncate => descriptors::ftruncate(c, args),
+            DescriptorOp::Open => descriptors::open(c, args),
+            DescriptorOp::Close => descriptors::close(c, args),
+            DescriptorOp::Fsync => descriptors::sync(c, args, false),
+            DescriptorOp::Fdatasync => descriptors::sync(c, args, true),
+        }
     }
 
     /// Transfers: reads, writes, vectored transfers and whole-file operations.
     fn transfer_call(
-        self,
         c: &mut Context<'_>,
+        op: TransferOp,
         given: &[RootId],
         args: &[RootId],
         flavor: Flavor,
-    ) -> Option<Call> {
-        Some(match self {
-            Self::Read => reading::read(c, args, given.len(), flavor),
-            Self::Write => writing::write(c, args, flavor),
-            Self::Readv => vectored::vector(c, args, Transfer::Readv),
-            Self::Writev => vectored::vector(c, args, Transfer::Writev),
-            Self::ReadFile => file::read_file(c, args, flavor),
-            Self::WriteFile => file::write_file(c, args, false),
-            Self::AppendFile => file::write_file(c, args, true),
-            _ => return None,
-        })
+    ) -> Call {
+        match op {
+            TransferOp::Read => reading::read(c, args, given.len(), flavor),
+            TransferOp::Write => writing::write(c, args, flavor),
+            TransferOp::Readv => vectored::vector(c, args, Transfer::Readv),
+            TransferOp::Writev => vectored::vector(c, args, Transfer::Writev),
+            TransferOp::ReadFile => file::read_file(c, args, flavor),
+            TransferOp::WriteFile => file::write_file(c, args, false),
+            TransferOp::AppendFile => file::write_file(c, args, true),
+        }
     }
 }

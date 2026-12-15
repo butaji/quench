@@ -51,7 +51,7 @@ impl Vm {
         match activation.script().map(|script| script.completion) {
             Some(completion)
                 if completion.constructs()
-                    && code.function(activation.function() as usize).derived_constructor =>
+                    && code.function(activation.function() as usize).kind.derived() =>
             {
                 CallCompletion::DerivedConstructor
             }
@@ -88,7 +88,10 @@ impl Vm {
         frame: &ActivationFrame,
         pending: &mut Vec<PendingGeneralCall>,
         ret: &mut ReturnRecord,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         match *frame.activation.kind() {
             // A windowed activation's frame is its owner's, which takes the iterators its loops pushed.
             ActivationKind::Script(script) if script.completion.is_windowed() => {
@@ -120,13 +123,17 @@ impl Vm {
         &mut self,
         frame: &ActivationFrame,
         env: Value,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
-        Some(self.push_wasm_frame_with_registers(
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
+        let (callee, call_guard) = self.push_wasm_frame_with_registers(
             frame.code,
             env,
             frame.activation.function(),
             (frame.window, frame.locals),
-        ))
+        );
+        (callee, Some(call_guard))
     }
 
     /// The frame of a windowed script activation, which is its owner's: it takes the iterators and scope
@@ -136,7 +143,10 @@ impl Vm {
         run: &MaterializeRun,
         frame: &ActivationFrame,
         script: ScriptActivation,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         let owned = run
             .iterators
             .iter()
@@ -147,8 +157,8 @@ impl Vm {
             .iter()
             .filter(|(owner, _)| *owner == frame.depth)
             .map(|(_, object)| *object);
-        self.push_window_frame(run.root, &script, owned, entered);
-        quench_runtime::stack::GuestCallGuard::enter().ok()
+        let callee = self.push_window_frame(run.root, &script, owned, entered);
+        (callee, quench_runtime::stack::GuestCallGuard::enter().ok())
     }
 
     /// The values a script activation passes its frame's parameters: a forwarding activation kept them after
@@ -185,13 +195,16 @@ impl Vm {
         script: ScriptActivation,
         pending: &mut Vec<PendingGeneralCall>,
         ret: &mut ReturnRecord,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         let argc = usize::from(script.argc);
         let passed = Self::passed_values(frame, script);
         if script.completion == Completion::Forwarder {
             self.push_forwarder_frame(frame, passed, pending, ret);
         }
-        self.push_script_frame_with_registers(
+        let callee = self.push_script_frame_with_registers(
             frame.code,
             frame.activation.function(),
             frame.state.env,
@@ -211,7 +224,7 @@ impl Vm {
         self.adopt_frame_scopes(run, frame);
         // The activation counted within `LaneStack::activation_limit`; its frame
         // takes the guest-call guard its push would have.
-        quench_runtime::stack::GuestCallGuard::enter().ok()
+        (callee, quench_runtime::stack::GuestCallGuard::enter().ok())
     }
 
     /// Adopt the iterators and scope objects a script activation's loops pushed: its frame closes the
@@ -256,16 +269,15 @@ impl Vm {
                 Value::UNDEFINED;
                 usize::from(frame.code.function(forwarder.function as usize).registers)
             ];
-        self.push_script_frame_with_registers(
+        let callee = self.push_script_frame_with_registers(
             frame.code,
             forwarder.function,
             forwarder.env,
             frame.state.this,
-            CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            CallOrigin::user_function(forwarder.function, forwarder.callee).constructed(),
             passed,
             &constructor_registers,
         );
-        let callee = self.live_frame(ret.caller + 1);
         pend_forwarding_call(pending, ret, callee, frame.state.this, forwarder.method);
     }
 
@@ -345,8 +357,8 @@ impl Vm {
 
 /// The context a script activation's frame runs under: a user function's, constructed when the
 /// activation constructs.
-fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> CallContext {
-    let context = CallContext::user_function(frame.activation.function(), script.callee);
+fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> CallOrigin {
+    let context = CallOrigin::user_function(frame.activation.function(), script.callee);
     if script.completion.constructs() {
         context.constructed()
     } else {
@@ -369,7 +381,7 @@ fn pend_forwarding_call(
             caller: ret.caller,
             caller_cursor: None,
             call_pc: ret.call_pc as u32,
-            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+            destination: quench_runtime::bytecode::Register::from_raw(ret.result & quench_runtime::bytecode::REGISTER_MASK),
             completion: CallCompletion::Constructor(this),
             returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
             call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),

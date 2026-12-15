@@ -1,6 +1,8 @@
 //! The property rows of a stencil: a named read or store through the site the stencil's entry
 //! holds (lookup, atom and site zero), run as the row's property step.
 
+use crate::bytecode::Atom;
+use crate::staged::op_kind::KindGroup;
 use super::super::property::property_step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
@@ -8,7 +10,7 @@ use crate::typed_ir::Type;
 
 /// `GetField` of `base` read into `destination` through the site's entry (lookup zero), run as its property step.
 #[inline(always)]
-pub(crate) fn step_field_read_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_field_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: FieldBase,
@@ -27,7 +29,7 @@ pub(crate) fn step_field_read_of<const KIND: u16, S: NumericStage + crate::stage
 
 /// `SetField` of `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
 #[inline(always)]
-pub(crate) fn step_field_set_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_field_set_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
@@ -39,7 +41,7 @@ pub(crate) fn step_field_set_of<const KIND: u16, S: NumericStage + crate::staged
         Operation::SetField {
             value,
             base,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
             strict: false,
         },
@@ -48,7 +50,7 @@ pub(crate) fn step_field_set_of<const KIND: u16, S: NumericStage + crate::staged
 
 /// `FieldGetHost` of `object` read through the frame's site probe, run as its property step.
 #[inline(always)]
-pub(crate) fn step_host_read_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_host_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,
@@ -58,7 +60,7 @@ pub(crate) fn step_host_read_of<const KIND: u16, S: NumericStage + crate::staged
         frame,
         Operation::FieldGetHost {
             object,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
         },
     )
@@ -66,7 +68,7 @@ pub(crate) fn step_host_read_of<const KIND: u16, S: NumericStage + crate::staged
 
 /// `StoreField` of the word `value` into `base` (`this` for `None`) through the site's store plan, run as its property step.
 #[inline(always)]
-pub(crate) fn step_host_store_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_host_store_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -79,7 +81,7 @@ pub(crate) fn step_host_store_of<const KIND: u16, S: NumericStage + crate::stage
             base,
             value,
             fact: Type::ANY,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
         },
     )
@@ -122,8 +124,8 @@ pub(crate) fn step_known_get_flat_of<S: super::super::Stage + crate::staged::Are
     stage: &mut S,
     bits: S::Word,
 ) -> S::Word {
-    let record = known_record(stage, bits);
-    let shaped = super::super::Shaped::by_fact(record, super::super::ShapeFact::entry_guard());
+    let record = known_record(stage, bits, records);
+    let shaped = super::super::proof::shape_entry_guard(record);
     super::super::ic_flat::own_field_flat(stage, shaped, 0)
 }
 
@@ -147,9 +149,9 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
     stage.guard(open, miss)?;
     let record = known_record(stage, bits);
     let rep = if INT {
-        crate::typed_ir::Representation::Int32
+        crate::typed_ir::Rep::Int32
     } else {
-        crate::typed_ir::Representation::Tagged
+        crate::typed_ir::Rep::Tagged
     };
     if FLAT {
         super::super::slot_store::proved_flat_store(stage, record, 0, (word, rep));

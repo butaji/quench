@@ -1,6 +1,7 @@
 //! RegExp builtins: symbol match.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -13,23 +14,18 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(
-                        vm.type_error(p, "RegExp.prototype[@@search] called on non-object".into())
-                    );
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeSearchCalledOnNonObject)?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let input = vm.coerce_js_string(p, argument)?;
                 let atom = vm.atom.runtime.last_index;
                 let previous = vm.get_property(p, receiver, atom)?;
                 vm.with_call_roots([previous], |vm| {
                     if !vm.same_value(previous, Value::number(0.0)) {
-                        vm.set_property_with_program_mode(
+                        vm.set_property_with_program_mode::<Strict>(
                             p,
                             receiver,
                             atom,
                             Value::number(0.0),
-                            true,
                         )?;
                     }
                     let input = vm.string_value_from(argument, &input);
@@ -54,7 +50,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let current = self.get_property(p, receiver, atom)?;
         if !self.same_value(current, previous) {
-            self.set_property_with_program_mode(p, receiver, atom, previous, true)?;
+            self.set_property_with_program_mode::<Strict>(p, receiver, atom, previous)?;
         }
         if result.is_null() {
             return Ok(Value::number(REGEXP_SEARCH_NOT_FOUND_INDEX));
@@ -73,12 +69,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(vm.type_error(
-                        p,
-                        "RegExp.prototype[@@matchAll] receiver is not an object".into(),
-                    ));
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeMatchAllReceiverIsNotAnObject)?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let text = vm.coerce_js_string(p, argument)?;
                 // Each step matches this value, made once, rather than a copy of its text.
@@ -122,7 +113,7 @@ impl Vm {
         let atom = self.atom.runtime.last_index;
         let value = self.get_property(p, receiver, atom)?;
         let index = self.regexp_to_length_value(p, value)?;
-        self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
+        self.set_property_with_program_mode::<Strict>(p, matcher, atom, Value::number(index as f64))?;
         let flags = flags.host_string();
         let helper = self
             .heap
@@ -177,7 +168,7 @@ impl Vm {
         let symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Match)
-            .ok_or_else(|| self.type_error(p, "RegExp match symbol is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::RegExpMatchSymbolIsUnavailable))?;
         let matcher = self.get_index(p, value, symbol)?;
         if !matcher.is_undefined() {
             return Ok(self.truthy(matcher));
@@ -195,11 +186,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(
-                        vm.type_error(p, "RegExp.prototype[@@match] called on non-object".into())
-                    );
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeMatchCalledOnNonObject)?;
                 let input =
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
@@ -230,7 +217,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
         let last_index = self.atom.runtime.last_index;
-        self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
+        self.set_property_with_program_mode::<Strict>(p, receiver, last_index, Value::number(0.0))?;
         let array = self.new_array(Vec::new());
         let input_value = self.string_value_from(argument, input);
         self.with_call_roots([array, input_value], |vm| {
@@ -284,12 +271,11 @@ impl Vm {
         let value = self.get_property(p, receiver, last_index)?;
         let index = self.regexp_to_length_value(p, value)?;
         let next = advance_string_index_units(input.units(), index, unicode);
-        self.set_property_with_program_mode(
+        self.set_property_with_program_mode::<Strict>(
             p,
             receiver,
             last_index,
             Value::number(next as f64),
-            true,
         )
     }
 
@@ -381,13 +367,13 @@ impl Vm {
                 return if result.is_null() || vm.is_object_like(result) {
                     Ok(result)
                 } else {
-                    Err(vm.type_error(p, "RegExp exec result is not an object".into()))
+                    Err(vm.expected_error(p, Expected::RegExpExecResultIsNotAnObject))
                 };
             }
             if matches!(vm.heap.get(receiver), Some(Cell::RegExp { .. })) {
                 return vm.regexp_builtin_exec(p, receiver, &[input]);
             }
-            Err(vm.type_error(p, "RegExp exec is not callable".into()))
+            Err(vm.expected_error(p, Expected::RegExpExecIsNotCallable))
         })
     }
 }

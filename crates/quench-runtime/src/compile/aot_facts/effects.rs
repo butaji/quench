@@ -10,7 +10,7 @@ mod values;
 use self::stores::{write, writes};
 use self::values::value_of;
 use super::scope::Scope;
-use super::value::{Class, Fact, Key, Origin, PrototypeBase};
+use super::value::{Class, AotSlot, Key, Origin, PrototypeBase};
 use crate::bytecode::WideInstruction;
 use crate::staged::{DecodeContext, Operation};
 use crate::typed_ir::Type;
@@ -40,7 +40,7 @@ pub(super) struct Ctx<'a> {
 /// writes the analysis cannot follow.
 #[derive(Default)]
 pub(super) struct Events {
-    pub(super) writes: Vec<(Key, Fact)>,
+    pub(super) writes: Vec<(Key, AotSlot)>,
     pub(super) wild_global: bool,
     pub(super) wild_owner: bool,
     /// Whether a store through a key the analysis cannot name may write a named property.
@@ -64,7 +64,7 @@ pub(super) fn step(
     ctx: &Ctx<'_>,
     pc: usize,
     instruction: WideInstruction,
-    state: &mut [Fact],
+    state: &mut [AotSlot],
 ) -> Events {
     let mut events = Events::default();
     let operation = decoded(instruction);
@@ -103,10 +103,10 @@ fn typed_decoded(ctx: &Ctx<'_>, instruction: WideInstruction, operation: Decoded
 }
 
 /// A call whose callees the solve knows returns the join of their returns (`types::Types::call`).
-fn call_result(ctx: &Ctx<'_>, pc: usize, value: Fact) -> Fact {
+fn call_result(ctx: &Ctx<'_>, pc: usize, value: AotSlot) -> AotSlot {
     match ctx.types {
         Some(types) => types.call(ctx.id, pc as u32).map_or(value, |ty| {
-            Fact::of_class(ty, types.call_class(ctx.id, pc as u32))
+            AotSlot::of_class(ty, types.call_class(ctx.id, pc as u32))
         }),
         None => value,
     }
@@ -116,28 +116,27 @@ fn call_result(ctx: &Ctx<'_>, pc: usize, value: Fact) -> Fact {
 fn return_writes(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
-    state: &[Fact],
-    value: Fact,
+    state: &[AotSlot],
+    value: AotSlot,
     events: &mut Events,
 ) {
     if instruction.op().is_return() {
-        events.writes.push((
-            Key::Return(ctx.id),
-            state[usize::from(instruction.register_a())],
-        ));
+        events
+            .writes
+            .push((Key::Return(ctx.id), state[instruction.register_a().index()]));
     } else if instruction.returns_from_frame() {
         events.writes.push((Key::Return(ctx.id), value));
     }
 }
 
 /// Each register the instruction writes holds `value` where it defines it, and an unknown fact otherwise.
-fn define_registers(instruction: WideInstruction, state: &mut [Fact], value: Fact) {
+fn define_registers(instruction: WideInstruction, state: &mut [AotSlot], value: AotSlot) {
     let defined = instruction.defined_register();
     for register in instruction.written_registers() {
-        state[usize::from(register)] = if Some(register) == defined {
+        state[register.index()] = if Some(register) == defined {
             value
         } else {
-            Fact::UNKNOWN
+            AotSlot::UNKNOWN
         };
     }
 }
@@ -145,7 +144,7 @@ fn define_registers(instruction: WideInstruction, state: &mut [Fact], value: Fac
 /// The type and class a read of field `atom` off `owner` takes (`types::Types::field`): the class the
 /// stores into that field of `owner`'s class wrote (`Key::MemberOn`), else every store of the name's
 /// (`Key::Member`); any value in the passes that find call targets.
-fn member_type(ctx: &Ctx<'_>, owner: Option<Fact>, atom: u32) -> (Type, Class) {
+fn member_type(ctx: &Ctx<'_>, owner: Option<AotSlot>, atom: u32) -> (Type, Class) {
     let Some(types) = ctx.types else {
         return (Type::ANY, Class::Many);
     };
@@ -154,7 +153,7 @@ fn member_type(ctx: &Ctx<'_>, owner: Option<Fact>, atom: u32) -> (Type, Class) {
         return (types.field(atom), Class::Never);
     }
     let on = owner
-        .and_then(Fact::class_site)
+        .and_then(AotSlot::class_site)
         .and_then(|(class, instance, _)| types.class_on(class, instance, atom));
     (
         types.field(atom),
@@ -167,8 +166,8 @@ fn member_type(ctx: &Ctx<'_>, owner: Option<Fact>, atom: u32) -> (Type, Class) {
 pub(super) fn field_owner(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
-    state: &[Fact],
-) -> Option<Fact> {
+    state: &[AotSlot],
+) -> Option<AotSlot> {
     if matches!(instruction.op().class(), crate::bytecode::Class::GetField) {
         return match instruction.field_lookup()? {
             crate::bytecode::FieldLookup::Atom { base, .. } => base_fact(ctx, base, state),
@@ -179,37 +178,36 @@ pub(super) fn field_owner(
                     return owner;
                 }
                 let (ty, class) = member_type(ctx, owner, first);
-                Some(Fact::of_class(ty, class))
+                Some(AotSlot::of_class(ty, class))
             }
         };
     }
-    match decoded(instruction) {
-        Some(Operation::SetField {
-            base: Some(base), ..
-        }) => state.get(usize::from(base)).copied(),
-        Some(Operation::SetField { base: None, .. }) if !ctx.is_root => Some(this_fact(ctx)),
-        _ => None,
+    let set = decoded(instruction).and_then(Operation::as_set_field)?;
+    match set.base {
+        Some(base) => state.get(base.index()).copied(),
+        None if !ctx.is_root => Some(this_fact(ctx)),
+        None => None,
     }
 }
 
 /// The fact of a field lookup's base: its register's, or the function's own `this`.
-fn base_fact(ctx: &Ctx<'_>, base: crate::bytecode::FieldBase, state: &[Fact]) -> Option<Fact> {
+fn base_fact(ctx: &Ctx<'_>, base: crate::bytecode::FieldBase, state: &[AotSlot]) -> Option<AotSlot> {
     match base.register_index() {
-        Some(register) => state.get(usize::from(register)).copied(),
+        Some(register) => state.get(register.index()).copied(),
         None if base == crate::bytecode::FieldBase::THIS && !ctx.is_root => Some(this_fact(ctx)),
         None => None,
     }
 }
 
 /// The fact of the function's `this`: the join of its receivers' types and classes (`types::Types::this`).
-fn this_fact(ctx: &Ctx<'_>) -> Fact {
-    ctx.types.map_or(Fact::UNKNOWN, |types| {
-        Fact::of_class(types.this(ctx.id), types.this_class(ctx.id))
+fn this_fact(ctx: &Ctx<'_>) -> AotSlot {
+    ctx.types.map_or(AotSlot::UNKNOWN, |types| {
+        AotSlot::of_class(types.this(ctx.id), types.this_class(ctx.id))
     })
 }
 
 /// What a register of fact `base` names whose `prototype` a read takes: a closure, or a binding.
-fn prototype_base(base: Fact) -> Option<PrototypeBase> {
+fn prototype_base(base: AotSlot) -> Option<PrototypeBase> {
     if let Some(function) = base.ty.body_index() {
         return Some(PrototypeBase::Closure(function));
     }

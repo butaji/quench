@@ -253,7 +253,7 @@ impl Vm {
         }
     }
 
-    /// The decision of a diagnostic root mode: the root `QUENCH_DEV=wasm-root` names is compiled
+    /// The decision of a diagnostic root mode: the root `--wasm-root` names is compiled
     /// alone (`root_first` keeps its callees' tiers open), else the root is none.
     fn compile_root_mode(
         &mut self,
@@ -263,7 +263,7 @@ impl Vm {
     ) -> Option<Rc<CompiledProgram>> {
         let diagnose = jit_diagnostics_enabled();
         let started = diagnose.then(quench_runtime::clock::host_instant);
-        let root = jit_root_override().ok().flatten();
+        let root = jit_root_override();
         let compiled = root
             .and_then(|root| {
                 self.wasm_module_unit(program, Some(root), true)
@@ -279,7 +279,7 @@ impl Vm {
                     })
             })
             .map(Rc::new);
-        if diagnose && compiled.is_none() {
+        if diagnose.is_on() && compiled.is_none() {
             report_root_compile_failure(program, root, root_first, started);
         }
         self.settle_compile_decision(program, compiled)
@@ -292,15 +292,14 @@ impl Vm {
         program: ProgramId,
         env: Value,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = jit_diagnostics_enabled()
+        let diagnose = jit_diagnostics_enabled().is_on()
             && self
                 .programs
                 .get(program)
                 .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
         let started = diagnose.then(quench_runtime::clock::host_instant);
-        let compiled = jit_root_override()
-            .ok()
-            .and_then(|root| self.wasm_module_unit(program, root, false))
+        let compiled = self
+            .wasm_module_unit(program, jit_root_override(), false)
             .and_then(|unit| self.compile_program(program, env, unit))
             .map(Rc::new);
         if diagnose && compiled.is_none() {

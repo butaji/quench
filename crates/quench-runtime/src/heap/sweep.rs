@@ -94,7 +94,7 @@ impl ParallelSweepResult {
         self.external_bytes = self.external_bytes.saturating_add(cell.external_bytes());
         if let Cell::Promise(promise) = &cell {
             self.abandoned_contexts.abandon(&promise.record, promises);
-            self.released_promise_rare.push(promise.record.rare_id());
+            self.released_promise_rare.extend(promise.record.rare_id());
         }
         if let Some(object) = cell.object() {
             self.released_properties.push(object.properties(extras));
@@ -131,7 +131,7 @@ impl SweepSettlement<'_> {
         } = result;
         self.abandoned_contexts.append(abandoned_contexts);
         for id in released_promise_rare {
-            self.promise_rare.remove(id);
+            self.promise_rare.remove(id.get());
         }
         let freed_cells = free_slots.len();
         if freed_cells > 0 {

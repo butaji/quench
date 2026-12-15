@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::staged::Form;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// The add `cached_field_add_hit` makes for a lane: an ordinary record's cached add,
@@ -274,7 +275,7 @@ impl Vm {
         };
         let writes = self.shape_slot_attributes(shape, slot) == Some(DEFAULT_SHAPE_ATTRIBUTES);
         if writes {
-            self.heap.property_set(object, slot, value);
+            self.heap.property_set(object, slot.index(), value);
         }
         writes
     }
@@ -305,7 +306,7 @@ impl Vm {
         let overwrite = self.field_cache_entry(site);
         if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape {
             self.heap
-                .property_set(object, usize::from(overwrite.slot), value);
+                .property_set(object, overwrite.slot.index(), value);
             return true;
         }
         self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))
@@ -357,7 +358,7 @@ impl Vm {
     /// learned, had. One way only, so receivers of both kinds never move the entry back and
     /// forth.
     #[inline(always)]
-    fn adopts_wide_run_layout(layout: u32, transition: Transition) -> bool {
+    fn adopts_wide_run_layout(layout: LayoutId, transition: Transition) -> bool {
         Object::layout_is_wide_run(layout) && !Object::layout_is_wide_run(transition.layouts[0])
     }
 
@@ -372,10 +373,10 @@ impl Vm {
     fn adopt_wide_run_add_layouts(
         &mut self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: Option<ProtoLink>,
-        layout: u32,
+        layout: LayoutId,
     ) {
         let set = self.field.add_indices.get(site);
         if set == NO_FIELD_ADD_SET {

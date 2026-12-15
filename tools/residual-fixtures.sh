@@ -8,9 +8,10 @@
 # Usage: tools/residual-fixtures.sh QUENCH_BINARY
 Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd); D=$ROOT/quench-bench/residual-fixtures; W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
+TIERS=$(python3 "$ROOT/tools/lib/tiers.py" names)
 fail=0; compiled=
 while IFS='|' read -r run status line kind; do
-  file=${run%% *}; case $run in *' '*) args=${run#* };; *) args=;; esac; modes='--no-jit --b-jit --u-jit default'
+  file=${run%% *}; case $run in *' '*) args=${run#* };; *) args=;; esac; modes=$TIERS
   # Adjacent cases vary argv, which is bound at execution. Share the compile outcome only.
   if [ "$kind" = aot ]; then
     if [ "$file" != "$compiled" ]; then
@@ -31,7 +32,7 @@ while IFS='|' read -r run status line kind; do
   fi
   for m in $modes; do
     case $m in aot) out=$("$image" $args 2>&1);; default) out=$(XDG_CACHE_HOME="$W/xdg" "$Q" "$D/$file" $args 2>&1);;
-      *) out=$(XDG_CACHE_HOME="$W/xdg" "$Q" $m "$D/$file" $args 2>&1);; esac
+      *) out=$(XDG_CACHE_HOME="$W/xdg" "$Q" --$m "$D/$file" $args 2>&1);; esac
     code=$?; last=$(printf '%s\n' "$out" | grep -v '^$' | grep -v '^Node.js' | tail -1)
     # The engine names the error with its source excerpt and stack; the residual and AOT runs print the error line.
     # An expected line of "=node" asks for node's whole output, line for line.

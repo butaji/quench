@@ -36,7 +36,20 @@ fn derive_bits(
     }
     match normalized.algorithm {
         Algorithm::Hkdf | Algorithm::Pbkdf2 => derive_kdf_bits(c, normalized, key, length),
-        _ => derive_ecdh_bits(c, normalized, key, algorithm, length),
+        Algorithm::RsassaPkcs1
+        | Algorithm::RsaPss
+        | Algorithm::RsaOaep
+        | Algorithm::Ecdsa
+        | Algorithm::Ecdh
+        | Algorithm::AesCtr
+        | Algorithm::AesCbc
+        | Algorithm::AesGcm
+        | Algorithm::AesKw
+        | Algorithm::Hmac
+        | Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448 => derive_ecdh_bits(c, normalized, key, algorithm, length),
     }
 }
 

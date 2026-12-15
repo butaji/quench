@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Sink shares: each bench's callgrind self cost (Ir) bucketed into the runtime's cost families, so a
 plan ranks its work by measured share. Usage: sink-shares.py QUENCH PROGRAM... [--mode --no-jit]."""
-import argparse, os, re, subprocess, sys, tempfile
+import argparse, os, re, sys, tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "lib"))
+import callgrind
 
 # First match wins; the order puts the specific families before the broad ones.
 FAMILIES = [
@@ -19,19 +23,10 @@ FAMILIES = [
 
 def shares(argv):
     with tempfile.NamedTemporaryFile(suffix=".cg") as out:
-        subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out.name}", *argv],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        text = subprocess.run(["callgrind_annotate", "--threshold=100", out.name],
-                              capture_output=True, text=True).stdout
-    total, buckets = 0, {name: 0 for name, _ in FAMILIES} | {"other": 0}
-    for line in text.splitlines():
-        m = re.match(r"\s*([\d,]+) \(\s*[\d.]+%\)\s+(.*)", line)
-        if not m:
-            continue
-        ir, name = int(m.group(1).replace(",", "")), m.group(2)
-        if "PROGRAM TOTALS" in name:
-            total = ir
-            continue
+        total = callgrind.profile(argv, cg_out=out.name, aslr_off=False).ir
+        table = callgrind.function_table(callgrind.annotate(out.name))
+    buckets = {name: 0 for name, _ in FAMILIES} | {"other": 0}
+    for name, ir in table.items():
         family = next((f for f, pattern in FAMILIES if re.search(pattern, name)), "other")
         buckets[family] += ir
     return total, buckets

@@ -2,8 +2,9 @@
 //! the handles a read carried (`prepare_read`), and completing a read (`read_complete`).
 use super::id;
 use crate::host::{NodeHost, SharedNodeState};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::ipc_pipe::Chunk;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{node_state, Context};
 use crate::modules::native_async_wrap::Resource;
 use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, SharedCallback};
 use quench_runtime::{ResidualProgram, RootId, RootedError, Runtime, Value};
@@ -85,7 +86,7 @@ fn live_resource(shared: &Rc<RefCell<SharedNodeState>>, handle: RootId) -> Optio
         .pipe
         .entries
         .values()
-        .find(|e| e.owner == handle && !e.closing)
+        .find(|e| e.owner == handle && e.liveness.is_open())
         .map(|e| e.resource)
 }
 
@@ -152,7 +153,16 @@ pub(crate) fn prepare_read(
         let _trigger =
             crate::modules::async_hooks_shared_vm::enter_default_trigger(&shared, id as f64);
         let native = adopt_received(c, descriptor)?;
-        define(c, handle, "pendingHandle", native)?;
+        install_members(
+            c,
+            handle,
+            &[Member::Data(
+                Key::Name("pendingHandle"),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[native],
+        )?;
     }
     Ok(c.undefined())
 }
@@ -181,7 +191,7 @@ fn is_open(shared: &Rc<RefCell<SharedNodeState>>, id: u64) -> bool {
         .pipe
         .entries
         .get(&id)
-        .is_some_and(|e| !e.closing)
+        .is_some_and(|e| e.liveness.is_open())
 }
 
 /// Adopts a received socket as a UDP or TCP handle, by its socket type.
@@ -233,7 +243,13 @@ pub(crate) fn read_complete(
         crate::modules::stream_binding::call_onread(c, handle, buffer, count, 0)
     } else {
         let no = c.boolean(false);
-        define(c, handle, "reading", no)?;
+        install_members(
+            c,
+            handle,
+            &[Member::Data(Key::Name("reading"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[no],
+        )?;
         let null = c.null();
         crate::modules::stream_binding::call_onread(
             c,

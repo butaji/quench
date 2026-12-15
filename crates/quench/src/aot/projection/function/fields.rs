@@ -32,7 +32,7 @@ impl Definer<'_, '_, '_> {
         let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
             return Ok((None, None));
         };
-        let (atom, access) = (field.atom(), field.access());
+        let name = || self.module.program.atoms.get(atom.index()).unwrap_or("?");
         // The receiver must be a record even when its field has no residual word.
         let sites = field.record_sites().map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
         if let Some(plans) = self.register_read(pc, access, atom)? {
@@ -57,7 +57,7 @@ impl Definer<'_, '_, '_> {
                 Ok((None, Some(StoreAt::Sealed(place, proof))))
             }
             (Access::Store(value), None)
-                if homes::proven_rep(self.proven(|proofs| proofs.rep_at(self.index, pc, value)))? == Some(Rep::Static) =>
+                if homes::rep_of(&*self.module.stage(), before.slots[value.index()])? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
@@ -177,8 +177,8 @@ impl Definer<'_, '_, '_> {
             return self.defines_static(pc, instruction, register);
         }
         if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = self.proven(|proofs| proofs.rep_at(self.index, pc, instruction.register_a()));
-            return Ok(homes::proven_rep(stored)? == Some(Rep::Static));
+            let stored = before.slots[instruction.register_a().index()];
+            return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
         }
         Ok(false)
     }
@@ -192,16 +192,17 @@ impl Definer<'_, '_, '_> {
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
-    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
-        let module = self.module;
-        let site = module
-            .world
-            .proven(|proofs| proofs.constructed_at(self.index, pc, result))
-            .map_err(|why| match why {
-                Constructed::Unread => Missing::Unread,
-                Constructed::Unnamed => Missing::NoLayout,
-            })?;
-        Ok(self.record(self.proof_of(site)))
+    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, Missing> {
+        let after = self.module.solved[self.index as usize]
+            .as_ref()
+            .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
+            .ok_or(Missing::Unread)?;
+        let value = after.slots[result.index()].value;
+        let site = match *self.module.stage().sites(value) {
+            [site] => site,
+            _ => return Err(Missing::NoLayout),
+        };
+        Ok(self.record(site))
     }
 
     /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
@@ -246,7 +247,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
-    /// its `StoredValue` carries, as a sealed store's does (`sealed::write`).
+    /// its `StoredValue` carries, as a sealed store's does (`optic::FieldLens::put`).
     fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
         self.builder.def_var(variable, value.word());
     }

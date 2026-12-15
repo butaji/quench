@@ -1,4 +1,6 @@
 use super::*;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
+use crate::option_read::get_option;
 
 #[quench_macros::ext(TemporalZonedDateTimeRoundVm)]
 impl Vm {
@@ -29,7 +31,7 @@ impl Vm {
             &time_zone,
             smallest_unit,
             quantum,
-            &rounding_mode,
+            rounding_mode,
         )?;
         self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
             epoch_nanoseconds: rounded,
@@ -44,24 +46,20 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<(String, i128, String), JsError> {
+    ) -> Result<(String, i128, RoundingMode), JsError> {
         if let Some(value) = self.heap_reads().string(options) {
             return Ok((
                 value.to_string(),
                 MIN_ROUNDING_INCREMENT,
-                "halfExpand".to_owned(),
+                DEFAULT_ROUND_MODE,
             ));
         }
         if !self.is_object_like(options) {
             return Err(self.type_error(p, "Invalid rounding options".into()));
         }
         let increment = self.read_round_increment(p, options)?;
-        let mode_value = read_option(self, p, options, "roundingMode")?;
-        let rounding_mode = if mode_value.is_undefined() {
-            "halfExpand".to_owned()
-        } else {
-            self.to_string(p, mode_value)?
-        };
+        let rounding_mode =
+            get_option(self, p, options, "roundingMode")?.unwrap_or(DEFAULT_ROUND_MODE);
         let unit = read_option(self, p, options, "smallestUnit")?;
         if unit.is_undefined() {
             return Err(self.range_error(p, "smallestUnit required".into()));
@@ -121,7 +119,7 @@ impl Vm {
         time_zone: &str,
         smallest_unit: &str,
         quantum: i128,
-        rounding_mode: &str,
+        rounding_mode: RoundingMode,
     ) -> Result<i128, JsError> {
         let rounded = if smallest_unit == "day" {
             round_zoned_date_time_day(epoch, time_zone, rounding_mode)
@@ -138,16 +136,8 @@ impl Vm {
 pub(super) fn zoned_date_time_rounding_quantum(
     options: &ZonedDateTimeStringOptions,
 ) -> Option<i128> {
-    if let Some(unit) = options.smallest_unit.as_deref() {
-        return match unit {
-            "hour" => Some(NANOSECONDS_PER_HOUR),
-            "minute" => Some(NANOSECONDS_PER_MINUTE),
-            "second" => Some(NANOSECONDS_PER_SECOND),
-            "millisecond" => Some(NANOSECONDS_PER_MILLISECOND as i128),
-            "microsecond" => Some(NANOSECONDS_PER_MICROSECOND as i128),
-            "nanosecond" => Some(1),
-            _ => None,
-        };
+    if let Some(unit) = options.smallest_unit {
+        return Some(unit.nanoseconds());
     }
     options
         .fractional_second_digits
@@ -180,7 +170,7 @@ pub(super) fn round_zoned_date_time_epoch(
     )?;
     let nanoseconds = day_nanoseconds(fields);
     let rounded =
-        quench_temporal::round_temporal_nanoseconds(nanoseconds, quantum, &options.rounding_mode)
+        quench_temporal::round_temporal_nanoseconds(nanoseconds, quantum, options.rounding_mode)
             * quantum;
     let date = if rounded >= NANOSECONDS_PER_DAY {
         date.succ_opt()?
@@ -201,17 +191,11 @@ pub(super) fn round_zoned_date_time_epoch(
     zoned_local_epoch(local, time_zone)
 }
 
-pub(super) fn normalize_smallest_unit(unit: &str) -> &str {
-    unit.strip_suffix('s')
-        .filter(|singular| SMALLEST_UNITS.contains(singular))
-        .unwrap_or(unit)
-}
-
 pub(super) fn round_zoned_local_nanoseconds(
     epoch_nanoseconds: i128,
     offset_nanoseconds: i128,
     quantum: i128,
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
 ) -> Option<i128> {
     let local_nanoseconds = epoch_nanoseconds.checked_add(offset_nanoseconds)?;
     let quotient = local_nanoseconds.div_euclid(quantum);
@@ -222,7 +206,7 @@ pub(super) fn round_zoned_local_nanoseconds(
         quantum,
         quotient,
         remainder,
-    )?;
+    );
     quotient
         .checked_add(i128::from(round_up))?
         .checked_mul(quantum)?
@@ -230,32 +214,9 @@ pub(super) fn round_zoned_local_nanoseconds(
 }
 
 /// Whether a local nanosecond count with the given quotient and remainder rounds up to the next
-/// multiple of the quantum under a rounding mode; `None` for an unknown mode.
+/// multiple of the quantum under a rounding mode.
 fn rounds_up(
-    rounding_mode: &str,
-    local_nanoseconds: i128,
-    quantum: i128,
-    quotient: i128,
-    remainder: i128,
-) -> Option<bool> {
-    match rounding_mode {
-        "trunc" | "floor" => Some(false),
-        "ceil" | "expand" => Some(remainder != 0),
-        "halfExpand" | "halfCeil" | "halfFloor" | "halfTrunc" | "halfEven" => Some(rounds_up_half(
-            rounding_mode,
-            local_nanoseconds,
-            quantum,
-            quotient,
-            remainder,
-        )),
-        _ => None,
-    }
-}
-
-/// Whether a remainder at or past half of the quantum rounds up under a half rounding mode,
-/// where a tie is decided by the mode.
-fn rounds_up_half(
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
     local_nanoseconds: i128,
     quantum: i128,
     quotient: i128,
@@ -264,28 +225,31 @@ fn rounds_up_half(
     let tie = remainder * ROUNDING_TIE_FACTOR == quantum;
     let above_tie = remainder * ROUNDING_TIE_FACTOR > quantum;
     match rounding_mode {
-        "halfFloor" => above_tie,
-        "halfTrunc" => above_tie || tie && local_nanoseconds < 0,
-        "halfEven" => above_tie || tie && quotient % ROUNDING_TIE_FACTOR != 0,
-        _ => remainder * ROUNDING_TIE_FACTOR >= quantum,
+        RoundingMode::Trunc | RoundingMode::Floor => false,
+        RoundingMode::Ceil | RoundingMode::Expand => remainder != 0,
+        RoundingMode::HalfExpand | RoundingMode::HalfCeil => remainder * ROUNDING_TIE_FACTOR >= quantum,
+        RoundingMode::HalfFloor => above_tie,
+        RoundingMode::HalfTrunc => above_tie || tie && local_nanoseconds < 0,
+        RoundingMode::HalfEven => above_tie || tie && quotient % ROUNDING_TIE_FACTOR != 0,
     }
 }
 
 pub(super) fn round_zoned_date_time_day(
     epoch_nanoseconds: i128,
     time_zone: &str,
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
 ) -> Option<i128> {
     let (start, next) = zoned_date_time_day_bounds(epoch_nanoseconds, time_zone)?;
     let day_length = next.checked_sub(start)?.max(NANOSECOND);
     let elapsed = epoch_nanoseconds.saturating_sub(start).clamp(0, day_length);
     let elapsed_twice = elapsed.checked_mul(ROUNDING_TIE_FACTOR)?;
     let round_up = match rounding_mode {
-        "trunc" | "floor" => false,
-        "ceil" | "expand" => elapsed != 0,
-        "halfExpand" | "halfCeil" => elapsed_twice >= day_length,
-        "halfFloor" | "halfTrunc" | "halfEven" => elapsed_twice > day_length,
-        _ => return None,
+        RoundingMode::Trunc | RoundingMode::Floor => false,
+        RoundingMode::Ceil | RoundingMode::Expand => elapsed != 0,
+        RoundingMode::HalfExpand | RoundingMode::HalfCeil => elapsed_twice >= day_length,
+        RoundingMode::HalfFloor | RoundingMode::HalfTrunc | RoundingMode::HalfEven => {
+            elapsed_twice > day_length
+        }
     };
     Some(if round_up { next } else { start })
 }

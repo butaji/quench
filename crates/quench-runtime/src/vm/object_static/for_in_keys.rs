@@ -11,9 +11,7 @@ use crate::staged::iteration::{
 };
 use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
-use crate::vm::for_in_valid::{self, Valid, base as flags_base};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use quench_edge::ShapeId;
 
 mod chain_walk;
 
@@ -90,7 +88,7 @@ impl ForInMemo {
 /// over such a receiver needs no lookup (`Vm::for_in_snapshot_current`). No script reaches
 /// the array, so loops share it.
 struct ForInOwnKeys {
-    shape: u32,
+    shape: ShapeId,
     epoch: u64,
     keys: Value,
     /// The array of each snapshot key's slot in `shape` (`staged::iteration::FOR_IN_SLOTS`): an int,
@@ -115,7 +113,7 @@ struct ForInOwnKeys {
 
 impl ForInOwnKeys {
     /// The snapshot array, while it holds the keys of `shape` in `epoch`.
-    fn keys(&self, shape: u32, epoch: u64) -> Option<Value> {
+    fn keys(&self, shape: ShapeId, epoch: u64) -> Option<Value> {
         (self.shape == shape && self.epoch == epoch).then_some(self.keys)
     }
 
@@ -180,13 +178,12 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let (backing, arena) = self
+            let mut edge = self
                 .heap
-                .array_elements_and_arena(state)
+                .array_mutation(state)
                 .expect("spared for-in state");
-            let values = backing.make_mut(arena);
             for (index, value) in elements.into_iter().enumerate() {
-                values.set(arena, index, value);
+                edge.write_element(index, value);
             }
             return state;
         }
@@ -211,7 +208,7 @@ impl Vm {
     /// The memo of the listed snapshot's valid slot while it is current; otherwise a new slot, held on the listed
     /// `shape`'s departure, the collection event and the chain from `prototype` (`hold_chain_to_end`), which
     /// retire it at the write that breaks the listing. `None` where a reader table is full.
-    fn listed_valid_memo(&mut self, shape: u32, prototype: Value) -> Option<u64> {
+    fn listed_valid_memo(&mut self, shape: ShapeId, prototype: Value) -> Option<u64> {
         let current = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
             listed
                 .valid
@@ -371,7 +368,12 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        self.heap.unlogged_array_store_element(state, FOR_IN_CURSOR, next);
+        let Some(mut edge) = self.heap.unlogged_array_mutation(state, next) else {
+            return;
+        };
+        if !edge.replace_array_element_in_place(FOR_IN_CURSOR, next) {
+            edge.write_element(FOR_IN_CURSOR, next);
+        }
     }
 
     /// Moves the state's cursor past `cursor`.

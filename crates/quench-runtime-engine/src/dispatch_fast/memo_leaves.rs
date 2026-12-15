@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// A memo leaf's base as the runtime stores it: the field base word, `FieldBase::THIS`
+/// included, crosses into a `Register` here and back in `field_base`.
+pub(super) fn memo_base(base: FieldBase) -> Register {
+    Register::from_raw(base.0)
+}
+
+/// The field base word of a memo leaf's `base` (`memo_base`'s inverse).
+pub(super) fn field_base(base: Register) -> FieldBase {
+    FieldBase(base.raw())
+}
+
 /// The memo shapes `script_call_memo_miss` takes as its parameter: a leaf's step
 /// (`MemoLeaf::shape`), with `MEMO_FORWARD` set for a leaf a forwarding body reaches
 /// (`MemoRead::Forward`), so a site's handler makes its memo's steps with no dispatch on them.
@@ -39,7 +50,7 @@ impl MemoLeaf {
                 kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
                 cache_site,
             } => Self::Field {
-                base,
+                base: memo_base(base),
                 field: vm.field_cache_entry(cache_site),
             },
             LeafRead::Field { .. } => return None,
@@ -51,11 +62,11 @@ impl MemoLeaf {
                 environment,
                 ..
             } => Self::Field {
-                base,
+                base: memo_base(base),
                 field: vm.site_private_field_entry(site, environment)?,
             },
             LeafRead::Element { base, field, index } => Self::Element {
-                base,
+                base: memo_base(base),
                 field: entry(field),
                 index,
             },
@@ -67,10 +78,8 @@ impl MemoLeaf {
     /// `arguments` on `this` reads, which its steps just answered: each step then proves its
     /// shapes and storage forms by whole-word compares (`Vm::record_field_formed_hit`).
     fn formed(self, vm: &Vm, arguments: ReadArguments, this: Value) -> Self {
-        let base_of = |base: u16| {
-            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)
-        };
-        let formed = |field: quench_runtime::vm::FieldCache, base: u16| {
+        let base_of = |base: Register| read_base_in_lane(field_base(base), arguments, this);
+        let formed = |field: quench_runtime::vm::FieldCache, base: Register| {
             base_of(base).map_or(field, |object| vm.formed_entry(field, object))
         };
         match self {
@@ -149,7 +158,7 @@ impl MemoLeaf {
 fn nested_memo_of(vm: &Vm, code: &ResidualProgram, site: u32) -> MemoLeaf {
     // SAFETY: a nested record of the running program names its site.
     let site = unsafe { code.field_sites.get_unchecked(site as usize) };
-    let (base, field) = (site.base.0, vm.field_cache_entry(site.first.1));
+    let (base, field) = (memo_base(site.base), vm.field_cache_entry(site.first.1));
     match site.second {
         None => MemoLeaf::Field { base, field },
         Some((atom, _)) if atom == vm.atom.length => MemoLeaf::Length { base, field },
@@ -165,7 +174,7 @@ fn nested_memo_of(vm: &Vm, code: &ResidualProgram, site: u32) -> MemoLeaf {
 #[inline(always)]
 fn element_hit(
     vm: &Vm,
-    base: u16,
+    base: Register,
     field: quench_runtime::vm::FieldCache,
     index: u16,
     arguments: ReadArguments,
@@ -173,14 +182,14 @@ fn element_hit(
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
     let array = memo_first_step(vm, field, base, arguments, this, this_record)?;
-    vm.direct_dense_element(array, arguments.get(index)?)
+    vm.direct_dense_element(array, arguments.get(Register::from_raw(index))?)
 }
 
 /// The length hit of a memo: the `length` of its field's array.
 #[inline(always)]
 fn length_hit(
     vm: &Vm,
-    base: u16,
+    base: Register,
     field: quench_runtime::vm::FieldCache,
     arguments: ReadArguments,
     this: Value,
@@ -194,7 +203,7 @@ fn length_hit(
 #[inline(always)]
 fn nested_hit(
     vm: &Vm,
-    base: u16,
+    base: Register,
     field: quench_runtime::vm::FieldCache,
     second: quench_runtime::vm::FieldCache,
     arguments: ReadArguments,

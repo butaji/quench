@@ -6,6 +6,7 @@ use super::functions::callable;
 use super::lifecycle::{finalize, Finalizer};
 use super::work::{push, CallJs, Event, Events};
 use super::{api, enter, out, Context, Env, NapiValue, Status, Thrown, NULL_VALUE};
+use crate::modules::handle_state::RefState;
 use quench_runtime::{RootId, RootedError};
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -36,7 +37,7 @@ pub(crate) struct ThreadsafeFunction {
     max_queue: usize,
     state: Mutex<ThreadsafeState>,
     space: Condvar,
-    pub(super) referenced: Cell<bool>,
+    pub(super) referenced: Cell<RefState>,
     events: Events,
 }
 
@@ -175,7 +176,7 @@ node_api! {
                 max_queue,
                 state: Mutex::new(ThreadsafeState { queue: VecDeque::new(), threads, lifecycle: Lifecycle::Open, signalled: false }),
                 space: Condvar::new(),
-                referenced: Cell::new(true),
+                referenced: Cell::new(RefState::Referenced),
                 events: env.events.clone(),
             }));
             env.threadsafe_functions.borrow_mut().push(tsfn);
@@ -241,10 +242,10 @@ node_api! {
     }
 
     fn napi_ref_threadsafe_function(env: *mut Env, function: *mut ThreadsafeFunction) -> Status {
-        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(true)))
+        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(RefState::Referenced)))
     }
 
     fn napi_unref_threadsafe_function(env: *mut Env, function: *mut ThreadsafeFunction) -> Status {
-        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(false)))
+        api(env, |_, _| threadsafe(function).map(|function| function.referenced.set(RefState::Unreferenced)))
     }
 }

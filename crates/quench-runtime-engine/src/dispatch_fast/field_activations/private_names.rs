@@ -1,6 +1,10 @@
 //! dispatch_fast: the private names a lane field access resolves: a site's brand and scope in the running
 //! function, and the hints its records keep.
+use quench_rows::SlotIndex;
+use quench_rows::ShapeId;
+
 use super::*;
+use quench_edge::ShapeId;
 
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
 /// function and the environment its frame would capture from: the lane's frame, or a
@@ -48,7 +52,7 @@ pub(crate) fn hinting_private_field(cx: *mut LaneContext, ip: Ip, code: &Residua
     let vm = unsafe { vm(cx) };
     let data = vm.object_data(object)?;
     hint_private_field(cx, vm, ip, atom, data.shape(), slot);
-    vm.heap_reads().property_get(data, slot)
+    vm.heap_reads().property_get(data, slot.index())
 }
 
 /// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_at_in_lane`)
@@ -66,13 +70,12 @@ pub(crate) fn hint_private_field(
     vm: &Vm,
     ip: Ip,
     atom: quench_runtime::bytecode::Atom,
-    shape: u32,
+    shape: ShapeId,
     slot: usize,
 ) {
     if vm.private.classes.unique_name(atom)
         && vm.private.site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)
-        && let Ok(slot) = u16::try_from(slot)
-        && slot != NO_CALL_LINK
+        && u16::try_from(slot.index()).is_ok_and(|word| word != NO_CALL_LINK)
     {
         set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(shape, slot));
     }

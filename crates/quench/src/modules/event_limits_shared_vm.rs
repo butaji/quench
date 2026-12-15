@@ -1,6 +1,10 @@
 //! Node's shared listener limit and its emitter/target projections.
 
 use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
+    install_members,
+};
 use crate::modules::js::{get, is_nullish, node_state, set};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -57,14 +61,26 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let prototype = get(context, emitter, "prototype")?;
     define_max_listener_methods(context, data, emitter, prototype)?;
     define_default_max_listeners(context, data, emitter)?;
-    for (name, field) in [
-        ("kMaxEventTargetListeners", "maxKey"),
-        ("kMaxEventTargetListenersWarned", "warnedKey"),
-    ] {
-        let key = context.string_rooted(name);
-        let value = get(context, data, field)?;
-        context.define_data_property_rooted(emitter, key, value, false, false, false)?;
-    }
+    let limits = [
+        get(context, data, "maxKey")?,
+        get(context, data, "warnedKey")?,
+    ];
+    install_members(
+        context,
+        emitter,
+        &[
+            Member::Data(
+                Key::Name("kMaxEventTargetListeners"),
+                DataValue::Capture(0),
+            ),
+            Member::Data(
+                Key::Name("kMaxEventTargetListenersWarned"),
+                DataValue::Capture(1),
+            ),
+        ],
+        Attrs::of(&[]),
+        &limits,
+    )?;
     Ok(())
 }
 
@@ -76,37 +92,35 @@ fn define_max_listener_methods(
     emitter: RootId,
     prototype: RootId,
 ) -> Result<(), RootedError> {
-    for (target, name, function_name, operation) in [
-        (
-            prototype,
-            "getMaxListeners",
+    let prototype_methods = [
+        Member::Method(Method::named(
             "getMaxListeners",
             marked_operation!("emitterProtoMaxGet"),
-        ),
-        (
-            prototype,
-            "setMaxListeners",
+            MethodData::Capture(0),
+        )),
+        Member::Method(Method::named(
             "setMaxListeners",
             marked_operation!("emitterProtoMaxSet"),
-        ),
-        (
-            emitter,
-            "getMaxListeners",
+            MethodData::Capture(0),
+        )),
+    ];
+    install_members(context, prototype, &prototype_methods, Attrs::ENUMERABLE, &[data])?;
+    let emitter_methods = [
+        Member::Method(Method::named(
             "getMaxListeners",
             marked_operation!("eventsMaxGet"),
+            MethodData::Capture(0),
+        )),
+        Member::Method(
+            Method::named(
+                "setMaxListeners",
+                marked_operation!("eventsMaxSet"),
+                MethodData::Capture(0),
+            )
+            .with_function_name(FunctionName::Empty),
         ),
-        (
-            emitter,
-            "setMaxListeners",
-            "",
-            marked_operation!("eventsMaxSet"),
-        ),
-    ] {
-        let key = context.string_rooted(name);
-        let value = context.host_function_named_with_data(operation.id(), function_name, data)?;
-        context.define_data_property_rooted(target, key, value, true, true, true)?;
-    }
-    Ok(())
+    ];
+    install_members(context, emitter, &emitter_methods, Attrs::ENUMERABLE, &[data])
 }
 
 /// Defines the emitter's `defaultMaxListeners` accessor pair over the shared default.
@@ -115,24 +129,15 @@ fn define_default_max_listeners(
     data: RootId,
     emitter: RootId,
 ) -> Result<(), RootedError> {
-    let descriptor = context.null_object_rooted()?;
-    let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("eventsDefaultMaxGet"),
-        "get",
-        data,
-    )?;
-    let setter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("eventsDefaultMaxSet"),
-        "set",
-        data,
-    )?;
-    set(context, descriptor, "get", getter)?;
-    set(context, descriptor, "set", setter)?;
-    let yes = context.boolean(true);
-    set(context, descriptor, "enumerable", yes)?;
-    let key = context.string_rooted("defaultMaxListeners");
-    context.define_property_descriptor_rooted(emitter, key, descriptor)?;
-    Ok(())
+    let accessor = Member::Accessor(Accessor {
+        key: Key::Name("defaultMaxListeners"),
+        getter: marked_operation!("eventsDefaultMaxGet"),
+        setter: Some(marked_operation!("eventsDefaultMaxSet")),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Capture(0),
+        naming: AccessorName::Bare,
+    });
+    install_members(context, emitter, &[accessor], Attrs::of(&[Attr::Enumerable]), &[data])
 }
 
 pub(crate) fn default_get(

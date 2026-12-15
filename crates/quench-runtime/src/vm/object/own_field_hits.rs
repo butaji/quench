@@ -88,7 +88,7 @@ impl Vm {
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
             self.heap
-                .own_field_hit(receiver, cache.receiver, cache.slot)
+                .own_field_hit(receiver, cache.receiver, cache.staged_slot())
         }
     }
 
@@ -103,22 +103,22 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint's shape is an own entry's.
         unsafe {
             self.heap
-                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.slot)
+                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.staged_slot())
         }
     }
 
     /// `entry`, an own entry `object` just answered, as a lane record's own-field hint: its
-    /// object's layout id (`Object::hint_shape`), which the hinted hits compare
+    /// object's layout id (`Object::hint_layout`), which the hinted hits compare
     /// whole (`own_field_hint_hit`, `hinted_primary_field_store_hit`,
     /// `hinted_polymorphic_field_hit`). An entry the object does not match stays as recorded.
     #[inline(always)]
     pub fn form_hint(&self, entry: FieldCache, object: Value) -> FieldCache {
         match self.heap.record_object_value(object) {
             Some(receiver)
-                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape() == entry.receiver =>
+                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape().raw() == entry.receiver =>
             {
                 FieldCache {
-                    receiver: receiver.hint_shape(),
+                    receiver: receiver.hint_layout().raw(),
                     ..entry
                 }
             }
@@ -128,7 +128,7 @@ impl Vm {
 
     /// `entry`, which just answered a read of the direct object `object`, as a call memo's step
     /// (`record_field_formed_hit`): its receiver shape, and its holder's where it names one,
-    /// as layout ids (`Object::hint_shape`), so each compare also proves the storage
+    /// as layout ids (`Object::hint_layout`), so each compare also proves the storage
     /// form. An entry the objects do not match stays as recorded.
     pub fn formed_entry(&self, entry: FieldCache, object: Value) -> FieldCache {
         let Some(receiver) = object
@@ -142,7 +142,7 @@ impl Vm {
         }
         if entry.holder == NO_FIELD_HOLDER {
             return FieldCache {
-                receiver: receiver.hint_shape(),
+                receiver: receiver.hint_layout().raw(),
                 ..entry
             };
         }
@@ -151,9 +151,9 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id))
         {
-            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) => FieldCache {
-                receiver: receiver.hint_shape(),
-                holder: holder.hint_shape(),
+            Some(holder) if cached_holder_matches(holder, entry.holder) => FieldCache {
+                receiver: receiver.hint_layout().raw(),
+                holder: holder.hint_layout().raw(),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,
                 ..entry
             },
@@ -187,13 +187,13 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.hint_shape() || holder.hint_shape() != cache.holder {
+        if cache.receiver != receiver.hint_layout().raw() || holder.hint_layout().raw() != cache.holder {
             return None;
         }
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.
         Some(unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(cache.slot))
+                .holder_property_get_flat(holder, cache.slot.index())
         })
     }
 
@@ -221,7 +221,7 @@ impl Vm {
         if attributes.accessor || (STORES && !attributes.writable) {
             return None;
         }
-        Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
+        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The field cache entry of the active program's `site`.

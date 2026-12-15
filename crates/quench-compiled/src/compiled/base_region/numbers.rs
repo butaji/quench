@@ -13,14 +13,88 @@
 //! which only loses facts. The state is keyed by frame slot (the web's original register), which is what the
 //! guards check and what a write changes.
 
+use quench_edge::Held;
 use super::arg_facts::ArgFacts;
+use super::entry_liveness::ReadFlow;
 use super::repr::{Variant, variant_of};
 use super::steps::Step;
 use super::*;
+use quench_rows::Lattice;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::{Analysis, Cfg, ControlEdge, Forward, fold_cfg};
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
 type Held = BitSet;
+
+/// A row's fact in the fold: `Unreached` where no path from an entry reaches it, else the slots every path into it
+/// holds. Paths meet by intersection, so the fold's `join` intersects and `Unreached` is its unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Must {
+    Unreached,
+    Known(Held),
+}
+
+impl Lattice for Must {
+    const TOP: Self = Self::Known(BitSet::EMPTY);
+    const BOTTOM: Self = Self::Unreached;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unreached, known) | (known, Self::Unreached) => known,
+            (Self::Known(mut held), Self::Known(other)) => {
+                held.intersect_with(&other);
+                Self::Known(held)
+            }
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unreached, _) | (_, Self::Unreached) => Self::Unreached,
+            (Self::Known(mut held), Self::Known(other)) => {
+                held.union_with(&other);
+                Self::Known(held)
+            }
+        }
+    }
+}
+
+/// The rows of a region as a fold graph: row `k` is node `k`, its edges the rows it reaches (a `Leave` is no edge).
+struct RowGraph {
+    edges: Vec<Vec<usize>>,
+}
+
+impl Cfg for RowGraph {
+    fn count(&self) -> usize {
+        self.edges.len()
+    }
+
+    fn successors(&self, row: usize, visit: &mut dyn FnMut(usize, ControlEdge)) {
+        for &next in &self.edges[row] {
+            visit(next, ControlEdge::Normal);
+        }
+    }
+}
+
+/// The forward analysis of the rows: an entry row starts with its seed, and `step` is the row's transfer on the
+/// slots it holds. An unreached row stays unreached.
+struct Holds<F> {
+    seeds: Vec<Must>,
+    step: F,
+}
+
+impl<F: Fn(usize, &Held) -> Held> Analysis<Must> for Holds<F> {
+    fn transfer(&mut self, row: usize, state: &Must) -> Must {
+        match state {
+            Must::Unreached => Must::Unreached,
+            Must::Known(held) => Must::Known((self.step)(row, held)),
+        }
+    }
+
+    fn seed(&self, row: usize) -> Must {
+        self.seeds.get(row).cloned().unwrap_or(Must::Unreached)
+    }
+}
 
 /// The numeric kinds whose stencil leaves on any operand that is no Number. `Concat`, the one other variant
 /// of `Kind::Add`, is excluded where it is selected (`variant_of`).
@@ -58,10 +132,10 @@ fn leaves_on_other(kind: Kind) -> bool {
 
 /// Whether the entry at `row` checks the web `web` as a Number: the rule `entry_rows` applies to a live web.
 fn checked_web(homes: &Homes, reads: &EntryReads, row: usize, web: usize) -> bool {
-    match homes.place(web as Register) {
+    match homes.place(Register::from_raw(web as u16)) {
         Place::Pin(_) | Place::PinF(_) | Place::MemInt => true,
         Place::Mem => reads.guards(row, usize::from(homes.orig[web])),
-        _ => false,
+        Place::Const | Place::Imm => false,
     }
 }
 
@@ -187,41 +261,9 @@ fn entry_rows(span: &Span, count: usize, ending: Ending, entries: &[(u32, u32)])
     rows
 }
 
-/// A forward problem over the rows of a region, for `dataflow::solve`: each row is a block, its edges are the rows
-/// it reaches (a `Leave` is no edge), and its seed is the state an entry row starts with.
-struct RowFlow<F> {
-    edges: Vec<Vec<usize>>,
-    seeds: Vec<Option<Held>>,
-    step: F,
-}
-
-impl<F: Fn(usize, &Held) -> Held> quench_runtime::dataflow::Dataflow for RowFlow<F> {
-    type State = Held;
-
-    fn blocks(&self) -> usize {
-        self.edges.len()
-    }
-
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.edges[block]
-    }
-
-    fn entry_state(&self, block: usize) -> Option<Held> {
-        self.seeds[block].clone()
-    }
-
-    fn join(&self, into: &mut Held, incoming: &Held) -> bool {
-        meet(into, incoming)
-    }
-
-    fn transfer(&mut self, block: usize, state: &Held) -> Held {
-        (self.step)(block, state)
-    }
-}
-
 /// The state on entry to each row of a forward analysis over the rows: `seed` gives an entry row's state and `step`
-/// the state after a row from the state before it. Where paths meet, `meet` keeps the slots all of them hold. `None`
-/// marks a row control does not reach.
+/// the state after a row from the state before it. Where paths meet, the intersection keeps the slots all of them
+/// hold. `None` marks a row control does not reach.
 fn solve(
     span: &Span,
     decoded: &[Decoded],
@@ -231,11 +273,11 @@ fn solve(
     step: impl Fn(usize, &Held) -> Held,
 ) -> Vec<Option<Held>> {
     let count = decoded.len();
-    let mut seeds: Vec<Option<Held>> = vec![None; count];
+    let mut seeds = vec![Must::Unreached; count];
     for row in entry_rows(span, count, ending, entries) {
-        seeds[row] = Some(seed(row));
+        seeds[row] = Must::Known(seed(row));
     }
-    let edges: Vec<Vec<usize>> = decoded
+    let edges = decoded
         .iter()
         .enumerate()
         .map(|(k, row)| {
@@ -247,7 +289,13 @@ fn solve(
                 .collect()
         })
         .collect();
-    quench_runtime::dataflow::solve(&mut RowFlow { edges, seeds, step })
+    fold_cfg::<Must, Forward, _, _>(&RowGraph { edges }, &mut Holds { seeds, step })
+        .into_iter()
+        .map(|state| match state {
+            Must::Unreached => None,
+            Must::Known(held) => Some(held),
+        })
+        .collect()
 }
 
 /// The int32 state an entry at `row` holds: the slots of its live webs whose home is an int32 (a MemInt slot or an
@@ -256,9 +304,8 @@ fn solve(
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, key: &ArgFacts, row: usize) -> Held {
     let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
-        let slot = usize::from(homes.orig[web]);
-        if homes.place(web as Register).holds_int32() || key.at(slot).is_int32() {
-            held.insert_growing(slot);
+        if homes.place(Register::from_raw(web as u16)).holds_int32() {
+            held.insert_growing(usize::from(homes.orig[web]));
         }
     }
     held
@@ -334,11 +381,6 @@ fn write_state(
         out.insert_growing(slot(dst));
     }
     out
-}
-
-/// Meets `other` into `known`, keeping only the slots both hold; whether `known` changed.
-fn meet(known: &mut Held, other: &Held) -> bool {
-    known.intersect_with(other)
 }
 
 /// Which entry guards of Mem slots a region keeps (`entry_rows`), by row and frame slot.
@@ -431,8 +473,9 @@ pub fn entry_reads(
         }
         before
     };
-    let outs = quench_runtime::dataflow::live_out(predecessors(span, decoded), capacity, transfer);
-    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out)).collect();
+    let mut flow = ReadFlow { predecessors: predecessors(span, decoded), capacity, transfer: &transfer };
+    let outs = quench_runtime::dataflow::solve_backward(&mut flow);
+    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out.expect("seeded"))).collect();
     finish_reads(span, kept, capacity, live)
 }
 

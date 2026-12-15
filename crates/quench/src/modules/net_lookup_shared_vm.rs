@@ -1,6 +1,7 @@
 //! Net lookup callbacks retain endpoint ownership before requesting OS connect.
 use super::net_shared_vm;
-use crate::modules::js::{define, get, node_state};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 mod delivery;
@@ -93,7 +94,17 @@ fn lookup_owner(
         ("options", options),
         ("all", all_root),
     ] {
-        define(context, owner, name, value)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            owner,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(owner)
 }
@@ -123,12 +134,30 @@ fn build_dns_options(
     undefined: RootId,
 ) -> Result<RootId, RootedError> {
     let dns_options = context.object_rooted()?;
-    define(context, dns_options, "family", family)?;
+    install_members(
+        context,
+        dns_options,
+        &[Member::Data(Key::Name("family"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[family],
+    )?;
     let hints = dns_hints(context, options, has_options, family_number, undefined)?;
-    define(context, dns_options, "hints", hints)?;
+    install_members(
+        context,
+        dns_options,
+        &[Member::Data(Key::Name("hints"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[hints],
+    )?;
     if all {
         let yes = context.boolean(true);
-        define(context, dns_options, "all", yes)?;
+        install_members(
+            context,
+            dns_options,
+            &[Member::Data(Key::Name("all"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[yes],
+        )?;
     }
     Ok(dns_options)
 }
@@ -226,7 +255,13 @@ fn invalid_ip(context: &mut NativeContext<'_>, ip: RootId) -> Result<RootId, Roo
         let inspect = super::util_shared_vm::internal_inspect(context)?;
         let options = context.object_rooted()?;
         let depth = context.number(0.0);
-        define(context, options, "depth", depth)?;
+        install_members(
+            context,
+            options,
+            &[Member::Data(Key::Name("depth"), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[depth],
+        )?;
         let undefined = context.undefined();
         let text = context.call_rooted(inspect, undefined, &[ip, options])?;
         context.to_string(text)?
@@ -266,8 +301,20 @@ fn invalid_family(
         error,
         crate::modules::codes::INVALID_ADDRESS_FAMILY,
     )?;
-    define(context, error, "host", host)?;
-    define(context, error, "port", port)?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(Key::Name("host"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[host],
+    )?;
+    install_members(
+        context,
+        error,
+        &[Member::Data(Key::Name("port"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[port],
+    )?;
     Ok(error)
 }
 

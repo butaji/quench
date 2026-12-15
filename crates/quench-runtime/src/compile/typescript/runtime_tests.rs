@@ -33,7 +33,7 @@ fn declared_parameters_of_a_lazily_parsed_function_are_kept() {
             .find(|function| {
                 function
                     .name
-                    .is_some_and(|atom| program.atoms.get(atom as usize) == Some("inner"))
+                    .is_some_and(|atom| program.atoms.get(atom.index()) == Some("inner"))
             })
             .map(|function| function.declared_parameters().to_vec())
     };
@@ -275,7 +275,7 @@ fn function_ops(program: &crate::ResidualProgram, name: &str) -> Vec<Op> {
         .find(|function| {
             function
                 .name
-                .is_some_and(|atom| program.atoms.get(atom as usize) == Some(name))
+                .is_some_and(|atom| program.atoms.get(atom.index()) == Some(name))
         })
         .unwrap();
     function

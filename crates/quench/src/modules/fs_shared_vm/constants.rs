@@ -1,5 +1,7 @@
 //! `fs.constants`: the per-platform table Node exposes, and the shared object built from it.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use super::*;
 
 /// The owner's read and write permission bits, POSIX's values on every platform.
@@ -85,7 +87,7 @@ pub(crate) fn fs_constants(c: &mut Context<'_>) -> Outcome {
     for &(name, value) in FS_CONSTANT_VALUES {
         let key = c.string_rooted(name);
         let value = c.number(f64::from(value));
-        c.define_data_property_rooted(constants, key, value, false, true, false)?;
+        define_data(c, constants, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))?;
     }
     let retained = c.retain(constants)?;
     shared
@@ -186,12 +188,17 @@ mod constants_tests {
 
     #[test]
     fn the_create_and_write_flag_set_is_usable() {
+        for name in ["O_WRONLY", "O_CREAT", "O_TRUNC"] {
+            assert!(
+                names.contains(&name),
+                "fs.constants does not expose {name}"
+            );
+        }
         let value = |name: &str| {
             FS_CONSTANT_VALUES
                 .iter()
                 .find(|(candidate, _)| *candidate == name)
-                .map(|(_, value)| *value)
-                .unwrap_or_else(|| panic!("fs.constants does not expose {name}"))
+                .map_or(0, |(_, value)| *value)
         };
         let flags = value("O_WRONLY") | value("O_CREAT") | value("O_TRUNC");
         assert_ne!(

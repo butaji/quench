@@ -6,10 +6,7 @@
 //! layouts of the chains the adds were proved over: a change to one clears both tables at the write.
 
 use super::Value;
-use crate::code_dependencies::DependentCode;
-use super::cache_dependents::ClearOnRetire;
-use std::cell::RefCell;
-use std::rc::Rc;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two. Node's stream constructors write about a dozen
 /// distinct symbol keys through a handful of prototype chains per request; 64 entries hold
@@ -49,7 +46,7 @@ pub(super) struct SymbolWriteProofs {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SiteSymbolWrite {
     site: usize,
-    shape: u32,
+    shape: ShapeId,
     key: Value,
     step: SymbolWriteStep,
 }
@@ -97,7 +94,7 @@ impl SymbolWriteProofs {
 
     /// The step site `site` last made writing `key` to a receiver of `shape`.
     #[inline(always)]
-    pub(super) fn site_step(&self, site: usize, shape: u32, key: Value) -> Option<SymbolWriteStep> {
+    pub(super) fn site_step(&self, site: usize, shape: ShapeId, key: Value) -> Option<SymbolWriteStep> {
         let first = Self::site_entry(site);
         (first..first + SITE_WRITE_WAYS)
             .filter_map(|index| self.sites.get(index))
@@ -109,7 +106,7 @@ impl SymbolWriteProofs {
     pub(super) fn record_site_step(
         &self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         key: Value,
         step: SymbolWriteStep,
     ) {

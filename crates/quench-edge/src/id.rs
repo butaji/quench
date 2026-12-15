@@ -1,0 +1,134 @@
+//! Typed identifiers: one `Id<F>` per family of dense numbers the runtime names. An id of one family does not convert
+//! to another, so passing a layout's id where a shape's goes fails to compile. Families are sealed: the markers below
+//! are the only ones, and only this crate names them.
+
+use core::fmt;
+use core::marker::PhantomData;
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A family of dense identifiers. Sealed: implemented only by the markers of this module.
+pub trait IdFamily: sealed::Sealed + 'static {
+    /// The family's name, for `Debug`.
+    const NAME: &'static str;
+}
+
+macro_rules! families {
+    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {
+        $(
+            $(#[$doc])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            pub enum $name {}
+
+            impl sealed::Sealed for $name {}
+
+            impl IdFamily for $name {
+                const NAME: &'static str = stringify!($name);
+            }
+        )*
+    };
+}
+
+families! {
+    /// A shape: an object's field offsets, forms and departures.
+    Shape,
+    /// A layout: a shape with its prototype link, flags and storage form.
+    Layout,
+    /// A function: its index in a program's regions.
+    Function,
+    /// A site: a pc, or an operand feedback site, of a function.
+    Site,
+    /// A region: a graph of blocks.
+    Region,
+    /// A registry frame: one live entry's frame.
+    Frame,
+    /// An owner space: one kind of dependency, whose owners are dense within it.
+    Space,
+    /// A slot: a value cell of the heap.
+    Slot,
+    /// A program-wide fact.
+    Global,
+}
+
+/// A dense identifier of family `F`: the raw number of one entity of that family, and no other family's.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Id<F: IdFamily>(u32, PhantomData<F>);
+
+impl<F: IdFamily> Id<F> {
+    /// Mints the id `raw` of this family. Crate-private: the edge is the only minter.
+    pub(crate) const fn new(raw: u32) -> Self {
+        Self(raw, PhantomData)
+    }
+
+    /// Decodes an id from the raw number an edge reads: a packed dependency word, an AOT image, or a fixed table.
+    /// Core code takes its ids from those edges, never from arithmetic on another family's id.
+    pub const fn from_raw(raw: u32) -> Self {
+        Self::new(raw)
+    }
+
+    /// The dense number: the index of the entity in its family's table, as the edge encodes it.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    /// The index of the entity in its family's table.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// The mint of one family's ids: dense numbers from zero, one per entity the runtime creates, in creation order.
+pub struct IdMint<F: IdFamily> {
+    next: u32,
+    family: PhantomData<F>,
+}
+
+impl<F: IdFamily> IdMint<F> {
+    /// A mint whose first id is zero.
+    pub const fn new() -> Self {
+        Self { next: 0, family: PhantomData }
+    }
+
+    /// A mint whose next id is `next`: the ids below it are taken, as a table of that many entries holds them.
+    pub const fn resumed(next: u32) -> Self {
+        Self { next, family: PhantomData }
+    }
+
+    /// Mints the next dense id of the family.
+    pub fn mint(&mut self) -> Id<F> {
+        let id = Id::new(self.next);
+        self.next += 1;
+        id
+    }
+}
+
+impl<F: IdFamily> Default for IdMint<F> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<F: IdFamily> fmt::Debug for Id<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}({})", F::NAME, self.0)
+    }
+}
+
+/// The id of a shape.
+pub type ShapeId = Id<Shape>;
+/// The id of a layout.
+pub type LayoutId = Id<Layout>;
+/// The id of a function (a code body's index).
+pub type FunctionId = Id<Function>;
+/// The id of a site (a pc or feedback site).
+pub type SiteId = Id<Site>;
+/// The id of a registry frame.
+pub type FrameId = Id<Frame>;
+/// The mint of registry frame ids.
+pub type FrameMint = IdMint<Frame>;
+/// The mint of shape ids: the shape table's index of each shape, minted in creation order.
+pub type ShapeMint = IdMint<Shape>;
+/// The id of a dependency's owner space.
+pub type SpaceId = Id<Space>;

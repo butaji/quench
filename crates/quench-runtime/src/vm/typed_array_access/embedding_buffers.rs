@@ -1,6 +1,7 @@
 //! TypedArray element access: embedding buffers.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(crate) fn embedding_array_buffer_aligned_offset(
@@ -18,21 +19,17 @@ impl Vm {
             .heap
             .root_value(root)
             .ok_or_else(|| self.type_error(&program, "ArrayBuffer root expired".into()))?;
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached,
-            shared: false,
-            resizable,
-            ..
-        }) = self.heap.get_mut(value)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get_mut(value) else {
             return Err(self.type_error(&program, "Expected an ArrayBuffer".into()));
         };
-        if *detached || bytes.is_empty() {
+        if state.shared() {
+            return Err(self.type_error(&program, "Expected an ArrayBuffer".into()));
+        }
+        if state.detached() || bytes.is_empty() {
             return Ok(0);
         }
         let byte_length = bytes.len();
-        let resizable = *resizable;
+        let resizable = state.resizable();
         let address = self.array_buffer_address(value, resizable);
         let offset = address.wrapping_neg() & (alignment - 1);
         if offset > byte_length {
@@ -66,8 +63,8 @@ impl Vm {
     ) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
         use crate::BuiltinBrand as B;
         Some(match self.heap.get(value) {
-            Some(Cell::ArrayBuffer { shared, .. }) => {
-                let kind = if *shared {
+            Some(Cell::ArrayBuffer { state, .. }) => {
+                let kind = if state.shared() {
                     B::SharedArrayBuffer
                 } else {
                     B::ArrayBuffer
@@ -100,13 +97,10 @@ impl Vm {
     /// The address of an attached, non-empty ArrayBuffer's storage, or null for any other buffer.
     fn storage_base_pointer(&mut self, buffer: Value) -> *mut u8 {
         match self.heap.get_mut(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                resizable,
-                ..
-            }) if !bytes.is_empty() => {
-                let resizable = *resizable;
+            Some(Cell::ArrayBuffer { bytes, state, .. })
+                if !state.detached() && !bytes.is_empty() =>
+            {
+                let resizable = state.resizable();
                 self.array_buffer_address(buffer, resizable) as *mut u8
             }
             _ => std::ptr::null_mut(),
@@ -214,11 +208,11 @@ impl Vm {
 
     pub(crate) fn embedding_bytes_prefix(&self, value: Value, maximum: usize) -> Option<Vec<u8>> {
         if let Some(Cell::ArrayBuffer {
-            bytes, detached, ..
+            bytes, state, ..
         }) = self.heap.get(value)
         {
             let length = bytes.len().min(maximum);
-            return Some(if *detached {
+            return Some(if state.detached() {
                 Vec::new()
             } else {
                 bytes.read()[..length].to_vec()
@@ -259,12 +253,12 @@ impl Vm {
     ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
         let Cell::ArrayBuffer {
-            bytes, detached, ..
+            bytes, state, ..
         } = self.heap.get(buffer)?
         else {
             return None;
         };
-        if *detached {
+        if state.detached() {
             return Some(f(&[]));
         }
         let bytes = bytes.read();
@@ -279,15 +273,12 @@ impl Vm {
         f: impl FnOnce(&mut [u8]) -> T,
     ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
-        let Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            immutable: false,
-            ..
-        } = self.heap.buffer_bytes_mut(buffer)?
-        else {
+        let Cell::ArrayBuffer { bytes, state, .. } = self.heap.buffer_bytes_mut(buffer)? else {
             return None;
         };
+        if state.detached() || state.immutable() {
+            return None;
+        }
         let mut bytes = bytes.make_mut();
         Some(f(bytes.get_mut(range)?))
     }
@@ -327,12 +318,12 @@ impl Vm {
         }
         let (buffer, range) = self.embedding_buffer_range(input)?;
         let Cell::ArrayBuffer {
-            bytes, detached, ..
+            bytes, state, ..
         } = self.heap.get(buffer)?
         else {
             return None;
         };
-        let length = if *detached { 0 } else { range.len() };
+        let length = if state.detached() { 0 } else { range.len() };
         if within.start > within.end || within.end > length {
             return None;
         }

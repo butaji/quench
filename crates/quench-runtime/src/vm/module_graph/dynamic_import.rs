@@ -66,7 +66,7 @@ impl Vm {
                 self.import_resolved_module(p, promise, module, module_type.as_deref(), phase)
             }
             Ok(None) => {
-                Err(self.type_error(p, "host did not resolve dynamic import module".into()))
+                Err(self.expected_error(p, Expected::HostDidNotResolveDynamicImportModule))
             }
         }
     }
@@ -331,10 +331,7 @@ impl Vm {
                 self.join_module_waiter(&req.record_key, req.promise)
             }
             Some(ModuleOutcome::Deferred(_)) | None => {
-                return Err(self.type_error(
-                    req.p,
-                    "dynamic module evaluation did not create a module record".into(),
-                ));
+                return Err(self.expected_error(req.p, Expected::DynamicModuleEvaluationDidNotCreateAModuleRecord));
             }
         }
         Ok(())

@@ -1,6 +1,7 @@
 use super::checkpoint::load_checkpoint;
 use super::pending::observe_pending_fixtures;
 use super::*;
+use quench_stack::verdict::Tally;
 use std::io::BufWriter;
 
 pub(super) fn run_all(
@@ -26,8 +27,8 @@ pub(super) fn run_all(
         Ok(observations) => observations,
         Err(code) => return code,
     };
-    let (results, counts) = pair_and_count(&entries, observations);
-    print_totals(counts, entries.len(), inventory_hash);
+    let (results, tally) = pair_and_count(&entries, observations);
+    print_totals(&tally, entries.len(), inventory_hash);
     if let Some(path) = results_path {
         if let Err(code) = save_results(
             path,
@@ -41,14 +42,18 @@ pub(super) fn run_all(
             return code;
         }
     }
-    gate_exit(counts[0] + counts[1], entries.len())
+    gate_exit(tally.pass + tally.skip, entries.len())
 }
 
 /// Print the one-line verdict counts for the whole run.
-fn print_totals(counts: [usize; RunResult::COUNT], total: usize, inventory_hash: u64) {
-    let [passed, skipped, failed, timeout, crash, unclassified] = counts;
+fn print_totals(tally: &Tally, total: usize, inventory_hash: u64) {
+    let rows: Vec<String> = tally
+        .rows()
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect();
     println!(
-        "all: pass={passed} skip={skipped} fail={failed} timeout={timeout} crash={crash} unclassified={unclassified} total={total} inventory_hash={inventory_hash:016x}"
+        "all: {} total={total} inventory_hash={inventory_hash:016x}",
+        rows.join(" ")
     );
 }
 
@@ -181,24 +186,19 @@ fn pair_results(
 fn pair_and_count(
     entries: &[PathBuf],
     observations: Vec<Option<Result<CaseObservation, String>>>,
-) -> (
-    Vec<(&PathBuf, Result<CaseObservation, String>)>,
-    [usize; RunResult::COUNT],
-) {
+) -> (Vec<(&PathBuf, Result<CaseObservation, String>)>, Tally) {
     let results = pair_results(entries, observations);
-    let counts = outcome_counts(&results);
-    (results, counts)
+    let tally = outcome_tally(&results);
+    (results, tally)
 }
 
-/// Count the outcome of every paired fixture, in `RunResult` order.
-fn outcome_counts(
-    results: &[(&PathBuf, Result<CaseObservation, String>)],
-) -> [usize; RunResult::COUNT] {
-    let mut counts = [0usize; RunResult::COUNT];
+/// Count the outcome of every paired fixture.
+fn outcome_tally(results: &[(&PathBuf, Result<CaseObservation, String>)]) -> Tally {
+    let mut tally = Tally::default();
     for (_, observation) in results {
-        counts[outcome_of(observation) as usize] += 1;
+        tally.record(&outcome_of(observation));
     }
-    counts
+    tally
 }
 
 fn open_checkpoint_writer(

@@ -1,16 +1,13 @@
 //! The field-cache census behind the diagnostics: layouts, the megamorphic site census, and the declared field types of a slot.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 /// Whether the prototype `holder` has the exact shape `shape` a field cache recorded for a
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
 #[inline(always)]
-pub(super) fn cached_holder_matches(
-    holder: &crate::heap::Object,
-    extras: &crate::heap::extras_arena::ExtrasArena,
-    shape: u32,
-) -> bool {
+pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: ShapeId) -> bool {
     let matches = holder.exact_shape() == shape;
     debug_assert!(
         !matches || !holder.is_module_namespace(extras),
@@ -34,7 +31,7 @@ pub(super) fn declared_field_type(
         .function_get(function as usize)
         .and_then(|body| body.source_span)
         .map(|span| span.start)?;
-    let bits = declared.declared_field(class_start, &p.atoms[atom as usize])?;
+    let bits = declared.declared_field(class_start, &p.atoms[atom.index()])?;
     if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
         return None;
     }
@@ -46,7 +43,7 @@ pub(super) fn declared_field_type(
 /// id a holder entry keeps (`FieldCache::holder_id`). Id 0 is the all-zero header and names no
 /// holder, so it stays unset; `layouts::auxiliary` of an id is its shape (`layout_shape`).
 #[inline]
-pub(super) fn holder_layout_id(holder: &Object, shape: u32) -> u32 {
+pub(super) fn holder_layout_id(holder: &Object, shape: ShapeId) -> LayoutId {
     let id = holder.layout_id();
     if id != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {
         id
@@ -59,7 +56,7 @@ impl Vm {
     /// The shape table as the heap registers it (`Heap::track_slot_representations`).
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn shape_layouts(&self) -> Vec<(usize, Option<(u32, usize)>)> {
+    pub(in crate::vm) fn shape_layouts(&self) -> Vec<(usize, Option<(ShapeId, usize)>)> {
         crate::vm::shape_record::shape_layouts(&self.shapes)
     }
 

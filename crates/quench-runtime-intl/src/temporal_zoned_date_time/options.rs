@@ -1,4 +1,6 @@
 use super::*;
+use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeOptionsVm)]
 impl Vm {
@@ -36,7 +38,7 @@ impl Vm {
                 let record = ZonedDateTimeRecord {
                     epoch_nanoseconds: instant.epoch_nanoseconds,
                     time_zone: instant.time_zone.clone(),
-                    calendar: calendar.to_string(),
+                    calendar: *calendar,
                 };
                 self.temporal_zoned_date_time_options(p, options)?;
                 Ok(record)
@@ -83,13 +85,7 @@ impl Vm {
                 "reject",
                 &OFFSET_OPTIONS,
             )?,
-            overflow: self.temporal_zoned_date_time_option(
-                p,
-                options,
-                "overflow",
-                "constrain",
-                &OVERFLOW_OPTIONS,
-            )?,
+            overflow: get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain),
         })
     }
 

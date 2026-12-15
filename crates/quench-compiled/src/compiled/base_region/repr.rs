@@ -1,24 +1,24 @@
 use super::*;
 use crate::compiled::lane_interface::OperandKinds;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type, at_least, widest};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
-pub type Reprs = Vec<Option<Representation>>;
+pub type Reprs = Vec<Option<Rep>>;
 
 pub fn operand_repr(
-    reprs: &[Option<Representation>],
+    reprs: &[Option<Rep>],
     source: Option<Source>,
-) -> Option<Representation> {
+) -> Option<Rep> {
     match source {
         Some(Source::Register(register)) => reprs
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
-            .unwrap_or(Some(Representation::Tagged)),
-        Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Representation::Int32),
-        Some(Source::Constant(_)) => Some(Representation::Float64),
-        Some(Source::Value(_)) => Some(Representation::Tagged),
+            .unwrap_or(Some(Rep::Tagged)),
+        Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Rep::Int32),
+        Some(Source::Constant(_)) => Some(Rep::Float64),
+        Some(Source::Value(_)) => Some(Rep::Tagged),
         None => None,
     }
 }
@@ -81,11 +81,11 @@ pub fn variant_of(kind: Kind, kinds: Option<&OperandKinds>) -> Variant {
 
 /// The representation of a heap row's result: a tagged word unless it reads a Number, then an
 /// int32 (a double once widened).
-fn heap_repr(numbers: bool, widened: bool) -> Option<Representation> {
+fn heap_repr(numbers: bool, widened: bool) -> Option<Rep> {
     match (numbers, widened) {
-        (false, _) => Some(Representation::Tagged),
-        (true, false) => Some(Representation::Int32),
-        (true, true) => Some(Representation::Float64),
+        (false, _) => Some(Rep::Tagged),
+        (true, false) => Some(Rep::Int32),
+        (true, true) => Some(Rep::Float64),
     }
 }
 
@@ -95,25 +95,25 @@ fn heap_repr(numbers: bool, widened: bool) -> Option<Representation> {
 /// speculation failed) gives a double; a bitwise row an int32 unless widened.
 pub fn result_repr(
     row: &Decoded,
-    reprs: &[Option<Representation>],
+    reprs: &[Option<Rep>],
     widened: bool,
     numbers: bool,
-) -> Option<Representation> {
+) -> Option<Rep> {
     if row.step.is_some() {
-        return Some(Representation::Tagged);
+        return Some(Rep::Tagged);
     }
     if let Some(heap) = row.heap {
         return if heap.yields_tagged() {
-            Some(Representation::Tagged)
+            Some(Rep::Tagged)
         } else if heap.yields_double() {
-            Some(Representation::Float64)
+            Some(Rep::Float64)
         } else {
             heap_repr(numbers || read_numbers(row), widened || read_doubles(row))
         };
     }
     kind_repr(
         row.kind,
-        operand_repr(reprs, row.a).max(operand_repr(reprs, row.b)),
+        widest(operand_repr(reprs, row.a), operand_repr(reprs, row.b)),
         widened,
     )
 }
@@ -180,11 +180,11 @@ pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
 /// bitwise operand, an int32 sum), as the interpreter's own Math handlers answer an int word for one.
 fn kind_repr(
     kind: Kind,
-    operands: Option<Representation>,
+    operands: Option<Rep>,
     widened: bool,
-) -> Option<Representation> {
-    if kind == Kind::Not || operands == Some(Representation::Tagged) {
-        return Some(Representation::Tagged);
+) -> Option<Rep> {
+    if kind == Kind::Not || operands == Some(Rep::Tagged) {
+        return Some(Rep::Tagged);
     }
     rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
 }
@@ -192,28 +192,28 @@ fn kind_repr(
 /// The representation of a rounding or absolute value of an int32 (or wider) operand, which stays int32 unless widened.
 fn rounded_repr(
     kind: Kind,
-    operands: Option<Representation>,
+    operands: Option<Rep>,
     widened: bool,
-) -> Option<Representation> {
+) -> Option<Rep> {
     let rounds = matches!(kind, Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round)
-        && operands >= Some(Representation::Int32);
-    let absolute = kind == Kind::Abs && operands == Some(Representation::Int32);
-    ((rounds || absolute) && !widened).then_some(Representation::Int32)
+        && at_least(operands, Rep::Int32);
+    let absolute = kind == Kind::Abs && operands == Some(Rep::Int32);
+    ((rounds || absolute) && !widened).then_some(Rep::Int32)
 }
 
 /// The representation of an arithmetic or math kind's result over its operands' representation (`widened`: the operands
 /// were widened to Numbers past their int32 speculation).
 fn arithmetic_repr(
     kind: Kind,
-    operands: Option<Representation>,
+    operands: Option<Rep>,
     widened: bool,
-) -> Option<Representation> {
+) -> Option<Rep> {
     match kind {
-        Kind::Neg | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc => Some(Representation::Float64),
+        Kind::Neg | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc => Some(Rep::Float64),
         Kind::Abs | Kind::Round | Kind::Min | Kind::Max | Kind::Fround | Kind::Sign | Kind::Div => {
-            Some(Representation::Float64)
+            Some(Rep::Float64)
         }
-        Kind::Imul | Kind::Clz32 => Some(Representation::Int32),
+        Kind::Imul | Kind::Clz32 => Some(Rep::Int32),
         Kind::Move | Kind::Const => operands,
         Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow => sum(operands, widened),
         Kind::Mul | Kind::Rem => sum(operands, widened),
@@ -228,17 +228,17 @@ fn arithmetic_repr(
 }
 
 /// An int32 `+`-like result: a Number where the operands were widened or one is a Number, else int32.
-fn sum(operands: Option<Representation>, widened: bool) -> Option<Representation> {
-    if widened || operands == Some(Representation::Float64) {
-        Some(Representation::Float64)
+fn sum(operands: Option<Rep>, widened: bool) -> Option<Rep> {
+    if widened || operands == Some(Rep::Float64) {
+        Some(Rep::Float64)
     } else {
-        Some(Representation::Int32)
+        Some(Rep::Int32)
     }
 }
 
 /// The result of a kind that leaves no Number to speculate: tagged where its operands were widened, else int32.
-fn plain(widened: bool) -> Option<Representation> {
-    Some(if widened { Representation::Tagged } else { Representation::Int32 })
+fn plain(widened: bool) -> Option<Rep> {
+    Some(if widened { Rep::Tagged } else { Rep::Int32 })
 }
 
 /// Whether a site's feedback declines its int32 step: its kinds are not those its class speculates.
@@ -271,20 +271,20 @@ fn loads_widened(
 
 /// Where a web starts: unseen where the region is not entered with it, else the narrowest representation
 /// that holds the type the compile observed of its register (`seen`), tagged where none does.
-fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Representation> {
+fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
     if !entered {
         return None;
     }
     let observed = seen
-        .get(usize::from(register))
+        .get(register.index())
         .copied()
         .unwrap_or(Type::ANY);
-    Some(if Representation::Int32.accepts(observed) {
-        Representation::Int32
-    } else if Representation::Float64.accepts(observed) {
-        Representation::Float64
+    Some(if Rep::Int32.accepts(observed) {
+        Rep::Int32
+    } else if Rep::Float64.accepts(observed) {
+        Rep::Float64
     } else {
-        Representation::Tagged
+        Rep::Tagged
     })
 }
 
@@ -345,7 +345,7 @@ fn settle_row(
         .contains(&webs.orig[usize::from(dst)])
         || row.global.is_some_and(Access::numeric);
     let result = if concat_site(row, site) {
-        Some(Representation::Tagged)
+        Some(Rep::Tagged)
     } else {
         result_repr(
             row,
@@ -359,10 +359,9 @@ fn settle_row(
             numbers,
         )
     };
-    let dst_moved = reprs[usize::from(dst)] < result;
-    if dst_moved {
-        reprs[usize::from(dst)] = result;
-    }
+    let raised = widest(reprs[usize::from(dst)], result);
+    let dst_moved = raised != reprs[usize::from(dst)];
+    reprs[usize::from(dst)] = raised;
     also_moved || dst_moved
 }
 
@@ -370,11 +369,11 @@ fn settle_row(
 fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
     let Some(also) = row
         .also
-        .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
+        .filter(|also| !at_least(reprs[usize::from(*also)], Rep::Tagged))
     else {
         return false;
     };
-    reprs[usize::from(also)] = Some(Representation::Tagged);
+    reprs[usize::from(also)] = Some(Rep::Tagged);
     true
 }
 
@@ -388,10 +387,10 @@ fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut Reprs) 
     else {
         return false;
     };
-    if !declines(site) || reprs[usize::from(value)] >= Some(Representation::Tagged) {
+    if !declines(site) || at_least(reprs[usize::from(value)], Rep::Tagged) {
         return false;
     }
-    reprs[usize::from(value)] = Some(Representation::Tagged);
+    reprs[usize::from(value)] = Some(Rep::Tagged);
     true
 }
 
@@ -407,12 +406,11 @@ fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 
 /// Whether the row takes general (tagged word) semantics: its result or an operand of a
 /// relation is no int32.
-pub fn is_general(row: &Decoded, reprs: &[Option<Representation>]) -> bool {
+pub fn is_general(row: &Decoded, reprs: &[Option<Rep>]) -> bool {
     match row.dst {
-        Some(dst) => reprs[usize::from(dst)] != Some(Representation::Int32),
+        Some(dst) => reprs[usize::from(dst)] != Some(Rep::Int32),
         None => {
-            operand_repr(reprs, row.a).max(operand_repr(reprs, row.b))
-                >= Some(Representation::Float64)
+            at_least(widest(operand_repr(reprs, row.a), operand_repr(reprs, row.b)), Rep::Float64)
         }
     }
 }
@@ -420,8 +418,8 @@ pub fn is_general(row: &Decoded, reprs: &[Option<Representation>]) -> bool {
 /// The webs of `repr`, the most named first.
 pub fn ranked(
     decoded: &[Decoded],
-    reprs: &[Option<Representation>],
-    repr: Option<Representation>,
+    reprs: &[Option<Rep>],
+    repr: Option<Rep>,
 ) -> Vec<Register> {
     let mut uses = vec![0usize; reprs.len()];
     for row in decoded {
@@ -431,7 +429,7 @@ pub fn ranked(
     }
     let mut ranked: Vec<(Register, usize)> = (0..reprs.len())
         .filter(|web| uses[*web] > 0 && reprs[*web] == repr)
-        .map(|web| (web as Register, uses[web]))
+        .map(|web| (Register::from_raw(web as u16), uses[web]))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()

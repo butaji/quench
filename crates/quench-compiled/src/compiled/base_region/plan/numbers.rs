@@ -90,7 +90,7 @@ pub(super) fn concat_run(
     });
     let run = Planned {
         node: None,
-        exits: vec![Exit::Ahead(2)],
+        exits: vec![HoleKind::Ahead(2)],
         branch: None,
         ..fast
     };

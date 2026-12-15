@@ -1,6 +1,7 @@
 //! A finite grammar for a pure text conversion. Each input range selects
 //! a column of four-bit successors. Both the concrete scanner and Emit
 //! read the same transitions. No table addresses survive specialization.
+use quench_edge::Held;
 use crate::staged::{Concrete, Stage, region::Region, sealed, value_encoding::ValueLayout};
 
 const BYTE_VALUES: usize = 1 << u8::BITS;
@@ -127,7 +128,7 @@ impl Grammar {
         let length = s.choose(
             present,
             |s| {
-                let header = sealed::read(s, text, sealed::Place::word(0, sealed::Held::Word));
+                let header = FieldLens(sealed::Place::word(0, sealed::Held::Word)).get(s, text);
                 s.and_imm(header, !ValueLayout::STRING_NON_ASCII)
             },
             |s| s.constant(0),

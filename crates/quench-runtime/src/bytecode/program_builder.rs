@@ -105,7 +105,7 @@ impl ProgramBuilder {
         if let Some(&id) = self.atom_ids.get(name) {
             return id;
         }
-        let id = u32::try_from(self.atoms.len()).expect("atom table capacity exceeded");
+        let id = Atom::from_raw(u32::try_from(self.atoms.len()).expect("atom table capacity exceeded"));
         self.atoms.push(Rc::from(name));
         self.atom_ids.insert(name.to_owned(), id);
         id
@@ -281,7 +281,7 @@ impl ProgramBuilder {
 
     /// Validates the built program and establishes its `ValidationProof`.
     pub fn build_validated(self) -> Result<ResidualProgram, String> {
-        let program = self.build();
+        let mut program = self.build();
         program.validate()?;
         program.validated.establish();
         Ok(program)

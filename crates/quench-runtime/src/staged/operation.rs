@@ -2,8 +2,11 @@
 //! decoder for the opcode (`Op::staged`), and its queries over instructions. `staged.rs` re-exports it.
 
 #[cfg(not(stencil_build))]
+use crate::bytecode::Atom;
 use super::wasm_jump::WasmJump;
 use super::*;
+
+const ZERO: Register = Register::from_raw(0);
 
 #[path = "operation/variants.rs"]
 mod variants;
@@ -18,12 +21,10 @@ pub mod kind;
 /// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
 /// reads as `CompareJump` (`decode_compare`). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const COMPARE_JUMP_ROW: u16 = Op::JumpBinaryFalse as u16;
 
 /// The method-call row: a call whose callee is a property of its receiver, through a method site, which
 /// `decode_call` reads as a call site (`Invocation::of`, its `method` form). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const METHOD_CALL_ROW: u16 = Op::CallMethod as u16;
 
 /// Decoding reads instructions and the opcode catalog, which the stencil build (`quench-bjit`) does
 /// not have: a stencil row builds its operation from its holes instead.
@@ -47,9 +48,10 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_move(a: Register, b: Register) -> WideInstruction {
-        let record = WideInstruction::new(Op::Move, a, b, 0, 0);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::Move { destination, source }) if destination == record.result_register() && source == b));
+        let record = WideInstruction::new(Op::Move, a.raw(), b.raw(), ZERO, 0);
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_move)
+            .is_some_and(|m| m.destination == record.result_register() && m.source == b));
         record
     }
 
@@ -58,9 +60,9 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_jump(target: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Jump, 0, 0, 0, target);
+        let record = WideInstruction::new(Op::Jump, ZERO, ZERO, ZERO, target);
         debug_assert!(
-            matches!(Operation::<u64, ()>::of(record), Some(Operation::Jump))
+            Operation::<u64, ()>::of(record).and_then(Operation::as_jump).is_some()
                 && record.imm() == target
         );
         record
@@ -71,11 +73,8 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_nop() -> WideInstruction {
-        let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Nop)
-        ));
+        let record = WideInstruction::new(Op::Nop, ZERO, ZERO, ZERO, 0);
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_nop).is_some());
         record
     }
 
@@ -97,24 +96,19 @@ impl<W, P> Operation<W, P> {
     /// receiver and arguments from `c` as `imm` lays them out.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Call, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_))
-        ));
+    pub fn encode_call(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Call, a.raw(), b.raw(), c, imm);
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_call).is_some());
         record
     }
 
     /// The construction record `decode_call` reads, over the operands of an original construction.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Construct, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_) | Operation::SuperCall { .. })
-        ));
+    pub fn encode_construct(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Construct, a.raw(), b.raw(), c, imm);
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .is_some_and(|op| op.as_call().is_some() || op.as_super_call().is_some()));
         record
     }
 
@@ -122,7 +116,7 @@ impl<W, P> Operation<W, P> {
     /// over once the call site is hot.
     #[inline]
     pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == super::CALL_ROW
+        opcode == crate::bytecode::index::CALL
     }
 
     /// The record `decode_get_field` reads as `GetField`: a named read into `a` through the base in
@@ -130,13 +124,14 @@ impl<W, P> Operation<W, P> {
     /// the decode leaves to the frame, as it leaves any such read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::GetField, a, b, c, imm);
+    pub fn encode_get_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::GetField, a.raw(), b.raw(), c, imm);
         debug_assert!(
             record.result_flags() != 0
                 || record.field_lookup().is_none()
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::GetField { destination, .. }) if destination == record.result_register())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_get_field)
+                    .is_some_and(|g| g.destination == record.result_register())
         );
         record
     }
@@ -145,8 +140,8 @@ impl<W, P> Operation<W, P> {
     /// object in `b`, through the lookup in `c` and atom `imm`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetField, a, b, c, imm);
+    pub fn encode_set_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -155,8 +150,8 @@ impl<W, P> Operation<W, P> {
     /// `this` field named by the site in `c` and atom `imm`: the sink of a fused read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_this_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetThisField, a, b, c, imm);
+    pub fn encode_set_this_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetThisField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -164,8 +159,11 @@ impl<W, P> Operation<W, P> {
     /// Whether `record` decodes as the field store of `value` with the atom and site it holds.
     #[cfg(not(stencil_build))]
     fn stores_field(record: WideInstruction, value: Register) -> bool {
-        matches!(Operation::<u64, ()>::of(record), Some(Operation::SetField { value: stored, atom, site, .. })
-            if stored == value && atom == record.atom_index() && site == record.cache_site_index())
+        Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_set_field)
+            .is_some_and(|s| s.value == value
+                && s.atom == record.atom_index()
+                && s.site == record.cache_site_index())
     }
 
     /// The record the `Op::LoadCapture` arm of `decode_value` reads as `LoadCapture` into `a` at the
@@ -173,12 +171,14 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_load_capture(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::LoadCapture, a, b, c, imm);
+        let record = WideInstruction::new(Op::LoadCapture, a.raw(), b, c, imm);
         debug_assert!(
             record.result_flags() != 0
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::LoadCapture { destination, depth, slot, .. })
-                if destination == record.result_register() && depth == record.capture_depth() && slot == record.capture_slot())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_load_capture)
+                    .is_some_and(|l| l.destination == record.result_register()
+                        && l.depth == record.capture_depth()
+                        && l.slot == record.capture_slot())
         );
         record
     }
@@ -223,7 +223,39 @@ impl Operation<u64, ()> {
     pub fn number_of(instruction: WideInstruction) -> Option<NumberOperation> {
         match Self::of(instruction)? {
             Self::Number(operation) => Some(operation),
-            _ => None,
+            Self::Move { .. } | Self::LoadConst { .. } | Self::LoadLocalPlain { .. } |
+            Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. } |
+            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } |
+            Self::JumpIf { .. } | Self::LoadThis { .. } | Self::LoadCallee { .. } |
+            Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
+            Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |
+            Self::TypeofString { .. } | Self::IndexWrite { .. } | Self::AddSite { .. } |
+            Self::NamingSite { .. } | Self::InstanceOf { .. } | Self::DirectArray { .. } |
+            Self::ArrayLength { .. } | Self::TypedLength { .. } | Self::ArrayAppend { .. } |
+            Self::Allocate { .. } | Self::SuperConstArrayObject2 { .. } |
+            Self::DefineElement { .. } | Self::Safepoint { .. } | Self::GuardIdentity { .. } |
+            Self::GuardRealm { .. } | Self::GuardDeclared { .. } | Self::GuardPrototype { .. } |
+            Self::GuardShape { .. } | Self::GuardStores { .. } | Self::BackEdge { .. } |
+            Self::IndexSetHelper { .. } | Self::LoadName { .. } | Self::Void { .. } |
+            Self::Unary { .. } | Self::PropertyKey { .. } | Self::Equality { .. } |
+            Self::Binary { .. } | Self::LoadEnvLocal { .. } | Self::StoreEnvLocal { .. } |
+            Self::ArgumentsLength { .. } | Self::ArgumentGet { .. } | Self::CloneEnv { .. } |
+            Self::GlobalTypeof { .. } | Self::SetFunctionName { .. } | Self::GlobalWrite { .. } |
+            Self::GlobalLexicalLoad { .. } | Self::GlobalLexicalStore { .. } |
+            Self::Protocol { .. } | Self::ForInNext { .. } | Self::EnumeratedGet { .. } |
+            Self::FieldStoreMiss { .. } | Self::IteratorCleanupPush { .. } |
+            Self::IteratorCleanupPop { .. } | Self::StringCaseIndex { .. } |
+            Self::Suspend { .. } | Self::Nop { .. } | Self::GetField { .. } |
+            Self::SetField { .. } | Self::StoreField { .. } | Self::FieldGetHost { .. } |
+            Self::FieldAdd { .. } | Self::Delete { .. } | Self::IndexGetHost { .. } |
+            Self::Call { .. } | Self::SpreadCall { .. } | Self::SuperCall { .. } |
+            Self::Return { .. } | Self::Throw { .. } | Self::ElementRead { .. } |
+            Self::ElementReadOperand { .. } | Self::IncDecLocal { .. } |
+            Self::ElementWrite { .. } | Self::LoadCapture { .. } | Self::StoreCapture { .. } |
+            Self::CompareJump { .. } | Self::WasmFloat { .. } | Self::WasmInt { .. } |
+            Self::WasmJump { .. } | Self::BranchTable { .. } | Self::WasmState { .. } |
+            Self::WasmAccess { .. } | Self::WasmVector { .. } | Self::Prologue { .. } |
+            Self::BodyEntry { .. } => None,
         }
     }
 
@@ -246,7 +278,129 @@ impl Operation<u64, ()> {
                 function: instruction.imm(),
                 binds_this: instruction.b() != 0,
             },
-            _ => return None,
+            Op::Nop { .. } | Op::CloneEnv { .. } | Op::Wide { .. } | Op::LoadConst { .. } |
+            Op::LoadLocal { .. } | Op::StoreLocal { .. } | Op::StoreVarBinding { .. } |
+            Op::LoadEnvLocal { .. } | Op::StoreEnvLocal { .. } | Op::LoadCapture { .. } |
+            Op::StoreCapture { .. } | Op::LoadName { .. } | Op::LoadNameCall { .. } |
+            Op::LoadNameTypeof { .. } | Op::ResolveName { .. } | Op::LoadResolvedName { .. } |
+            Op::DeleteName { .. } | Op::StoreName { .. } | Op::LoadGlobalLexical { .. } |
+            Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } | Op::LoadThis { .. } |
+            Op::LoadCallee { .. } | Op::LoadImportMeta { .. } | Op::MakeClosure { .. } |
+            Op::MakeArray { .. } | Op::MakeConstArray { .. } | Op::IntCaseIndex { .. } |
+            Op::MakeLiteralTemplate { .. } | Op::MakeObject { .. } | Op::MakeObject2 { .. } |
+            Op::MakeObjectLiteral { .. } | Op::SuperConstArrayObject2 { .. } |
+            Op::GetIterator { .. } | Op::GetAsyncIterator { .. } |
+            Op::CreateRegExpLiteral { .. } | Op::IteratorClose { .. } | Op::AppendArray { .. } |
+            Op::RequireObjectCoercible { .. } | Op::RequireIteratorResult { .. } |
+            Op::SuperCallCheck { .. } | Op::IteratorCleanupPush { .. } |
+            Op::IteratorCleanupPop { .. } | Op::ForInNext { .. } | Op::ForInStart { .. } |
+            Op::GetEnumerated { .. } | Op::SetFunctionName { .. } |
+            Op::SetFunctionNameKey { .. } | Op::InitializeTdz { .. } | Op::Await { .. } |
+            Op::Yield { .. } | Op::YieldStar { .. } | Op::GetField { .. } | Op::GetIndex { .. } |
+            Op::ToPropertyKey { .. } | Op::ToNumeric { .. } | Op::CopyDataProperties { .. } |
+            Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } | Op::SetField { .. } |
+            Op::DefineComputedField { .. } | Op::SetThisField { .. } | Op::SetIndex { .. } |
+            Op::DefineArrayElement { .. } | Op::Binary { .. } | Op::IncDec { .. } |
+            Op::Unary { .. } | Op::StringConcat { .. } | Op::Delete { .. } |
+            Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } |
+            Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
+            Op::CallMethod { .. } | Op::CallThisMethod { .. } | Op::Construct { .. } |
+            Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
+            Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
+            Op::NumericMultiply { .. } | Op::InitializeThis { .. } |
+            Op::CacheTemplateObject { .. } | Op::LoadCachedTemplateObject { .. } |
+            Op::DefineField { .. } | Op::ValidateClassHeritage { .. } |
+            Op::SetFieldStrict { .. } | Op::SetThisFieldStrict { .. } |
+            Op::LoadLocalPlain { .. } | Op::StoreLocalPlain { .. } | Op::JumpTrue { .. } |
+            Op::CallForwardingArguments { .. } | Op::WasmI32Add { .. } |
+            Op::WasmI32Subtract { .. } | Op::WasmI32Multiply { .. } |
+            Op::WasmI32DivideSigned { .. } | Op::WasmI32DivideUnsigned { .. } |
+            Op::WasmI32RemainderSigned { .. } | Op::WasmI32RemainderUnsigned { .. } |
+            Op::WasmI32And { .. } | Op::WasmI32Or { .. } | Op::WasmI32Xor { .. } |
+            Op::WasmI32ShiftLeft { .. } | Op::WasmI32ShiftRightSigned { .. } |
+            Op::WasmI32ShiftRightUnsigned { .. } | Op::WasmI32RotateLeft { .. } |
+            Op::WasmI32RotateRight { .. } | Op::WasmI32Equal { .. } | Op::WasmI32NotEqual { .. } |
+            Op::WasmI32LessSigned { .. } | Op::WasmI32LessUnsigned { .. } |
+            Op::WasmI32GreaterSigned { .. } | Op::WasmI32GreaterUnsigned { .. } |
+            Op::WasmI32LessEqualSigned { .. } | Op::WasmI32LessEqualUnsigned { .. } |
+            Op::WasmI32GreaterEqualSigned { .. } | Op::WasmI32GreaterEqualUnsigned { .. } |
+            Op::WasmI32AddImmediate { .. } | Op::WasmI32SubtractImmediate { .. } |
+            Op::WasmI32MultiplyImmediate { .. } | Op::WasmI32DivideSignedImmediate { .. } |
+            Op::WasmI32DivideUnsignedImmediate { .. } |
+            Op::WasmI32RemainderSignedImmediate { .. } |
+            Op::WasmI32RemainderUnsignedImmediate { .. } | Op::WasmI32AndImmediate { .. } |
+            Op::WasmI32OrImmediate { .. } | Op::WasmI32XorImmediate { .. } |
+            Op::WasmI32ShiftLeftImmediate { .. } | Op::WasmI32ShiftRightSignedImmediate { .. } |
+            Op::WasmI32ShiftRightUnsignedImmediate { .. } |
+            Op::WasmI32RotateLeftImmediate { .. } | Op::WasmI32RotateRightImmediate { .. } |
+            Op::WasmI32EqualImmediate { .. } | Op::WasmI32NotEqualImmediate { .. } |
+            Op::WasmI32LessSignedImmediate { .. } | Op::WasmI32LessUnsignedImmediate { .. } |
+            Op::WasmI32GreaterSignedImmediate { .. } |
+            Op::WasmI32GreaterUnsignedImmediate { .. } |
+            Op::WasmI32LessEqualSignedImmediate { .. } |
+            Op::WasmI32LessEqualUnsignedImmediate { .. } |
+            Op::WasmI32GreaterEqualSignedImmediate { .. } |
+            Op::WasmI32GreaterEqualUnsignedImmediate { .. } |
+            Op::WasmI32ShiftRightUnsignedAndImmediate { .. } |
+            Op::WasmI32AddImmediateJumpNonZero { .. } | Op::WasmInstanceBinding { .. } |
+            Op::WasmFillRegisters { .. } | Op::WasmSelect { .. } | Op::WasmJumpI32Zero { .. } |
+            Op::WasmJumpI32NonZero { .. } | Op::WasmBranchTable { .. } |
+            Op::WasmJumpI32Equal { .. } | Op::WasmJumpI32NotEqual { .. } |
+            Op::WasmJumpI32LessSigned { .. } | Op::WasmJumpI32LessUnsigned { .. } |
+            Op::WasmJumpI32GreaterSigned { .. } | Op::WasmJumpI32GreaterUnsigned { .. } |
+            Op::WasmJumpI32LessEqualSigned { .. } | Op::WasmJumpI32LessEqualUnsigned { .. } |
+            Op::WasmJumpI32GreaterEqualSigned { .. } |
+            Op::WasmJumpI32GreaterEqualUnsigned { .. } | Op::WasmJumpI32EqualImmediate { .. } |
+            Op::WasmJumpI32NotEqualImmediate { .. } | Op::WasmJumpI32LessSignedImmediate { .. } |
+            Op::WasmJumpI32LessUnsignedImmediate { .. } |
+            Op::WasmJumpI32GreaterSignedImmediate { .. } |
+            Op::WasmJumpI32GreaterUnsignedImmediate { .. } |
+            Op::WasmJumpI32LessEqualSignedImmediate { .. } |
+            Op::WasmJumpI32LessEqualUnsignedImmediate { .. } |
+            Op::WasmJumpI32GreaterEqualSignedImmediate { .. } |
+            Op::WasmJumpI32GreaterEqualUnsignedImmediate { .. } | Op::WasmI32Unary { .. } |
+            Op::WasmI64Binary { .. } | Op::WasmI64BinaryImmediate { .. } |
+            Op::WasmI64Unary { .. } | Op::WasmI64BinaryRaw { .. } |
+            Op::WasmI64BinaryImmediateRaw { .. } | Op::WasmI64UnaryRaw { .. } |
+            Op::WasmF64BinaryRaw { .. } | Op::WasmF64UnaryRaw { .. } | Op::WasmReturn64 { .. } |
+            Op::WasmScalarConvert { .. } | Op::WasmF32Binary { .. } | Op::WasmF32Unary { .. } |
+            Op::WasmF64Binary { .. } | Op::WasmF64Unary { .. } | Op::WasmTableInit { .. } |
+            Op::WasmIndirectTarget { .. } | Op::WasmGlobalGet { .. } | Op::WasmGlobalSet { .. } |
+            Op::WasmRefFunc { .. } | Op::WasmRefIsNull { .. } | Op::WasmTableSize { .. } |
+            Op::WasmTableGet { .. } | Op::WasmTableSet { .. } | Op::WasmTableGrow { .. } |
+            Op::WasmTableFill { .. } | Op::WasmTableCopy { .. } | Op::WasmMemoryInit { .. } |
+            Op::WasmMemoryCopy { .. } | Op::WasmMemoryFill { .. } | Op::WasmMemoryAddress { .. } |
+            Op::WasmMemoryLoad { .. } | Op::WasmMemoryStore { .. } | Op::WasmI32Load { .. } |
+            Op::WasmI64Load { .. } | Op::WasmF32Load { .. } | Op::WasmF64Load { .. } |
+            Op::WasmI32Load8S { .. } | Op::WasmI32Load8U { .. } | Op::WasmI32Load16S { .. } |
+            Op::WasmI32Load16U { .. } | Op::WasmI64Load8S { .. } | Op::WasmI64Load8U { .. } |
+            Op::WasmI64Load16S { .. } | Op::WasmI64Load16U { .. } | Op::WasmI64Load32S { .. } |
+            Op::WasmI64Load32U { .. } | Op::WasmI32Store { .. } | Op::WasmI64Store { .. } |
+            Op::WasmF32Store { .. } | Op::WasmF64Store { .. } | Op::WasmI32Store8 { .. } |
+            Op::WasmI32Store16 { .. } | Op::WasmI64Store8 { .. } | Op::WasmI64Store16 { .. } |
+            Op::WasmI64Store32 { .. } | Op::WasmMemorySize { .. } | Op::WasmMemoryGrow { .. } |
+            Op::WasmUnreachable { .. } | Op::WasmSimd { .. } | Op::WasmSimdShuffle { .. } |
+            Op::DefinePropertyRecord { .. } | Op::WasmRefAsNonNull { .. } | Op::WasmI31 { .. } |
+            Op::WasmRefTest { .. } | Op::WasmRefCast { .. } | Op::WasmRefEq { .. } |
+            Op::WasmStructNew { .. } | Op::WasmStructNewDefault { .. } |
+            Op::WasmStructGet { .. } | Op::WasmStructGetS { .. } | Op::WasmStructGetU { .. } |
+            Op::WasmStructSet { .. } | Op::WasmStructGetRaw { .. } | Op::WasmStructSetRaw { .. } |
+            Op::WasmArrayNew { .. } | Op::WasmArrayNewDefault { .. } |
+            Op::WasmArrayNewFixed { .. } | Op::WasmArrayLen { .. } | Op::WasmArrayGet { .. } |
+            Op::WasmArrayGetS { .. } | Op::WasmArrayGetU { .. } | Op::WasmArraySet { .. } |
+            Op::WasmArrayGetRaw { .. } | Op::WasmArraySetRaw { .. } |
+            Op::WasmExternalConversion { .. } | Op::WasmArrayFill { .. } |
+            Op::WasmArrayCopy { .. } | Op::WasmArrayNewData { .. } | Op::WasmArrayNewElem { .. } |
+            Op::WasmArrayInitData { .. } | Op::WasmArrayInitElem { .. } |
+            Op::WasmExceptionNew { .. } | Op::WasmExceptionMatch { .. } |
+            Op::WasmExceptionPayload { .. } | Op::WasmThrowRef { .. } |
+            Op::WasmStructNewDesc { .. } | Op::WasmStructNewDefaultDesc { .. } |
+            Op::WasmRefGetDesc { .. } | Op::WasmDescriptorTest { .. } |
+            Op::WasmDescriptorCast { .. } | Op::WasmAtomicAccess { .. } |
+            Op::WasmAtomicFence { .. } | Op::SetFunctionDebugName { .. } |
+            Op::ArgumentsLength { .. } | Op::ArgumentGet { .. } | Op::RestLength { .. } |
+            Op::RestGet { .. } | Op::CallRest { .. } | Op::CallFirstChunk { .. } |
+            Op::ConstantFieldsHeld { .. } | Op::WasmSegmentDrop { .. } => return None,
         })
     }
 

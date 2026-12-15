@@ -63,6 +63,7 @@ pub mod abstract_realm;
 mod abstract_errors;
 pub mod program_set;
 #[cfg(not(stencil_build))]
+pub mod abstract_half;
 pub mod abstract_stage;
 /// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
 #[cfg(not(stencil_build))]
@@ -73,6 +74,10 @@ pub mod closed_world;
 /// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
 #[cfg(not(stencil_build))]
 pub mod storage_facts;
+/// The one fold over a closed solve's reached rows: post-solve analyses are `Semantics` (`quench_rows::interpret`)
+/// plugged into it.
+#[cfg(not(stencil_build))]
+pub mod solved_fold;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;
@@ -80,6 +85,10 @@ pub mod lifetime;
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
+pub mod sem_cost;
+pub mod sem_effects;
+pub mod op_summary;
+pub mod sem_fold;
 #[cfg(not(stencil_build))]
 pub mod int32_facts;
 pub mod region_facts;
@@ -92,8 +101,8 @@ mod word_ops;
 #[cfg(not(stencil_build))]
 pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    FactToken, Float64, Implies, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ProofTag,
-    Proved, ShapeFact, Shaped, TypedViewFact, Viewed, tag,
+    FactToken, Float64, Implies, Int32, IntOf, Linked, NumberOf, Pinned, ProofTag, Proved, Shaped, Tested, tag,
+    Viewed,
 };
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
@@ -167,7 +176,6 @@ pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
 #[cfg(not(stencil_build))]
-pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
@@ -200,7 +208,7 @@ pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame, NumericStage, Proven,
     OperandObservation, Overflow,
 };
 pub use spread::{GatheredCall, OperandValues, Passing};
@@ -233,6 +241,7 @@ pub(crate) mod parse_int;
 #[cfg_attr(stencil_build, allow(dead_code))]
 // the b-jit keeps no sealed records; its property rows name the plan
 pub mod sealed;
+pub mod optic;
 #[cfg(feature = "test-support")]
 pub mod slot_store;
 #[cfg(not(feature = "test-support"))]
@@ -333,6 +342,8 @@ pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
+mod strictness;
+pub use strictness::{Sloppy, Strict, Strictness};
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
@@ -365,7 +376,10 @@ pub mod wasm_instance;
 pub mod wasm_invoke;
 pub(crate) mod wasm_lists;
 pub mod wasm_machine;
+pub mod wasm_access_check;
 pub mod wasm_memory;
+#[cfg(not(stencil_build))]
+mod wasm_memory_direct;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;
@@ -389,21 +403,21 @@ pub use ic::{
     concrete_site_store,
 };
 #[allow(unused_imports)]
-pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
+pub use object::{Form, Layout, arena_extras_layout, concrete_own_read};
 #[allow(unused_imports)]
 pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ArenaStage, ImageWord, LoadCell, family_base, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
-    fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, StoreCell, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Slots, Step, WasmFrame, WasmRep, jump_if,
+    load_this, slot_define_this, slot_read, slot_write,
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
@@ -446,12 +460,6 @@ mod meaning_queries;
 pub use meaning_queries::*;
 
 // Row constants of the opcodes the lane's tables name by index.
-/// The opcode whose row increments or decrements a Number (`IncDec`).
-pub const INC_DEC_ROW: u16 = Op::IncDec as u16;
-/// The opcode whose row reads an element by index (`GetIndex`).
-pub const ELEMENT_READ_ROW: u16 = Op::GetIndex as u16;
-/// The opcode whose row writes a capture (`StoreCapture`).
-pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
 
 #[doc(hidden)]
 pub mod alias_pin_tests;
@@ -471,6 +479,10 @@ mod primitive_tests;
 mod property_tests;
 #[cfg(test)]
 mod test_words;
+#[cfg(test)]
+pub(crate) mod test_frame;
+#[cfg(test)]
+mod op_laws;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

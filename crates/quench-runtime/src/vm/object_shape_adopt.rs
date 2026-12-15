@@ -3,6 +3,7 @@ use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
 use crate::vm::cache_dependents::HeldCache;
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `copy_plain_data_properties` for `{...source}` into an empty ordinary target. Holds when
@@ -43,8 +44,8 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        source_shape: u32,
-        target_shape: u32,
+        source_shape: ShapeId,
+        target_shape: ShapeId,
     ) -> bool {
         let Some(atoms) = self.add_chain_atoms(source_shape) else {
             return false;
@@ -99,7 +100,7 @@ impl Vm {
             && !data.has_side_descriptors(self.heap.extras_arena())
             && !self.heap.object_was_used_as_prototype(target)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].parent().is_none()
+            && self.shapes[data.shape().index()].parent().is_none()
     }
 
     /// The values of the first `count` slots of the ordinary object `source`, `None` where one of them
@@ -125,8 +126,8 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        source_shape: u32,
-        target_shape: u32,
+        source_shape: ShapeId,
+        target_shape: ShapeId,
     ) -> bool {
         if self.shape.plain_copy.get(target_shape, source_shape) != Some(source_shape) {
             return false;
@@ -155,12 +156,12 @@ impl Vm {
     /// storage holds exactly those slots. `None` for any other shape.
     fn add_chain_atoms(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
     ) -> Option<smallvec::SmallVec<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>> {
         let mut atoms = smallvec::SmallVec::<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>::new();
         let mut current = source_shape;
-        while let Some(parent) = self.shapes[current as usize].parent() {
-            match self.shapes[current as usize].transition {
+        while let Some(parent) = self.shapes[current.index()].parent() {
+            match self.shapes[current.index()].transition {
                 ShapeTransition::Add {
                     key: PropertyKey::String(atom),
                     attributes,
@@ -171,7 +172,7 @@ impl Vm {
             current = parent;
         }
         // Adds take slots in order from the root, so after the reversal the i-th key owns slot i.
-        if self.shapes[source_shape as usize].storage_len() != atoms.len() {
+        if self.shapes[source_shape.index()].storage_len() != atoms.len() {
             return None;
         }
         atoms.reverse();
@@ -219,8 +220,8 @@ impl Vm {
     /// walk read.
     fn record_assign_shape_proof(
         &mut self,
-        target_shape: u32,
-        source_shape: u32,
+        target_shape: ShapeId,
+        source_shape: ShapeId,
         target_proto: Value,
     ) {
         let entry = super::shape_memo::PlainAssignShape {
@@ -240,8 +241,8 @@ impl Vm {
     /// receiver of `target_shape` (`plain_assign_shapes`): its recorded entry still stands.
     fn assign_shape_proved(
         &self,
-        target_shape: u32,
-        source_shape: u32,
+        target_shape: ShapeId,
+        source_shape: ShapeId,
         target_proto: Value,
     ) -> bool {
         self.shape

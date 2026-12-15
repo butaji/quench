@@ -1,7 +1,7 @@
 //! Array builtins: species lookup.
 
 use super::*;
-use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Whether ArraySpeciesCreate of the array `array` provably makes a plain array of this
@@ -57,7 +57,7 @@ impl Vm {
             return self.array_create(p, length);
         }
         if !self.is_constructable(constructor) {
-            return Err(self.type_error(p, "array species is not a constructor".into()));
+            return Err(self.expected_error(p, Expected::ArraySpeciesIsNotAConstructor));
         }
         self.construct_value(p, constructor, &[Value::number(length as f64)])
     }
@@ -131,14 +131,13 @@ impl Vm {
     #[inline(never)]
     pub(super) fn array_species_is_array_create_slow(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         prototype: Value,
     ) -> bool {
         use crate::code_dependencies::IntactFuse;
         let proved = self
             .proof
             .array_species
-            .borrow()
             .as_ref()
             .is_some_and(|proof| proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
@@ -189,7 +188,7 @@ impl Vm {
     /// its properties (no dictionary).
     #[cold]
     #[inline(never)]
-    pub(super) fn array_shape_lacks_constructor(&mut self, shape: u32, prototype: Value) -> bool {
+    pub(super) fn array_shape_lacks_constructor(&mut self, shape: ShapeId, prototype: Value) -> bool {
         let lacks = self
             .property_shape_slot(shape, PropertyKey::string(self.atom.runtime.constructor))
             .is_none();

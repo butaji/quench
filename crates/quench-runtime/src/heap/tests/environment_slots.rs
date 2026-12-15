@@ -3,7 +3,7 @@
 use quench_rows::Lattice;
 use super::*;
 use crate::heap::mutation::Integrity;
-use crate::heap::{EnvironmentRead, EnvironmentRun};
+use quench_edge::ShapeId;
 
 /// An owned run of `values` in the heap's environment arena.
 fn run_of(heap: &mut Heap, values: Vec<Value>) -> EnvironmentRun {
@@ -166,12 +166,12 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
         heap.property_set(object, 0, link);
     }
     heap.track_slot_representations(&layouts);
-    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(ShapeId::from_raw(3)));
     // Renumber the referent as well as the parent and child sharing its slot.
     let remapped = [(0, None), (0, None), (1, None), (2, Some((2, 1)))];
     heap.remap_live_object_shapes(&[0, 2, 3, 1], &remapped);
-    assert_eq!(heap.slot_type(2, 0), Type::direct_object(1));
-    assert_eq!(heap.slot_type(3, 0), Type::direct_object(1));
+    assert_eq!(heap.slot_type(2, 0), Type::direct_object(ShapeId::from_raw(1)));
+    assert_eq!(heap.slot_type(3, 0), Type::direct_object(ShapeId::from_raw(1)));
     assert_eq!(heap.slot_type(3, 1), Type::NUMBER);
     assert_eq!(heap.unrepresented_slots(), 0);
 }

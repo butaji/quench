@@ -1,10 +1,13 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state, remove_dead,
+    node_state, remove_dead, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -28,11 +31,12 @@ fn define_host_function(
     let f = c.host_function(op)?;
     let key = c.string_rooted("name");
     let value = c.string_rooted(name);
-    c.define_data_property_rooted(f, key, value, false, false, true)?;
+    define_data(c, f, &[(Key::Rooted(key), value)], Attrs::CONFIGURABLE)?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    c.define_data_property_rooted(f, key, zero, false, false, true)?;
-    define(c, target, name, f)?;
+    define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    let key = c.string_rooted(name);
+    define_data(c, target, &[(Key::Rooted(key), f)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -166,7 +170,7 @@ pub(crate) fn decode(
 }
 
 /// A thrown `TypeError` carrying a Node error code.
-fn throw_type_error(c: &mut Context<'_>, message: &str, code: &'static str) -> RootedError {
+fn throw_type_error(c: &mut Context<'_>, message: &str, code: Code) -> RootedError {
     let error = match c.type_error_rooted(message) {
         Ok(error) => error,
         Err(error) => return error,
@@ -220,4 +224,4 @@ pub(crate) fn error_name(
     Ok(c.string_rooted(&super::text_decoder_icu::status_name(status)))
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { entries } "an ICU converter");
+crate::host::startup_snapshot::snap_empty!(State { entries } "an ICU converter");

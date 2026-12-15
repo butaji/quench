@@ -18,11 +18,13 @@
 //! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
 //! neither makes in place nor resumes takes the general step.
 
+use crate::bytecode::Atom;
 use super::call::admit_room;
 use super::region::Region;
 use super::{Stage, word_bytes};
 use crate::Value;
 use crate::bytecode::{RETURN_REGISTER, Register};
+use crate::staged::AllocKind;
 
 /// The atoms the records after a step read of its result: `done` and `value`
 /// (`Vm::runtime_atoms`), as raw words a tier compares the reads' operands against.
@@ -183,8 +185,8 @@ pub enum InPlace<W> {
 pub struct StepSite {
     pub method: Register,
     pub iterator: Register,
-    pub done_atom: u32,
-    pub value_atom: u32,
+    pub done_atom: Atom,
+    pub value_atom: Atom,
     pub reads: StepReads,
 }
 
@@ -222,12 +224,17 @@ pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     miss: S::Miss,
 ) -> Option<F::Control> {
     let atoms = frame.atoms();
-    let done = stage.constant(u64::from(site.done_atom));
-    let value = stage.constant(u64::from(site.value_atom));
+    let done = stage.constant(u64::from(site.done_atom.raw()));
+    let value = stage.constant(u64::from(site.value_atom.raw()));
     let reads = reads_step(stage, done, value, atoms);
     stage.guard(reads, miss)?;
     let method = frame.register(stage, site.method);
     let iterator = frame.register(stage, site.iterator);
+    // `step_in_place` reads the iterator record and its array's elements, advances the iterator's
+    // position or done flag, and makes a step result where the kind builds one; it runs no guest code.
+    stage.heap_read();
+    stage.heap_write();
+    stage.allocate(AllocKind::Record);
     let step = frame.step_in_place(stage, method, iterator)?;
     let window = frame.window(stage);
     Some(match step {

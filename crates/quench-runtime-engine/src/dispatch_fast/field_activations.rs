@@ -1,5 +1,6 @@
 //! dispatch_fast: field activations.
 #![allow(unused_imports)]
+use quench_rows::SlotIndex;
 use super::*;
 use quench_runtime::staged::call_activation::step_activation_of;
 
@@ -268,7 +269,7 @@ pub(super) fn private_field_slot_at_in_lane(
     code: &ResidualProgram,
     object: Value,
     atom: quench_runtime::bytecode::Atom,
-) -> Option<usize> {
+) -> Option<SlotIndex> {
     {
         let vm = unsafe { vm(cx) };
         if vm.private.classes.unique_name(atom)

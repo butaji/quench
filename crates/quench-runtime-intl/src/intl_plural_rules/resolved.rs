@@ -8,9 +8,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (locale, rule_type) = self.plural_rules_receiver(p, this)?;
-        let notation = self
-            .hidden_string(this, PLURAL_RULES_NOTATION_SLOT)
-            .unwrap_or_else(|| "standard".into());
+        let notation = self.plural_slot(this, PLURAL_RULES_NOTATION_SLOT, PluralNotation::Standard);
         let minimum_fraction =
             self.plural_rules_slot_number(this, PLURAL_RULES_MIN_FRACTION_SLOT, 0);
         let maximum_fraction = self.plural_rules_slot_number(
@@ -19,11 +17,11 @@ impl Vm {
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
         let result = self.allocate_object(Self::empty_object(self.proto.object));
-        self.store_resolved_identity(result, &locale, &rule_type, &notation)?;
+        self.store_resolved_identity(result, &locale, rule_type.name(), notation.name())?;
         self.store_resolved_digits(result, this, minimum_fraction, maximum_fraction)?;
-        self.store_resolved_categories(result, &locale, &rule_type)?;
+        self.store_resolved_categories(result, &locale, rule_type.name())?;
         self.store_resolved_rounding(result, this)?;
-        if notation == "compact" {
+        if notation == PluralNotation::Compact {
             self.store_resolved_compact_display(result, this)?;
         }
         Ok(result)
@@ -102,26 +100,22 @@ impl Vm {
             "roundingIncrement",
             Value::number(increment as f64),
         )?;
-        for (key, slot, default) in [
-            (
-                "roundingMode",
-                PLURAL_RULES_ROUNDING_MODE_SLOT,
-                "halfExpand",
-            ),
-            (
-                "roundingPriority",
-                PLURAL_RULES_ROUNDING_PRIORITY_SLOT,
-                "auto",
-            ),
-            (
-                "trailingZeroDisplay",
-                PLURAL_RULES_TRAILING_ZERO_SLOT,
-                "auto",
-            ),
+        let mode = self.plural_slot(this, PLURAL_RULES_ROUNDING_MODE_SLOT, RoundingMode::HalfExpand);
+        let priority = self.plural_slot(
+            this,
+            PLURAL_RULES_ROUNDING_PRIORITY_SLOT,
+            PluralRoundingPriority::Auto,
+        );
+        let trailing = self.plural_slot(
+            this,
+            PLURAL_RULES_TRAILING_ZERO_SLOT,
+            PluralTrailingZeroDisplay::Auto,
+        );
+        for (key, value) in [
+            ("roundingMode", mode.name()),
+            ("roundingPriority", priority.name()),
+            ("trailingZeroDisplay", trailing.name()),
         ] {
-            let value = self
-                .hidden_string(this, slot)
-                .unwrap_or_else(|| default.into());
             let value = self.allocate_string(value.into());
             self.set_plural_result_property(result, key, value)?;
         }
@@ -133,10 +127,12 @@ impl Vm {
         result: Value,
         this: Value,
     ) -> Result<(), JsError> {
-        let display = self
-            .hidden_string(this, PLURAL_RULES_COMPACT_DISPLAY_SLOT)
-            .unwrap_or_else(|| "short".into());
-        let display = self.allocate_string(display.into());
+        let display = self.plural_slot(
+            this,
+            PLURAL_RULES_COMPACT_DISPLAY_SLOT,
+            PluralCompactDisplay::Short,
+        );
+        let display = self.allocate_string(display.name().into());
         self.set_plural_result_property(result, "compactDisplay", display)
     }
 }

@@ -2,7 +2,10 @@
 use super::crypto_hash_input_shared_vm as input;
 use super::host_members::leading;
 use super::keys::HANDLE;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 #[path = "crypto_hash_source_shared_vm/classes.rs"]
@@ -17,12 +20,12 @@ const NATIVE_HASH: &str = "nativeHash";
 const NATIVE_HMAC: &str = "nativeHmac";
 const ONE_SHOT_DIGEST: &str = "oneShotDigest";
 const LAZY_TRANSFORM: &str = "lazyTransform";
-const HASH_FINALIZED: &str = crate::modules::codes::CRYPTO_HASH_FINALIZED;
-const HASH_UPDATE_FAILED: &str = crate::modules::codes::CRYPTO_HASH_UPDATE_FAILED;
+const HASH_FINALIZED: Code = crate::modules::codes::CRYPTO_HASH_FINALIZED;
+const HASH_UPDATE_FAILED: Code = crate::modules::codes::CRYPTO_HASH_UPDATE_FAILED;
 const SHAKE_WARNED: &str = "shakeWarned";
 fn crypto_error(
     c: &mut Context<'_>,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> Result<RootedError, RootedError> {
     let error = c.error_rooted(message)?;
@@ -72,7 +75,7 @@ fn initialize_instance(
     let state = c.object_rooted()?;
     let key = get(c, data, FINALIZED)?;
     let no = c.boolean(false);
-    c.define_data_property_rooted(state, key, no, true, true, true)?;
+    define_data(c, state, &[(Key::Rooted(key), no)], Attrs::ENUMERABLE)?;
     let key = get(c, data, STATE)?;
     c.assign_property_rooted(receiver, key, state)?;
     if let Some(algorithm) = implicit_length {

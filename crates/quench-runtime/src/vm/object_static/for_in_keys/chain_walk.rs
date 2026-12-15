@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bitset::BitSet;
-use crate::vm::cache_dependents::HeldCache;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The for-in key snapshot of an ordinary `receiver` (`Vm::object_for_in_keys`), from one walk
@@ -157,9 +157,9 @@ impl Vm {
     #[inline(always)]
     fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
-            !visited.insert_growing(atom as usize) && depth > 0
+            !visited.insert_growing(atom.index()) && depth > 0
         } else {
-            depth > 0 && visited.contains(atom as usize)
+            depth > 0 && visited.contains(atom.index())
         }
     }
 
@@ -205,7 +205,7 @@ impl Vm {
 
     /// The array of each of `slots`' slot in `shape` as an int, or `undefined` where a slot read
     /// does not answer its key: an index key, or a shape with accessors (`enumerated_key_get`).
-    fn enumerated_slot_words(&mut self, shape: u32, slots: &EnumerableSlots) -> Value {
+    fn enumerated_slot_words(&mut self, shape: ShapeId, slots: &EnumerableSlots) -> Value {
         let accessors = self.shape_may_have_accessors(shape);
         let words: Vec<Value> = slots
             .iter()

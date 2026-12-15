@@ -13,16 +13,16 @@ pub(super) const ENVIRONMENT_WINDOW_SHIFT: u32 = u16::BITS;
 pub(super) const ENVIRONMENT_WINDOW_FIELD: u32 = (1 << ENVIRONMENT_WINDOW_SHIFT) - 1;
 
 /// The `arguments` count row the view gives its kept-arguments fact (`row_near`).
-pub(super) const ARGUMENTS_COUNT: u16 = quench_runtime::staged::ARGUMENTS_COUNT_ROW;
+pub(super) const ARGUMENTS_COUNT: u16 = quench_runtime::bytecode::index::ARGUMENTS_LENGTH;
 
 /// The jump rows the jump passes fuse and requicken to (`jump_row`).
-pub(super) const JUMP: u16 = quench_runtime::staged::JUMP_ROW;
+pub(super) const JUMP: u16 = quench_runtime::bytecode::index::JUMP;
 
 /// The capture rows the capture passes fuse (`specialize_captures`, `specialize_capture_updates`,
 /// `specialize_load_branch_pairs`) and whose read a fused update falls back to.
-pub(super) const CAPTURE_READ: u16 = quench_runtime::staged::LOAD_CAPTURE_ROW;
+pub(super) const CAPTURE_READ: u16 = quench_runtime::bytecode::index::LOAD_CAPTURE;
 
-pub(super) const CAPTURE_WRITE: u16 = quench_runtime::staged::STORE_CAPTURE_ROW;
+pub(super) const CAPTURE_WRITE: u16 = quench_runtime::bytecode::index::STORE_CAPTURE;
 
 // merge: theirs' fused capture update (`specialize_capture_updates`, `lane_update_capture_int32`)
 // is not ported: it fuses `lane_store_capture_load`, which ours does not

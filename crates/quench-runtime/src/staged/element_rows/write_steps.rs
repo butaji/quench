@@ -47,6 +47,7 @@ fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         let open = stage.immediate_store_open();
         stage.guard(open, miss)
     } else {
+        stage.heap_read();
         frame.array_store_gate(stage, object, word, miss)
     }
 }
@@ -90,10 +91,10 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (object, key, word): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
-    if !frame.rests_on_ordinary() {
-        return decline(stage, miss);
-    }
-    frame.addition_records(stage)?;
+    stage.allocate(AllocKind::Storage);
+    stage.heap_read();
+    let records = frame.addition_records(stage)?;
+    stage.heap_read();
     let chain = frame.index_free_chain(stage)?;
     super::super::elements::store_added(stage, chain, (object, key, word), miss)
 }

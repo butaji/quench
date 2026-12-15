@@ -73,12 +73,14 @@ impl LaneView {
     /// (the stub enters nothing).
     fn pinned_callee(
         &self,
-        own: bool,
+        ownership: crate::compiled::lane_interface::Ownership,
     ) -> (
         Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
         Option<std::rc::Rc<crate::compiled::LaneMethod>>,
     ) {
-        let method = self.published_lane_body().filter(|_| !own);
+        let method = self
+            .published_lane_body()
+            .filter(|_| ownership == crate::compiled::lane_interface::Ownership::Other);
         let body = method
             .as_ref()
             .and_then(|method| method.lease())
@@ -156,15 +158,15 @@ impl LaneView {
     /// A specialized body whose publication a lifecycle edge retired
     /// (`ProgramStore::retire_dead_native_calls`) warms again: its prologue takes back the
     /// tier's handler.
-    fn settle_retired_body(&self) {
+    fn settle_retired_body(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) {
         let Some(live) = self.installed() else {
             return;
         };
         if !live.method.is_published() {
             let tier_prologue = live.tier_prologue;
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), tier_prologue, rewrite::Rule::Retire) };
-            self.drop_body();
+            unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), tier_prologue, rewrite::UNCONDITIONAL) };
+            self.drop_body(codes);
         }
     }
 
@@ -176,7 +178,7 @@ impl LaneView {
         (recompiles > 0 && self.warming()) || self.optimize_due()
     }
 
-    /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_shape`)
+    /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_layout`)
     /// of the receiver it last answered: what a specializer guards in one compare to read the
     /// record's storage form with no test (`NativeFieldLoad::formed`).
     /// `None` where the record holds no own hint, or is no hinted field record.

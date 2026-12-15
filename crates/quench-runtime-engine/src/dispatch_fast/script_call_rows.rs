@@ -63,7 +63,7 @@ impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
     fn values(self, r: Registers, i: &LaneInstruction) -> (*const Value, u16) {
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe {
-            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+            r.0.add(ImmediateLayout::call_window_base(i.imm()).index())
                 .cast_const()
         };
         (passed, call_argument_count::<ARGC>(i))
@@ -71,7 +71,7 @@ impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
 
     #[inline(always)]
     fn this(self, vm: &Vm, target: &ScriptCallTarget, r: Registers, i: &LaneInstruction) -> Option<Value> {
-        direct_call_this_in_lane(vm, target, r.get(i.c))
+        direct_call_this_in_lane(vm, target, r.get(Register::from_raw(i.c)))
     }
 
     #[inline(always)]
@@ -291,7 +291,7 @@ fn bind_leaf_receiver(
     // The receiver the call proved it binds directly (`script_call_leaf_prove_miss`), from the
     // caller's registers, which the leaf does not write, for a form that binds none yet.
     let this = (!leaf_binds_this(form)).then(|| {
-        direct_call_this_in_lane(vm, target, caller_registers.get(call.c))
+        direct_call_this_in_lane(vm, target, caller_registers.get(Register::from_raw(call.c)))
             .expect("the leaf's call proved its receiver's binding")
             .to_bits()
     })?;
@@ -313,7 +313,7 @@ pub(super) fn call_argument_count<const ARGC: u16>(i: &LaneInstruction) -> u16 {
 
 /// The protocol row of a `Call` record that runs the miss body `MISS` (`protocol_misses`).
 pub(super) const fn call_row<const MISS: u16>() -> LaneRow {
-    protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, MISS>()
+    protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, MISS>()
 }
 
 /// The protocol row of a `Call` record whose argument count is `argc` (`ANY_ARGC` past four), `PLAIN`
@@ -361,7 +361,7 @@ pub(super) fn specialize_script_calls(
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-        rewrite::draft(record, script_call_row(argc, plain, returns), Why::INSTALL.rule());
+        rewrite::draft::<rewrite::Install>(record, script_call_row(argc, plain, returns), rewrite::UNCONDITIONAL);
     }
 }
 
@@ -456,7 +456,7 @@ pub(super) fn cross_plain_handler(argc: u16) -> LaneRow {
 /// name stands for is recorded for its reads (`Vm::intrinsic_natives`). An internal name is no
 /// binding source text can declare, except the internal globals the realm installs on its global
 /// object, which a static lookup reads as any other.
-pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution {
+pub(super) fn name_resolution(cx: *mut LaneContext, atom: Atom) -> NameResolution {
     // SAFETY: the context's program outlives the lane run.
     let vm = unsafe { vm(cx) };
     let internal = vm.atom_class(atom).contains(AtomClass::INTERNAL);
@@ -479,15 +479,15 @@ pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution
 
 /// Records the native that the internal name `atom` stands for for its reads (`Vm::intrinsic_natives`),
 /// `false` where it stands for none.
-fn record_intrinsic_native(cx: *mut LaneContext, atom: u32) -> bool {
+fn record_intrinsic_native(cx: *mut LaneContext, atom: Atom) -> bool {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
-    let Some(native) = quench_runtime::bytecode::intrinsic_name_native(&code.atoms[atom as usize])
+    let Some(native) = quench_runtime::bytecode::intrinsic_name_native(&code.atoms[atom.index()])
     else {
         return false;
     };
-    let slot = atom as usize;
+    let slot = atom.index();
     if vm.native.intrinsics.len() <= slot {
         vm.native.intrinsics.resize(slot + 1, None);
     }
@@ -498,7 +498,7 @@ fn record_intrinsic_native(cx: *mut LaneContext, atom: u32) -> bool {
 /// Whether the by-name load of `atom` resolves on the global object: the running function resolves its
 /// names statically in a program whose names are global, and an internal name only where the realm or
 /// the host installs it.
-fn names_are_global_in_lane(cx: *mut LaneContext, atom: u32, internal: bool) -> bool {
+fn names_are_global_in_lane(cx: *mut LaneContext, atom: Atom, internal: bool) -> bool {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };

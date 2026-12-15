@@ -2,7 +2,7 @@
 //! src/node_serdes.cc). Heap statistics report Quench's heap: one space, sized by the
 //! runtime's heap accounting, under Node's default heap limit. A heap snapshot is V8's
 //! format holding only its root; the GC profiler and coverage report nothing collected.
-use crate::modules::js::{arg, call_method, get, is_undefined, methods, node_state, put, Context};
+use crate::modules::js::{arg, call_method, get, methods, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "v8_shared_vm/heap.rs"]
@@ -48,37 +48,6 @@ fn put_number(
     put(c, object, name, value)
 }
 
-fn validate_object(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    let object = c.value_type_rooted(value) == Some(quench_runtime::ValueType::Object)
-        && !c.is_array_rooted(value)?;
-    if !object {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, value, name, "Object",
-        )?);
-    }
-    Ok(())
-}
-
-fn validate_boolean_option(
-    c: &mut Context<'_>,
-    options: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    let value = get(c, options, name)?;
-    if !is_undefined(c, value)
-        && c.rooted_value(value)
-            .and_then(|value| value.as_bool())
-            .is_none()
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            c,
-            value,
-            &format!("options.{name}"),
-            "boolean",
-        )?);
-    }
-    Ok(())
-}
 
 /// `emitExperimentalWarning(feature)`: once per environment, which marks the feature in
 /// its builtin cache.

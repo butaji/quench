@@ -3,9 +3,9 @@
 //! and stores it through the instance rule (`WasmFrame::wasm_global_load`, `WasmFrame::wasm_global_store`),
 //! and a binding that is no mutable global leaves the row to its miss, which raises.
 
-use super::register_frame::WasmRep;
 use crate::staged::Arenas;
-use super::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
+use super::register_frame::WasmRep;
+use super::{Concrete, Constant, DecodeContext, Fields, Operation, Stage, Step, WasmFrame};
 use crate::bytecode::{Op, Register};
 
 /// An operation on the instance's state, with the operands its record names.
@@ -122,6 +122,7 @@ fn global_get_step<F: WasmFrame<Concrete<Arenas>>>(
     let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
         return Step::Unresolved;
     };
+    stage.heap_read();
     let Some(word) = frame.wasm_global_load(stage, binding) else {
         return Step::Unresolved;
     };
@@ -145,6 +146,7 @@ fn global_set_step<F: WasmFrame<Concrete<Arenas>>>(
     let Some(value) = frame.wasm_read(stage, source, WasmRep::Tagged) else {
         return Step::Unresolved;
     };
+    stage.heap_write();
     match frame.wasm_global_store(stage, binding, value) {
         Some(()) => Step::Value(value),
         None => Step::Unresolved,
@@ -161,7 +163,7 @@ fn fill_step<F: WasmFrame<Concrete<Arenas>>>(
     count: u16,
 ) -> Step<u64, F::Control> {
     let (word, fact) = frame.constant(stage, constant);
-    for register in base..base + count {
+    for register in (base.raw()..base.raw() + count).map(Register::from_raw) {
         frame.write(stage, register, word, fact);
     }
     Step::Value(word)
@@ -175,6 +177,7 @@ fn instance_binding_step<F: WasmFrame<Concrete<Arenas>>>(
     destination: Register,
     slot: u32,
 ) -> Step<u64, F::Control> {
+    stage.heap_read();
     let Some(word) = frame.wasm_instance_slot(stage, slot) else {
         return Step::Unresolved;
     };

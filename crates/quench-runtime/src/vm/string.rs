@@ -407,7 +407,7 @@ impl Vm {
     pub fn string_char_code_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         if let Some(code) = concrete_char_code_at(
             ConcreteString::Record {
-                heap: &self.heap,
+                stage: crate::staged::Concrete::reading(&self.heap),
                 value: receiver,
             },
             index,
@@ -444,7 +444,7 @@ impl Vm {
             .unwrap_or(std::ptr::null());
         if let Some(character) = concrete_char_at(
             ConcreteString::Record {
-                heap: &self.heap,
+                stage: crate::staged::Concrete::reading(&self.heap),
                 value: receiver,
             },
             table,

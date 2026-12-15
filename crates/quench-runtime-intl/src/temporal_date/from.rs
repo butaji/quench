@@ -23,7 +23,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         options: Value,
-    ) -> Result<Option<(IsoDate, String)>, JsError> {
+    ) -> Result<Option<(IsoDate, CalendarId)>, JsError> {
         if let Some(source) = self.plain_date_from_plain_cell(p, value, options)? {
             return Ok(Some(source));
         }
@@ -36,7 +36,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         options: Value,
-    ) -> Result<Option<(IsoDate, String)>, JsError> {
+    ) -> Result<Option<(IsoDate, CalendarId)>, JsError> {
         if let Some(Cell::TemporalPlainDate {
             year,
             month,
@@ -45,7 +45,7 @@ impl Vm {
             ..
         }) = self.heap_reads().get(value)
         {
-            let (year, month, day, calendar) = (*year, *month, *day, calendar.to_string());
+            let (year, month, day, calendar) = (*year, *month, *day, *calendar);
             let date = self.checked_source_date(p, options, year, month as i32, day as i32)?;
             return Ok(Some((date, calendar)));
         }
@@ -55,7 +55,7 @@ impl Vm {
             ..
         }) = self.heap_reads().get(value)
         {
-            let (date, calendar) = (date_time.date, calendar.to_string());
+            let (date, calendar) = (date_time.date, *calendar);
             let date =
                 self.checked_source_date(p, options, date.0, date.1 as i32, date.2 as i32)?;
             return Ok(Some((date, calendar)));
@@ -69,7 +69,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         options: Value,
-    ) -> Result<Option<(IsoDate, String)>, JsError> {
+    ) -> Result<Option<(IsoDate, CalendarId)>, JsError> {
         let Some(Cell::TemporalZonedDateTime {
             instant, calendar, ..
         }) = self.heap_reads().get(value)
@@ -79,7 +79,7 @@ impl Vm {
         let (epoch_nanoseconds, time_zone, calendar) = (
             instant.epoch_nanoseconds,
             instant.time_zone.clone(),
-            calendar.to_string(),
+            *calendar,
         );
         let _ = self.plain_date_overflow(p, options)?;
         let fields =
@@ -111,7 +111,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         options: Value,
-    ) -> Result<(IsoDate, String), JsError> {
+    ) -> Result<(IsoDate, CalendarId), JsError> {
         if let Some(text) = self.heap_reads().string(value) {
             let text = text.host_string().to_owned();
             let (date, calendar) = temporal_date_parse::parse_plain_date_string(&text)

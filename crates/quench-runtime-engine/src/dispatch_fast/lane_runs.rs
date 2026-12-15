@@ -10,7 +10,7 @@ impl Vm {
         let Some(code) = self.programs.residual(program) else {
             return std::ptr::null();
         };
-        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.profile.runs_lane || !self.may_run_in_lane(program, code) {
             return std::ptr::null();
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any

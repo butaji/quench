@@ -49,7 +49,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
     unsafe {
         let window = Registers(vm(cx).lane_stack.values.top());
         let passed =
-            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
+            r.0.add(ImmediateLayout::call_window_base(i.imm()).index());
         lane_enter_leaf(
             cx,
             AdmittedWindow::of(target, passed, argc),
@@ -83,7 +83,7 @@ macro_rules! leaf_row_of_form {
     ($form:ident, $argc:expr) => {
         match $argc {
             0 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -91,7 +91,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             1 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -99,7 +99,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             2 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -107,7 +107,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             3 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -115,7 +115,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             4 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL

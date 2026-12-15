@@ -1,6 +1,7 @@
 //! `node:test`'s module exports: the `test` function carrying its variants, hooks and `mock`,
 //! the bootstrap of the root test, and `run({ files })`, which streams `--test` reports.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
 
 /// The registration function of each `FACTORIES` tag, created as `node:test` names it.
 fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
@@ -44,7 +45,17 @@ fn attach_variants(
         let prefix = if base == test { "test" } else { "suite" };
         for variant in ["skip", "todo", "only"] {
             let value = factory_named(factories, &format!("{prefix}.{variant}"))?;
-            define(c, base, variant, value)?;
+            let install_key = c.string_rooted(variant);
+            install_members(
+                c,
+                base,
+                &[Member::Data(
+                    Key::Rooted(install_key),
+                    DataValue::Capture(0),
+                )],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
     }
     Ok(())
@@ -60,7 +71,17 @@ fn attach_hooks(c: &mut Context<'_>, test: RootId) -> Result<(), RootedError> {
             name,
             data,
         )?;
-        define(c, test, name, hook)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            test,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[hook],
+        )?;
     }
     Ok(())
 }
@@ -77,13 +98,17 @@ fn attach_mock_getter(
         "get mock",
         undefined,
     )?;
-    let descriptor = c.null_object_rooted()?;
-    define(c, descriptor, "get", getter)?;
-    let yes = c.boolean(true);
-    define(c, descriptor, "enumerable", yes)?;
-    define(c, descriptor, "configurable", yes)?;
-    let key = c.string_rooted("mock");
-    c.define_property_descriptor_rooted(test, key, descriptor)?;
+    install_members(
+        c,
+        test,
+        &[Member::AccessorValues {
+            key: Key::Name("mock"),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[getter],
+    )?;
     Ok(())
 }
 
@@ -108,7 +133,17 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("suite", suite),
         ("test", test),
     ] {
-        define(c, test, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            test,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     attach_mock_getter(c, test, undefined)?;
     Ok(test)
@@ -270,7 +305,13 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let readable = get(c, stream, "Readable")?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
-    define(c, options, "objectMode", yes)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(Key::Name("objectMode"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let undefined = c.undefined();
     let read = function(
         c,
@@ -278,7 +319,13 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         "read",
         undefined,
     )?;
-    define(c, options, "read", read)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(Key::Name("read"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[read],
+    )?;
     c.construct_rooted(readable, readable, &[options])
 }
 

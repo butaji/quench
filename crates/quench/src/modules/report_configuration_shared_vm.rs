@@ -5,9 +5,10 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
+use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, define, functions, node_state,
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
 
@@ -27,17 +28,38 @@ pub(crate) use api::{binding_get_report, get_report, write_report};
 pub(crate) use resources::MICROS_PER_SECOND;
 pub(crate) use signal::{initialize_signal, signal_report};
 
-/// How a setting's value is stored and how its public setter validates it.
+/// How a setting's value is read and validated, and the slot that stores it.
 #[derive(Clone, Copy)]
 enum Kind {
     /// A boolean; the public setter requires one.
-    Boolean,
+    Boolean(Flag),
     /// The binding stores truthiness; the public setter requires a boolean.
-    Truthiness,
-    String,
+    Truthiness(Flag),
+    String(Text),
     /// A signal name, which the public setter checks against the platform's signals.
+    Signal(Text),
+}
+
+/// A boolean setting's slot in the report state.
+#[derive(Clone, Copy)]
+enum Flag {
+    Compact,
+    ExcludeNetwork,
+    ExcludeEnv,
+    ReportOnFatalError,
+    ReportOnSignal,
+    ReportOnUncaughtException,
+}
+const FLAG_COUNT: usize = 6;
+
+/// A text setting's slot in the report state.
+#[derive(Clone, Copy)]
+enum Text {
+    Directory,
+    Filename,
     Signal,
 }
+const TEXT_COUNT: usize = 3;
 struct Setting {
     /// The `process.report` accessor.
     property: &'static str,
@@ -57,7 +79,7 @@ const SETTINGS: &[Setting] = &[
         get: "getDirectory",
         set: "setDirectory",
         option: "--report-dir",
-        kind: Kind::String,
+        kind: Kind::String(Text::Directory),
     },
     Setting {
         property: "filename",
@@ -65,7 +87,7 @@ const SETTINGS: &[Setting] = &[
         get: "getFilename",
         set: "setFilename",
         option: "--report-filename",
-        kind: Kind::String,
+        kind: Kind::String(Text::Filename),
     },
     Setting {
         property: "compact",
@@ -73,7 +95,7 @@ const SETTINGS: &[Setting] = &[
         get: "getCompact",
         set: "setCompact",
         option: "--report-compact",
-        kind: Kind::Truthiness,
+        kind: Kind::Truthiness(Flag::Compact),
     },
     Setting {
         property: "excludeNetwork",
@@ -81,7 +103,7 @@ const SETTINGS: &[Setting] = &[
         get: "getExcludeNetwork",
         set: "setExcludeNetwork",
         option: "--report-exclude-network",
-        kind: Kind::Boolean,
+        kind: Kind::Boolean(Flag::ExcludeNetwork),
     },
     Setting {
         property: "signal",
@@ -89,7 +111,7 @@ const SETTINGS: &[Setting] = &[
         get: "getSignal",
         set: "setSignal",
         option: "--report-signal",
-        kind: Kind::Signal,
+        kind: Kind::Signal(Text::Signal),
     },
     Setting {
         property: "reportOnFatalError",
@@ -97,7 +119,7 @@ const SETTINGS: &[Setting] = &[
         get: "shouldReportOnFatalError",
         set: "setReportOnFatalError",
         option: "--report-on-fatalerror",
-        kind: Kind::Boolean,
+        kind: Kind::Boolean(Flag::ReportOnFatalError),
     },
     Setting {
         property: "reportOnSignal",
@@ -105,7 +127,7 @@ const SETTINGS: &[Setting] = &[
         get: "shouldReportOnSignal",
         set: "setReportOnSignal",
         option: "--report-on-signal",
-        kind: Kind::Boolean,
+        kind: Kind::Boolean(Flag::ReportOnSignal),
     },
     Setting {
         property: "reportOnUncaughtException",
@@ -113,7 +135,7 @@ const SETTINGS: &[Setting] = &[
         get: "shouldReportOnUncaughtException",
         set: "setReportOnUncaughtException",
         option: "--report-uncaught-exception",
-        kind: Kind::Boolean,
+        kind: Kind::Boolean(Flag::ReportOnUncaughtException),
     },
     Setting {
         property: "excludeEnv",
@@ -121,16 +143,17 @@ const SETTINGS: &[Setting] = &[
         get: "getExcludeEnv",
         set: "setExcludeEnv",
         option: "--report-exclude-env",
-        kind: Kind::Boolean,
+        kind: Kind::Boolean(Flag::ExcludeEnv),
     },
 ];
-#[derive(Clone)]
-enum SettingValue {
-    Boolean(bool),
-    String(String),
+/// A validated value, ready to store in its slot.
+enum Update {
+    Flag(Flag, bool),
+    Text(Text, String),
 }
 pub(crate) struct State {
-    values: Vec<SettingValue>,
+    flags: [bool; FLAG_COUNT],
+    texts: [String; TEXT_COUNT],
     /// Reports written with a generated name, which counts them.
     sequence: u32,
 }
@@ -141,55 +164,43 @@ impl Default for State {
 }
 impl State {
     pub(crate) fn from_options(options: &super::cli_options::CliOptions) -> Self {
-        Self {
-            values: SETTINGS
-                .iter()
-                .map(|setting| match setting.kind {
-                    Kind::Boolean | Kind::Truthiness => {
-                        SettingValue::Boolean(options.enabled(setting.option))
-                    }
-                    Kind::String | Kind::Signal => SettingValue::String(
-                        options
-                            .string_value(setting.option)
-                            .expect("declared report string option")
-                            .to_owned(),
-                    ),
-                })
-                .collect(),
+        let mut state = Self {
+            flags: [false; FLAG_COUNT],
+            texts: Default::default(),
             sequence: 0,
+        };
+        for setting in SETTINGS {
+            match setting.kind {
+                Kind::Boolean(slot) | Kind::Truthiness(slot) => {
+                    state.flags[slot as usize] = options.enabled(setting.option);
+                }
+                Kind::String(slot) | Kind::Signal(slot) => {
+                    state.texts[slot as usize] = options
+                        .string_value(setting.option)
+                        .expect("declared report string option")
+                        .to_owned();
+                }
+            }
         }
+        state
     }
 }
 
-fn setting_position(property: &str) -> usize {
-    SETTINGS
-        .iter()
-        .position(|setting| setting.property == property)
-        .expect("declared report setting")
+fn flag(context: &mut Context<'_>, slot: Flag) -> bool {
+    node_state(context).borrow().config.report.flags[slot as usize]
 }
-fn value(context: &mut Context<'_>, property: &str) -> SettingValue {
-    node_state(context).borrow().config.report.values[setting_position(property)].clone()
+fn text(context: &mut Context<'_>, slot: Text) -> String {
+    node_state(context).borrow().config.report.texts[slot as usize].clone()
 }
-fn flag(context: &mut Context<'_>, property: &str) -> bool {
-    matches!(value(context, property), SettingValue::Boolean(true))
-}
-fn text(context: &mut Context<'_>, property: &str) -> String {
-    match value(context, property) {
-        SettingValue::String(text) => text,
-        SettingValue::Boolean(_) => unreachable!("report setting {property} is a string"),
+fn store(context: &mut Context<'_>, update: Update) {
+    let state = node_state(context);
+    let mut state = state.borrow_mut();
+    match update {
+        Update::Flag(slot, value) => state.config.report.flags[slot as usize] = value,
+        Update::Text(slot, value) => state.config.report.texts[slot as usize] = value,
     }
 }
-fn store(context: &mut Context<'_>, index: usize, value: SettingValue) {
-    node_state(context).borrow_mut().config.report.values[index] = value;
-}
 
-const DIRECTORY: &str = "directory";
-const FILENAME: &str = "filename";
-const COMPACT: &str = "compact";
-const EXCLUDE_NETWORK: &str = "excludeNetwork";
-const EXCLUDE_ENV: &str = "excludeEnv";
-const REPORT_ON_SIGNAL: &str = "reportOnSignal";
-const REPORT_ON_UNCAUGHT_EXCEPTION: &str = "reportOnUncaughtException";
 
 /// `process.report`: an enumerable, configurable getter of the one report object.
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
@@ -205,16 +216,22 @@ fn accessor(
     get: RootId,
     set: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let fields = quench_runtime::DescriptorFields {
-        get: Some(get),
-        set,
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..quench_runtime::DescriptorFields::default()
+    let set = match set {
+        Some(set) => set,
+        None => context.undefined(),
     };
     let key = context.string_rooted(name);
-    context.define_property_fields_rooted(object, key, fields)?;
-    Ok(())
+    install_members(
+        context,
+        object,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[get, set],
+    )
 }
 
 /// The `builtin_cache` key of the report object.
@@ -299,7 +316,14 @@ fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             (setting.set, marked_operation!("reportConfigSet")),
         ] {
             let function = context.host_function_named_with_data(operation.id(), name, data)?;
-            define(context, module, name, function)?;
+            let install_key = context.string_rooted(name);
+            install_members(
+                context,
+                module,
+                &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[function],
+            )?;
         }
     }
     Ok(module)
@@ -321,12 +345,16 @@ pub(crate) fn get(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
-    Ok(
-        match node_state(context).borrow().config.report.values[index].clone() {
-            SettingValue::Boolean(value) => context.boolean(value),
-            SettingValue::String(value) => context.string_rooted(&value),
-        },
-    )
+    Ok(match SETTINGS[index].kind {
+        Kind::Boolean(slot) | Kind::Truthiness(slot) => {
+            let value = flag(context, slot);
+            context.boolean(value)
+        }
+        Kind::String(slot) | Kind::Signal(slot) => {
+            let value = text(context, slot);
+            context.string_rooted(&value)
+        }
+    })
 }
 
 /// The binding's setter: the value as its kind stores it.
@@ -337,16 +365,9 @@ pub(crate) fn set(
 ) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
     let value = arg(context, args, 0);
-    let parsed = match SETTINGS[index].kind {
-        Kind::Boolean => context
-            .rooted_value(value)
-            .and_then(Value::as_bool)
-            .map(SettingValue::Boolean),
-        Kind::Truthiness => Some(SettingValue::Boolean(context.truthy_rooted(value)?)),
-        Kind::String | Kind::Signal => context.string_text(value)?.map(SettingValue::String),
-    }
-    .ok_or_else(|| RootedError::host("invalid native report setting value"))?;
-    store(context, index, parsed);
+    let parsed = parse_setting_value(context, SETTINGS[index].kind, value)?
+        .ok_or_else(|| RootedError::host("invalid native report setting value"))?;
+    store(context, parsed);
     Ok(context.undefined())
 }
 
@@ -377,20 +398,22 @@ fn parse_setting_value(
     context: &mut Context<'_>,
     kind: Kind,
     value: RootId,
-) -> Result<Option<SettingValue>, RootedError> {
+) -> Result<Option<Update>, RootedError> {
     Ok(match kind {
-        Kind::Boolean | Kind::Truthiness => context
+        Kind::Boolean(slot) | Kind::Truthiness(slot) => context
             .rooted_value(value)
             .and_then(Value::as_bool)
-            .map(SettingValue::Boolean),
-        Kind::String | Kind::Signal => context.string_text(value)?.map(SettingValue::String),
+            .map(|flag| Update::Flag(slot, flag)),
+        Kind::String(slot) | Kind::Signal(slot) => context
+            .string_text(value)?
+            .map(|text| Update::Text(slot, text)),
     })
 }
 
 fn expected_type(kind: Kind) -> &'static str {
     match kind {
-        Kind::Boolean | Kind::Truthiness => "boolean",
-        Kind::String | Kind::Signal => "string",
+        Kind::Boolean(_) | Kind::Truthiness(_) => "boolean",
+        Kind::String(_) | Kind::Signal(_) => "string",
     }
 }
 
@@ -398,22 +421,22 @@ fn expected_type(kind: Kind) -> &'static str {
 fn apply_setting(
     context: &mut Context<'_>,
     index: usize,
-    parsed: SettingValue,
+    parsed: Update,
 ) -> Result<(), RootedError> {
     let setting = &SETTINGS[index];
     match (setting.kind, &parsed) {
-        (Kind::Signal, SettingValue::String(name)) => {
+        (Kind::Signal(_), Update::Text(_, name)) => {
             signal::validate_signal(context, name)?;
             signal::remove_signal_listener(context)?;
             signal::add_signal_listener(context, Some(name))?;
-            store(context, index, parsed);
+            store(context, parsed);
         }
-        _ if setting.property == REPORT_ON_SIGNAL => {
-            store(context, index, parsed);
+        (Kind::Boolean(Flag::ReportOnSignal), _) => {
+            store(context, parsed);
             signal::remove_signal_listener(context)?;
             signal::add_signal_listener(context, None)?;
         }
-        _ => store(context, index, parsed),
+        _ => store(context, parsed),
     }
     Ok(())
 }
@@ -433,7 +456,14 @@ fn string(
     value: &str,
 ) -> Result<(), RootedError> {
     let value = context.string_rooted(value);
-    define(context, object, name, value)
+    let install_key = context.string_rooted(name);
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }
 fn number(
     context: &mut Context<'_>,
@@ -442,19 +472,22 @@ fn number(
     value: f64,
 ) -> Result<(), RootedError> {
     let value = context.number(value);
-    define(context, object, name, value)
+    let install_key = context.string_rooted(name);
+    install_members(
+        context,
+        object,
+        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
 }
 
 pub(crate) fn report_on_uncaught_exception(context: &mut Context<'_>) -> bool {
-    flag(context, REPORT_ON_UNCAUGHT_EXCEPTION)
+    flag(context, Flag::ReportOnUncaughtException)
 }
 
 pub(crate) fn set_report_on_uncaught_exception(context: &mut Context<'_>, enabled: bool) {
-    store(
-        context,
-        setting_position(REPORT_ON_UNCAUGHT_EXCEPTION),
-        SettingValue::Boolean(enabled),
-    );
+    store(context, Update::Flag(Flag::ReportOnUncaughtException, enabled));
 }
 
 /// The binding's `writeReport(event, trigger, file, err)`.

@@ -29,7 +29,7 @@ pub fn read_memory(
     address: u64,
 ) -> Result<WasmValue, WasmTrap> {
     if matches!(operator, MemoryLoad::V128Load) {
-        return load_vector(&mut ConcreteBytes { memory: bytes }, address, 0, false)
+        return load_vector(&mut ConcreteBytes { memory: bytes }, address, 0, None)
             .map(WasmValue::V128);
     }
     let Some(access) = Access::of_load(operator) else {
@@ -38,7 +38,7 @@ pub fn read_memory(
             operator.width(),
             address,
             0,
-            false,
+            None,
         )?;
         return Ok(operator.vector_of_word(word));
     };
@@ -64,7 +64,7 @@ pub fn write_memory(
             address,
             0,
             word,
-            false,
+            None,
         );
     }
     Access::of_store(operator).write(bytes, address, value)

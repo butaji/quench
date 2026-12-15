@@ -1,6 +1,7 @@
 //! Number builtins: installation.
 
 use super::*;
+use crate::vm::meta_hooks::PrimitiveCell;
 
 impl Vm {
     /// Installs the `Number` constructor, its prototype and their constants in the main realm.
@@ -15,7 +16,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((self.realm.globals, Native::Number), prototype);
-        self.proto.number = prototype;
+        self.set_primitive_prototype(PrimitiveCell::Number, prototype);
         self.set_builtin_value_named(number, "prototype", prototype)?;
         self.hide_prototype_property(number);
         self.heap

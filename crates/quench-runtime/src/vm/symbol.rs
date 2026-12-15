@@ -146,7 +146,7 @@ impl Vm {
             Native::SymbolKeyFor => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
                 if !self.heap.is_symbol(value) {
-                    return Err(self.type_error(p, "symbol keyFor argument is not a symbol".into()));
+                    return Err(self.expected_error(p, Expected::SymbolKeyForArgumentIsNotASymbol));
                 }
                 Ok(self
                     .atom

@@ -88,7 +88,7 @@ impl ResidualProgram {
         if self
             .method_arguments
             .iter()
-            .any(|register: &Register| *register > REGISTER_MASK)
+            .any(|register: &Register| register.raw() > REGISTER_MASK)
         {
             return Err("invalid method argument register".into());
         }

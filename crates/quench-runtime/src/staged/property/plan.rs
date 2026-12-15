@@ -1,6 +1,9 @@
 //! The proved plans a named read or store site runs: `FieldPlan` and `StorePlan` as static data,
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
 use super::super::{ArenaStage, Form};
@@ -33,7 +36,7 @@ impl Owner {
 /// read from the record the shapes already matched.
 #[derive(Clone, Copy)]
 pub struct Arm<'a> {
-    pub shapes: &'a [u32],
+    pub shapes: &'a [ShapeId],
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).
@@ -44,7 +47,7 @@ pub struct Arm<'a> {
 /// VM's polymorphic entries, its hashed entries, a prototype holder's entry, or an inherited
 /// entry's chain walk. Each is one frame host call (`PropertyFrame::field_entry`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EntryKind {
+pub enum EntryLookup {
     /// The site's inline megamorphic entries, own or of the immediate prototype.
     Polymorphic,
     /// The site's hashed entries past the inline ones (`Vm::polymorphic_field_hit`).
@@ -84,19 +87,19 @@ pub enum FieldPlan<'a> {
     },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
-    Entry(EntryKind),
+    Entry(EntryLookup),
     /// `ops` over the receiver's record (its hint) first; where they miss, the VM's entry lookup
     /// of `entry` (`PropertyFrame::entried`).
     Hinted {
         ops: &'a [IcOp<'a>],
-        entry: EntryKind,
+        entry: EntryLookup,
     },
     /// The first arm whose shape set holds the receiver's exact shape reads; none leaves.
     Arms(&'a [Arm<'a>]),
     /// A receiver of exact `shape` whose prototype holds the values `constants` pair with the
     /// receiver's prototype link; `proof` says what holds that link to the folded holder.
     Inherited {
-        shape: u32,
+        shape: ShapeId,
         constants: &'a [(u32, u64)],
         proof: PrototypeProof,
     },
@@ -106,7 +109,7 @@ pub enum FieldPlan<'a> {
     /// The plan; where it misses, the VM's own read of `atom` through cache `site`.
     Probed {
         fast: &'a FieldPlan<'a>,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// The value an earlier read of this owner's field proved, which the frame holds
@@ -116,18 +119,18 @@ pub enum FieldPlan<'a> {
     Chain(&'a [FieldPlan<'a>]),
     /// The VM's own cached read of `atom` through cache `site`: a dictionary object, a
     /// deeper holder, an accessor, a proxy.
-    Host { atom: u32, site: u16 },
+    Host { atom: Atom, site: u16 },
     /// The intrinsic geometry getter of `atom` on the receiver, where the frame's VM read proves
     /// it (`PropertyFrame::geometry_read`): a typed view's, DataView's, Map's or Set's geometry.
     /// Its value is a host proof (a cache of the getter's native), so it is a frame callout, not
     /// an op of `staged::ic`, which runs over records.
-    Geometry { atom: u32 },
+    Geometry { atom: Atom },
     /// The `length` of a receiver that is no array or string: an arguments object's or a user
     /// function's own data `length`, or a typed view's geometry (`PropertyFrame::length_read`).
     Length,
     /// A private name's read of the frame's record (`PropertyFrame::private_field`): the
     /// object's private field under the name's brand, which no field cache records.
-    Private { atom: u32 },
+    Private { atom: Atom },
     /// A field of a sealed record (`staged::sealed`, a closed program's class): its place is a Static
     /// fact of the layout, so the read is the one load there, with no shape test.
     Sealed(Place),
@@ -140,7 +143,7 @@ pub enum FieldPlan<'a> {
 /// the VM, which joins the slot's type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
-    pub(crate) shape: u32,
+    pub(crate) shape: ShapeId,
     pub(crate) slot: u16,
     pub holds: Option<Type>,
     /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):
@@ -199,7 +202,7 @@ pub enum StorePlan<'a> {
         arms: &'a [StoreArm],
         join: StoreJoin,
     },
-    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_shape`) stores
+    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_layout`) stores
     /// at `slot` in place: one compare of the record's own word proves its shape, form and
     /// flags, and the form the id's entry names picks the store with no test
     /// (`store::own_store`, hinted). Every other store runs through `join`. The generated

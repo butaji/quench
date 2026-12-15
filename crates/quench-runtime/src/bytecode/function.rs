@@ -11,7 +11,8 @@ pub struct Function {
     /// named position (`const f = () => {}`): its closures are made with it, as
     /// SetFunctionName would name them right after creation.
     pub inferred_name: Option<Atom>,
-    pub is_arrow: bool,
+    /// How the body runs and whether `new` may call the function (`FunctionKind`).
+    pub kind: FunctionKind,
     pub self_binding_slot: Option<u16>,
     /// The function's source text as a range of the program's `source`, which
     /// `Function.prototype.toString` reads on demand.
@@ -21,22 +22,16 @@ pub struct Function {
     pub parameter_end_pc: u32,
     pub(crate) parameter_atoms: crate::heap::ThinBoxSlice<Atom>,
     pub rest: bool,
-    pub is_async: bool,
-    pub is_generator: bool,
-    pub is_class_constructor: bool,
-    pub derived_constructor: bool,
     /// A base class constructor's leading constant fields (`ConstantField`): the public fields
     /// its first instructions define, in order, each with the primitive its initializer is;
     /// empty for every other function.
     pub(crate) constant_fields: crate::heap::ThinBoxSlice<ConstantField>,
     /// Lexical HomeObject captured by methods and arrows containing `super`.
     pub super_home_atom: Option<Atom>,
-    pub constructible: bool,
     /// An ordinary function expression whose `prototype` no program text observes until a
     /// callee's legacy `caller` reaches it (`compile::call_only`): its closures make none
     /// at creation.
     pub prototype_unobservable: bool,
-    pub class_initializer: bool,
     /// A parameter's direct `eval` declares `arguments`, which the call raises a SyntaxError for
     /// (`Vm::step`'s `Call`); the function otherwise activates as any other.
     pub parameter_eval_arguments_error: bool,
@@ -105,7 +100,7 @@ pub struct Function {
     pub undefined_register: Option<Register>,
     /// First register of the parameters when the body keeps its locals in
     /// registers; activation then writes arguments there, not into locals.
-    pub parameter_registers: Option<u16>,
+    pub parameter_registers: Option<Register>,
     /// The value every register holds when an activation starts.
     pub initial_register: InitialRegister,
     /// The parts few functions set (`FunctionRare`), behind one pointer: `None` for most.
@@ -160,11 +155,7 @@ pub struct FunctionHeader {
     pub(crate) source_span: Option<SourceSpan>,
     pub(crate) length: u16,
     pub(crate) dispatch: DispatchClass,
-    pub(crate) is_arrow: bool,
-    pub(crate) is_async: bool,
-    pub(crate) is_generator: bool,
-    pub(crate) is_class_constructor: bool,
-    pub(crate) constructible: bool,
+    pub(crate) kind: FunctionKind,
     pub prototype_unobservable: bool,
     pub(crate) inherited_with_scope: bool,
 }
@@ -178,11 +169,7 @@ impl FunctionHeader {
             source_span: function.source_span,
             length: function.length,
             dispatch: function.dispatch,
-            is_arrow: function.is_arrow,
-            is_async: function.is_async,
-            is_generator: function.is_generator,
-            is_class_constructor: function.is_class_constructor,
-            constructible: function.constructible,
+            kind: function.kind,
             prototype_unobservable: function.prototype_unobservable,
             inherited_with_scope: function.inherited_with_scope,
         }
@@ -199,15 +186,14 @@ impl FunctionHeader {
         template.inferred_name = self.inferred_name;
         template.source_span = self.source_span;
         template.length = self.length;
-        template.is_arrow = self.is_arrow;
-        template.constructible = self.constructible;
+        template.kind = self.kind;
         template
     }
 }
 
 /// A slot's `FunctionHeader` in 24 bytes, not 48: each optional word is stored with
 /// `u32::MAX` for none (no program reaches that many functions, atoms or source bytes), and
-/// the seven flags share one byte. `FunctionSlot::header` unpacks it, field by field where
+/// the kind and two flags share one byte. `FunctionSlot::header` unpacks it, field by field where
 /// the caller reads one.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PackedHeader {

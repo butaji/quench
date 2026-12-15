@@ -1,5 +1,6 @@
 //! A child's lifecycle: its signals, its reference to the event loop, its disposal, and the
 //! exit, abort and timeout events that end it or arm it.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 /// The capture slot that holds an abort's kill signal.
@@ -145,8 +146,16 @@ pub(super) fn subscribe_abort(
         crate::host::shared_vm::operation!("childProcessAbort"),
         &[this, signal, kill_signal],
     )?;
-    define_method(c, this, ABORT_SIGNAL, signal)?;
-    define_method(c, this, ABORT_HANDLER, abort)?;
+    install_members(
+        c,
+        this,
+        &[
+            Member::Data(Key::Name(ABORT_SIGNAL), DataValue::Capture(0)),
+            Member::Data(Key::Name(ABORT_HANDLER), DataValue::Capture(1)),
+        ],
+        Attrs::HIDDEN,
+        &[signal, abort],
+    )?;
     let aborted = get(c, signal, "aborted")?;
     if c.truthy_rooted(aborted)? {
         let undefined = c.undefined();
@@ -183,7 +192,15 @@ pub(super) fn subscribe_timeout(
         )?;
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[expire, timeout])?;
-        define_method(c, this, TIMEOUT_TIMER, timer)?;
+        install_members(
+            c,
+            this,
+            &[
+                Member::Data(Key::Name(TIMEOUT_TIMER), DataValue::Capture(0)),
+            ],
+            Attrs::HIDDEN,
+            &[timer],
+        )?;
     }
     Ok(())
 }

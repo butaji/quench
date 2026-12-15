@@ -3,13 +3,13 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, Outcome, node_state};
+use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
+};
+use crate::modules::js::{node_state, Context, Outcome};
 
 use super::{module, utils};
-
-/// A member of an internal module: its key, the operation behind it, and the function name.
-type Member = (&'static str, MarkedOperation, &'static str);
 
 /// An internal module's export object, made once and kept in the builtin cache.
 pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
@@ -21,18 +21,14 @@ pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     let stream = module(c)?;
     let module = c.object_rooted()?;
     let members: &[Member] = match relative {
-        "internal/streams/legacy" => &legacy_members(),
-        "internal/streams/state" => &state_members(),
-        "internal/streams/destroy" => &destroy_members(),
-        "internal/streams/pipeline" => &pipeline_members(),
-        "internal/streams/add-abort-signal" => &add_abort_signal_members(),
+        "internal/streams/legacy" => &LEGACY_MEMBERS,
+        "internal/streams/state" => &STATE_MEMBERS,
+        "internal/streams/destroy" => &DESTROY_MEMBERS,
+        "internal/streams/pipeline" => &PIPELINE_MEMBERS,
+        "internal/streams/add-abort-signal" => &ADD_ABORT_SIGNAL_MEMBERS,
         _ => &[],
     };
-    for &(name, operation, function_name) in members {
-        let function = c.host_function_named(operation.id(), function_name)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, function, true, true, true)?;
-    }
+    install_members(c, module, members, Attrs::ENUMERABLE, &[])?;
     define_extras(c, relative, module, stream)?;
     let retained = c.retain(module)?;
     shared.borrow_mut().apis.builtin_cache.insert(key, retained);
@@ -47,8 +43,11 @@ fn define_extras(
     stream: RootId,
 ) -> Result<(), RootedError> {
     if relative == "internal/streams/legacy" {
-        let key = c.string_rooted("Stream");
-        c.define_data_property_rooted(module, key, stream, true, true, true)?;
+        let members = [Member::Data(
+            MemberKey::Name("Stream"),
+            DataValue::Capture(0),
+        )];
+        install_members(c, module, &members, Attrs::ENUMERABLE, &[stream])?;
     }
     if relative == "internal/streams/utils" {
         utils::define_utils_exports(c, module)?;
@@ -56,82 +55,88 @@ fn define_extras(
     Ok(())
 }
 
-fn legacy_members() -> [Member; 1] {
-    [(
-        "prependListener",
-        marked_operation!("streamPrependListener"),
-        "prependListener",
-    )]
+/// An export function named `function_name`, reached under `name`.
+const fn export(name: &'static str, op: MarkedOperation, function_name: FunctionName) -> Member {
+    Member::Method(
+        Method::keyed(MemberKey::Name(name), op, MethodData::Plain)
+            .with_function_name(function_name),
+    )
 }
 
-fn state_members() -> [Member; 3] {
-    [
-        (
-            "getHighWaterMark",
-            marked_operation!("streamGetHighWaterMark"),
-            "getHighWaterMark",
-        ),
-        (
-            "getDefaultHighWaterMark",
-            marked_operation!("streamGetDefaultHighWaterMark"),
-            "getDefaultHighWaterMark",
-        ),
-        (
-            "setDefaultHighWaterMark",
-            marked_operation!("streamSetDefaultHighWaterMark"),
-            "setDefaultHighWaterMark",
-        ),
-    ]
-}
+const LEGACY_MEMBERS: [Member; 1] = [export(
+    "prependListener",
+    marked_operation!("streamPrependListener"),
+    FunctionName::Exact("prependListener"),
+)];
 
-fn destroy_members() -> [Member; 5] {
-    [
-        (
-            "construct",
-            marked_operation!("streamConstructImpl"),
-            "construct",
-        ),
-        (
-            "destroyer",
-            marked_operation!("streamDestroyer"),
-            "destroyer",
-        ),
-        ("destroy", marked_operation!("streamDestroy"), "destroy"),
-        (
-            "undestroy",
-            marked_operation!("streamUndestroy"),
-            "undestroy",
-        ),
-        (
-            "errorOrDestroy",
-            marked_operation!("streamErrorOrDestroy"),
-            "errorOrDestroy",
-        ),
-    ]
-}
+const STATE_MEMBERS: [Member; 3] = [
+    export(
+        "getHighWaterMark",
+        marked_operation!("streamGetHighWaterMark"),
+        FunctionName::Exact("getHighWaterMark"),
+    ),
+    export(
+        "getDefaultHighWaterMark",
+        marked_operation!("streamGetDefaultHighWaterMark"),
+        FunctionName::Exact("getDefaultHighWaterMark"),
+    ),
+    export(
+        "setDefaultHighWaterMark",
+        marked_operation!("streamSetDefaultHighWaterMark"),
+        FunctionName::Exact("setDefaultHighWaterMark"),
+    ),
+];
 
-fn pipeline_members() -> [Member; 2] {
-    [
-        (
-            "pipelineImpl",
-            marked_operation!("streamPipelineImpl"),
-            "pipelineImpl",
-        ),
-        ("pipeline", marked_operation!("streamPipeline"), "pipeline"),
-    ]
-}
+const DESTROY_MEMBERS: [Member; 5] = [
+    export(
+        "construct",
+        marked_operation!("streamConstructImpl"),
+        FunctionName::Exact("construct"),
+    ),
+    export(
+        "destroyer",
+        marked_operation!("streamDestroyer"),
+        FunctionName::Exact("destroyer"),
+    ),
+    export(
+        "destroy",
+        marked_operation!("streamDestroy"),
+        FunctionName::Exact("destroy"),
+    ),
+    export(
+        "undestroy",
+        marked_operation!("streamUndestroy"),
+        FunctionName::Exact("undestroy"),
+    ),
+    export(
+        "errorOrDestroy",
+        marked_operation!("streamErrorOrDestroy"),
+        FunctionName::Exact("errorOrDestroy"),
+    ),
+];
 
-fn add_abort_signal_members() -> [Member; 2] {
-    [
-        (
-            "addAbortSignal",
-            marked_operation!("streamAddAbortSignal"),
-            "addAbortSignal",
-        ),
-        (
-            "addAbortSignalNoValidate",
-            marked_operation!("streamAddAbortSignalNoValidate"),
-            "",
-        ),
-    ]
-}
+const PIPELINE_MEMBERS: [Member; 2] = [
+    export(
+        "pipelineImpl",
+        marked_operation!("streamPipelineImpl"),
+        FunctionName::Exact("pipelineImpl"),
+    ),
+    export(
+        "pipeline",
+        marked_operation!("streamPipeline"),
+        FunctionName::Exact("pipeline"),
+    ),
+];
+
+const ADD_ABORT_SIGNAL_MEMBERS: [Member; 2] = [
+    export(
+        "addAbortSignal",
+        marked_operation!("streamAddAbortSignal"),
+        FunctionName::Exact("addAbortSignal"),
+    ),
+    export(
+        "addAbortSignalNoValidate",
+        marked_operation!("streamAddAbortSignalNoValidate"),
+        FunctionName::Empty,
+    ),
+];

@@ -168,12 +168,12 @@ impl Starts {
 
     /// Only the position `assertion` admits as a whole match's start, for an assertion that
     /// holds at one end of the subject alone: `^` and `$` outside multiline mode, `\A`, `\z`.
-    pub(super) fn of_anchor(assertion: Assertion, flags: Flags) -> Option<Self> {
+    pub(super) fn of_anchor(assertion: Assertion, flags: RegExpFlags) -> Option<Self> {
         let never = || UnitSet::new(Beyond::Never);
         match assertion {
-            Assertion::Start if !flags.multiline => Some(Self::new(true, false, never())),
+            Assertion::Start if !flags.contains(RegExpFlags::MULTILINE) => Some(Self::new(true, false, never())),
             Assertion::StartBuffer => Some(Self::new(true, false, never())),
-            Assertion::End if !flags.multiline => Some(Self::new(false, true, never())),
+            Assertion::End if !flags.contains(RegExpFlags::MULTILINE) => Some(Self::new(false, true, never())),
             Assertion::EndBuffer => Some(Self::new(false, true, never())),
             _ => None,
         }

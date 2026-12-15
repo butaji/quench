@@ -72,7 +72,7 @@ pub fn numeric_binary(
     let operand = |operand| {
         operand_type(constants, operand, |register| {
             types
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Type::ANY)
         })
@@ -105,7 +105,7 @@ fn relation_proves_numbers(types: &mut [Type], instruction: WideInstruction) {
         .any(|register| {
             super::numberless(
                 types
-                    .get(usize::from(register))
+                    .get(register.index())
                     .copied()
                     .unwrap_or(Type::ANY),
             )

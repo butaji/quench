@@ -1,6 +1,7 @@
 //! Per-site entries for property adds, field sets and method calls, and their site tables.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 /// One cached property-add transition: an extensible ordinary object of `source_shape` whose
 /// prototype chain still has exactly the `prototype_depth` shapes interned at `chain`
@@ -12,12 +13,12 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) atom: Atom,
-    pub(in crate::vm) source_shape: u32,
-    pub(in crate::vm) target_shape: u32,
+    pub(in crate::vm) source_shape: ShapeId,
+    pub(in crate::vm) target_shape: ShapeId,
     pub(in crate::vm) slot: u16,
     /// The layouts of the receiver that recorded the add and of the record it moves to
     /// (`Transition::layouts`), which the staged rows guard and store.
-    pub(in crate::vm) layouts: [u32; 2],
+    pub(in crate::vm) layouts: [LayoutId; 2],
     pub(in crate::vm) prototype_depth: u8,
     /// Where the chain's prototype shapes are interned (`Vm::field_add_chains`).
     pub(in crate::vm) chain: u32,
@@ -36,7 +37,7 @@ const _: () = assert!(size_of::<FieldAddCache>() == 36);
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct AddPrototypeGuard {
     pub(in crate::vm) depth: u8,
-    pub(in crate::vm) shapes: [u32; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
+    pub(in crate::vm) shapes: [ShapeId; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
 }
 
 impl AddPrototypeGuard {
@@ -51,7 +52,7 @@ impl AddPrototypeGuard {
 
 impl FieldAddCache {
     pub(in crate::vm) const EMPTY: Self = Self {
-        atom: u32::MAX,
+        atom: Atom::from_raw(u32::MAX),
         source_shape: NO_FIELD_RECEIVER,
         target_shape: NO_FIELD_RECEIVER,
         slot: 0,
@@ -112,7 +113,7 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: u32, atom: Atom) -> Option<FieldAddCache> {
+    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<&FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {
@@ -127,7 +128,7 @@ impl FieldAddCacheSet {
     #[inline(always)]
     pub(in crate::vm) fn find_for(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> Option<(FieldAddCache, bool)> {
@@ -161,7 +162,7 @@ impl FieldAddCacheSet {
     /// prototype chain the site recorded.
     pub(in crate::vm) fn matching(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
         atom: Atom,
     ) -> impl Iterator<Item = usize> + '_ {
         self.entries()
@@ -250,7 +251,7 @@ pub(in crate::vm) struct FieldCacheSet {
 #[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) struct MethodCache {
-    pub(in crate::vm) shape: u32,
+    pub(in crate::vm) shape: ShapeId,
     pub(in crate::vm) atom: Atom,
     pub(in crate::vm) proto: Value,
     pub(in crate::vm) callee: Value,

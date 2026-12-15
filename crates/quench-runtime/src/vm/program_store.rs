@@ -87,7 +87,7 @@ impl WasmModuleCompile {
         work: 4096,
         after: std::time::Duration::from_millis(20),
     };
-    /// Never compile whole: hot roots only (`QUENCH_DEV=wasm-selective`, for A/B runs).
+    /// Never compile whole: hot roots only (`--wasm-selective`, for A/B runs).
     const NEVER: Self = Self {
         work: u32::MAX,
         after: std::time::Duration::MAX,
@@ -337,6 +337,8 @@ pub struct ProgramStore {
     tier_events: super::tier_events::TierEvents,
     /// The thresholds this VM's tier controllers read (`TierRows`), fixed at its construction.
     tiers: &'static Tiers,
+    /// The code memo: every installed lane body's and loop region's residual, by (code, depth) (`tier_machine::Codes`).
+    codes: super::tier_machine::Codes,
 }
 
 /// The first context epoch of a new store. Each store's epochs start apart from every other's,
@@ -350,7 +352,7 @@ fn next_context_epoch_base() -> u64 {
 /// candidates past the payback model so guarded exits can be tested independently of profitability
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
-    if crate::trace::Dev::WasmSelective.on() {
+    if crate::experiments::get().wasm.selective {
         WasmModuleCompile::NEVER
     } else {
         WasmModuleCompile::ADAPTIVE
@@ -379,7 +381,7 @@ impl Default for ProgramStore {
             js_jit_tracking_exhaustions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
             wasm_module_compile: initial_wasm_module_compile(),
-            js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),
+            js_jit_diagnostics: crate::trace::Trace::JsJit.on().then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
             #[cfg(any(test, feature = "test-support"))]
             js_entry_specializations_enabled: true,
@@ -387,11 +389,18 @@ impl Default for ProgramStore {
             js_jit_dataview_float64_set_entries: 0,
             tier_events: Default::default(),
             tiers,
+            codes: super::tier_machine::Codes::new(),
         }
     }
 }
 
 impl ProgramStore {
+    /// The code memo, which the lane bodies' and loops' transitions write (`LaneView::drop_body`, `install_published`,
+    /// `LoopTier::retire_code`).
+    pub fn codes_mut(&mut self) -> &mut super::tier_machine::Codes {
+        &mut self.codes
+    }
+
     pub fn len(&self) -> usize {
         self.programs.len()
     }

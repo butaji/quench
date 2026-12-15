@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{
-    plain_coded, throw_plain_coded, throw_with_code, Plain,
+    plain_text_coded, throw_plain_coded, throw_with_code, Plain,
 };
 
 pub(crate) fn cwd(
@@ -25,7 +25,7 @@ pub(crate) fn cwd(
                     super::super::fs_error_codes::strerror(code)
                 )
             };
-            let error = plain_coded(context, Plain::Error, code, &message)?;
+            let error = plain_text_coded(context, Plain::Error, code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
             let errno = context.number(errno as f64);
             install(context, error, "errno", errno)?;
@@ -156,7 +156,7 @@ pub(crate) fn chdir(
     match process_state::change_directory_cwd(&cwd, &directory) {
         Ok(()) => Ok(context.undefined()),
         Err(error) => {
-            let exception = plain_coded(context, Plain::Error, error.code, &error.message)?;
+            let exception = plain_text_coded(context, Plain::Error, error.code, &error.message)?;
             set_text(context, exception, "syscall", "chdir")?;
             set_text(context, exception, "path", &error.path)?;
             set_text(context, exception, "dest", &error.destination)?;

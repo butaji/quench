@@ -2,11 +2,13 @@
 //! runtime's modules, then the module roots, the process's intrinsics, and the network handles.
 
 use super::*;
-use crate::host::startup_snapshot::{HostSnap, require_quiescent};
-use quench_runtime::{SnapshotReader, SnapshotWriter};
+use crate::host::startup_snapshot::require_quiescent;
 
 impl SharedNodeState {
-    pub(super) fn write_snapshot(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         self.require_quiescent_runtime()?;
         self.require_no_sockets()?;
         self.write_runtime_modules(writer)?;
@@ -17,12 +19,13 @@ impl SharedNodeState {
 
     /// Requires the native tasks, scheduled callbacks, files, signals, sqlite handles and ESM
     /// requires of a snapshot to be quiescent.
-    fn require_quiescent_runtime(&self) -> Result<(), String> {
+    fn require_quiescent_runtime(&self) -> quench_runtime::snapshot::SnapshotResult<()> {
         require_quiescent(
             self.native.tasks.snapshot_quiescent(),
             "the native task pool",
         )?;
         require_quiescent(self.scheduler.snapshot_quiescent(), "scheduled callbacks")?;
+        require_quiescent(self.timer_handles.is_empty(), "timer handles")?;
         require_quiescent(self.fs.snapshot_quiescent(), "open file descriptors")?;
         require_quiescent(
             self.process.signals.snapshot_quiescent(),
@@ -40,7 +43,7 @@ impl SharedNodeState {
     }
 
     /// Requires no socket, server, listener or child process to be open at a snapshot.
-    fn require_no_sockets(&self) -> Result<(), String> {
+    fn require_no_sockets(&self) -> quench_runtime::snapshot::SnapshotResult<()> {
         require_quiescent(
             self.net.sockets.is_empty()
                 && self.net.closing_sockets.is_empty()
@@ -55,7 +58,10 @@ impl SharedNodeState {
     }
 
     /// The first section: the crypto and ICU providers, and the runtime's own modules.
-    fn write_runtime_modules(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
+    fn write_runtime_modules(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         #[cfg(quench_icu)]
         self.modules.icu_converters.write_snapshot(writer)?;
         #[cfg(quench_openssl_provider)]
@@ -77,15 +83,19 @@ impl SharedNodeState {
     }
 
     /// The second section: the module roots, buffers, and the bootstrap's intrinsics.
-    fn write_module_roots(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
-        self.apis.module_parent_api.write(writer)?;
-        self.apis.builtin_cache.write(writer)?;
+    fn write_module_roots(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        self.apis.module_parent_api.snap(writer)?;
+        self.apis.builtin_cache.snap(writer)?;
         self.modules.buffer_pool.write_snapshot(writer)?;
-        self.loader.commonjs_cache.write(writer)?;
-        self.apis.event_targets_api.write(writer)?;
+        self.loader.commonjs_cache.snap(writer)?;
+        self.apis.event_targets_api.snap(writer)?;
         self.modules.trace.write_snapshot(writer)?;
-        self.intrinsics.util.write(writer)?;
-        self.apis.node_error_api.write(writer)?;
+        self.intrinsics.util.snap(writer)?;
+        self.apis.node_error_api.snap(writer)?;
         self.modules.stdin.write_snapshot(writer)?;
         self.process.ipc.write_snapshot(writer)?;
         self.modules.crypto_key_material.write_snapshot(writer)?;
@@ -97,34 +107,41 @@ impl SharedNodeState {
     }
 
     /// The third section: the process's intrinsics and timers.
-    fn write_process_intrinsics(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
-        self.net.auto_select_family_attempt_timeout.write(writer)?;
-        self.net.auto_select_family.write(writer)?;
-        self.process.module.write(writer)?;
-        self.process.capture_state.write(writer)?;
-        self.apis.path_module.write(writer)?;
-        self.apis.timer_handle_api.write(writer)?;
-        self.apis.emitter_keys.write(writer)?;
-        self.apis.tick_invocation.write(writer)?;
-        self.intrinsics.stream.write(writer)?;
-        self.stream_high_water_marks.write(writer)?;
-        self.timer_duration_warnings.write(writer)?;
-        self.modules.diagnostics.write(writer)?;
+    fn write_process_intrinsics(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        self.net.auto_select_family_attempt_timeout.snap(writer)?;
+        self.net.auto_select_family.snap(writer)?;
+        self.process.module.snap(writer)?;
+        self.process.capture_state.snap(writer)?;
+        self.apis.path_module.snap(writer)?;
+        self.apis.timer_handle_api.snap(writer)?;
+        self.apis.emitter_keys.snap(writer)?;
+        self.apis.tick_invocation.snap(writer)?;
+        self.intrinsics.stream.snap(writer)?;
+        self.stream_high_water_marks.snap(writer)?;
+        self.timer_duration_warnings.snap(writer)?;
+        self.modules.diagnostics.snap(writer)?;
         Ok(())
     }
 
     /// The last section: the network handles, and the roots every handle's symbols name.
-    fn write_net_handles(&self, writer: &mut SnapshotWriter<'_>) -> Result<(), String> {
+    fn write_net_handles(
+        &self,
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
         self.http.write_snapshot(writer)?;
         self.http2.write_snapshot(writer)?;
         self.tcp.write_snapshot(writer)?;
-        self.net.socket_close_completed.write(writer)?;
+        self.net.socket_close_completed.snap(writer)?;
         self.modules.udp.write_snapshot(writer)?;
         self.native.async_wrap.write_snapshot(writer)?;
         self.native.pipe.write_snapshot(writer)?;
         self.native.stream.write_snapshot(writer)?;
-        self.child_process_shell_args_warning_emitted
-            .write(writer)?;
+        self.child_process_shell_args_warning_emitted.snap(writer)?;
         for root in [
             &self.net.socket_constructor,
             &self.net.handle_owner_symbol,
@@ -133,7 +150,7 @@ impl SharedNodeState {
             &self.net.socket_option_keys,
             &self.apis.error_event_name,
         ] {
-            root.write(writer)?;
+            root.snap(writer)?;
         }
         Ok(())
     }
@@ -141,15 +158,18 @@ impl SharedNodeState {
     /// Restores what `write_snapshot` wrote over this process's fresh state.
     pub(super) fn read_snapshot(
         &mut self,
-        reader: &mut SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         self.read_runtime_modules(reader)?;
         self.read_module_roots(reader)?;
         self.read_process_intrinsics(reader)?;
         self.read_net_handles(reader)
     }
 
-    fn read_runtime_modules(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
+    fn read_runtime_modules(
+        &mut self,
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         #[cfg(quench_icu)]
         self.modules.icu_converters.read_snapshot(reader)?;
         #[cfg(quench_openssl_provider)]
@@ -173,15 +193,18 @@ impl SharedNodeState {
         Ok(())
     }
 
-    fn read_module_roots(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
-        self.apis.module_parent_api = HostSnap::read(reader)?;
-        self.apis.builtin_cache = HostSnap::read(reader)?;
+    fn read_module_roots(
+        &mut self,
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.apis.module_parent_api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.builtin_cache = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.modules.buffer_pool.read_snapshot(reader)?;
-        self.loader.commonjs_cache = HostSnap::read(reader)?;
-        self.apis.event_targets_api = HostSnap::read(reader)?;
+        self.loader.commonjs_cache = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.event_targets_api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.modules.trace.read_snapshot(reader)?;
-        self.intrinsics.util = HostSnap::read(reader)?;
-        self.apis.node_error_api = HostSnap::read(reader)?;
+        self.intrinsics.util = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.node_error_api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.modules.stdin.read_snapshot(reader)?;
         self.process.ipc.read_snapshot(reader)?;
         self.modules
@@ -200,33 +223,38 @@ impl SharedNodeState {
 
     fn read_process_intrinsics(
         &mut self,
-        reader: &mut SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.net.auto_select_family_attempt_timeout = HostSnap::read(reader)?;
-        self.net.auto_select_family = HostSnap::read(reader)?;
-        self.process.module = HostSnap::read(reader)?;
-        self.process.capture_state = HostSnap::read(reader)?;
-        self.apis.path_module = HostSnap::read(reader)?;
-        self.apis.timer_handle_api = HostSnap::read(reader)?;
-        self.apis.emitter_keys = HostSnap::read(reader)?;
-        self.apis.tick_invocation = HostSnap::read(reader)?;
-        self.intrinsics.stream = HostSnap::read(reader)?;
-        self.stream_high_water_marks = HostSnap::read(reader)?;
-        self.timer_duration_warnings = HostSnap::read(reader)?;
-        self.modules.diagnostics = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.net.auto_select_family_attempt_timeout =
+            quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.net.auto_select_family = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.process.module = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.process.capture_state = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.path_module = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.timer_handle_api = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.emitter_keys = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.apis.tick_invocation = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.intrinsics.stream = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.stream_high_water_marks = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.timer_duration_warnings = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.modules.diagnostics = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 
-    fn read_net_handles(&mut self, reader: &mut SnapshotReader<'_, '_>) -> Result<(), String> {
+    fn read_net_handles(
+        &mut self,
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         self.http.read_snapshot(reader)?;
         self.http2.read_snapshot(reader)?;
         self.tcp.read_snapshot(reader)?;
-        self.net.socket_close_completed = HostSnap::read(reader)?;
+        self.net.socket_close_completed = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.modules.udp.read_snapshot(reader)?;
         self.native.async_wrap.read_snapshot(reader)?;
         self.native.pipe.read_snapshot(reader)?;
         self.native.stream.read_snapshot(reader)?;
-        self.child_process_shell_args_warning_emitted = HostSnap::read(reader)?;
+        self.child_process_shell_args_warning_emitted =
+            quench_runtime::snapshot::Snap::unsnap(reader)?;
         for root in [
             &mut self.net.socket_constructor,
             &mut self.net.handle_owner_symbol,
@@ -235,7 +263,7 @@ impl SharedNodeState {
             &mut self.net.socket_option_keys,
             &mut self.apis.error_event_name,
         ] {
-            *root = HostSnap::read(reader)?;
+            *root = quench_runtime::snapshot::Snap::unsnap(reader)?;
         }
         Ok(())
     }

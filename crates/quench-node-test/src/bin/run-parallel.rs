@@ -17,9 +17,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use quench_node_test::case_process::{
-    CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, RunResult, cleanup_adopted_children,
-    observe_parallel_case, worker_entry,
+    CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, cleanup_adopted_children, observe_parallel_case,
+    worker_entry,
 };
+use quench_stack::verdict::Verdict;
 
 #[path = "run-parallel/all.rs"]
 mod all;
@@ -164,7 +165,7 @@ fn run_one(path: PathBuf) -> ExitCode {
             }
             let result = observation.outcome();
             println!("{} {}", result.label().to_uppercase(), path.display());
-            if result == RunResult::Pass {
+            if result == Verdict::Pass {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
@@ -211,7 +212,7 @@ fn triage(filter: Option<&String>, timeout_secs: u64) -> ExitCode {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("run-parallel"));
     let mut passed = 0;
     for path in &entries {
-        if matches!(triage_one(&exe, path, timeout_secs), RunResult::Pass) {
+        if matches!(triage_one(&exe, path, timeout_secs), Verdict::Pass) {
             println!("{}", path.file_name().unwrap().to_string_lossy());
             passed += 1;
         }
@@ -220,19 +221,19 @@ fn triage(filter: Option<&String>, timeout_secs: u64) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn triage_one(exe: &std::path::Path, path: &std::path::Path, timeout_secs: u64) -> RunResult {
+fn triage_one(exe: &std::path::Path, path: &std::path::Path, timeout_secs: u64) -> Verdict {
     match observe_parallel_case(exe, path, std::time::Duration::from_secs(timeout_secs)) {
         Ok(observation) => observation.outcome(),
         Err(error) => {
             eprintln!("worker {}: {error}", path.display());
-            RunResult::Unclassified
+            Verdict::Unclassified
         }
     }
 }
 
-fn outcome_of(observation: &Result<CaseObservation, String>) -> RunResult {
+fn outcome_of(observation: &Result<CaseObservation, String>) -> Verdict {
     observation
         .as_ref()
         .map(|record| record.outcome())
-        .unwrap_or(RunResult::Unclassified)
+        .unwrap_or(Verdict::Unclassified)
 }

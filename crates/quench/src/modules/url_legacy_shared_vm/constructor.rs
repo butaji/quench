@@ -1,6 +1,7 @@
 //! The `Url` class (lib/url.js): made once per realm, with its prototype methods, and the
 //! constructor that writes an empty `Url` object.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::node_state;
 
 /// The `Url` class, made once.
@@ -24,7 +25,13 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     )?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    c.define_data_property_rooted(class, key, zero, false, false, true)?;
+    install_members(
+        c,
+        class,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[zero],
+    )?;
     let prototype = get(c, class, "prototype")?;
     define_prototype_methods(c, prototype)?;
     let class = c.retain(class)?;
@@ -68,9 +75,21 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
         let function = c.host_function_named(operation_name, name)?;
         let key = c.string_rooted("length");
         let length = c.number(length);
-        c.define_data_property_rooted(function, key, length, false, false, true)?;
+        install_members(
+            c,
+            function,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[length],
+        )?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, true, true)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     Ok(())
 }

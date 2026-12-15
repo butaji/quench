@@ -53,14 +53,6 @@ pub const fn chain_raw_eligible(chain: [u16; 4]) -> u8 {
             0
         })
 }
-/// The row of a Number binary operator (`JsDenotation::NumericBinary`): `Binary`, `NumericAdd`, `NumericMultiply`.
-/// Its operands are read as Numbers (`numeric::binary_operation`), so a raw double operand is one. These
-/// are the only rows a raw result (`MODE_RAW_OUT`) may feed: a Unary's operand reads as an int32 first.
-pub const BINARY_ROW: u16 = Op::Binary as u16;
-/// The row of `NumericAdd`, a Number binary operator (see `BINARY_ROW`).
-pub const NUMERIC_ADD_ROW: u16 = Op::NumericAdd as u16;
-/// The row of `NumericMultiply`, a Number binary operator (see `BINARY_ROW`).
-pub const NUMERIC_MULTIPLY_ROW: u16 = Op::NumericMultiply as u16;
 
 /// Whether the result of a `FUSED_CHAINS` link may stay raw where the next link reads it: the next
 /// link is a keyed element access (`keyed_element`), which reads its key as a Number, or both links

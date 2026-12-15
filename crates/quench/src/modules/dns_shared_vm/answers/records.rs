@@ -10,7 +10,16 @@ pub(super) fn names(response: &Response, kind: RecordType) -> Result<Vec<String>
     let names: Vec<String> = records_in(response, kind, false)
         .filter_map(|data| match data {
             RecordData::Name(name) => Some(name.clone()),
-            _ => None,
+            RecordData::A(..)
+            | RecordData::Aaaa(..)
+            | RecordData::Soa(..)
+            | RecordData::Mx { .. }
+            | RecordData::Txt(..)
+            | RecordData::Srv { .. }
+            | RecordData::Naptr { .. }
+            | RecordData::Tlsa { .. }
+            | RecordData::Caa { .. }
+            | RecordData::Other => None,
         })
         .collect();
     if names.is_empty() {
@@ -124,7 +133,16 @@ pub(super) fn soa(response: &Response) -> Result<Reply, Status> {
                 answer: Answer::Object(soa_object(soa, false)),
                 ttls: None,
             }),
-            _ => None,
+            RecordData::A(..)
+            | RecordData::Aaaa(..)
+            | RecordData::Name(..)
+            | RecordData::Mx { .. }
+            | RecordData::Txt(..)
+            | RecordData::Srv { .. }
+            | RecordData::Naptr { .. }
+            | RecordData::Tlsa { .. }
+            | RecordData::Caa { .. }
+            | RecordData::Other => None,
         })
         .ok_or(Status::BadResp)
 }

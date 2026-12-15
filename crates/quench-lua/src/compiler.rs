@@ -15,6 +15,7 @@ mod stmt_control;
 mod tables;
 
 use crate::ast::{Block, FuncBody, Span};
+use crate::error::{LuaError, LuaErrorKind};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -23,8 +24,9 @@ use quench_runtime::bytecode::{
     ResidualProgram,
 };
 pub use quench_runtime::staged::host_rows::literal_chunk;
-pub(crate) use scope::INTERNAL_HELPER_PREFIX;
+pub(crate) use scope::{Helper, INTERNAL_HELPER_PREFIX};
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
+use stmt::Flow;
 
 /// The global a chunk loads its `_ENV` from: the realm's global table.
 pub const GLOBAL_ENV_NAME: &str = "_G";
@@ -34,18 +36,18 @@ const PARAM_ATOM_NAME: &str = "__qlua_p";
 pub(crate) struct Compiler {
     prog: ProgramBuilder,
     fn_stack: Vec<FnState>,
-    error: Option<String>,
+    error: Option<LuaError>,
     /// The names of the literal chunks compiled into the program (`chunks`), each its text.
     literal_chunks: Vec<Atom>,
 }
 
 /// Compiles Lua source bytes into a validated runtime `ResidualProgram`.
-pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
+pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram, LuaError> {
     compile_block(&parse_chunk(input)?, input, source_name)
 }
 
 /// The program of chunk `block`, parsed from `input`: its main function, then what it encloses.
-fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
+fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, LuaError> {
     let mut compiler = Compiler::new(source_name);
     compiler.prog.set_source_text(lossless_line_text(input));
     let (main_id, draft) = compiler.compile_main(block)?;
@@ -57,7 +59,7 @@ fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<Resid
 pub fn compile_chunk_with_custom_env(
     input: &[u8],
     source_name: &str,
-) -> Result<ResidualProgram, String> {
+) -> Result<ResidualProgram, LuaError> {
     let block = parse_chunk(input)?;
     let scan = capture_scan::scan_block(&block);
     let mut compiler = Compiler::new(source_name);
@@ -80,8 +82,8 @@ pub fn compile_chunk_with_custom_env(
     compiler.fn_stack.push(wrapper_fn);
     compiler.fn_stack.push(chunk_fn);
 
-    let terminated = compiler.compile_block_stmts(&block.stmts);
-    compiler.finish_body_and_return(terminated);
+    let flow = compiler.compile_block_stmts(&block.stmts);
+    compiler.finish_body_and_return(flow);
     if let Some(err) = compiler.error.take() {
         return Err(err);
     }
@@ -110,10 +112,12 @@ impl Compiler {
         }
     }
 
-    fn finish_program(mut self) -> Result<ResidualProgram, String> {
+    fn finish_program(mut self) -> Result<ResidualProgram, LuaError> {
         self.prog.intern_global_strings(crate::stdlib::GLOBAL_STRINGS);
         self.prog.intern_global_bodies(crate::stdlib::base_pcall::GLOBAL_BODIES);
-        self.prog.build_validated()
+        self.prog
+            .build_validated()
+            .map_err(|message| LuaError::unlocated(LuaErrorKind::InvalidProgram(message)))
     }
 
     fn fn_mut(&mut self) -> &mut FnState {
@@ -140,8 +144,8 @@ impl Compiler {
         self.bind_child_params(&mut child, &func.params);
         let _ = name_hint;
         self.fn_stack.push(child);
-        let terminated = self.compile_block_stmts(&func.body.stmts);
-        self.finish_body_and_return(terminated);
+        let flow = self.compile_block_stmts(&func.body.stmts);
+        self.finish_body_and_return(flow);
         if let Err(err) = self.finish_current_function(Some(parent_fn_id))
             && self.error.is_none()
         {
@@ -150,16 +154,16 @@ impl Compiler {
     }
 
     fn bind_child_params(&mut self, child: &mut FnState, names: &[String]) {
-        if child.promoted_parameters() != 0 {
+        if child.promoted_parameters().raw() != 0 {
             let p_atom = self.prog.intern(PARAM_ATOM_NAME);
             for (slot, pname) in names.iter().enumerate() {
                 let s = slot as u16;
                 child.local_registers.push(LocalRegister {
                     local: s,
-                    register: s,
+                    register: Register::from_raw(s),
                 });
                 child.local_atoms.push(p_atom);
-                child.push_var(pname.clone(), VarStorage::Reg(s), false);
+                child.push_var(pname.clone(), VarStorage::Reg(Register::from_raw(s)), false);
             }
             return;
         }
@@ -168,28 +172,28 @@ impl Compiler {
         }
     }
 
-    fn finish_body_and_return(&mut self, terminated: bool) {
-        self.close_root_scope(terminated);
-        if !terminated {
+    fn finish_body_and_return(&mut self, flow: Flow) {
+        self.close_root_scope(flow);
+        if flow == Flow::Falls {
             self.compile_return_stmt(&[], &[]);
         }
     }
 
-    fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), String> {
+    fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), LuaError> {
         let (id, draft) = self.take_draft(parent_fn_id)?;
         self.prog.define_function(id, draft);
         Ok(())
     }
 
     /// Always restore the parent, including when resolving a child goto fails.
-    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), String> {
+    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), LuaError> {
         let resolved = self.resolve_gotos_in_current_fn();
         let state = self.fn_stack.pop().expect("active Lua function");
         resolved?;
         Ok((state.id, state.into_draft(parent)))
     }
 
-    fn resolve_gotos_in_current_fn(&mut self) -> Result<(), String> {
+    fn resolve_gotos_in_current_fn(&mut self) -> Result<(), LuaError> {
         let pending = std::mem::take(&mut self.fn_mut().pending_gotos);
         for g in pending {
             let (target_pc, label_close_len) = {
@@ -201,11 +205,11 @@ impl Compiler {
             };
             let close_count = g.close_slots_at_goto.len().saturating_sub(label_close_len);
             if close_count == 0 {
-                self.fn_mut().code.patch_jump(g.jump_pc, target_pc as usize);
+                self.fn_mut().code.patch_jump(g.jump_pc, target_pc);
             } else {
                 let tramp_pc = self.fn_mut().code.pc();
                 self.emit_close_list(&g.close_slots_at_goto[..close_count]);
-                self.fn_mut().code.jump(target_pc as usize);
+                self.fn_mut().code.jump(target_pc);
                 self.fn_mut().code.patch_jump(g.jump_pc, tramp_pc);
             }
         }
@@ -216,7 +220,7 @@ impl Compiler {
 fn find_matching_label<'a>(
     labels: &'a [(String, LabelDef)],
     g: &PendingGoto,
-) -> Result<&'a LabelDef, String> {
+) -> Result<&'a LabelDef, LuaError> {
     let mut best: Option<&LabelDef> = None;
     for (name, def) in labels {
         if name != &g.name {
@@ -229,17 +233,9 @@ fn find_matching_label<'a>(
             }
         }
     }
-    best.ok_or_else(|| {
-        format!(
-            "{}:{}: no visible label '{}'",
-            g.span.line, g.span.col, g.name
-        )
-    })
+    best.ok_or_else(|| LuaError::at(g.span, LuaErrorKind::NoVisibleLabel(g.name.clone())))
 }
 
-fn goto_local_err(span: Span, name: &str) -> String {
-    format!(
-        "{}:{}: <goto {name}> jumps into scope of local",
-        span.line, span.col
-    )
+fn goto_local_err(span: Span, name: &str) -> LuaError {
+    LuaError::at(span, LuaErrorKind::GotoIntoLocalScope(name.to_owned()))
 }

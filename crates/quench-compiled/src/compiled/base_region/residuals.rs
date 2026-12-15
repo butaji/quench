@@ -66,7 +66,7 @@ pub fn report_rows(
     body: &[Planned],
     bytes: usize,
 ) {
-    if quench_runtime::trace::Channel::Residuals.on() {
+    if quench_runtime::trace::Trace::Residuals.on() {
         report("b-jit", header, of_rows(layout, decoded, body), Some(bytes));
     }
 }

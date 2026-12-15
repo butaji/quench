@@ -308,9 +308,9 @@ impl OperandKinds {
     /// its generic variant rather than a narrowed set.
     pub fn of_specialization(specialization: &Specialization) -> Option<Self> {
         match specialization.fact() {
-            SiteFact::Operands(bits) => u8::try_from(bits).ok().map(Self),
-            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::Args(_) => {
-                Some(Self::NONE)
+            SiteFact::Operands(bits) => Self(bits as u8),
+            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Decoded => {
+                Self::NONE
             }
         }
     }

@@ -4,6 +4,7 @@ use super::*;
 use crate::typed_ir::Referent;
 use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
+use quench_edge::ShapeId;
 
 #[test]
 fn retirement_sets_the_invalidation_word_running_code_reads() {
@@ -55,7 +56,7 @@ fn retirement_unlinks_entry_but_preserves_execution_and_recovery_leases() {
     replacement.retire();
     assert_eq!(drops.get(), 2);
 }
-struct Code(Cell<bool>, Cell<u64>);
+struct Code(Cell<bool>);
 impl DependentCode for Code {
     fn is_published(&self) -> bool {
         self.0.get()
@@ -63,15 +64,12 @@ impl DependentCode for Code {
     fn retire(&self) {
         self.0.set(false);
     }
-    fn reader_id(&self) -> &Cell<u64> {
-        &self.1
-    }
 }
 
 #[test]
 fn reader_sweeps_keep_live_subscribers_until_the_owner_changes() {
     let mut readers = CodeReaders::default();
-    let make_code = || -> Rc<dyn DependentCode> { Rc::new(Code(Cell::new(true), Cell::default())) };
+    let make_code = || -> Rc<dyn DependentCode> { Rc::new(Code(Cell::new(true))) };
     let stable: Vec<_> = (0..64).map(|_| make_code()).collect();
     for reader in &stable {
         assert!(readers.subscribe(space::SLOT, 1, reader));
@@ -90,8 +88,8 @@ fn reader_sweeps_keep_live_subscribers_until_the_owner_changes() {
 #[test]
 fn readers_are_weak_selective_deduplicated_and_recycled() {
     let mut readers = CodeReaders::default();
-    let first: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
-    let second: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let first: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
+    let second: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(readers.subscribe(space::SLOT, 1, &first));
     assert!(readers.subscribe(space::SLOT, 1, &first));
     assert_eq!(
@@ -107,12 +105,12 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
         "a change of another owner leaves the code standing"
     );
     assert!(!readers.retire_now(space::SLOT, 1), "an owner whose readers retired has none left");
-    let third: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let third: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     let bytes = readers.memory_bytes();
     assert!(readers.subscribe(space::SLOT, 2, &third));
     assert_eq!(readers.memory_bytes(), bytes, "the retired reader's slot is reused");
     drop(second);
-    let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(readers.subscribe(space::SLOT, 2, &fourth));
     assert_eq!(readers.memory_bytes(), bytes, "a dead reader is released and its slot reused");
     retire_codes(readers.take_all(space::SLOT));
@@ -123,12 +121,12 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
 fn slot_widening_and_census_reset_retire_owner_readers() {
     let mut arena = ValueArena::default();
     arena.track();
-    arena.register_derived_shape(1, 1, None);
-    arena.register_derived_shape(2, 2, Some((1, 1)));
+    arena.register_derived_shape(ShapeId::from_raw(1), 1, None);
+    arena.register_derived_shape(ShapeId::from_raw(2), 2, Some((ShapeId::from_raw(1), 1)));
     arena.note_slot_value(1, 0, Value::integer(1), Referent::Unseen);
-    let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     let dependency = SlotDependency {
-        shape: 2,
+        shape: ShapeId::from_raw(2),
         slot: 0,
         ty: Type::INT32,
         layout: None,
@@ -141,7 +139,7 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
     );
     arena.note_slot_value(2, 0, Value::number(0.5), Referent::Unseen);
     assert!(!code.is_published(), "child writes retire the shared owner");
-    let newer: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let newer: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(
         !arena.subscribe_slot(dependency, &newer),
         "revalidate before publication"
@@ -166,7 +164,7 @@ fn census_reset_retires_old_readers(
     arena: &mut crate::value_vec::ValueArena,
     dependency: SlotDependency,
 ) {
-    let reset: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
+    let reset: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(arena.subscribe_slot(
         SlotDependency {
             ty: Type::ANY,

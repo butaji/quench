@@ -1,6 +1,11 @@
 //! Node's LazyTransform defers stream state until it is observed.
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
 use crate::modules::js::Context;
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn constructor(c: &mut Context<'_>, transform: RootId) -> Result<RootId, RootedError> {
     let lazy = c.host_constructor_named(
@@ -14,27 +19,15 @@ pub(crate) fn constructor(c: &mut Context<'_>, transform: RootId) -> Result<Root
     for name in ["_readableState", "_writableState"] {
         let name = c.string_rooted(name);
         let data = c.record_rooted(false, &["transform", "name"], &[transform, name])?;
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("cryptoLazyStateGet"),
-            "",
-            data,
-        )?;
-        let setter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("cryptoLazyStateSet"),
-            "",
-            data,
-        )?;
-        c.define_property_fields_rooted(
-            prototype,
-            name,
-            DescriptorFields {
-                get: Some(getter),
-                set: Some(setter),
-                enumerable: Some(true),
-                configurable: Some(true),
-                ..Default::default()
-            },
-        )?;
+        let lazy_state = Member::Accessor(Accessor {
+            key: Key::Rooted(name),
+            getter: marked_operation!("cryptoLazyStateGet"),
+            setter: Some(marked_operation!("cryptoLazyStateSet")),
+            getter_data: MethodData::Capture(0),
+            setter_data: MethodData::Capture(0),
+            naming: AccessorName::Exact(""),
+        });
+        install_members(c, prototype, &[lazy_state], Attrs::ENUMERABLE, &[data])?;
     }
     Ok(lazy)
 }
@@ -66,6 +59,6 @@ pub(crate) fn set(
     let data = c.host_function_data()?;
     let name = c.get_named_property_rooted(data, "name")?;
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
-    c.define_data_property_rooted(this, name, value, true, true, true)?;
+    define_data(c, this, &[(Key::Rooted(name), value)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }

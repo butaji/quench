@@ -22,6 +22,7 @@ use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
 use super::{Passed, Stage, word_bytes, word_offset};
+use crate::bytecode::Register;
 
 /// The window layout of a callback shape (`PreparedEntry`): `registers` words, the first `passed`
 /// of which take the first passed words; a shape that `keeps` writes all `argc` passed words again
@@ -108,8 +109,8 @@ pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -
 #[inline(always)]
 fn copy_words<S: Stage>(stage: &mut S, destination: S::Word, source: S::Word, count: u16) {
     for k in 0..count {
-        let word = stage.load_u64(Region::Frame.readonly(), source, word_offset(k));
-        stage.store_u64(Region::Frame.mutable(), destination, word_offset(k), word);
+        let word = stage.load_u64(Region::Frame.readonly(), source, word_offset(Register::from_raw(k)));
+        stage.store_u64(Region::Frame.mutable(), destination, word_offset(Register::from_raw(k)), word);
     }
 }
 
@@ -163,12 +164,12 @@ pub fn fill_callback_words<S: Stage, const N: usize>(
     let at = Region::Frame.mutable();
     for (k, word) in words.into_iter().enumerate() {
         if k < usize::from(shape.passed) {
-            stage.store_u64(at, window, word_offset(k as u16), word);
+            stage.store_u64(at, window, word_offset(Register::from_raw(k as u16)), word);
         }
     }
     if shape.keeps {
         for (k, word) in words.into_iter().enumerate() {
-            stage.store_u64(at, window, word_offset(shape.registers + k as u16), word);
+            stage.store_u64(at, window, word_offset(Register::from_raw(shape.registers + k as u16)), word);
         }
     }
 }

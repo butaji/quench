@@ -30,45 +30,60 @@ impl Value {
     }
 }
 
-/// The runtime's `ValueType` (`api_native.rs`): the same variants in the same order, so each
-/// discriminant the lattice's bit rows shift by is the runtime's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ValueType {
-    Undefined,
-    Null,
-    Boolean,
-    Number,
-    String,
-    Symbol,
-    BigInt,
-    Object,
-    Function,
-}
 
-// The runtime's type lattice (`quench-runtime/src/typed_ir`), included unchanged: `lattice.rs`
-// holds `Type`, `int_range.rs` `IntRange`, `int_type.rs` the integer-range operations, and
-// `representation.rs` the slot encodings. Their `crate::` paths resolve to the items here.
+// The edge's value-type vocabulary (`quench-edge/src/types.rs`: the `Type` lattice, `IntRange`, `Representation` and
+// `ValueType`), included unchanged. Its `crate::` paths resolve to the items here: the lattice trait, the ids and the
+// value encoding. `binding.rs` stays the runtime's, mounted beside it.
 #[path = "../../quench-runtime/src/typed_ir/binding.rs"]
 mod binding;
-#[path = "../../quench-runtime/src/typed_ir/int_range.rs"]
-mod int_range;
-#[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
-mod int_type;
-#[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
-mod lattice;
-#[path = "../../quench-runtime/src/typed_ir/representation.rs"]
-mod representation;
+#[path = "../../quench-edge/src/lattice.rs"]
+pub(crate) mod lattice;
+// The edge's dense ids (`ShapeId`), included unchanged for the lattice's direct-object shape.
+#[path = "../../quench-edge/src/id.rs"]
+#[allow(dead_code)]
+pub(crate) mod id;
+#[path = "../../quench-edge/src/types.rs"]
+pub(crate) mod types;
+// The edge's held words and the proofs they name (`quench-edge/src/{held,fact,kind,predicate,proof,site}.rs`), the
+// files the runtime's staged rows reach through `quench_edge`. Their `crate::` paths resolve at the stencil root
+// (`rows.rs`), which re-exports these modules by name.
+#[path = "../../quench-edge/src/fact.rs"]
+#[allow(dead_code)]
+pub(crate) mod fact;
+#[path = "../../quench-edge/src/held.rs"]
+#[allow(dead_code)]
+pub(crate) mod held;
+#[path = "../../quench-edge/src/kind.rs"]
+#[allow(dead_code)]
+pub(crate) mod kind;
+#[path = "../../quench-edge/src/predicate.rs"]
+#[allow(dead_code)]
+pub(crate) mod predicate;
+#[path = "../../quench-edge/src/proof.rs"]
+#[allow(dead_code)]
+pub(crate) mod proof;
+#[path = "../../quench-edge/src/site.rs"]
+#[allow(dead_code)]
+pub(crate) mod site;
+/// The `quench_edge` names the runtime's staged proof rows name (`staged/proof.rs`).
+pub(crate) mod edge {
+    pub(crate) use super::fact::{DirectObject, Int32, Number, TypedView};
+    pub(crate) use super::held::{Held, Pinned, Tested};
+    pub(crate) use super::proof::Proven;
+    pub(crate) use super::site::SiteFact;
+}
+pub(crate) use crate::layout::value_encoding as encoding;
+pub(crate) use types::ValueType;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
-/// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
+/// `Rep` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
-    pub(crate) use super::binding::{BindingTime, Division, Proof};
-    pub(crate) use super::int_range::IntRange;
-    pub(crate) use super::lattice::{Type, TypeKind, language_bit};
-    pub(crate) use quench_edge::Lattice;
-    pub(crate) use super::representation::Representation;
+    pub(crate) use super::binding::{BindingTime, Division};
+    pub(crate) use super::id::ShapeId;
+    pub(crate) use super::lattice::Lattice;
+    pub(crate) use super::types::{IntRange, Representation, Type, TypeKind, language_bit};
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.
@@ -82,7 +97,7 @@ pub(crate) mod value {
     };
     pub(crate) use super::operations::WORD32_SHIFT_MASK;
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, Kind, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
+        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
         TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
     /// The process's upper-word table, which the one row that decodes a narrow value (the
@@ -183,10 +198,13 @@ mod operands;
 #[allow(dead_code)]
 mod register_list;
 
+/// The interned id newtypes (`bytecode/ids.rs`): a register and an atom are distinct types here too.
+#[path = "../../quench-runtime/src/bytecode/ids.rs"]
+mod ids;
+
 /// The register, atom and operand names the staged rows take.
 pub(crate) mod bytecode {
-    pub(crate) type Register = u16;
-    pub(crate) type Atom = u32;
+    pub(crate) use super::ids::{Atom, Register};
     pub(crate) use super::operands::{
         ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,

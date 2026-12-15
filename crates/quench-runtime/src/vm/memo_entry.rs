@@ -1,60 +1,60 @@
 //! A function's memo entry: the one home of its depth (`DepthState`), its cost fact (`Pays`) and the thresholds its
 //! decision reads (`Priced`, a cache). The depth moves only through `quench_rows::depth_state`; the decision that
-//! moves it is `Gate::next`, reached by `decide`.
+//! moves it is `Gate::next`, reached by `decide`. The residuals the depth stands for are not here: the program's body
+//! memo holds them by (function, depth), and each token of an installed depth names one of them.
 //!
 //! A decided promotion is a `Promotion` until it is begun (`Promotion::begin`, with the work its compile is in flight
 //! under) or given up (`Promotion::abandon`). The memo's `Compiling` state holds exactly the begun ones.
 
 use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
+use quench_rows::depth::Depth;
 use quench_rows::depth_state::{
-    At, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
-    Admits,
+    At, Admits, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
 };
 
-/// A function's depth: the residuals it holds, `S` at stencils and `F` at full facts, and `W`, the work of the
-/// compile in flight.
-pub enum DepthState<S, F, W = ()> {
+/// A function's depth: the installed tokens, and `W`, the work of the compile in flight.
+pub enum DepthState<W = ()> {
     /// No residual installed: where every function starts, and where a retired residual leaves it.
     Zero(At<Zero>),
     /// A promotion decided and begun: its compile is in flight under `W`.
-    Compiling(Compiling<S, W>),
+    Compiling(Compiling<W>),
     /// A stencil residual installed.
-    Stencil(Live<Stencil, S>),
+    Stencil(Live<Stencil>),
     /// A full residual installed, over the stencil it was promoted from where one is kept.
-    Full(Layered<S, F>),
+    Full(Layered),
 }
 
 /// A begun promotion: the depth it compiles to, and the work its compile is in flight under.
-pub struct Compiling<S, W> {
-    target: Target<S>,
+pub struct Compiling<W> {
+    target: Target,
     work: W,
 }
 
-impl<S, W> Compiling<S, W> {
+impl<W> Compiling<W> {
     /// Whether the compile is the full promotion (`Target::Full`).
     pub fn is_full(&self) -> bool {
         matches!(self.target, Target::Full(..))
     }
 }
 
-/// The depth a decided promotion compiles to. A full promotion from an installed stencil keeps that stencil live
+/// The depth a decided promotion compiles to. A full promotion from an installed stencil keeps that stencil installed
 /// under the pending full residual.
-enum Target<S> {
+enum Target {
     Stencil(Pending<Stencil>),
-    Full(Pending<Full>, Option<Live<Stencil, S>>),
+    Full(Pending<Full>, Option<Live<Stencil>>),
 }
 
 /// A promotion decided and not yet begun: its target, and the memo's facts that `begin` and `abandon` restore.
-pub struct Promotion<S> {
-    target: Target<S>,
+pub struct Promotion {
+    target: Target,
     pays: Pays,
     priced: Option<Priced>,
 }
 
 /// The outcome of a decision: the memo stays as it was, or it decided a promotion.
-pub enum Decided<S, F, W> {
-    Settled(MemoEntry<S, F, W>),
-    Compile(Promotion<S>),
+pub enum Decided<W> {
+    Settled(MemoEntry<W>),
+    Compile(Promotion),
 }
 
 /// The cost fact of a function: whether promoting it pays, and the entries after which it does.
@@ -68,12 +68,6 @@ pub enum Pays {
     Yes,
 }
 
-/// A residual handed back by a retirement: the stencil or the full one.
-pub enum Residual<S, F> {
-    Stencil(S),
-    Full(F),
-}
-
 /// The thresholds of a unit at some prices (`Gate`), with the unit and prices they were computed at. Derived state:
 /// a function of `(table, prices, unit)`, where the table is the process's calibration and fixed. `decide` reuses it
 /// while the unit and the prices hold, and recomputes it when either changes.
@@ -85,30 +79,34 @@ pub struct Priced {
 }
 
 impl Priced {
+    fn matches(&self, prices: &Prices, unit: Unit) -> bool {
+        self.unit == unit && self.prices == *prices
+    }
+
     /// The thresholds of `unit` at `prices`: `cache` where it was computed at these, else recomputed.
     fn reuse(cache: Option<Self>, table: &CostTable, prices: &Prices, unit: Unit) -> Self {
         match cache {
-            Some(priced) if priced.unit == unit && priced.prices == *prices => priced,
+            Some(priced) if priced.matches(prices, unit) => priced,
             _ => Self { unit, prices: *prices, gate: Gate::of(table, prices, unit) },
         }
     }
 }
 
 /// The memo entry of one function.
-pub struct MemoEntry<S, F, W = ()> {
-    state: DepthState<S, F, W>,
+pub struct MemoEntry<W = ()> {
+    state: DepthState<W>,
     pays: Pays,
     priced: Option<Priced>,
 }
 
-impl<S, F, W> MemoEntry<S, F, W> {
+impl<W> MemoEntry<W> {
     /// An unpriced entry at depth zero.
     pub const fn start() -> Self {
         Self { state: DepthState::Zero(At::start()), pays: Pays::Unknown, priced: None }
     }
 
     /// The function's depth.
-    pub fn state(&self) -> &DepthState<S, F, W> {
+    pub fn state(&self) -> &DepthState<W> {
         &self.state
     }
 
@@ -144,6 +142,23 @@ impl<S, F, W> MemoEntry<S, F, W> {
         Self { pays: Pays::No { threshold: Runs::MAX }, ..self }
     }
 
+    /// A settled decision can leave the entire entry in place. Only the thresholds are
+    /// cached. Runs and cap are live inputs even on a cache hit. A changed quote or a
+    /// transition goes through the owning decision so only it can mint a pending depth.
+    pub(super) fn stays(&self, prices: &Prices, unit: Unit, runs: Runs, cap: DepthCap) -> bool {
+        if self.is_refused() {
+            return true;
+        }
+        let at = match self.state {
+            DepthState::Zero(_) => Depth::Zero,
+            DepthState::Stencil(_) => Depth::Stencil,
+            DepthState::Full(_) | DepthState::Compiling(_) => return true,
+        };
+        self.priced.as_ref().is_some_and(|priced| {
+            priced.matches(prices, unit) && priced.gate.next(at, runs, cap) == at
+        })
+    }
+
     /// The one decision from the function's depth after `runs` entries, under cap `C`, priced as `unit`. A refused
     /// function, or one whose depth is compiling or full, does not move. The thresholds are reused while `unit` and
     /// `prices` hold (`Priced::reuse`).
@@ -154,7 +169,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
         unit: Unit,
         runs: Runs,
         cap: Capped<C>,
-    ) -> Decided<S, F, W> {
+    ) -> Decided<W> {
         if self.is_refused() {
             return Decided::Settled(self);
         }
@@ -174,9 +189,11 @@ impl<S, F, W> MemoEntry<S, F, W> {
             },
             DepthState::Stencil(live) => match live.promote(&gate, runs, cap) {
                 FromStencil::Stay(live) => settled(DepthState::Stencil(live), pays, priced),
-                FromStencil::Full(pending, stencil) => {
-                    Decided::Compile(Promotion { target: Target::Full(pending, Some(stencil)), pays, priced })
-                }
+                FromStencil::Full(pending, stencil) => Decided::Compile(Promotion {
+                    target: Target::Full(pending, Some(stencil)),
+                    pays,
+                    priced,
+                }),
             },
             state => settled(state, pays, priced),
         }
@@ -184,7 +201,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
 
     /// Splits a begun compile off its memo: its work, and the promotion it is in flight as. Any other depth is
     /// returned as is.
-    pub fn detach(self) -> Result<(W, Promotion<S>), Self> {
+    pub fn detach(self) -> Result<(W, Promotion), Self> {
         let Self { state, pays, priced } = self;
         match state {
             DepthState::Compiling(Compiling { target, work }) => Ok((work, Promotion { target, pays, priced })),
@@ -201,66 +218,62 @@ impl<S, F, W> MemoEntry<S, F, W> {
         }
     }
 
-    /// Installs the stencil residual a begun stencil compile made (`Promotion::install_stencil`). Any other depth
-    /// hands the residual back.
-    pub fn install_stencil<C: CapLevel>(self, residual: S, cap: Capped<C>) -> Result<Self, (Self, S)>
+    /// Installs the stencil a begun stencil compile made (`Promotion::install_stencil`). Any other depth is returned as
+    /// is, and nothing moves.
+    pub fn install_stencil<C: CapLevel>(self, cap: Capped<C>) -> Result<Self, Self>
     where
         Stencil: Admits<C>,
     {
         match self.detach() {
-            Ok((work, promotion)) => promotion
-                .install_stencil(residual, cap)
-                .map_err(|(promotion, residual)| (promotion.begin(work), residual)),
-            Err(memo) => Err((memo, residual)),
+            Ok((work, promotion)) => promotion.install_stencil(cap).map_err(|promotion| promotion.begin(work)),
+            Err(memo) => Err(memo),
         }
     }
 
-    /// Installs the full residual a begun full compile made, over the stencil it kept (`Promotion::install_full`).
-    /// Any other depth hands the residual back.
-    pub fn install_full<C: CapLevel>(self, residual: F, cap: Capped<C>) -> Result<Self, (Self, F)>
+    /// Installs the full residual a begun full compile made, over the stencil it kept (`Promotion::install_full`). Any
+    /// other depth is returned as is, and nothing moves.
+    pub fn install_full<C: CapLevel>(self, cap: Capped<C>) -> Result<Self, Self>
     where
         Full: Admits<C>,
     {
         match self.detach() {
-            Ok((work, promotion)) => promotion
-                .install_full(residual, cap)
-                .map_err(|(promotion, residual)| (promotion.begin(work), residual)),
-            Err(memo) => Err((memo, residual)),
+            Ok((work, promotion)) => promotion.install_full(cap).map_err(|promotion| promotion.begin(work)),
+            Err(memo) => Err(memo),
         }
     }
 
-    /// Retires the installed residual, handing it back. A stencil leaves the function at zero facts; a full residual
-    /// leaves it at the stencil it kept, or at zero facts. A function with no residual installed is returned as is.
-    pub fn retire(self) -> Result<(Residual<S, F>, Self), Self> {
+    /// Retires the installed residual's token, and names the depth it stood at. A stencil leaves the function at zero
+    /// facts; a full residual leaves it at the stencil it kept, or at zero facts. A function with no residual installed
+    /// is returned as is. The memo removes the residual of the depth named (`tier_machine::withdraw`).
+    pub fn retire(self) -> Result<(Depth, Self), Self> {
         let Self { state, pays, priced } = self;
         match state {
             DepthState::Stencil(live) => {
-                let (residual, at) = live.retire();
-                Ok((Residual::Stencil(residual), Self { state: DepthState::Zero(at), pays, priced }))
+                let at = live.retire();
+                Ok((Depth::Stencil, Self { state: DepthState::Zero(at), pays, priced }))
             }
             DepthState::Full(layered) => {
-                let (residual, retired) = layered.retire();
-                let state = match retired {
+                let state = match layered.retire() {
                     Retired::Stencil(live) => DepthState::Stencil(live),
                     Retired::Zero(at) => DepthState::Zero(at),
                 };
-                Ok((Residual::Full(residual), Self { state, pays, priced }))
+                Ok((Depth::Full, Self { state, pays, priced }))
             }
             state => Err(Self { state, pays, priced }),
         }
     }
 }
 
-impl<S> Promotion<S> {
+impl Promotion {
     /// Begins the compile with `work` in flight: the memo is `Compiling`.
-    pub fn begin<F, W>(self, work: W) -> MemoEntry<S, F, W> {
+    pub fn begin<W>(self, work: W) -> MemoEntry<W> {
         let Self { target, pays, priced } = self;
         MemoEntry { state: DepthState::Compiling(Compiling { target, work }), pays, priced }
     }
 
     /// Gives the compile up, leaving the function at the depth it held before the decision: zero facts, or the
     /// stencil a full compile kept.
-    pub fn abandon<F, W>(self) -> MemoEntry<S, F, W> {
+    pub fn abandon<W>(self) -> MemoEntry<W> {
         let Self { target, pays, priced } = self;
         let state = match target {
             Target::Stencil(_) | Target::Full(_, None) => DepthState::Zero(At::start()),
@@ -269,42 +282,42 @@ impl<S> Promotion<S> {
         MemoEntry { state, pays, priced }
     }
 
-    /// Installs the stencil residual a stencil promotion decided. Any other target hands the residual back.
-    pub fn install_stencil<F, W, C: CapLevel>(self, residual: S, cap: Capped<C>) -> Result<MemoEntry<S, F, W>, (Self, S)>
+    /// Installs the stencil a stencil promotion decided. Any other target hands the promotion back.
+    pub fn install_stencil<W, C: CapLevel>(self, cap: Capped<C>) -> Result<MemoEntry<W>, Self>
     where
         Stencil: Admits<C>,
     {
         let Self { target, pays, priced } = self;
         match target {
             Target::Stencil(pending) => {
-                let state = DepthState::Stencil(install(pending, residual, cap));
+                let state = DepthState::Stencil(install(pending, cap));
                 Ok(MemoEntry { state, pays, priced })
             }
-            target => Err((Self { target, pays, priced }, residual)),
+            target => Err(Self { target, pays, priced }),
         }
     }
 
     /// Installs the full residual a full promotion decided, over the stencil it kept. Any other target hands the
-    /// residual back.
-    pub fn install_full<F, W, C: CapLevel>(self, residual: F, cap: Capped<C>) -> Result<MemoEntry<S, F, W>, (Self, F)>
+    /// promotion back.
+    pub fn install_full<W, C: CapLevel>(self, cap: Capped<C>) -> Result<MemoEntry<W>, Self>
     where
         Full: Admits<C>,
     {
         let Self { target, pays, priced } = self;
         match target {
             Target::Full(pending, stencil) => {
-                let state = DepthState::Full(install(pending, residual, cap).over(stencil));
+                let state = DepthState::Full(install(pending, cap).over(stencil));
                 Ok(MemoEntry { state, pays, priced })
             }
-            target => Err((Self { target, pays, priced }, residual)),
+            target => Err(Self { target, pays, priced }),
         }
     }
 }
 
-impl<S, F> Decided<S, F, ()> {
+impl Decided<()> {
     /// The memo after a decision whose compile runs at once, with no work to hold: a function body's, which the lane
     /// installs when it is published.
-    pub fn started(self) -> MemoEntry<S, F, ()> {
+    pub fn started(self) -> MemoEntry<()> {
         match self {
             Decided::Settled(memo) => memo,
             Decided::Compile(promotion) => promotion.begin(()),
@@ -313,6 +326,9 @@ impl<S, F> Decided<S, F, ()> {
 }
 
 /// A settled decision: the memo at `state`, its facts and the thresholds it priced with.
-fn settled<S, F, W>(state: DepthState<S, F, W>, pays: Pays, priced: Option<Priced>) -> Decided<S, F, W> {
+fn settled<W>(state: DepthState<W>, pays: Pays, priced: Option<Priced>) -> Decided<W> {
     Decided::Settled(MemoEntry { state, pays, priced })
 }
+
+#[cfg(test)]
+mod tests;

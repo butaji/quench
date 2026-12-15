@@ -18,7 +18,9 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
-use super::plan::{CallEntry, CallForms, CalleeKind, DirectPlan, NativeId, WordList};
+use crate::bytecode::Atom;
+use crate::staged::CallKind;
+use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
     Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
@@ -110,7 +112,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _receiver: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u32,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -367,6 +369,7 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
             }
         },
         CallEntry::Helper => {
+            stage.call(CallKind::Guest);
             #[cfg(not(stencil_build))]
             if let Some(control) = frame.call_activate(stage, &site) {
                 return Step::Control(control);
@@ -374,6 +377,7 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
             None
         }
     };
+    stage.call(CallKind::Guest);
     frame
         .call_helper(stage, &site, direct)
         .map_or(Step::Unresolved, Step::Value)
@@ -401,7 +405,7 @@ pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(
     };
     let passed = match site.arguments {
         Arguments::Window { first, count } if held <= count => Passed::Window {
-            arguments: stage.add_imm(file, word_bytes(first + held)),
+            arguments: stage.add_imm(file, word_bytes(first.raw() + held)),
             count: count - held,
         },
         Arguments::Window { .. } => return None,
@@ -438,6 +442,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     }
     let file = frame.call_registers(stage)?;
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
+    stage.call(CallKind::Guest);
     let room = frame.call_room(stage, miss)?;
     if let Some(control) = frame.call_hand_over(stage, this, room) {
         return Some(Direct::Activated(control));
@@ -449,6 +454,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         room.top,
         (site, &plan, frame.call_fill().unwrap_or(plan.registers)),
     )?;
+    stage.call(CallKind::Guest);
     let entered = frame.call_enter(stage, this, room)?;
     let receiver = constructs.then_some(this);
     let value = complete_call(
@@ -463,18 +469,9 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     Some(Direct::Returned(value))
 }
 
-impl<W, P> Operation<W, P> {
-    /// Whether a tier of `facts` lowers the call or return this row is (`Invocation::admits`: a
-    /// return's register is one the tier holds, and it completes by status); `None` for any other
-    /// row.
-    pub fn admitted(&self, facts: CallFacts) -> Option<bool> {
-        match self {
-            Self::Call(CallOperation::Site(site)) => Some(site.admits(facts)),
-            Self::Return { source } => Some(facts.activates && facts.holds(*source)),
-            _ => None,
-        }
-    }
-}
+mod rows;
+use rows::non_return_rows;
+
 
 /// Complete the activation with the value of `source`, where the frame can.
 #[inline(always)]

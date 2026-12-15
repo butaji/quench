@@ -1,6 +1,11 @@
 //! The `http` module object and its `_http_*` internal modules: the classes `http` builds, the
 //! members it defines on the module, and what each internal module takes from it.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::Members;
 use super::slots::{install_intrinsics, set_class, slot, Class, Slot};
 use super::{function, module, Module};
 use crate::modules::js::{get, Context, Outcome};
@@ -84,7 +89,7 @@ fn define_exports(
     ];
     for (name, value) in exports {
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, value, true, true, true)?;
+        define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -101,37 +106,36 @@ fn define_members(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
     ] {
         let value = function(c, member, name, &[])?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, value, true, true, true)?;
+        define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
 
 /// The module's accessors, `maxHeaderSize` and `globalAgent`.
 fn define_accessors(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
-    for (name, getter, setter) in [
+    let accessors: Vec<Member> = [
         ("maxHeaderSize", Module::MaxHeaderSize, None),
         (
             "globalAgent",
             Module::GlobalAgent,
             Some(Module::SetGlobalAgent),
         ),
-    ] {
-        let get = function(c, getter, "get", &[])?;
-        let set = match setter {
-            Some(setter) => function(c, setter, "set", &[])?,
-            None => c.undefined(),
-        };
-        let key = c.string_rooted(name);
-        let fields = quench_runtime::DescriptorFields {
-            get: Some(get),
-            set: Some(set),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        };
-        c.define_property_fields_rooted(module, key, fields)?;
-    }
-    Ok(())
+    ]
+    .into_iter()
+    .map(|(name, getter, setter)| {
+        Member::Accessor(Accessor {
+            key: Key::Name(name),
+            getter: Module::OPERATION,
+            setter: setter.map(|_| Module::OPERATION),
+            getter_data: MethodData::Members(getter.index()),
+            setter_data: setter.map_or(MethodData::Plain, |setter| {
+                MethodData::Members(setter.index())
+            }),
+            naming: AccessorName::Bare,
+        })
+    })
+    .collect();
+    install_members(c, module, &accessors, Attrs::ENUMERABLE, &[])
 }
 
 /// The `_http_*` internal modules: each the part of `http` its Node library file defines.

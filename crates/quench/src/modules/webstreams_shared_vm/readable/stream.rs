@@ -2,6 +2,9 @@
 //! its constructor, `getReader` and inspection.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
@@ -20,13 +23,25 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     // `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
     let holder = literal(c, &[PROMISE], &[closed])?;
     let key = intrinsic(c, key::IS_CLOSED)?;
-    c.define_data_property_rooted(object, key, holder, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[holder],
+    )?;
     Ok(state)
 }
 
 pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
-    c.define_data_property_rooted(object, key, function, true, true, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 
@@ -74,21 +89,27 @@ pub(crate) fn add_request(c: &mut Context<'_>, stream: RootId, request: RootId) 
     list::push(c, requests, request)
 }
 
+/// What a read request receives: a chunk, or the end of the stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fulfillment {
+    Chunk,
+    End,
+}
+
 /// `readableStreamFulfillReadRequest` and `readableStreamFulfillReadIntoRequest`.
 pub(crate) fn fulfill_request(
     c: &mut Context<'_>,
     stream: RootId,
     chunk: RootId,
-    done: bool,
+    fulfillment: Fulfillment,
 ) -> Done {
     let reader = get(c, stream, READER)?;
     let reader = slots(c, reader)?;
     let requests = get(c, reader, REQUESTS)?;
     let request = list::shift(c, requests)?;
-    if done {
-        close_steps(c, request, chunk)
-    } else {
-        chunk_steps(c, request, chunk)
+    match fulfillment {
+        Fulfillment::End => close_steps(c, request, chunk),
+        Fulfillment::Chunk => chunk_steps(c, request, chunk),
     }
 }
 

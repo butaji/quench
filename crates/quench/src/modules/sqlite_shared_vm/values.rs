@@ -1,8 +1,9 @@
 //! Values between JavaScript and the engine, binding of parameters, and the engine's errors
 //! as `node:sqlite` throws them (`ERR_SQLITE_ERROR` with `errcode` and `errstr`).
 use super::statement::Prepared;
-use super::{Failure, throw, with_state};
-use crate::modules::js::{Context, Outcome, put};
+use super::{throw, with_state, Failure};
+use crate::modules::js::{put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{decorate_error, decorate_range_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::num::NonZero;
@@ -261,7 +262,7 @@ pub(crate) fn row(
 }
 
 /// The `RangeError` helper the row values share, for callers outside this module.
-pub(crate) fn range_error(c: &mut Context<'_>, code: &'static str, message: &str) -> RootedError {
+pub(crate) fn range_error(c: &mut Context<'_>, code: Code, message: &str) -> RootedError {
     let built = c.range_error_rooted(message).and_then(|error| {
         decorate_range_error(c, error, code)?;
         Ok(error)

@@ -33,6 +33,7 @@
 //! covers every id a patch names. The entry's holes would move from `Planned::holes` into a
 //! per-row record of field offsets for this, which the stitcher keeps beside the code.
 
+use quench_rows::ShapeId;
 use crate::bytecode::FieldBase;
 use crate::codes::{
     IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
@@ -54,7 +55,7 @@ use crate::staged::stencil_rows::{
 use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
 use crate::staged::{Stage, Step, op_kind};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, Out, S, hole, hole64, is_int_bits, payload, word_at};
 
 /// The first hole of an entry's own operands: the two before it are the row's frame operands.
@@ -62,43 +63,45 @@ const ENTRY_HOLES: u8 = 2;
 
 /// The holder's read of the receiver's prototype slot, as the planned frame's ops name it (`IC_GET_HOLDER_ROW`).
 #[inline(always)]
-fn holder_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
+fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::Prototype,
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::LoadPrototypeSlot(0),
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
-    frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    frame.view.receiver = Some(receiver);
+    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
         DEST,
-    )
+    );
+    (step, frame.s)
 }
 
 /// The own slot's read of the receiver, as the planned frame's ops name it (`IC_GET_ROW`).
 #[inline(always)]
-fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
+fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::LoadSlot {
             slot: 0,
             form: Form::Either,
             storage_len: 1,
-            rep: Representation::Tagged,
+            rep: Rep::Tagged,
         },
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
-    frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    frame.view.receiver = Some(receiver);
+    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
         DEST,
-    )
+    );
+    (step, frame.s)
 }
 
 /// A get: `GetField` of the receiver (above the destination in hole 0) through the entry's ops, the own slot (`GuardShape`,
@@ -109,13 +112,13 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // The receiver is the word above the destination's offset in hole 0 (`site_object`), not hole 1's.
     let receiver = site_object(&s);
-    let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = if HOLDER {
-        holder_read(&mut stage, &mut places, receiver)
+    let places = Places::new::<D, MEM, MEM>(s);
+    let (step, s) = if HOLDER {
+        holder_read(&mut stage, places, receiver)
     } else {
-        own_read(&mut stage, &mut places, receiver)
+        own_read(&mut stage, places, receiver)
     };
-    finish_chained::<CHAINED>(places.s, step, |s, word| deliver::<D>(s, word))
+    finish_chained::<CHAINED>(s, step, |s, word| deliver::<D>(s, word))
 }
 
 /// A set: `SetField` of the value (`A`, hole 1) into the receiver (hole 0), through the entry's
@@ -124,14 +127,14 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 #[inline(always)]
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
-    let mut places = Places::new::<MEM, A, MEM>(s);
+    let mut frame = planned_frame(Places::new::<MEM, A, MEM>(s), [], Callout::FlatStore { int: INT });
     let step = step_field_set_of::<{ op_kind::SET_FIELD }, _, _>(
         &mut stage,
-        &mut planned_frame(&mut places, [], Callout::FlatStore { int: INT }),
+        &mut frame,
         LEFT,
         Some(DEST),
     );
-    finish_chained::<CHAINED>(places.s, step, |s, _| Out::Next(s))
+    finish_chained::<CHAINED>(frame.s, step, |s, _| Out::Next(s))
 }
 
 /// The own slot of the receiver known to be a direct object (`ic::own_field`: hole 2 the shape, hole 3 the

@@ -10,7 +10,9 @@ use quench_runtime::bytecode::{Function, ThrownValueSlot};
 /// alone: a generator, an async function and a dynamic scope have state only its own unwinding
 /// settles.
 fn unwinds_to_handlers(function: &Function) -> bool {
-    !(function.is_generator || function.is_async || function.has_dynamic_scope_access())
+    !(function.kind.is_generator()
+        || function.kind.is_async()
+        || function.has_dynamic_scope_access())
 }
 
 /// The row of the plain `throw` at `pc` whose handler the function's code can jump to: the handler

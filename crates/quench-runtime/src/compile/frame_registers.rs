@@ -44,8 +44,8 @@ pub(super) fn drop_unread_self_binding<'a>(
     let Some(slot) = function.self_binding_slot else {
         return;
     };
-    if function.is_generator
-        || function.is_async
+    if function.kind.is_generator()
+        || function.kind.is_async()
         || !function.plain_local_context_is_safe()
         || function.contains_with_statement(|atom| atom_name(atom) == Some(WITH_ENTER_BINDING))
     {
@@ -192,7 +192,7 @@ fn exclude_arguments_local<'a>(
     eligible: &mut crate::bitset::BitSet,
 ) {
     for (slot, atom) in function.local_atoms.iter().enumerate() {
-        if atom_name(*atom as usize) == Some(ARGUMENTS) {
+        if atom_name(atom.index()) == Some(ARGUMENTS) {
             eligible.remove(slot);
         }
     }
@@ -223,7 +223,7 @@ fn exclude_unpromotable_slots(
             by_name.push(instruction.atom_index());
         }
         if let Some(target) = instruction.numeric_local_target() {
-            exclude(usize::from(target));
+            exclude(target.index());
         }
         if let Some(slot) = instruction
             .immediate_as(ImmediateRole::LocalSlot)
@@ -263,7 +263,14 @@ fn promotable_local_access(instruction: WideInstruction) -> bool {
     } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
         instruction.numeric_local_target().is_none()
             && instruction.numeric_local_store_target().is_none()
-            && WideInstruction::new(REGISTER_MOVE, instruction.a(), 0, 0, 0).result_flags_valid()
+            && WideInstruction::new(
+                REGISTER_MOVE,
+                instruction.a(),
+                0,
+                0,
+                0,
+            )
+            .result_flags_valid()
     } else {
         op.traits().has(Traits::PLAIN_LOCAL_STORE)
     }
@@ -430,8 +437,24 @@ fn push_entry_loads(
         if let Some(target) = *target
             && !written_first.contains(slot)
         {
-            let load = WideInstruction::new(LOAD_CONST_OP, target, 0, 0, undefined_constant);
-            code.push(encode(load, Instr::new(NOP, 0, 0, 0, 0), wide));
+            let load = WideInstruction::new(
+                LOAD_CONST_OP,
+                target,
+                0,
+                0,
+                undefined_constant,
+            );
+            code.push(encode(
+                load,
+                Instr::new(
+                    NOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                ),
+                wide,
+            ));
         }
     }
 }

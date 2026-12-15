@@ -1,4 +1,5 @@
 //! The `ignore` option compiled into a native matcher.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 pub(super) fn ignore_matcher(
@@ -98,11 +99,35 @@ fn compile_ignore_pattern(
     let flags = context.string_rooted("u");
     let regexp = context.construct_rooted(constructor, constructor, &[source, flags])?;
     let data = context.object_rooted()?;
-    define(context, data, "regexp", regexp)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("regexp"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[regexp],
+    )?;
     let basename = context.boolean(!pattern.contains('/'));
-    define(context, data, "basename", basename)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("basename"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[basename],
+    )?;
     let dot = context.boolean(pattern.starts_with('.'));
-    define(context, data, "dot", dot)?;
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("dot"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[dot],
+    )?;
     context.host_function_with_data(
         crate::host::shared_vm::operation!("fsWatchIgnorePattern"),
         data,

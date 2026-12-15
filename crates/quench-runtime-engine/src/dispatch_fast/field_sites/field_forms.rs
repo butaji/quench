@@ -106,21 +106,20 @@ mod tests {
 
     #[test]
     fn field_forms_preserve_receiver_strictness_and_layout() {
-        for receiver in [StoreReceiver::This, StoreReceiver::Register] {
-            for strict in [false, true] {
-                let op = field_store_opcode(receiver, strict);
-                check(plain_field_row(op, false), op, FLAG_UNREAD);
-                assert!(store_form(op, NARROW_FORM_INDEX).is_none());
-                for (form, storage) in [
-                    (PLAIN_TAGGED_FORM_INDEX, STORE_FLAT),
-                    (INLINE_FORM_INDEX, STORE_INLINE),
-                    (EXTRAS_TAGGED_FORM_INDEX, STORE_EXTRAS),
-                    (HINTED_TAGGED_FORM_INDEX, STORE_EXTRAS_INLINE),
-                ] {
-                    let site = own_site(matches!(receiver, StoreReceiver::This), storage);
-                    for typed in [false, true] {
-                        check(store_form(op, form).expect("supported layout").0[usize::from(typed)], op, site);
-                    }
+        for store_op in [Op::SetField, Op::SetFieldStrict, Op::SetThisField, Op::SetThisFieldStrict] {
+            let receiver = store_op.field_store().expect("a named field store").receiver;
+            let op = store_op as u16;
+            check(plain_field_row(op, false), op, FLAG_UNREAD);
+            assert!(store_form(op, NARROW_FORM_INDEX).is_none());
+            for (form, storage) in [
+                (PLAIN_TAGGED_FORM_INDEX, STORE_FLAT),
+                (INLINE_FORM_INDEX, STORE_INLINE),
+                (EXTRAS_TAGGED_FORM_INDEX, STORE_EXTRAS),
+                (HINTED_TAGGED_FORM_INDEX, STORE_EXTRAS_INLINE),
+            ] {
+                let site = own_site(matches!(receiver, StoreReceiver::This), storage);
+                for typed in [false, true] {
+                    check(store_form(op, form).expect("supported layout").0[usize::from(typed)], op, site);
                 }
             }
         }

@@ -1,9 +1,11 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
 
 mod likely;
 #[quench_macros::test_visible]
 pub(crate) mod locale_object;
-mod tags;
+pub(crate) mod tags;
 
 pub(crate) use locale_object::IntlNamespaceLocaleVm;
 
@@ -271,21 +273,7 @@ impl Vm {
         self.set_builtin_value_named(object, name, function)
     }
 
-    pub(super) fn intl_namespace_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlGetCanonicalLocales => self.intl_get_canonical_locales(p, args),
-            Native::IntlSupportedValuesOf => self.intl_supported_values_of(p, args),
-            Native::IntlLocale => Err(self.type_error(p, "Intl.Locale requires 'new'".into())),
-            _ => Err(JsError("invalid Intl namespace operation".into())),
-        }
-    }
-
-    fn intl_get_canonical_locales(
+    pub(super) fn intl_get_canonical_locales(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -342,13 +330,8 @@ impl Vm {
                 }
                 let options = vm.box_object(options)?;
                 vm.with_call_roots([options], |vm| {
-                    vm.string_option(
-                        p,
-                        options,
-                        "localeMatcher",
-                        "best fit",
-                        &["lookup", "best fit"],
-                    )
+                    get_option::<LocaleMatcher>(vm, p, options, "localeMatcher")?;
+                    Ok(())
                 })?;
             }
             locales.retain(|locale| locale_supported(locale));
@@ -365,14 +348,20 @@ impl Vm {
         self.allocate_array_of(prototype, &elements)
     }
 
-    fn intl_supported_values_of(
+    pub(super) fn intl_supported_values_of(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let key = self.to_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        if key == "calendar" {
+            let values = quench_intl::calendar_names()
+                .into_iter()
+                .map(String::from)
+                .collect();
+            return Ok(self.string_array(values));
+        }
         let values: &[&str] = match key.as_str() {
-            "calendar" => quench_intl::CALENDARS,
             "collation" => quench_intl::COLLATIONS,
             "currency" => quench_intl::CURRENCIES,
             "numberingSystem" => quench_intl::NUMBERING_SYSTEMS,

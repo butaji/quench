@@ -32,11 +32,9 @@ fn reference_other(
     right: NumberWord,
 ) -> (Outcome, bool) {
     match operation {
-        NumberOperation::Relation(RelationOperation {
-            relation, domain, ..
-        }) => (
+        NumberOperation::Relation(RelationOperation { relation, .. }) => (
             Some(NumberWord::Int(i32::from(reference_relation(
-                relation, left, right, domain,
+                relation, left, right,
             )))),
             false,
         ),
@@ -88,7 +86,7 @@ fn reference_arithmetic(
         }
         Domain::Float64 => {
             let (x, y) = (value_f64(left), value_f64(right));
-            Some(NumberWord::Float(float64_arithmetic(operation, x, y)))
+            Some(NumberWord::Float(oracle(BINARY_ARITHMETIC.law, operation)(x, y)))
         }
     }
 }
@@ -139,15 +137,6 @@ fn overflow_result(overflow: Overflow, exact: i64) -> Outcome {
     }
 }
 
-fn float64_arithmetic(operation: NumberArithmetic, x: f64, y: f64) -> f64 {
-    match operation {
-        NumberArithmetic::Add => x + y,
-        NumberArithmetic::Subtract => x - y,
-        NumberArithmetic::Multiply => x * y,
-        NumberArithmetic::Divide => x / y,
-    }
-}
-
 fn int_value(word: NumberWord) -> Option<i32> {
     match word {
         NumberWord::Int(value) => Some(value),
@@ -163,45 +152,17 @@ fn value_f64(word: NumberWord) -> f64 {
     }
 }
 
-/// `left rel right` as ECMAScript decides it: int32 operands compare as integers, otherwise as
-/// binary64 values with IEEE semantics (NaN relates to nothing, and `!=` holds).
-fn reference_relation(
-    relation: NumberRelation,
-    left: NumberWord,
-    right: NumberWord,
-    domain: Domain,
-) -> bool {
-    match domain {
-        Domain::Int32 => {
-            let (a, b) = (
-                i64::from(int_value(left).expect("an int32 operand")),
-                i64::from(int_value(right).expect("an int32 operand")),
-            );
-            ordered(relation, a.cmp(&b))
-        }
-        Domain::Float64 => {
-            let (x, y) = (value_f64(left), value_f64(right));
-            match relation {
-                NumberRelation::Equal => x == y,
-                NumberRelation::NotEqual => x != y,
-                NumberRelation::LessThan => x < y,
-                NumberRelation::LessEqual => x <= y,
-                NumberRelation::GreaterThan => x > y,
-                NumberRelation::GreaterEqual => x >= y,
-            }
-        }
-    }
+/// The oracle of `operation` in its family's law, over the binary64 values of the operands (an int32 converts
+/// exactly, so the comparison of int32s is the comparison of their values).
+fn oracle<K: PartialEq + Copy, O: Copy>(law: &[(K, O)], operation: K) -> O {
+    law.iter()
+        .find(|(key, _)| *key == operation)
+        .map(|(_, oracle)| *oracle)
+        .expect("a law covers each operation")
 }
 
-fn ordered(relation: NumberRelation, ordering: std::cmp::Ordering) -> bool {
-    match relation {
-        NumberRelation::Equal => ordering.is_eq(),
-        NumberRelation::NotEqual => ordering.is_ne(),
-        NumberRelation::LessThan => ordering.is_lt(),
-        NumberRelation::LessEqual => ordering.is_le(),
-        NumberRelation::GreaterThan => ordering.is_gt(),
-        NumberRelation::GreaterEqual => ordering.is_ge(),
-    }
+fn reference_relation(relation: NumberRelation, left: NumberWord, right: NumberWord) -> bool {
+    oracle(BINARY_RELATION.law, relation)(value_f64(left), value_f64(right))
 }
 
 /// `left op right` for the bitwise operators (ToInt32 of each operand, the count modulo 32). A

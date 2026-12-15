@@ -1,9 +1,6 @@
 //! Linux glibc translation: symbol mapping owned by vendored libuv getaddrinfo.c.
 //! UV numbers come from the existing generated authoritative UV_ERRORS table.
-use super::backend::ResolveError;
-mod native {
-    include!("dns_native_eai.rs");
-}
+use super::backend::{GaiCode, ResolveError};
 fn uv(name: &str) -> i32 {
     crate::modules::util_system_error_shared_vm::system_error_number(name)
         .expect("libuv generated table contains EAI status")
@@ -12,37 +9,26 @@ pub fn status(error: ResolveError) -> i32 {
     match error {
         ResolveError::InteriorNul => uv("EINVAL"),
         ResolveError::NoData => uv("EAI_NODATA"),
-        ResolveError::Gai { code, system_errno } => {
-            if code == libc::EAI_SYSTEM {
-                return -system_errno.expect("EAI_SYSTEM preserves errno");
-            }
-            uv(gai_name(code))
-        }
+        ResolveError::Gai(code) => uv(gai_name(code)),
+        ResolveError::System(errno) => -errno.expect("EAI_SYSTEM preserves errno"),
+        // A platform code libuv does not name reports the generic failure.
+        ResolveError::Unrecognized(_) => uv("EAI_FAIL"),
     }
 }
 
-/// The libuv name of a platform `getaddrinfo` code.
-fn gai_name(code: i32) -> &'static str {
-    GAI_NAMES
-        .iter()
-        .find(|(native_code, _)| *native_code == code)
-        .map_or_else(
-            || panic!("unknown platform EAI code {code}"),
-            |(_, name)| name,
-        )
+/// The libuv name of a named `getaddrinfo` code.
+fn gai_name(code: GaiCode) -> &'static str {
+    match code {
+        GaiCode::AddrFamily => "EAI_ADDRFAMILY",
+        GaiCode::Again => "EAI_AGAIN",
+        GaiCode::BadFlags => "EAI_BADFLAGS",
+        GaiCode::Canceled => "EAI_CANCELED",
+        GaiCode::Fail => "EAI_FAIL",
+        GaiCode::Family => "EAI_FAMILY",
+        GaiCode::Memory => "EAI_MEMORY",
+        GaiCode::NoName => "EAI_NONAME",
+        GaiCode::Overflow => "EAI_OVERFLOW",
+        GaiCode::Service => "EAI_SERVICE",
+        GaiCode::SockType => "EAI_SOCKTYPE",
+    }
 }
-
-const GAI_NAMES: [(i32, &str); 12] = [
-    (native::EAI_ADDRFAMILY, "EAI_ADDRFAMILY"),
-    (native::EAI_AGAIN, "EAI_AGAIN"),
-    (native::EAI_BADFLAGS, "EAI_BADFLAGS"),
-    (native::EAI_CANCELED, "EAI_CANCELED"),
-    (native::EAI_FAIL, "EAI_FAIL"),
-    (native::EAI_FAMILY, "EAI_FAMILY"),
-    (native::EAI_MEMORY, "EAI_MEMORY"),
-    (native::EAI_NODATA, "EAI_NODATA"),
-    (native::EAI_NONAME, "EAI_NONAME"),
-    (native::EAI_OVERFLOW, "EAI_OVERFLOW"),
-    (native::EAI_SERVICE, "EAI_SERVICE"),
-    (native::EAI_SOCKTYPE, "EAI_SOCKTYPE"),
-];

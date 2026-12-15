@@ -1,6 +1,7 @@
 //! The cell enum: every heap cell's variant and the methods that name, count and visit them.
 
 use super::*;
+use quench_temporal::CalendarId;
 
 #[derive(Debug)]
 #[rustfmt::skip]
@@ -8,11 +9,7 @@ pub enum Cell {
     ArrayBuffer {
         object: Box<Object>,
         bytes: super::BufferBytes,
-        shared: bool,
-        detached: bool,
-        max_byte_length: usize,
-        resizable: bool,
-        immutable: bool,
+        state: BufferState,
     },
     TypedArray {
         object: Box<BufferViewObject>,
@@ -134,41 +131,31 @@ pub enum Cell {
         year: i32,
         month: u32,
         day: u32,
-        // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
-        #[allow(clippy::box_collection)]
-        calendar: Box<String>,
+        calendar: CalendarId,
     },
     TemporalPlainDateTime {
         object: Box<Object>,
         date_time: Box<IsoDateTimeFields>,
-        // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
-        #[allow(clippy::box_collection)]
-        calendar: Box<String>,
+        calendar: CalendarId,
     },
     TemporalPlainMonthDay {
         object: Box<Object>,
         month: u32,
         day: u32,
-        // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
-        #[allow(clippy::box_collection)]
-        calendar: Box<String>,
+        calendar: CalendarId,
         reference_iso_year: i32,
     },
     TemporalPlainYearMonth {
         object: Box<Object>,
         year: i32,
         month: u32,
-        // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
-        #[allow(clippy::box_collection)]
-        calendar: Box<String>,
+        calendar: CalendarId,
         reference_iso_day: u32,
     },
     TemporalZonedDateTime {
         object: Box<Object>,
         instant: Box<ZonedInstant>,
-        // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
-        #[allow(clippy::box_collection)]
-        calendar: Box<String>,
+        calendar: CalendarId,
     },
     TemporalInstant {
         object: Box<Object>,
@@ -206,7 +193,7 @@ impl Cell {
     /// own spec-required exceptions in front of this table.
     pub(crate) fn class_name(&self) -> Option<&'static str> {
         Some(match self {
-            Self::ArrayBuffer { shared: true, .. } => "SharedArrayBuffer",
+            Self::ArrayBuffer { state, .. } if state.shared() => "SharedArrayBuffer",
             Self::ArrayBuffer { .. } => "ArrayBuffer",
             Self::TypedArray { object, .. } => object.native.kind().name(),
             Self::DataView { .. } => "DataView",

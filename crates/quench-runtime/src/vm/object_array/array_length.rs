@@ -28,7 +28,7 @@ impl Vm {
         descriptor: &DescriptorFields<RootId>,
     ) -> Result<bool, JsError> {
         if !self.heap.array(target).is_some() {
-            return Err(self.type_error(p, "array receiver is not array".into()));
+            return Err(self.expected_error(p, Expected::ArrayReceiverIsNotArray));
         }
         let requested_len = self.requested_array_length(p, descriptor)?;
         let descriptor = descriptor.resolve(&self.heap);
@@ -108,9 +108,8 @@ impl Vm {
             self.truncate_at_blocked_index(target, &tail, blocked_index, writable);
             return false;
         }
-        if let Some((elements, arena)) = self.heap.array_elements_and_arena(target) {
-            let elements = elements.make_mut(arena);
-            elements.truncate(arena, next_len);
+        if let Some(mut edge) = self.heap.array_mutation(target) {
+            edge.truncate_elements(next_len);
         }
         for (atom, _, _) in &tail {
             self.descriptors
@@ -129,9 +128,8 @@ impl Vm {
         writable: bool,
     ) {
         let partial_len = blocked_index + 1;
-        if let Some((elements, arena)) = self.heap.array_elements_and_arena(target) {
-            let elements = elements.make_mut(arena);
-            elements.truncate(arena, partial_len);
+        if let Some(mut edge) = self.heap.array_mutation(target) {
+            edge.truncate_elements(partial_len);
         }
         self.heap.sparse_set_length(target, partial_len);
         for (atom, index, _) in tail {

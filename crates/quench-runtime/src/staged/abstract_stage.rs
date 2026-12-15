@@ -8,12 +8,17 @@
 //! one value per (allocation site, alias region, field) joined over every store to it, which is
 //! what makes a row's own shape test decide where every record of a site has one shape.
 
+use crate::staged::ArenaStage;
+use crate::staged::LoadCell;
+use crate::staged::Resolve;
+use crate::staged::StoreCell;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
+use quench_rows::ShapeId;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -180,10 +185,12 @@ impl Abstract {
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
     pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
-        let all = effects.may_call_js() || effects.writes_set().contains(super::region::Region::Cells);
+        use quench_rows::Effects;
+        let all = effects.contains(Effects::CALLS_JS)
+            || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
         if all {
             self.escape_to(Escape::All);
-        } else if effects.writes_heap() {
+        } else if effects.contains(Effects::WRITES_HEAP) {
             self.escape_to(Escape::Records);
         }
     }
@@ -238,6 +245,10 @@ impl Stage for Abstract {
     type Cond = AbstractCond;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     fn site(&mut self, v: u64) -> u64 {
         v
@@ -369,23 +380,24 @@ impl Stage for Abstract {
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
-        let inside =
-            |bits: u64| u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&bits).is_ok());
+    fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
+        let inside = |bits: u64| {
+            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_word(bits)).is_ok())
+        };
         match shape.word.as_constant() {
             Some(bits) => AbstractCond::of(inside(bits)),
             // `shapes` is sorted: none lies in the word's interval where the first at or above its low
             // end is past its high end.
             None if shapes
-                .get(shapes.partition_point(|&s| u64::from(s) < shape.word.low()))
-                .is_none_or(|&s| u64::from(s) > shape.word.high()) =>
+                .get(shapes.partition_point(|&s| u64::from(s.word()) < shape.word.low()))
+                .is_none_or(|&s| u64::from(s.word()) > shape.word.high()) =>
             {
                 AbstractCond::False
             }
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         self.shape_in(shape, shapes)
     }
     fn choose(

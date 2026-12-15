@@ -44,18 +44,6 @@ pub(super) fn deliver_event(
         TransportEvent::WriteComplete { socket } => {
             deliver_write_complete(runtime, shared_state, socket)
         }
-        event => deliver_stream_event(runtime, program, shared_state, event),
-    }
-}
-
-/// The remaining transport events: connection outcomes, stream data and ends, and closes.
-fn deliver_stream_event(
-    runtime: &mut Runtime<NodeHost>,
-    program: &quench_runtime::ResidualProgram,
-    shared_state: &Rc<RefCell<SharedNodeState>>,
-    event: TransportEvent,
-) -> Result<bool, String> {
-    match event {
         TransportEvent::Connected { socket } => deliver_connected(runtime, shared_state, socket),
         TransportEvent::ConnectError { socket, failure } => {
             deliver_connect_error(runtime, shared_state, socket, &failure)
@@ -81,7 +69,6 @@ fn deliver_stream_event(
             error,
             syscall,
         } => deliver_error(runtime, program, shared_state, socket, error, syscall),
-        _ => unreachable!("deliver_event routes every other transport event"),
     }
 }
 

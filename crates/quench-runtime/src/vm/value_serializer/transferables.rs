@@ -1,6 +1,7 @@
 //! value serializer: transferables.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(crate) fn embedding_mark_untransferable(&mut self, source: RootId) -> Result<(), JsError> {
@@ -58,7 +59,7 @@ impl Vm {
     pub(crate) fn is_unshared_array_buffer(&self, value: Value) -> bool {
         matches!(
             self.heap.get(value),
-            Some(Cell::ArrayBuffer { shared: false, .. })
+            Some(Cell::ArrayBuffer { state, .. }) if !state.shared()
         )
     }
 
@@ -98,12 +99,9 @@ impl Vm {
     pub(in crate::vm) fn new_array_buffer_cell(
         &mut self,
         bytes: crate::heap::BufferBytes,
-        shared: bool,
-        max_byte_length: usize,
-        resizable: bool,
-        immutable: bool,
+        state: BufferState,
     ) -> Value {
-        let native = if shared {
+        let native = if state.shared() {
             Native::SharedArrayBuffer
         } else {
             Native::ArrayBuffer
@@ -112,11 +110,7 @@ impl Vm {
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
-            shared,
-            detached: false,
-            max_byte_length,
-            resizable,
-            immutable,
+            state,
         })
     }
 
@@ -133,22 +127,13 @@ impl Vm {
         if options.is_null() || options.is_undefined() {
             return Ok(Vec::new());
         }
-        if !self.is_object_like(options) {
-            return Err(
-                self.type_error(program, "structuredClone options must be an object".into())
-            );
-        }
+        self.require_object(program, options, Expected::StructuredCloneOptionsMustBeAnObject)?;
         let transfer_atom = self.intern_atom("transfer");
         let transfer = self.get_property(program, options, transfer_atom)?;
         if transfer.is_null() || transfer.is_undefined() {
             return Ok(Vec::new());
         }
-        if !self.is_object_like(transfer) {
-            return Err(self.type_error(
-                program,
-                "structuredClone transfer must be an iterable object".into(),
-            ));
-        }
+        self.require_object(program, transfer, Expected::StructuredCloneTransferMustBeAnIterableObject)?;
         let transfer_root = self.heap.root(transfer);
         roots.push(transfer_root);
         let transfer = self.heap.root_value(transfer_root).unwrap();
@@ -168,8 +153,8 @@ impl Vm {
             if self
                 .object_data(value)
                 .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena()))
-                || matches!(self.heap.get(value), Some(Cell::ArrayBuffer { detached, immutable, bytes, .. })
-                    if *detached || *immutable || bytes.is_wasm_view())
+                || matches!(self.heap.get(value), Some(Cell::ArrayBuffer { state, bytes, .. })
+                    if state.detached() || state.immutable() || bytes.is_wasm_view())
             {
                 return Err(
                     self.data_clone_error(program, "Cannot transfer object of unsupported type.")
@@ -177,7 +162,7 @@ impl Vm {
             }
             let valid = matches!(
                 self.heap.get(value),
-                Some(Cell::ArrayBuffer { bytes, shared: false, detached: false, immutable: false, .. }) if !bytes.is_wasm_view()
+                Some(Cell::ArrayBuffer { bytes, state: BufferState::Fixed | BufferState::Resizable { .. }, .. }) if !bytes.is_wasm_view()
             );
             if !valid {
                 return Err(self.data_clone_error(program, "Found invalid value in transferList."));

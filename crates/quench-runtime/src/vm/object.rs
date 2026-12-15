@@ -1,5 +1,6 @@
-use quench_edge::Lattice;
+use quench_rows::{ShapeId, SlotIndex};
 use super::dispatch_frame::this_is_fixed;
+use quench_edge::LayoutId;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
@@ -100,7 +101,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: u32 = 0;
+const EMPTY_SHAPE: ShapeId = ShapeId::from_word(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
@@ -143,8 +144,8 @@ pub enum PolymorphicHit {
     /// The own entry the reading record keeps as its hint.
     Hint,
     /// Another own entry, of the receiver's exact shape, with the receiver's layout id
-    /// (`Object::hint_shape`), which a lane record keeps as its hint (`PolymorphicHit::hint`).
-    Own { entry: FieldCache, layout: u32 },
+    /// (`Object::hint_layout`), which a lane record keeps as its hint (`PolymorphicHit::hint`).
+    Own { entry: FieldCache, layout: LayoutId },
     /// An entry of the receiver's immediate prototype, of both exact shapes.
     Holder(FieldCache),
 }
@@ -153,10 +154,10 @@ impl PolymorphicHit {
     /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
     /// rules out dictionary storage, so its layout id names shape and form at once.
     #[inline]
-    pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
+    pub(crate) fn own(receiver: &Object, slot: SlotIndex) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
-            layout: receiver.hint_shape(),
+            layout: receiver.hint_layout(),
         }
     }
 
@@ -166,12 +167,20 @@ impl PolymorphicHit {
     pub fn hint(self) -> Option<FieldCache> {
         match self {
             Self::Own { entry, layout } => Some(FieldCache {
-                receiver: layout,
+                receiver: layout.raw(),
                 ..entry
             }),
             Self::Hint | Self::Holder(_) => None,
         }
     }
+}
+
+/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
+struct InheritedChainProof {
+    index: u32,
+    prototype: Value,
+    holder: Value,
+    depth: u8,
 }
 
 enum FieldCacheRead {
@@ -379,9 +388,9 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, u16), SlotType> =
+        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();
@@ -390,7 +399,7 @@ impl Vm {
             }
             let Some(len) = self
                 .shapes
-                .get(shape as usize)
+                .get(shape.index())
                 .map(|shape| shape.storage_len())
             else {
                 return;
@@ -402,7 +411,7 @@ impl Vm {
                     continue;
                 }
                 let class = SlotType::of(value);
-                let joined = classes.entry((shape, slot as u16)).or_insert(class);
+                let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }
         });

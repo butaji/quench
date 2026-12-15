@@ -43,6 +43,7 @@ use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::{ExtrasRead, ExtrasReader};
 use super::string_parts::StringParts;
+use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -225,25 +226,24 @@ impl<'heap> ParallelMarkView<'heap> {
     /// a shape whose roots are already traced (extras hold any sparse part) and no weak map waiting on it.
     /// Answers whether that was its whole visit; any other array goes to the work list.
     #[inline(always)]
-    fn mark_leaf_array_if_new(
+    pub(super) fn mark_leaf_array_if_new(
         &self,
         value: Value,
         id: RecordId,
-        roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-        work: &mut Vec<Value>,
+        parts: &mut VisitParts<'_>,
     ) -> bool {
-        let Some(roots) = roots else { return false };
+        let Some(roots) = parts.shape_roots else {
+            return false;
+        };
         // SAFETY: an object holds live arrays, and no record is written while marking.
         let array = unsafe { self.arrays.get(id) };
-        if self.array_leaf_excluded(value, array, roots, trace_kind) {
+        if self.array_leaf_excluded(value, array, roots, parts.trace_kind) {
             return false;
         }
         if self.arrays.mark_if_new(id) {
             let proto = array.proto();
-            if proto.is_heap() && last_proto.first_push(proto) {
-                work.push(proto);
+            if proto.is_heap() && parts.last_proto.first_push(proto) {
+                parts.work.push(proto);
             }
         }
         true

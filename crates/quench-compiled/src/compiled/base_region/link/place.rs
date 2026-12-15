@@ -4,7 +4,7 @@
 use super::*;
 use crate::aot_image::Symbol;
 use crate::compiled::Refusal;
-use crate::compiled::stitcher::{self, Exit};
+use crate::compiled::stitcher::{self, ResolvedExit};
 use quench_bjit::EXIT_STUB_LEN;
 
 /// An AArch64 branch instruction: four bytes, its 26-bit immediate the last field ld64 relocates.
@@ -172,8 +172,8 @@ fn copy_rows(
     fallback: usize,
 ) {
     // The stubs and routines written above lie after the copied code, so the copy does not overlap them.
-    stitcher::place_rows(code, head, layout, |row, kind| {
-        Exit::External(
+    let _ = stitcher::place_rows(code, head, rows, |row, kind| {
+        ResolvedExit::Address(
             addresses[row]
                 .get(kind as usize)
                 .copied()

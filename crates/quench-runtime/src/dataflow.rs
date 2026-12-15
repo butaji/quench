@@ -101,6 +101,12 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
     solve_ordered::<D, false>(analysis)
 }
 
+/// `solve` of a backward problem: the same driver, its queue visiting blocks from the last to the
+/// first, so a straight-line predecessor follows its successor. Block indices are unchanged.
+pub fn solve_backward<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
+    solve_ordered::<D, true>(analysis)
+}
+
 /// Reverse the queue indices for backward flows. This involution leaves state and edge
 /// indices unchanged and visits straight-line predecessors after their successors.
 fn solve_ordered<D: Dataflow, const BACKWARD: bool>(analysis: &mut D) -> Vec<Option<D::State>> {
@@ -142,82 +148,5 @@ fn solve_ordered<D: Dataflow, const BACKWARD: bool>(analysis: &mut D) -> Vec<Opt
 pub(crate) fn propagate(mut work: BitSet, mut transfer: impl FnMut(usize, &mut BitSet)) {
     while let Some(point) = work.pop_first() {
         transfer(point, &mut work);
-    }
-}
-
-/// Backward liveness. The caller provides only the local use/definition transfer.
-/// Every block starts empty and sends its live inputs to its predecessors.
-pub fn live_out(
-    predecessors: Vec<Vec<usize>>,
-    values: usize,
-    transfer: impl Fn(usize, BitSet) -> BitSet,
-) -> Vec<BitSet> {
-    let mut flow = Liveness {
-        predecessors,
-        values,
-        transfer,
-    };
-    solve_ordered::<_, true>(&mut flow)
-        .into_iter()
-        .map(|state| state.expect("every liveness block is seeded"))
-        .collect()
-}
-
-struct Liveness<F> {
-    predecessors: Vec<Vec<usize>>,
-    values: usize,
-    transfer: F,
-}
-
-impl<F: Fn(usize, BitSet) -> BitSet> Dataflow for Liveness<F> {
-    type State = BitSet;
-
-    fn blocks(&self) -> usize {
-        self.predecessors.len()
-    }
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.predecessors[block]
-    }
-    fn entry_state(&self, _: usize) -> Option<BitSet> {
-        Some(BitSet::new(self.values))
-    }
-
-    fn join(&self, into: &mut BitSet, incoming: &BitSet) -> bool {
-        into.union_with(incoming)
-    }
-
-    fn join_edge_at(&self, _: usize, _: usize, out: &BitSet, into: &mut BitSet) -> bool {
-        self.join(into, out)
-    }
-
-    fn transfer(&mut self, block: usize, live: &BitSet) -> BitSet {
-        (self.transfer)(block, live.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backward_chain_visits_each_block_once() {
-        let visits = std::cell::Cell::new(0);
-        let result = live_out(vec![vec![], vec![0], vec![1]], 1, |block, mut set| {
-            visits.set(visits.get() + 1);
-            set.insert_growing(block * 65);
-            set
-        });
-        assert_eq!(visits.get(), 3);
-        assert_eq!(result[0].iter().collect::<Vec<_>>(), [65, 130]);
-        assert!(result[2].iter().next().is_none());
-    }
-
-    #[test]
-    fn backedges_revisit_only_until_membership_stabilizes() {
-        let result = live_out(vec![vec![1], vec![0]], 2, |block, mut set| {
-            set.insert(block);
-            set
-        });
-        assert!(result.iter().all(|set| set.contains(0) && set.contains(1)));
     }
 }

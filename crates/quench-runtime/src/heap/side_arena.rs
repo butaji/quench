@@ -243,6 +243,7 @@ impl<T: Relocatable> SideArena<T> {
     }
 
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
+    #[inline]
     pub(crate) fn base_ptr(&self) -> *const T {
         self.base.as_ptr()
     }

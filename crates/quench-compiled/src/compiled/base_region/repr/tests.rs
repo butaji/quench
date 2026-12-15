@@ -6,7 +6,7 @@ use crate::compiled::base_region::*;
 use crate::compiled::lane_interface::OperandKinds;
 use quench_rows::Lattice;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use crate::compiled::LaneHelpers;
 use crate::compiled::base_rows::{self, Heap, HeapRow};
 use crate::compiled::lane_unit::{InlinedCall, Origin};
@@ -168,17 +168,17 @@ fn a_receiver_guard_requires_the_original_word_after_the_read() {
     let mut read = site_read_row(4, 0, 5);
     assert_eq!(surviving_receiver(&read), None);
     read.ic = Some(7);
-    assert_eq!(surviving_receiver(&read), Some(4));
-    read.also = Some(4);
+    assert_eq!(surviving_receiver(&read), Some(Register::from_raw(4)));
+    read.also = Some(Register::from_raw(4));
     assert_eq!(surviving_receiver(&read), None);
     read.also = None;
     read.completes = true;
     assert_eq!(surviving_receiver(&read), None);
     read.completes = false;
-    read.dst = Some(4);
+    read.dst = Some(Register::from_raw(4));
     assert_eq!(surviving_receiver(&read), None);
 
-    let mut store = site_store_row(4, 0, 0, 5);
+    let mut store = site_store_row(Register::from_raw(4), 0, Atom::from_raw(0), Register::from_raw(5));
     store.ic = Some(7);
-    assert_eq!(surviving_receiver(&store), Some(4));
+    assert_eq!(surviving_receiver(&store), Some(Register::from_raw(4)));
 }

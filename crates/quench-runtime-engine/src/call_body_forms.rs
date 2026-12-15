@@ -22,7 +22,7 @@ pub(crate) fn body_entry(
     body: &Function,
     constants: &[quench_runtime::bytecode::Constant],
 ) -> CallEntry {
-    if body.is_class_constructor {
+    if body.kind.is_class_constructor() {
         CallEntry::Frame
     } else if body
         .code
@@ -175,8 +175,8 @@ fn capture_read_body(body: &Function) -> bool {
 /// Whether `body` is `LoadThis` and `Return` of it (`CallEntry::ReadsThis`): a function's own
 /// `this`, which neither an arrow's lexical one nor a constructor's binding complicates.
 fn this_read_body(body: &Function) -> bool {
-    !body.is_arrow
-        && !body.is_class_constructor
+    !body.kind.is_arrow()
+        && !body.kind.is_class_constructor()
         && leading_pair(body).is_some_and(|[load, done]| {
             quench_runtime::staged::loads_this(load.op())
                 && !load.returns_from_frame()
@@ -188,10 +188,10 @@ fn this_read_body(body: &Function) -> bool {
 /// Whether `body` keeps frame state a leaf's records cannot: locals of a generator or async
 /// function, a constructor's binding, rest parameters, `arguments`, handlers or dynamic scope.
 fn keeps_frame_state(body: &Function) -> bool {
-    body.is_generator
-        || body.is_async
-        || body.is_class_constructor
-        || body.derived_constructor
+    body.kind.is_generator()
+        || body.kind.is_async()
+        || body.kind.is_class_constructor()
+        || body.kind.derived()
         || body.rest
         || body.arguments_slot.is_some()
         || !body.handlers.is_empty()

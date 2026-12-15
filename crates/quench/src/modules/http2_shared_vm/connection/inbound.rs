@@ -6,13 +6,13 @@ use super::*;
 impl Connection {
     /// Read `bytes` from the peer.
     pub(in crate::modules::http2_shared_vm) fn receive(&mut self, bytes: &[u8]) {
-        if self.terminated {
+        if self.shutdown.terminated() {
             return;
         }
         self.input.extend_from_slice(bytes);
         let input = std::mem::take(&mut self.input);
         let mut at = 0;
-        if self.awaiting_preface {
+        if self.preface.awaiting() {
             let seen = input.len().min(frame::PREFACE.len());
             if input[..seen] != frame::PREFACE[..seen] {
                 self.connection_error(ErrorCode::ProtocolError);
@@ -22,10 +22,10 @@ impl Connection {
                 self.input = input;
                 return;
             }
-            self.awaiting_preface = false;
+            self.preface = Preface::Received;
             at = frame::PREFACE.len();
         }
-        while input.len() - at >= frame::HEADER_LENGTH && !self.terminated {
+        while input.len() - at >= frame::HEADER_LENGTH && !self.shutdown.terminated() {
             let header = frame::Header::read(&input[at..]);
             if header.length > self.local.max_frame_size as usize {
                 self.connection_error(ErrorCode::FrameSizeError);
@@ -38,7 +38,7 @@ impl Connection {
             self.frame(&header, &input[at + frame::HEADER_LENGTH..end]);
             at = end;
         }
-        if !self.terminated {
+        if !self.shutdown.terminated() {
             self.input = input[at..].to_vec();
         }
     }
@@ -77,7 +77,12 @@ impl Connection {
             Kind::RstStream => self.rst_stream_frame(header, payload),
             Kind::PushPromise => self.push_promise(header, payload),
             Kind::Continuation => self.continuation(header, payload),
-            _ => self.control_frame(kind, header, payload),
+            Kind::Settings
+            | Kind::Ping
+            | Kind::Goaway
+            | Kind::WindowUpdate
+            | Kind::AltSvc
+            | Kind::Origin => self.control_frame(kind, header, payload),
         }
     }
 
@@ -90,7 +95,12 @@ impl Connection {
             Kind::WindowUpdate => self.window_update_frame(header, payload),
             Kind::AltSvc => self.altsvc_frame(header, payload),
             Kind::Origin => self.origin_frame(header, payload),
-            _ => {}
+            Kind::Data
+            | Kind::Headers
+            | Kind::Priority
+            | Kind::RstStream
+            | Kind::PushPromise
+            | Kind::Continuation => {}
         }
     }
 
@@ -128,7 +138,7 @@ impl Connection {
             self.data_on_closed_stream(id);
             return;
         };
-        if stream.close.is_remote_closed() {
+        if stream.state.is_remote_closed() {
             self.reset(id, ErrorCode::StreamClosed as u32);
             return;
         }
@@ -137,7 +147,7 @@ impl Connection {
         let replenish = (!end_stream && stream.recv_unacked >= threshold)
             .then(|| std::mem::take(&mut stream.recv_unacked));
         if end_stream {
-            stream.close = stream.close.close_remote();
+            stream.state = stream.state.close_remote();
         }
         if let Some(increment) = replenish.filter(|&increment| increment > 0) {
             self.window_update(id, increment);

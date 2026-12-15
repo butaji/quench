@@ -4,6 +4,7 @@ use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
 use quench_edge::{Proven, SlotClass, class_of};
 use smallvec::SmallVec;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
@@ -29,7 +30,7 @@ impl Heap {
 
     /// The referent a store of `value` at `slot` of `shape` joins (`joined_referent`).
     #[inline(always)]
-    pub(super) fn stored_referent_at(&self, shape: u32, slot: usize, value: Value) -> Referent {
+    pub(super) fn stored_referent_at(&self, shape: ShapeId, slot: usize, value: Value) -> Referent {
         joined_referent(&self.object_records, &self.properties, shape, slot, value)
     }
 
@@ -53,7 +54,7 @@ impl Heap {
     #[inline]
     pub(super) fn stored_referents(
         &self,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) -> SmallVec<[Referent; INLINE_PROPERTY_COUNT]> {
         let direct = values
@@ -268,7 +269,7 @@ impl Heap {
     }
 
     /// A tracked arena's store through a lane record's hint, the layout id `hint`
-    /// (`Object::hint_shape`) at `slot`: where the record's layout is the hint, its form the
+    /// (`Object::hint_layout`) at `slot`: where the record's layout is the hint, its form the
     /// arena's (the payload is the run's start), the barrier logs nothing and the slot's owner
     /// already holds `value`'s class (`ValueArena::held_slot_word`), one owner lookup and one
     /// class test, no join and no settling. Otherwise the unbarriered store, as before; false
@@ -367,7 +368,7 @@ impl Heap {
     pub(crate) unsafe fn held_arena_store(
         &mut self,
         record_id: u32,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
         value: Value,
     ) -> bool {
@@ -403,7 +404,7 @@ impl Heap {
 pub(super) fn joined_referent(
     records: &ObjectRecordSpace,
     arena: &ValueArena,
-    shape: u32,
+    shape: ShapeId,
     slot: usize,
     value: Value,
 ) -> Referent {

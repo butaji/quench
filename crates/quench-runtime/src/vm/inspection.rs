@@ -35,8 +35,8 @@ pub const LANE_PLAN: &str = "lanes";
 impl Vm {
     /// Prints every loaded program's finished bytecode when `QUENCH_TRACE=bytecode` is set.
     pub(super) fn report_bytecode(&self) {
-        if !crate::trace::Channel::Bytecode.on()
-            || crate::trace::Channel::Bytecode.value() == Some(LANE_PLAN)
+        if !crate::trace::Trace::Bytecode.on()
+            || crate::trace::Trace::Bytecode.value() == Some(LANE_PLAN)
         {
             return;
         }

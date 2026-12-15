@@ -126,7 +126,7 @@ fn publish_engine(
     staged: &Path,
     report: &mut Value,
 ) -> Result<(), String> {
-    remove_offline_symbols_unless_kept(staged, report)?;
+    remove_offline_symbols(staged, report)?;
     report["native_dependencies"] = json!(super::super::image::native_dependencies(staged)?);
     report["status"] = json!("compiled");
     publish_image(staged, images.output, images.report_path, report)?;

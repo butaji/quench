@@ -450,7 +450,13 @@ fn array_numeric(
 ) -> Result<Option<bool>, RootedError> {
     match formatter {
         Formatter::Array | Formatter::TypedArray { .. } => Ok(Some(all_numeric(c, value, count)?)),
-        _ => Ok(None),
+        Formatter::None
+        | Formatter::Set(..)
+        | Formatter::Map(..)
+        | Formatter::Iterator
+        | Formatter::ArrayBuffer
+        | Formatter::Promise
+        | Formatter::WeakCollection { .. } => Ok(None),
     }
 }
 

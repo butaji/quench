@@ -1,6 +1,7 @@
 //! The `on<event>` handler attributes and the `MessageEvent` values ports deliver.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The handler table an `on<event>` attribute stores its handlers in.
 pub(super) fn handlers(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
@@ -10,7 +11,13 @@ pub(super) fn handlers(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, 
         return Ok(table);
     }
     let table = c.null_object_rooted()?;
-    c.define_data_property_rooted(receiver, key, table, false, false, false)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[table],
+    )?;
     Ok(table)
 }
 
@@ -92,7 +99,13 @@ pub(crate) fn message_event_constructor(
         put(c, fields, name, value)?;
     }
     let key = member(c, member::EVENT_FIELDS)?;
-    c.define_data_property_rooted(receiver, key, fields, false, false, false)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[fields],
+    )?;
     Ok(receiver)
 }
 

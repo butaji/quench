@@ -271,7 +271,7 @@ pub(crate) fn target_entry(
 ) -> CallEntry {
     if settles {
         CallEntry::Settles
-    } else if body.is_class_constructor {
+    } else if body.kind.is_class_constructor() {
         shape.entry
     } else if environment {
         CallEntry::Environment
@@ -299,10 +299,10 @@ pub(crate) fn settles_in_environment(
     body: &quench_runtime::bytecode::Function,
     plan: &quench_runtime::bytecode::CallPlan,
 ) -> bool {
-    body.is_async
-        && !body.is_generator
-        && !body.is_class_constructor
-        && !body.derived_constructor
+    body.kind.is_async()
+        && !body.kind.is_generator()
+        && !body.kind.is_class_constructor()
+        && !body.kind.derived()
         && plan.suspended_environment
         && body.parent.is_some()
         && body.local_registers.is_empty()

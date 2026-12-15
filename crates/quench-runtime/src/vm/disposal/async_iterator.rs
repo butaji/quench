@@ -21,7 +21,7 @@ impl Vm {
             return Ok(promise);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "AsyncIterator return is not callable".into());
+            let error = self.expected_error(p, Expected::AsyncIteratorReturnIsNotCallable);
             return self.rejected_disposal_promise(p, error);
         }
         let result = match self.call_value(p, method, receiver, &[]) {

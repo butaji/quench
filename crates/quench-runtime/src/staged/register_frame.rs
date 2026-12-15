@@ -2,6 +2,7 @@
 //! so the b-jit stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter
 //! and the specializers use.
 
+use crate::bytecode::Atom;
 use super::value::TypeofKind;
 use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
@@ -29,6 +30,9 @@ pub use allocation_frame::AllocationFrame;
 #[path = "register_frame/host_step_frame.rs"]
 mod host_step_frame;
 pub use host_step_frame::HostStepFrame;
+#[path = "register_frame/slots.rs"]
+mod slots;
+pub use slots::{Slots, slot_define_this, slot_read, slot_write};
 
 /// A register frame: each register's word and the static fact the stage keeps about it. A
 /// stage with no register facts uses `()`.
@@ -201,7 +205,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _proof: S::Proof,

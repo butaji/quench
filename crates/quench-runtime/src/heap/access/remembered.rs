@@ -17,7 +17,19 @@ impl Heap {
             Some(HeapReference::WasmGcRecord(record_id)) => {
                 self.wasm_gc_records.remember(record_id)
             }
-            _ => {}
+            None
+            | Some(
+                HeapReference::SymbolRecord(_)
+                | HeapReference::V128Record(_)
+                | HeapReference::ObjectRecord(_)
+                | HeapReference::ArrayRecord(_)
+                | HeapReference::FunctionRecord(_)
+                | HeapReference::IteratorRecord(_)
+                | HeapReference::CollectionRecord(_)
+                | HeapReference::PromiseRecord(_)
+                | HeapReference::AwaitRecord(_)
+                | HeapReference::StringRecord(_),
+            ) => {}
         }
     }
 

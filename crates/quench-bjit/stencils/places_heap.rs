@@ -16,17 +16,16 @@ use crate::layout::{
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
 use crate::places::on_place;
-use crate::places::{LEFT, Places, RIGHT, index_of};
+use crate::places::{LEFT, Places, RIGHT, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
 
-impl ElementFrame<Concrete> for Places {
-    /// The array records the activation's dispatch payload holds, where one is reserved: the stage
-    /// binds to the payload, and its ids resolve through the reserved base (`JS_STEP_ARRAY_RECORD_BASE`).
+impl<V: View> ElementFrame<Concrete> for Places<V> {
+    /// The array record table the activation's dispatch payload holds.
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         let dispatch = payload(&self.s);
@@ -80,7 +79,7 @@ impl ElementFrame<Concrete> for Places {
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.
     #[inline(always)]
     fn typed_values(&self) -> bool {
-        true
+        self.view.typed_values()
     }
 
     /// Every b-jit body with an append row is enrolled on `space::INTEGRITY` (`Input::Integrity`), so its code retires when the ordinary-elements fact breaks.
@@ -99,6 +98,9 @@ impl ElementFrame<Concrete> for Places {
         base: u64,
         writable: bool,
     ) -> Option<ElementView<u64>> {
+        if let Some(view) = self.view.entry_view() {
+            return Some(view);
+        }
         if value::is_kind(stage, base, value::Kind::DirectArray) {
             return None;
         }
@@ -123,7 +125,7 @@ impl ElementFrame<Concrete> for Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// The typed view of the array in `register`, proved for the kind `native` the interpreter's record
     /// observed (`prove_typed_view` with the kind fixed): a value of another kind, or no typed array,
     /// leaves (`None`). An element row then reads or stores in place with no dispatch on the kind.
@@ -148,7 +150,7 @@ impl Places {
     }
 }
 
-impl Places {
+impl<V: View> Places<V> {
     /// `Frame::direct_array`: whether the register `source` holds a direct array.
     #[inline(always)]
     pub(crate) fn heap_direct_array(
@@ -167,11 +169,11 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         self.array_records(stage)?;
         let base = self.tagged(stage, source);
         let length = elements::array_length(stage, base, ())?;
-        Some((length, Representation::Tagged))
+        Some((length, Rep::Tagged))
     }
 
     /// `Frame::typed_length`: the count of the typed array the loop's entry proved, whose entry
@@ -182,11 +184,11 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         _source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let offset = stage_site(stage);
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-        Some((int_bits(length as u32 as i32), Representation::Tagged))
+        Some((int_bits(length as u32 as i32), Rep::Tagged))
     }
 
     /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through

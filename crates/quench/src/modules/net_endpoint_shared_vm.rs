@@ -1,4 +1,5 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -12,23 +13,28 @@ pub(crate) fn normalize(
     let first = args.first().copied().unwrap_or(undefined);
     let second = args.get(1).copied().unwrap_or(undefined);
     let third = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
-    let connecting = args
+    let operation = if args
         .get(FOURTH_ARGUMENT)
         .copied()
         .and_then(|root| context.rooted_value(root))
         .and_then(|value| value.as_bool())
-        == Some(true);
-    let mut selection = choose_endpoint(context, [first, second, third], connecting)?;
-    resolve_selection(context, first, connecting, &mut selection)?;
+        == Some(true)
+    {
+        Operation::Connect
+    } else {
+        Operation::Listen
+    };
+    let mut selection = choose_endpoint(context, [first, second, third], operation)?;
+    resolve_selection(context, first, operation, &mut selection)?;
     plan_object(context, &selection)
 }
 
 fn choose_endpoint(
     context: &mut NativeContext<'_>,
     [first, second, third]: [RootId; 3],
-    connecting: bool,
+    operation: Operation,
 ) -> Result<Selection, RootedError> {
-    if connecting && is_undefined(context, first) {
+    if operation.connects() && is_undefined(context, first) {
         return Err(super::net_options_shared_vm::missing_endpoint(context)?);
     }
     let undefined = context.undefined();
@@ -45,7 +51,7 @@ fn choose_endpoint(
         selection.host = undefined;
     }
     if context.is_object_rooted(first)? {
-        select_from_options(context, first, connecting, &mut selection)?;
+        select_from_options(context, first, operation, &mut selection)?;
     }
     Ok(selection)
 }
@@ -53,24 +59,37 @@ fn choose_endpoint(
 fn resolve_selection(
     context: &mut NativeContext<'_>,
     first: RootId,
-    connecting: bool,
+    operation: Operation,
     selection: &mut Selection,
 ) -> Result<(), RootedError> {
     let original_address = selection.address;
     let empty_port = resolve_numeric_address(context, selection)?;
-    if connecting && context.string_text(selection.address)?.is_none() {
+    if operation.connects() && context.string_text(selection.address)?.is_none() {
         selection.host = super::net_options_shared_vm::validate_host(context, selection.host)?;
     }
     if empty_port {
-        return Err(port_error(context, original_address, connecting)?);
+        return Err(port_error(context, original_address, operation)?);
     }
     if context.string_text(selection.address)?.is_none() {
-        check_port_address(context, selection, first, connecting, original_address)?;
+        check_port_address(context, selection, first, operation, original_address)?;
     }
-    if connecting && context.string_text(selection.address)?.is_none() {
+    if operation.connects() && context.string_text(selection.address)?.is_none() {
         super::net_options_shared_vm::validate_lookup(context, selection.options, selection.host)?;
     }
     Ok(())
+}
+
+/// Whether an endpoint is dialled (`connect`) or bound (`listen`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Listen,
+    Connect,
+}
+
+impl Operation {
+    fn connects(self) -> bool {
+        matches!(self, Self::Connect)
+    }
 }
 
 /// The endpoint choice that `normalize` threads through its phases.
@@ -98,27 +117,27 @@ fn is_nullish(context: &NativeContext<'_>, root: RootId) -> bool {
 fn select_from_options(
     context: &mut NativeContext<'_>,
     options: RootId,
-    connecting: bool,
+    operation: Operation,
     selection: &mut Selection,
 ) -> Result<(), RootedError> {
     selection.options = options;
     selection.host = get(context, options, "host")?;
-    if connecting && is_undefined(context, selection.host) {
+    if operation.connects() && is_undefined(context, selection.host) {
         selection.host = get(context, options, "hostname")?;
     }
     let port = get(context, options, "port")?;
     let path = get(context, options, "path")?;
-    if connecting && is_undefined(context, port) && is_nullish(context, path) {
+    if operation.connects() && is_undefined(context, port) && is_nullish(context, path) {
         return Err(super::net_options_shared_vm::missing_endpoint(context)?);
     }
     let port_key = context.string_rooted("port");
     let has_port = context.has_property_rooted(options, port_key)?;
-    if port_is_direct(context, port, has_port, connecting)? {
+    if port_is_direct(context, port, has_port, operation)? {
         selection.address = port;
         selection.explicit_port = true;
     } else if context.truthy_rooted(path)? {
-        select_path(context, options, path, connecting, selection)?;
-    } else if !connecting && !has_port {
+        select_path(context, options, path, operation, selection)?;
+    } else if !operation.connects() && !has_port {
         return Err(invalid_options(context, options)?);
     } else {
         selection.address = port;
@@ -132,7 +151,7 @@ fn port_is_direct(
     context: &mut NativeContext<'_>,
     port: RootId,
     has_port: bool,
-    connecting: bool,
+    operation: Operation,
 ) -> Result<bool, RootedError> {
     let port_present = context
         .rooted_value(port)
@@ -141,18 +160,18 @@ fn port_is_direct(
         || context
             .rooted_value(port)
             .is_some_and(|value| value.as_number().is_some() || value.is_null());
-    Ok(!connecting && (port_is_scalar || has_port && !port_present))
+    Ok(!operation.connects() && (port_is_scalar || has_port && !port_present))
 }
 
 fn select_path(
     context: &mut NativeContext<'_>,
     options: RootId,
     path: RootId,
-    connecting: bool,
+    operation: Operation,
     selection: &mut Selection,
 ) -> Result<(), RootedError> {
     if context.string_text(path)?.is_none() {
-        if !connecting {
+        if !operation.connects() {
             return Err(invalid_options(context, options)?);
         }
         return Err(super::util_shared_vm::argument_type_error(
@@ -164,7 +183,7 @@ fn select_path(
     }
     selection.address = path;
     selection.explicit_path = true;
-    if !connecting {
+    if !operation.connects() {
         let zero = context.number(0.0);
         let numeric = context.subtract_rooted(path, zero)?;
         if context
@@ -207,7 +226,7 @@ fn check_port_address(
     context: &mut NativeContext<'_>,
     selection: &mut Selection,
     first: RootId,
-    connecting: bool,
+    operation: Operation,
     original_address: RootId,
 ) -> Result<(), RootedError> {
     let value = context
@@ -219,17 +238,17 @@ fn check_port_address(
                 || value.fract() != 0.0
                 || !(0.0..=f64::from(u16::MAX)).contains(&value)
             {
-                return Err(port_error(context, original_address, connecting)?);
+                return Err(port_error(context, original_address, operation)?);
             }
         }
         // An explicitly supplied non-null path can select TCP port zero.
-        None if connecting && is_undefined(context, selection.address) => {
+        None if operation.connects() && is_undefined(context, selection.address) => {
             selection.address = context.number(0.0);
         }
-        None if !connecting && is_nullish(context, selection.address) => {
+        None if !operation.connects() && is_nullish(context, selection.address) => {
             selection.address = context.number(0.0);
         }
-        None if !connecting => return Err(invalid_options(context, first)?),
+        None if !operation.connects() => return Err(invalid_options(context, first)?),
         None => {
             return Err(super::util_shared_vm::argument_type_error_with_expected(
                 context,
@@ -254,17 +273,23 @@ fn plan_object(
         ("options", selection.options),
     ] {
         let key = context.string_rooted(name);
-        context.define_data_property_rooted(plan, key, value, true, true, true)?;
+        install_members(
+            context,
+            plan,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(plan)
 }
 fn port_error(
     context: &mut NativeContext<'_>,
     value: RootId,
-    connecting: bool,
+    operation: Operation,
 ) -> Result<RootedError, RootedError> {
     let detail = super::util_shared_vm::argument_type_description(context, value)?;
-    let name = if connecting { "Port" } else { "options.port" };
+    let name = if operation.connects() { "Port" } else { "options.port" };
     let limit = u32::from(u16::MAX) + 1;
     Ok(throw_plain_coded(
         context,
@@ -290,7 +315,13 @@ fn invalid_options(
     {
         let normalized = context.object_rooted()?;
         let key = context.string_rooted("port");
-        context.define_data_property_rooted(normalized, key, options, true, true, true)?;
+        install_members(
+            context,
+            normalized,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[options],
+        )?;
         normalized
     } else {
         options

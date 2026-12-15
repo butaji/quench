@@ -15,10 +15,12 @@ Targets: best rival time / Quench time >= 1.5 (awfy: the C++ port); Quench RSS /
 (lua 0.5, awfy 0.05, both against the C++ port for awfy); Quench startup / best rival startup <= the startup target
 (lua 1.0, awfy 0.75 against the C program). The launcher and run helpers come from tools/bench-board.py.
 """
-import argparse, glob, importlib.util, os, shutil, statistics, subprocess, tempfile, time
+import argparse, glob, importlib.util, os, shutil, statistics, subprocess, sys, tempfile, time
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from tiers import TIERS
 BENCH_BOARD = os.path.join(ROOT, "tools", "bench-board.py")
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
@@ -33,7 +35,11 @@ AWFY_CPP = {
 }
 QUENCH, LUA, JIT_OFF, CPP = "quench", "lua5.4", "luajit -joff", "C++ -O2"
 JIT, DEFAULT = "luajit (JIT)", "quench default"
-QUENCH_LABELS = {"no-jit": "quench no-jit", "aot": "quench aot", "default": DEFAULT}
+# A --quench-mode: its table label, the flags it runs with, and whether it runs a compiled image of the script.
+QuenchMode = namedtuple("QuenchMode", "label flags aot")
+QUENCH_MODES = {"no-jit": QuenchMode("quench no-jit", TIERS["no-jit"], False),
+                "aot": QuenchMode("quench aot", [], True),
+                "default": QuenchMode(DEFAULT, TIERS["default"], False)}
 SCORE_TARGET = 1.5
 LUA_RSS_TARGET, LUA_STARTUP_TARGET = 0.5, 1.0
 AWFY_RSS_TARGET, AWFY_STARTUP_TARGET = 0.05, 0.75
@@ -116,9 +122,9 @@ def compile_aot(quench, script, image):
 
 
 def quench_engine(a, tail, script, expected):
-    if a.quench_mode != "aot":
-        flags = ["--no-jit"] if a.quench_mode == "no-jit" else []
-        return Engine(script, lambda p: [a.quench, *flags, p] + tail, True, exact(expected))
+    mode = QUENCH_MODES[a.quench_mode]
+    if not mode.aot:
+        return Engine(script, lambda p: [a.quench, *mode.flags, p] + tail, True, exact(expected))
     image = os.path.join(WORK, os.path.basename(script) + ".aot")
     return Engine(image, lambda p: [p] + tail, True, exact(expected), compile_aot(a.quench, script, image))
 
@@ -298,7 +304,7 @@ def main():
     ap.add_argument("quench")
     ap.add_argument("--suite", choices=list(SUITES), default="lua",
                     help="lua: quench-bench/lua; awfy: quench-bench/lua/awfy, with the C++ AWFY port")
-    ap.add_argument("--quench-mode", choices=list(QUENCH_LABELS), default="no-jit",
+    ap.add_argument("--quench-mode", choices=list(QUENCH_MODES), default="no-jit",
                     help="no-jit (default), aot, or default for normal tiered execution")
     ap.add_argument("--iterations", type=int, default=1, help="awfy only: the iteration count passed to every script")
     ap.add_argument("--runs", type=int, default=3)
@@ -325,7 +331,7 @@ def main():
     hello = build_hello(WORK) if CPP in suite.columns else None
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     uname = os.uname()
-    header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_LABELS[a.quench_mode]}, "
+    header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode].label}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
     print(header, flush=True)
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp)
@@ -340,7 +346,7 @@ def main():
 
 def board_table(a, suite, total, rows, extra_rows, startup_line, speeds, passes):
     geo = f"{statistics.geometric_mean(speeds):.2f}x" if len(speeds) == total and speeds else "-"
-    table = table_head(suite, QUENCH_LABELS[a.quench_mode]) + rows
+    table = table_head(suite, QUENCH_MODES[a.quench_mode].label) + rows
     table += [startup_line, "", f"**Summary:** {passes}/{total} benches pass, geomean score ratio {geo}"]
     if a.extra:
         table += ["", "Informational (--extra):", "| bench | luajit (JIT) ms | quench default ms |", "|---|---:|---:|"] + extra_rows

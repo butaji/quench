@@ -8,7 +8,7 @@ use super::tier_policy::{SPECULATION, Tiers};
 /// by the entries its function made before planning (`LaneBodyTunables::warmup_entries`), its leaves are
 /// the byte its leave path writes (`Vm::record_field_leave`), and each shape its cache holds past
 /// the first was a miss of the one before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct SiteEvidence {
     pub hits: u32,
     pub misses: u32,
@@ -26,20 +26,20 @@ impl SiteEvidence {
     }
 
     /// The Beta(1 + hits, 1 + misses) posterior's mean and standard deviation.
-    fn posterior(self) -> (f64, f64) {
+    fn posterior(&self) -> (f64, f64) {
         let (a, b) = (f64::from(self.hits) + 1.0, f64::from(self.misses) + 1.0);
         let n = a + b;
         (a / n, (a * b / (n * n * (n + 1.0))).sqrt())
     }
 
     /// The posterior's lower 5% quantile of the rate at which the speculated fact holds.
-    pub fn lower_quantile(self) -> f64 {
+    pub fn lower_quantile(&self) -> f64 {
         let (mean, deviation) = self.posterior();
         mean - SPECULATION.lower_quantile_z * deviation
     }
 
     /// Speculate (guard and exit) only where the lower quantile exceeds the break-even rate.
-    pub fn speculates(self) -> bool {
+    pub fn speculates(&self) -> bool {
         self.lower_quantile() > break_even()
     }
 }

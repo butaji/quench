@@ -191,7 +191,7 @@ pub struct CallOperand {
 #[derive(Clone, Copy)]
 pub struct IndirectSlot {
     pub next: Ip,
-    pub register: u16,
+    pub register: Register,
     pub reference: u64,
     pub entry: u32,
     pub instance: u64,

@@ -4,14 +4,15 @@ use super::proof::sites::prove_frame_local;
 use super::rewrite::Why;
 use quench_runtime::bitset::BitSet;
 use crate::dispatch_fast::rewrite;
+use super::quickening::{NO_OPERATOR, SiteEdge};
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
-pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, u16) {
+pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, Register) {
     let imm = i.imm();
     (
         usize::from(quench_runtime::staged::window_slot(imm)),
-        quench_runtime::staged::window_base(imm),
+        Register::from_raw(quench_runtime::staged::window_base(imm)),
     )
 }
 
@@ -38,7 +39,7 @@ pub(super) fn specialize_environment_window(
     let counts = function.arguments_slot.filter(|_| reads_passed);
     for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(row) = row {
-            rewrite::draft(&mut records[pc], row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+            rewrite::draft::<rewrite::Install>(&mut records[pc], row, rewrite::UNCONDITIONAL);
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -136,7 +137,7 @@ pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
         } else {
             continue;
         };
-        rewrite::draft(record, row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+        rewrite::draft::<rewrite::Install>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -149,23 +150,23 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
             continue;
         }
         let kind = record.kind();
-        let row = lane_frame::registers_row::<{ quench_runtime::staged::BINARY_ROW }>(kind)
+        let row = lane_frame::registers_row::<{ quench_runtime::bytecode::index::BINARY }>(kind)
             .or_else(|| {
-                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(kind)
+                lane_frame::registers_row::<{ quench_runtime::bytecode::index::NUMERIC_ADD }>(kind)
             })
             .or_else(|| {
-                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(kind)
+                lane_frame::registers_row::<{ quench_runtime::bytecode::index::NUMERIC_MULTIPLY }>(kind)
             });
         if let Some(row) = row {
-            let pair = lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
+            let pair = lane_frame::int_pair_row::<{ quench_runtime::bytecode::index::NUMERIC_ADD }>(
                 row.kind(),
             )
             .or_else(|| {
-                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
+                lane_frame::int_pair_row::<{ quench_runtime::bytecode::index::NUMERIC_MULTIPLY }>(
                     row.kind(),
                 )
             });
-            rewrite::draft(record, pair.unwrap_or(row), crate::dispatch_fast::rewrite::Why::FUSE.rule());
+            rewrite::draft::<rewrite::Fuse>(record, pair.unwrap_or(row), rewrite::UNCONDITIONAL);
         }
     }
 }
@@ -173,37 +174,61 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
 /// Whether `record` (for decoded `instruction`) accesses a frame local slot (`Some(true)` for load,
 /// `Some(false)` for store), and whether it came from an `ENV_LOCAL` row rather than plain `LOCAL_*` fallback.
 pub(super) fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Option<(bool, bool)> {
-    if is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind()) {
+    if is_row::<{ quench_runtime::bytecode::index::LOAD_ENV_LOCAL }>(record.kind()) {
         return Some((true, true));
     }
-    if is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.kind()) {
+    if is_row::<{ quench_runtime::bytecode::index::STORE_ENV_LOCAL }>(record.kind()) {
         return Some((false, true));
     }
     let row_op = instruction.op() as u16;
     if record.kind() == lane_row!(general_step_in_lane).kind() {
-        if row_op == quench_runtime::staged::LOCAL_LOAD_ROW {
+        if row_op == quench_runtime::bytecode::index::LOAD_LOCAL {
             return Some((true, false));
         }
-        if row_op == quench_runtime::staged::LOCAL_STORE_ROW {
+        if row_op == quench_runtime::bytecode::index::STORE_LOCAL {
             return Some((false, false));
         }
     }
     None
 }
 
-/// Gives each frame `LoadLocal` record the row of its slot's static binding facts (`LOCAL_LOAD_ROW`):
+/// Gives each frame `LoadLocal` record the row of its slot's static binding facts (`quench_runtime::bytecode::index::LOAD_LOCAL`):
 /// a slot a mapped `arguments` mirrors, or an environment binding, keeps its row; a `StoreLocal`
 /// keeps its row where no dynamic scope or self binding claims it.
 pub(super) fn specialize_frame_locals(
+    edge: SiteEdge<'_>,
     decoded: &[WideInstruction],
     function: &Function,
     records: &mut [RecordDraft],
 ) {
     let dynamic_scope = function.has_dynamic_scope_access();
-    for (record, &instruction) in records.iter_mut().zip(decoded) {
-        if let Some((row, proof)) = prove_frame_local(function, record, instruction, dynamic_scope) {
-            rewrite::draft(record, row, Why::quicken(proof).rule());
+    for (pc, (record, &instruction)) in records.iter_mut().zip(decoded).enumerate() {
+        let Some((load, env_row)) = local_record_kind(record, instruction) else {
+            continue;
+        };
+        if keeps_generic_local_row(
+            function,
+            record.imm() as usize,
+            load,
+            env_row,
+            dynamic_scope,
+        ) {
+            continue;
         }
+        quicken_frame_local(edge, pc, load, record);
+    }
+}
+
+/// Gives the local record at `pc` its frame row (`frame_local_row`), installed under the leaf of the load or
+/// store opcode the row is (`quicken_decoded`).
+fn quicken_frame_local(edge: SiteEdge<'_>, pc: usize, load: bool, record: &mut RecordDraft) {
+    let op = if load {
+        quench_runtime::staged::LOCAL_LOAD_ROW
+    } else {
+        quench_runtime::staged::LOCAL_STORE_ROW
+    };
+    if let Some(row) = edge.quicken_decoded(pc, frame_local_row(load), (op, ACC_NONE, NO_OPERATOR)) {
+        rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -223,19 +248,19 @@ pub(super) fn keeps_generic_local_row(
         || (!load && (function.is_self_binding_slot(slot) || (!env_row && dynamic_scope)))
 }
 
-/// The generated frame row of a local access: a load of the slot (`LOCAL_LOAD_ROW`), else its store (`LOCAL_STORE_ROW`).
+/// The generated frame row of a local access: a load of the slot (`quench_runtime::bytecode::index::LOAD_LOCAL`), else its store (`quench_runtime::bytecode::index::STORE_LOCAL`).
 pub(super) fn frame_local_row(load: bool) -> LaneRow {
     if load {
         lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_LOAD_ROW,
+            quench_runtime::bytecode::index::LOAD_LOCAL,
             ACC_NONE,
             FLAG_UNREAD, false
         )
     } else {
         lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_STORE_ROW,
+            quench_runtime::bytecode::index::STORE_LOCAL,
             ACC_NONE,
             FLAG_UNREAD, false
         )
@@ -264,7 +289,7 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    rewrite::draft(record, handler, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+    rewrite::draft::<rewrite::Install>(record, handler, rewrite::UNCONDITIONAL);
     record.b = left;
     record.operand = LaneOperand { constant };
 }
@@ -379,10 +404,10 @@ pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
 /// The register field of `instruction` that reads `register`, as an
 /// accumulator position; `ACC_NONE` when no register field reads it, or more
 /// than one does. A register pair's first register is the last resort.
-pub(super) fn accumulator_field(instruction: WideInstruction, register: u16) -> u8 {
+pub(super) fn accumulator_field(instruction: WideInstruction, register: Register) -> u8 {
     let mut fields = InstructionField::ALL.iter().copied().filter(|&field| {
         instruction.op().field_layout(field).reads_register()
-            && instruction.field_value(field) == register
+            && instruction.field_value(field) == register.raw()
     });
     match (fields.next(), fields.next()) {
         (Some(field), None) => field.accumulator(),

@@ -228,7 +228,7 @@ pub(super) fn op_budgets(
             list,
             &verdict.over,
             &verdict.judged,
-            debt_write(ops),
+            debt_mode(ops),
         )?);
     }
     Ok((failures, report))

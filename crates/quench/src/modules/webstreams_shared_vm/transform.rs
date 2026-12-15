@@ -25,31 +25,21 @@ pub(crate) use dispatch::member;
 members!(
     Member,
     "webTransform",
-    [
-        Construct,
-        Readable,
-        Writable,
-        Inspect,
-        ControllerConstruct,
-        DesiredSize,
-        Enqueue,
-        Error,
-        Terminate,
-        ControllerInspect,
-        SinkWrite,
-        SinkClose,
-        SinkAbort,
-        SourcePull,
-        SourceCancel,
-        BackpressureChanged,
-        TransformFulfilled,
-        TransformRejected,
-        DefaultTransform,
-        FinishFulfilled,
-        FinishRejected,
-        CancelFulfilled,
-        CancelRejected,
-    ]
+    TransformRoute,
+    {
+        Class(TransformClassMember) [Construct, Readable, Writable, Inspect, ControllerConstruct],
+        Controller(ControllerMember) [DesiredSize, Enqueue, Error, Terminate, ControllerInspect],
+        Sink(SinkMember) [
+            SinkWrite,
+            SinkClose,
+            SinkAbort,
+            SourcePull,
+            SourceCancel,
+            BackpressureChanged,
+        ],
+        Transform(TransformMember) [TransformFulfilled, TransformRejected, DefaultTransform],
+        Finish(FinishMember) [FinishFulfilled, FinishRejected, CancelFulfilled, CancelRejected],
+    }
 );
 
 /// A transform stream's and its controller's fields.

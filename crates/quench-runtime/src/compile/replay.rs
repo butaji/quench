@@ -9,7 +9,6 @@
 
 mod recompile;
 mod wrappers;
-pub(super) use wrappers::*;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
 use crate::compile::StartSet;
@@ -18,6 +17,7 @@ pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
 use rustc_hash::FxHashMap;
 use std::ops::{Index, IndexMut};
+pub(super) use wrappers::*;
 mod chunk_names;
 mod contexts;
 mod program;
@@ -224,14 +224,14 @@ impl ProgramAtomIndex {
         interned.sort_unstable();
         let mut index = hashbrown::HashTable::with_capacity(interned.len());
         for atom in interned {
-            let name = &atoms[atom as usize];
+            let name = &atoms[atom.index()];
             let hash = atom_name_hash(name);
             if index
-                .find(hash, |&known: &Atom| &atoms[known as usize] == name)
+                .find(hash, |&known: &Atom| &atoms[known.index()] == name)
                 .is_none()
             {
                 index.insert_unique(hash, atom, |&known: &Atom| {
-                    atom_name_hash(&atoms[known as usize])
+                    atom_name_hash(&atoms[known.index()])
                 });
             }
         }
@@ -240,7 +240,7 @@ impl ProgramAtomIndex {
 
     pub(crate) fn find(&self, atoms: &crate::bytecode::AtomTable, name: &str) -> Option<Atom> {
         self.atoms
-            .find(atom_name_hash(name), |&atom| &atoms[atom as usize] == name)
+            .find(atom_name_hash(name), |&atom| &atoms[atom.index()] == name)
             .copied()
     }
 }

@@ -2,6 +2,9 @@
 //! fields and nanosecond times are the one record each view projects.
 
 use super::classes::{self, Root};
+use crate::modules::event_target_shared_vm::{
+    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
+};
 use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
 use quench_runtime::{NativeArithmetic, RootId, RootedError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -283,12 +286,12 @@ fn define_time(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    let fields = quench_runtime::DescriptorFields {
-        value: Some(value),
-        writable: Some(true),
-        ..quench_runtime::DescriptorFields::default()
+    let writable = Attrs::of(&[Attr::Writable]);
+    let member = Member::Descriptor {
+        key: Key::Rooted(key),
+        fields: DescriptorSlots::value(0, AttrUpdate::only(writable, writable)),
     };
-    c.define_property_fields_rooted(this, key, fields).map(drop)
+    install_members(c, this, &[member], Attrs::ENUMERABLE, &[value])
 }
 
 /// `get atime()`: `new Date(Math.round(Number(this.atimeMs)))`, then an own data property.
@@ -331,7 +334,7 @@ pub(crate) fn time_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 
 /// `class StatFs { constructor(type, bsize, frsize, blocks, bfree, bavail, files, ffree) }`.
 pub(crate) fn construct_statfs(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    classes::require_new(c, "StatFs")?;
+    crate::modules::util_shared_vm::require_new(c, "StatFs", None)?;
     assign(c, this, &STATFS_FIELDS, args)?;
     Ok(c.undefined())
 }
@@ -352,7 +355,7 @@ pub(super) fn exists(
                     && crate::modules::stream_shared_vm::errors::has_code(
                         c,
                         error,
-                        crate::modules::codes::INVALID_ARG_TYPE,
+                        crate::modules::codes::INVALID_ARG_TYPE.as_str(),
                     )?
                 {
                     let undefined = c.undefined();

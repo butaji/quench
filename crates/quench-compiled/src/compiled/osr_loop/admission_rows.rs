@@ -391,7 +391,7 @@ pub fn admit_comparison(
         for register in [left, right] {
             if !matches!(
                 admission.roles.get(&register),
-                Some(Role::Scalar(Representation::Float64))
+                Some(Role::Scalar(Rep::Float64))
             ) {
                 admission.tagged(register)?;
             }
@@ -448,7 +448,7 @@ pub fn tagged_equality(
             tagged.contains(register)
                 || matches!(
                     admission.roles.get(register),
-                    Some(Role::Scalar(Representation::Tagged))
+                    Some(Role::Scalar(Rep::Tagged))
                 )
         }))
     .then_some((left, right))

@@ -10,7 +10,7 @@
 use crate::staged::ArenaStage;
 use super::{NumericFrame, NumericStage, Stage, Step};
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{WasmJumpRoute, WideInstruction};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::wasm::integer::I32BinaryOperator;
@@ -99,35 +99,31 @@ impl WasmJump {
     #[inline(always)]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
-        if let Some(operator) = I32BinaryOperator::from_jump_op(op) {
-            return Some(Self::Compare {
-                relation: WasmRelation::of(operator)?,
+        Some(match op.wasm_jump_route() {
+            WasmJumpRoute::CompareRegister => Self::Compare {
+                relation: WasmRelation::of(I32BinaryOperator::from_jump_op(op)?)?,
                 left: instruction.a(),
                 right: WasmRight::Register(instruction.b()),
-            });
-        }
-        if let Some(operator) = I32BinaryOperator::from_immediate_jump_op(op) {
-            return Some(Self::Compare {
-                relation: WasmRelation::of(operator)?,
+            },
+            WasmJumpRoute::CompareImmediate => Self::Compare {
+                relation: WasmRelation::of(I32BinaryOperator::from_immediate_jump_op(op)?)?,
                 left: instruction.a(),
                 right: WasmRight::Constant(i32::from(instruction.b() as i16)),
-            });
-        }
-        Some(match op {
-            Op::WasmJumpI32Zero => Self::Test {
+            },
+            WasmJumpRoute::TestZero => Self::Test {
                 register: instruction.a(),
                 nonzero: false,
             },
-            Op::WasmJumpI32NonZero => Self::Test {
+            WasmJumpRoute::TestNonZero => Self::Test {
                 register: instruction.a(),
                 nonzero: true,
             },
-            Op::WasmI32AddImmediateJumpNonZero => Self::AddNonZero {
+            WasmJumpRoute::AddNonZero => Self::AddNonZero {
                 destination: instruction.a(),
                 source: instruction.b(),
                 addend: i32::from(instruction.c() as i16),
             },
-            _ => return None,
+            WasmJumpRoute::None => return None,
         })
     }
 }

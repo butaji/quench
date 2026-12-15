@@ -11,25 +11,30 @@ pub(super) fn format_fraction(nanoseconds: i32, digits: usize) -> String {
 pub(super) fn format_zoned_time(
     fields: &[i32; 9],
     fraction: &str,
-    smallest_unit: Option<&str>,
+    smallest_unit: Option<StringUnit>,
 ) -> String {
     let hour = format!("{:02}", fields[ZONED_FIELD_HOUR]);
     match smallest_unit {
-        Some("hour") => hour,
-        Some("minute") => format!("{hour}:{:02}", fields[ZONED_FIELD_MINUTE]),
-        _ => format!(
+        Some(StringUnit::Minute) => format!("{hour}:{:02}", fields[ZONED_FIELD_MINUTE]),
+        None
+        | Some(
+            StringUnit::Second
+            | StringUnit::Millisecond
+            | StringUnit::Microsecond
+            | StringUnit::Nanosecond,
+        ) => format!(
             "{hour}:{:02}:{:02}{fraction}",
             fields[ZONED_FIELD_MINUTE], fields[ZONED_FIELD_SECOND]
         ),
     }
 }
 
-pub(super) fn format_calendar_annotation(calendar: &str, calendar_name: &str) -> String {
+pub(super) fn format_calendar_annotation(calendar: CalendarId, calendar_name: &str) -> String {
     match calendar_name {
         "never" => String::new(),
-        "auto" if calendar == "iso8601" => String::new(),
-        "critical" => format!("[!u-ca={calendar}]"),
-        _ => format!("[u-ca={calendar}]"),
+        "auto" if calendar == CalendarId::Iso8601 => String::new(),
+        "critical" => format!("[!u-ca={}]", calendar.name()),
+        _ => format!("[u-ca={}]", calendar.name()),
     }
 }
 

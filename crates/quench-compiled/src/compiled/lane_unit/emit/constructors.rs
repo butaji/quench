@@ -86,11 +86,11 @@ pub fn with_trips<'f>(
 }
 
 /// An emitter over an empty unit of the caller's `caller_registers` and `registers`, sized for `plan`'s code.
-fn unit_emitter(plan: &Plan, caller_registers: u16, registers: u16) -> Emitter {
+fn unit_emitter(plan: &SplicePlan, caller_registers: u16, registers: u16) -> Emitter {
     Emitter {
         unit: Unit {
-            instructions: Vec::with_capacity(plan.length(true) as usize),
-            origins: Vec::with_capacity(plan.length(true) as usize),
+            instructions: Vec::with_capacity(plan.length(UnitRole::Root) as usize),
+            origins: Vec::with_capacity(plan.length(UnitRole::Root) as usize),
             frames: Vec::new(),
             markers: Vec::new(),
             caller_registers,

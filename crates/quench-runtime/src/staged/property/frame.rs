@@ -2,11 +2,15 @@
 //! values, the records and layouts it holds, and the VM's own reads and stores. Every default
 //! declines, which leaves the operation to the host path.
 
+use crate::staged::ArenaStage;
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::super::ic::Reached;
 use super::super::object::Layout;
-use super::super::{ArenaStage, Frame, ShapeFact, Shaped, register_frame};
+use super::super::{Frame, Shaped, Stage, register_frame};
 use super::read::receiver;
-use super::{EntryKind, Owner, PlanSource};
+use super::{EntryLookup, Owner, PlanSource};
 use crate::bytecode::{FieldLookup, Register};
 use crate::typed_ir::Type;
 
@@ -94,7 +98,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
 
     /// The exact shape `owner`'s object is proved to have, which makes a guard of it redundant.
     #[inline]
-    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<(u32, ShapeFact)> {
+    fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<u32> {
         None
     }
 
@@ -105,14 +109,14 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _owner: Owner,
-        _proof: (u32, Shaped<S::Word>),
+        _proof: (ShapeId, Shaped<S::Word>),
         _direct: bool,
     ) {
     }
 
     /// The layout proved of `owner`'s object of exact `shape`, which a read reuses.
     #[inline]
-    fn kept_layout(&self, _owner: Owner, _shape: u32) -> Option<Layout<S::Word, S::Cond>> {
+    fn kept_layout(&self, _owner: Owner, _shape: ShapeId) -> Option<Layout<S::Word, S::Cond>> {
         None
     }
 
@@ -121,7 +125,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     fn keep_layout(
         &mut self,
         _owner: Owner,
-        _proof: (u32, ShapeFact),
+        _proof: (u32, Shaped<S::Word>),
         _layout: Layout<S::Word, S::Cond>,
     ) {
     }
@@ -129,7 +133,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     /// Holds the values of the prototypes of exact shape `shape` as constants, under a code
     /// dependency. A frame that takes none answers `None`.
     #[inline]
-    fn hold_prototype(&mut self, _stage: &mut S, _shape: u32, _miss: S::Miss) -> Option<()> {
+    fn hold_prototype(&mut self, _stage: &mut S, _shape: ShapeId, _miss: S::Miss) -> Option<()> {
         None
     }
 
@@ -166,7 +170,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         _owner: Owner,
         object: S::Word,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<S::Word> {
@@ -199,7 +203,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -220,7 +224,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         owner: Owner,
         object: S::Word,
-        kind: EntryKind,
+        kind: EntryLookup,
         miss: S::Miss,
         fast: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
     ) -> Option<S::Word> {
@@ -230,7 +234,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         }
     }
 
-    /// The VM's entry lookup of `kind` for `owner`'s `object` (`EntryKind`), a host call whose
+    /// The VM's entry lookup of `kind` for `owner`'s `object` (`EntryLookup`), a host call whose
     /// answer the frame's record keeps where the VM keeps a hint for it; a miss leaves at `miss`.
     #[inline]
     fn field_entry(
@@ -238,7 +242,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         _stage: &mut S,
         _owner: Owner,
         _object: S::Word,
-        _kind: EntryKind,
+        _kind: EntryLookup,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -251,7 +255,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -266,7 +270,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -279,7 +283,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -293,7 +297,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -339,7 +343,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _hint: (u32, u16),

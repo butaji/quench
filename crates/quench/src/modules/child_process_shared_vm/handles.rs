@@ -1,6 +1,9 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::handle_state::RefState;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -35,7 +38,7 @@ pub(super) fn install_process_handle(
         )?;
         let key = context.string_rooted("name");
         let name_root = context.string_rooted(name);
-        context.define_data_property_rooted(method, key, name_root, false, false, true)?;
+        define_data(context, method, &[(Key::Rooted(key), name_root)], Attrs::CONFIGURABLE)?;
         set_checked(context, handle, name, method, CHILD_RESULT_OWNER)?;
     }
     let data = context.array_rooted(&[id_root, handle])?;
@@ -45,7 +48,7 @@ pub(super) fn install_process_handle(
     )?;
     let key = context.string_rooted("name");
     let name = context.string_rooted("hasRef");
-    context.define_data_property_rooted(has_ref, key, name, false, false, true)?;
+    define_data(context, has_ref, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
     set_checked(context, handle, "hasRef", has_ref, CHILD_RESULT_OWNER)?;
     let pid = property(context, child, "pid")?;
     set_checked(context, handle, "pid", pid, CHILD_RESULT_OWNER)?;
@@ -107,7 +110,7 @@ pub(crate) fn reference_handle(
         .get_mut(&id)
     {
         if !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)) {
-            process.referenced = reference;
+            process.referenced = RefState::from(reference);
         }
     }
     Ok(context.undefined())
@@ -124,7 +127,7 @@ pub(crate) fn handle_has_ref(
         .child_processes
         .get(&id)
         .filter(|process| !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)))
-        .map(|process| process.referenced);
+        .map(|process| process.referenced.has_ref());
     Ok(match reference {
         Some(reference) => context.boolean(reference),
         None => context.undefined(),

@@ -111,7 +111,7 @@ impl Fact for SlotClass {
 impl Holds for SlotClass {
     /// The word's class is within this slot class.
     #[inline(always)]
-    fn holds(self, raw: &u64) -> bool {
+    fn holds(&self, raw: &u64) -> bool {
         self.contains(exact_class(*raw))
     }
 }

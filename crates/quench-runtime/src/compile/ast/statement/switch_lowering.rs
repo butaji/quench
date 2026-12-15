@@ -92,7 +92,13 @@ impl FunctionCompiler<'_, '_> {
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
         self.emit(Op::IntCaseIndex, selector, count, discriminant, low as u32);
-        self.emit(Op::WasmBranchTable, selector, 0, 0, u32::from(count));
+        self.emit(
+            Op::WasmBranchTable,
+            selector,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            u32::from(count),
+        );
         let mut edges = Vec::with_capacity(usize::from(count));
         for slot in 0..count {
             // The first case of a label holds it (`===` takes the first equal case).
@@ -101,9 +107,27 @@ impl FunctionCompiler<'_, '_> {
                 .iter()
                 .find(|(label, _)| *label == value)
                 .map(|(_, case)| *case);
-            edges.push((self.emit(Op::Jump, 0, 0, 0, 0), case));
+            edges.push((
+                self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                ),
+                case,
+            ));
         }
-        (edges, self.emit(Op::Jump, 0, 0, 0, 0))
+        (
+            edges,
+            self.emit(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+        )
     }
 
     pub(super) fn switch_statement(&mut self, item: &SwitchStatement<'_>) {
@@ -222,11 +246,31 @@ impl FunctionCompiler<'_, '_> {
             discriminant,
             start,
         );
-        self.emit(Op::WasmBranchTable, selector, 0, 0, count as u32);
+        self.emit(
+            Op::WasmBranchTable,
+            selector,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            count as u32,
+        );
         for case in &item.cases {
-            case_edges.push(case.test.as_ref().map(|_| self.emit(Op::Jump, 0, 0, 0, 0)));
+            case_edges.push(case.test.as_ref().map(|_| {
+                self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                )
+            }));
         }
-        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        let no_match = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         (case_edges, no_match)
     }
 
@@ -282,7 +326,13 @@ impl FunctionCompiler<'_, '_> {
                 ))
             }));
         }
-        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        let no_match = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         (case_edges, no_match)
     }
 }

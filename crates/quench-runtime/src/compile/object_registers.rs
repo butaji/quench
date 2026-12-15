@@ -4,9 +4,10 @@
 //! and native execution see the same registers and need no virtual-object cache.
 use super::CompileScratch;
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
+use crate::bytecode::{Algebra, fold};
 use crate::bytecode::{
-    Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction,
-    Traits, WideInstruction,
+    Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Register,
+    Superinstruction, Traits, WideInstruction,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,8 +28,8 @@ pub(super) fn promote(
     // object materialization proof. Keep their original residual program.
     if !function.wide.is_empty()
         || !function.handlers.is_empty()
-        || function.is_async
-        || function.is_generator
+        || function.kind.is_async()
+        || function.kind.is_generator()
         || function.has_dynamic_scope_access()
     {
         return;
@@ -76,13 +77,20 @@ fn splice_replacements(
 /// The registers a plain object literal's allocation takes its values from, in its object
 /// site's atom order: a pair's two operands, or a literal's register window. `None` for any
 /// other instruction.
-fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[u16; 4]>> {
+fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[Register; 4]>> {
     let op = make.op();
     if op.traits().has(Traits::PAIR_LITERAL_MAKE) {
-        Some(smallvec::smallvec![make.b(), make.c()])
+        Some(smallvec::smallvec![
+            Register::from_raw(make.b()),
+            Register::from_raw(make.c())
+        ])
     } else if op.traits().has(Traits::WINDOW_LITERAL_MAKE) {
         let window = make.register_window();
-        Some((window.base..window.base + window.count).collect())
+        Some(
+            (window.base.raw()..window.base.raw() + window.count)
+                .map(Register::from_raw)
+                .collect(),
+        )
     } else {
         None
     }
@@ -96,35 +104,56 @@ fn propagate_aliases(
     make: Instr,
     scratch: &mut CompileScratch,
 ) {
-    loop {
-        let mut changed = false;
-        for (pc, instruction) in function.instructions().enumerate() {
-            let Some(before) = scratch.incoming[pc] else {
-                continue;
-            };
-            let definitions = scratch.transfers[pc].1;
-            let mut after = Aliases {
-                may: before.may & !definitions,
-                must: before.must & !definitions,
-            };
-            if pc == allocation {
-                after.may |= register_bit(make.result_register());
-                after.must |= register_bit(make.result_register());
-            } else if instruction.op() == REGISTER_MOVE {
-                let source = register_bit(instruction.b());
-                let destination = register_bit(instruction.result_register());
-                if before.may & source != 0 {
-                    after.may |= destination;
-                }
-                if before.must & source != 0 {
-                    after.must |= destination;
-                }
+    while fold(
+        function,
+        AliasStep {
+            allocation,
+            make,
+            scratch: &mut *scratch,
+            changed: false,
+        },
+    ) {}
+}
+
+/// One round of the alias fixed point, as a fold algebra: the aliases after each instruction are
+/// joined into its successors, and the round reports whether any successor changed.
+struct AliasStep<'a> {
+    allocation: usize,
+    make: Instr,
+    scratch: &'a mut CompileScratch,
+    changed: bool,
+}
+
+impl Algebra for AliasStep<'_> {
+    type Out = bool;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        let Some(before) = self.scratch.incoming[pc] else {
+            return;
+        };
+        let definitions = self.scratch.transfers[pc].1;
+        let mut after = Aliases {
+            may: before.may & !definitions,
+            must: before.must & !definitions,
+        };
+        if pc == self.allocation {
+            after.may |= register_bit(self.make.result_register());
+            after.must |= register_bit(self.make.result_register());
+        } else if instruction.op() == REGISTER_MOVE {
+            let source = register_bit(Register::from_raw(instruction.b()));
+            let destination = register_bit(instruction.result_register());
+            if before.may & source != 0 {
+                after.may |= destination;
             }
-            changed |= join_successors(scratch, pc, after);
+            if before.must & source != 0 {
+                after.must |= destination;
+            }
         }
-        if !changed {
-            break;
-        }
+        self.changed |= join_successors(&mut *self.scratch, pc, after);
+    }
+
+    fn finish(self) -> bool {
+        self.changed
     }
 }
 
@@ -150,13 +179,14 @@ fn join_successors(scratch: &mut CompileScratch, pc: usize, after: Aliases) -> b
 struct Promotion<'a> {
     allocation: usize,
     make: Instr,
-    values: smallvec::SmallVec<[u16; 4]>,
+    values: smallvec::SmallVec<[Register; 4]>,
     atoms: &'a [Atom],
-    first_scalar: u16,
+    first_scalar: Register,
     observable: RegisterSet,
 }
 
-type Replacements = Vec<Option<smallvec::SmallVec<[Instr; 2]>>>;
+type Replacement = smallvec::SmallVec<[Instr; 2]>;
+type Replacements = Vec<Option<Replacement>>;
 
 fn replacement(
     function: &Function,
@@ -189,7 +219,7 @@ fn replacement(
         make,
         values,
         atoms: &site.atoms,
-        first_scalar: function.registers,
+        first_scalar: Register::from_raw(function.registers),
         observable: liveness::windows::parameter_mask(function),
     }
     .plan(function, scratch)
@@ -200,7 +230,7 @@ fn replacement(
 fn promotable_site<'a>(
     function: &Function,
     make: Instr,
-    values: &[u16],
+    values: &[Register],
     objects: &'a [ObjectSite],
 ) -> Option<&'a ObjectSite> {
     // Exhausting the transfer domain's mask representation leaves the original allocation intact.
@@ -247,35 +277,80 @@ fn allocation_reentry_is_exact(
     (escaping & live[allocation] == 0).then_some(())
 }
 
+/// The replacements of a promotion's instructions, as a fold algebra: `failed` once one observes
+/// the promoted object.
+struct Plan<'a, 'p> {
+    promotion: &'a Promotion<'p>,
+    scratch: &'a CompileScratch,
+    replacements: Replacements,
+    failed: bool,
+}
+
+impl Plan<'_, '_> {
+    /// The replacement of the instruction at `pc`: `Some(None)` when it keeps it, `None` when it
+    /// observes the promoted object.
+    fn replacement_at(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<Option<Replacement>> {
+        let Some(aliases) = self.scratch.incoming[pc] else {
+            return Some(None);
+        };
+        if aliases.may & self.promotion.observable != 0 {
+            return None;
+        }
+        let uses = self.scratch.transfers[pc].0 & aliases.may;
+        if pc == self.promotion.allocation {
+            self.promotion.materialize(uses).map(Some)
+        } else if uses != 0 {
+            self.promotion
+                .forward_use(instruction, aliases, uses)
+                .map(Some)
+        } else {
+            Some(None)
+        }
+    }
+}
+
+impl Algebra for Plan<'_, '_> {
+    type Out = Option<Replacements>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if self.failed {
+            return;
+        }
+        match self.replacement_at(pc, instruction) {
+            Some(replacement) => self.replacements[pc] = replacement,
+            None => self.failed = true,
+        }
+    }
+
+    fn finish(self) -> Option<Replacements> {
+        (!self.failed).then_some(self.replacements)
+    }
+}
+
 impl Promotion<'_> {
-    fn scalar_register(&self, atom: Atom) -> Option<u16> {
+    fn scalar_register(&self, atom: Atom) -> Option<Register> {
         self.atoms
             .iter()
             .position(|candidate| *candidate == atom)
-            .map(|index| self.first_scalar + index as u16)
+            .map(|index| self.first_scalar.offset(index as u16))
     }
 
     /// The replacement of every instruction the promoted object reaches, or `None` when one of
     /// them observes it.
     fn plan(&self, function: &Function, scratch: &CompileScratch) -> Option<Replacements> {
-        let mut replacements = vec![None; function.code.len()];
-        for (pc, instruction) in function.instructions().enumerate() {
-            let Some(aliases) = scratch.incoming[pc] else {
-                continue;
-            };
-            if aliases.may & self.observable != 0 {
-                return None;
-            }
-            let uses = scratch.transfers[pc].0 & aliases.may;
-            replacements[pc] = if pc == self.allocation {
-                Some(self.materialize(uses)?)
-            } else if uses != 0 {
-                Some(self.forward_use(instruction, aliases, uses)?)
-            } else {
-                None
-            };
-        }
-        Some(replacements)
+        fold(
+            function,
+            Plan {
+                promotion: self,
+                scratch,
+                replacements: vec![None; function.code.len()],
+                failed: false,
+            },
+        )
     }
 
     /// The allocation becomes one register move per value into its scalar registers.
@@ -290,7 +365,7 @@ impl Promotion<'_> {
                 .map(|(index, value)| {
                     Instr::new(
                         REGISTER_MOVE,
-                        self.first_scalar + index as u16,
+                        self.first_scalar.offset(index as u16),
                         *value,
                         0,
                         0,
@@ -338,7 +413,7 @@ impl Promotion<'_> {
         }
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
-            instruction.result_register(),
+            instruction.result_register().raw(),
             self.scalar_register(atom)?,
             0,
             0
@@ -351,13 +426,14 @@ impl Promotion<'_> {
         aliases: Aliases,
         uses: RegisterSet,
     ) -> Option<smallvec::SmallVec<[Instr; 2]>> {
-        if uses != register_bit(instruction.b()) || aliases.may & register_bit(instruction.a()) != 0
+        if uses != register_bit(Register::from_raw(instruction.b()))
+            || aliases.may & register_bit(Register::from_raw(instruction.a())) != 0
         {
             return None;
         }
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
-            self.scalar_register(instruction.imm())?,
+            self.scalar_register(Atom::from_raw(instruction.imm()))?,
             instruction.a(),
             0,
             0

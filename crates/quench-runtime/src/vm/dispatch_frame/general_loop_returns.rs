@@ -36,11 +36,12 @@ impl Vm {
             Ok(StepResult::Continue) => Ok(Flow::Proceed),
             Ok(StepResult::PushFrame {
                 destination,
+                callee,
                 call_guard,
                 completion,
             }) => {
                 let call = PendingGeneralCall {
-                    callee: self.innermost_live(),
+                    callee,
                     record: CallRecord {
                         caller: s.frame,
                         caller_cursor: Some(s.cursor),
@@ -139,8 +140,7 @@ impl Vm {
         value: Value,
         yielded: &mut Option<MaterializedStop>,
     ) -> (Value, Option<(u32, JsError)>, Option<Value>) {
-        debug_assert_eq!(s.frame, callee.index());
-        let completed_frame = self.frames.pop().unwrap();
+        let completed_frame = callee.retire(&mut self.frames);
         // JavaScript in-loop pushes exclude the script root. Wasm calls
         // share this return path and may enter defined function zero.
         debug_assert!(
@@ -156,7 +156,7 @@ impl Vm {
         let derived_this = matches!(pending.completion, CallCompletion::DerivedConstructor)
             .then_some(completed_frame.this);
         let (value, request_error) =
-            self.retire_completed_frame(s, callee, pending, completed_frame, value, yielded);
+            self.retire_completed_frame(s, pending, completed_frame, value, yielded);
         (value, request_error, derived_this)
     }
 
@@ -166,7 +166,6 @@ impl Vm {
     fn retire_completed_frame(
         &mut self,
         s: &GeneralLoop<'_>,
-        callee: FrameHandle<Live>,
         pending: &mut CallRecord,
         completed_frame: Box<Frame>,
         mut value: Value,
@@ -175,7 +174,6 @@ impl Vm {
         let mut request_error = None;
         match pending.completion.take_async_request() {
             Some(root) => {
-                callee.retire();
                 let settled = self.settle_materialized_request(
                     s.residual(),
                     completed_frame,
@@ -192,7 +190,7 @@ impl Vm {
                     None
                 };
                 value = self
-                    .retire_returned_frame(callee, completed_frame, &mut pending.completion, value, stop)
+                    .retire_returned_frame(completed_frame, &mut pending.completion, value, stop)
                     .0;
             }
         }
@@ -447,17 +445,13 @@ impl Vm {
         destination: Register,
     ) -> (Value, Result<(), JsError>) {
         self.park_at_loop_pc(s);
-        let mut suspended = self
-            .frames
-            .pop()
-            .expect("the awaiting frame is the innermost");
-        callee.retire();
+        let mut suspended = callee.retire(&mut self.frames);
         suspended.with_objects = self.with_stack.split_off(suspended.with_base);
         let promise = self
             .release_settled_call_root(pending.completion.take_promise().expect("a settling call"));
         let continuation = self.suspend_activation(
             suspended,
-            crate::vm::activation::Completion::Await(value),
+            crate::vm::activation::Resumption::Await(value),
             Some(destination),
             promise,
         );

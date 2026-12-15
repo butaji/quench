@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(feature = "jit")]
 use crate::compiled::LaneBodyStart;
-use crate::compiled::{EntryCall, EntryKind, EntrySite, LaneBodyOutcome, LaneExit};
+use crate::compiled::{EntryCall, EntryPath, EntrySite, LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -57,7 +57,9 @@ impl LoopSite {
     /// The iterations the loop has taken, as far as the lane sees them: the interpreter's
     /// warm-up, its regions' iterations, and the idle body's header dispatches since.
     pub(crate) fn body_iterations(&self) -> u64 {
-        u64::from(self.taken.get()) + self.tier.borrow().iterations() + self.body_seen.get()
+        u64::from(self.taken.get())
+            .saturating_add(self.tier.borrow().iterations())
+            .saturating_add(self.body_seen.get())
     }
 }
 
@@ -274,7 +276,7 @@ fn run_body_method(
         direct_calls: direct_calls_in_lane(cx),
         materialized: false,
     };
-    let exit = vm.run_lane_method(EntryKind::Top, site, call);
+    let exit = vm.run_lane_method(EntryPath::Top, site, call);
     unsafe { (*cx).callee_warming = false };
     exit
 }

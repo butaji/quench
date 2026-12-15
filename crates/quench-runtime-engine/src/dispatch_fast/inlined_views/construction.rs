@@ -12,8 +12,8 @@ fn leaf_callee(code: &quench_runtime::ResidualProgram, function: u32) -> bool {
         return false;
     };
     body.handlers.is_empty()
-        && !body.is_generator
-        && !body.is_async
+        && !body.kind.is_generator()
+        && !body.kind.is_async()
         && body.code.len() <= MAX_LEAF_INSTRUCTIONS
         && body.instructions().enumerate().all(|(pc, instruction)| {
             !quench_runtime::staged::calls(instruction.op())
@@ -48,8 +48,8 @@ pub(crate) fn make_inlined_view(
     let (vm, code, program) = unsafe { (super::vm(cx), &*(*cx).code, (*cx).program) };
     let body = code.function_get(function as usize)?;
     if !body.handlers.is_empty()
-        || body.is_generator
-        || body.is_async
+        || body.kind.is_generator()
+        || body.kind.is_async()
         || body.has_dynamic_scope_access()
     {
         return None;
@@ -108,27 +108,30 @@ fn store_inlined_view(
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
     let proper_tail_calls = vm.execution.proper_tail_calls;
-    let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
-    let view =
-        vm.programs
-            .store_extra_lane_view(program, function, |_, constants, kind, typed, sites| {
-                Some(super::derive_lane_view(
-                    function,
-                    &synthetic,
-                    constants,
-                    (heap, specializations),
-                    kind,
-                    &|| masks.as_ref(),
-                    sites,
-                    crate::compiled::admission::record_plan(vm, kind),
-                    proper_tail_calls,
-                    typed,
-                    tiers,
-                    &|_| None,
-                    // A unit's columns name its own pcs, not the function's: nothing is published.
-                    &|_| {},
-                ))
-            })?;
+    let (heap, tiers, specializations) =
+        (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
+    let view = vm.programs.store_extra_lane_view(
+        program,
+        function,
+        |_, constants, kind, typed, sites| {
+            Some(super::derive_lane_view(
+                function,
+                &synthetic,
+                constants,
+                (heap, specializations),
+                kind,
+                &|| masks.as_ref(),
+                sites,
+                crate::compiled::admission::record_plan(vm, kind),
+                proper_tail_calls,
+                typed,
+                tiers,
+                &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                // A unit's columns name its own pcs, not the function's: nothing is published.
+                &|_| {},
+            ))
+        },
+    )?;
     // SAFETY: the program store keeps the view alive with its program.
     mark_unit_calls(unsafe { &*view }, unit, code);
     Some(view)
@@ -144,7 +147,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row, Why::INSTALL.rule());
+        rewrite::region::<rewrite::Install>(&derived.records, marker, row, rewrite::UNCONDITIONAL);
     }
 }
 
@@ -232,8 +235,8 @@ fn passes_in_order(
         .passed_registers(callee)
         .enumerate()
         .all(|(k, (home, value))| {
-            usize::from(home) == usize::from(frame.base) + k
-                && usize::from(value) == usize::from(frame.window) + k
+            home.index() == frame.base.index() + k
+                && value.index() == frame.window.index() + k
         })
         && frame.passed_registers(callee).count() == passed
 }

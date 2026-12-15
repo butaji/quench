@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{observe_node_source, observe_source};
 
 fn assert_matches_node(source: &str) {
@@ -11,7 +11,7 @@ fn assert_matches_node(source: &str) {
     let quench = observe_source(source);
     assert_eq!(
         quench.outcome(),
-        RunResult::Pass,
+        Verdict::Pass,
         "Quench failed: {:?}",
         quench.worker
     );

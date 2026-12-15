@@ -125,9 +125,9 @@ impl CallShape {
             },
             CallForm::Construct | CallForm::Stepped | CallForm::Method => Self {
                 call_pc,
-                callee: 0,
-                this: 0,
-                window: 0,
+                callee: Register::from_raw(0),
+                this: Register::from_raw(0),
+                window: Register::from_raw(0),
                 argc: 0,
                 result,
                 returning,
@@ -157,11 +157,11 @@ fn argument_window(
     count: usize,
 ) -> Option<Register> {
     let registers = program.method_arguments.get(start..start + count)?;
-    let window = registers.first().copied().unwrap_or(0);
+    let window = registers.first().copied().unwrap_or_default();
     registers
         .iter()
         .enumerate()
-        .all(|(k, &register)| register == window + k as Register)
+        .all(|(k, &register)| register == window.offset(k as u16))
         .then_some(window)
 }
 

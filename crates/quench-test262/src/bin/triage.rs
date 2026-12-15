@@ -14,7 +14,7 @@ use std::{
 use serde_json::json;
 
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, Verdict, discover_js_files,
     required_timeout_ms, select_files, test262_root,
 };
 
@@ -355,10 +355,10 @@ fn run_fixture_batch(
 }
 
 /// The report category of one outcome, and its failure reason when it failed.
-fn categorize(outcome: Result<TestOutcome, String>) -> (String, Option<String>) {
+fn categorize(outcome: Result<Verdict, String>) -> (String, Option<String>) {
     match outcome {
-        Ok(TestOutcome::Pass) => (String::from("pass"), None),
-        Ok(TestOutcome::Fail { reason }) | Err(reason) => {
+        Ok(Verdict::Pass) => (String::from("pass"), None),
+        Ok(Verdict::Fail { reason }) | Err(reason) => {
             (normalize_reason(reason.trim()), Some(reason))
         }
     }

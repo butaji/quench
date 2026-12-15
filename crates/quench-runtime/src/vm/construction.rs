@@ -1,3 +1,4 @@
+use quench_rows::ShapeId;
 use super::*;
 
 #[path = "array_construction.rs"]
@@ -19,8 +20,8 @@ mod shortcut;
 /// ordinary constructor adds for its prototype and that object's constructor.
 #[derive(Default)]
 pub(super) struct ClosureShapes {
-    info: Option<u32>,
-    constructor: Option<(u32, u32)>,
+    info: Option<ShapeId>,
+    constructor: Option<(ShapeId, ShapeId)>,
 }
 
 /// A `super(...)` pushed in place (`Vm::inline_super_construct_target`): the parent's program,

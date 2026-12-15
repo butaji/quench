@@ -7,20 +7,24 @@
 
 use super::DependentCode;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
+use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
+use quench_rows::residual::{Certificate, Installed};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
-use crate::trace::Channel;
+use crate::trace::Trace;
 use crate::vm::cost_facts;
 use std::rc::{Rc, Weak};
 
-/// A published code object's id in the table: allocated once, at its first subscribe, and kept by the code. Addresses
-/// are not used, since a freed code's address is reused.
-type CodeId = u64;
+/// A reader: a code, by its allocation's address, and an owner it read. One entry per pair. The entry's `Weak` keeps the
+/// allocation reserved until the entry leaves the memo, so no other code can take the address while the key is live.
+type Reader = (usize, Dep);
 
-/// A reader: a code and an owner it read. One entry per pair.
-type Reader = (CodeId, Dep);
+/// The address of `code`'s allocation: the reader key of the code.
+fn code_key(code: &Rc<dyn DependentCode>) -> usize {
+    Rc::as_ptr(code).cast::<u8>() as usize
+}
 
 type Code = Weak<dyn DependentCode>;
 
@@ -32,10 +36,11 @@ thread_local! {
 #[derive(Default)]
 pub struct CodeReaders {
     /// The readers' code, by reader; an entry is live while its frame rests on its owner.
-    readers: Memo<Reader, Code>,
+    readers: Memo<Reader, Full, Code>,
     registry: Dependencies,
-    /// The last id handed out; ids start at 1, so a code whose id is 0 has none yet.
-    last_id: CodeId,
+    /// The Jones census of the thread's installed residuals: the one sum over every installed code that keeps exits,
+    /// the bodies and loop regions alike. Each published code holds a lease in it (`PublishedCode::count_exits`).
+    installed: Installed,
 }
 
 impl CodeReaders {
@@ -43,29 +48,21 @@ impl CodeReaders {
         self.readers.memory_bytes()
     }
 
-    /// The id of `code`, given at its first subscribe.
-    fn id_of(&mut self, code: &Rc<dyn DependentCode>) -> CodeId {
-        let id = code.reader_id();
-        if id.get() == 0 {
-            self.last_id += 1;
-            id.set(self.last_id);
-        }
-        id.get()
+    /// Subscribes `code` to each of `stamps`, one reader per dependency; whether all took. A code already a reader of a
+    /// dependency is not subscribed to it again. A stamp whose generation moved refuses the code (`lifecycle::publish`).
+    pub fn subscribe_stamps(&mut self, stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
+        stamps.iter().all(|stamp| self.subscribe_stamp(*stamp, code))
     }
 
-    /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
-    /// reader whose code is gone is reclaimed at the next sweep or invalidation.
-    pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-        let dependency = Dep::owner(space, owner);
-        let reader = (self.id_of(code), dependency);
+    fn subscribe_stamp(&mut self, stamp: Stamp, code: &Rc<dyn DependentCode>) -> bool {
+        let reader = (code_key(code), stamp.dependency);
         if self.readers.contains(&reader) {
             return true;
         }
-        if self.registry.sweep_due(dependency) {
-            self.release_dead(dependency);
+        if self.registry.sweep_due(stamp.dependency) {
+            self.release_dead(stamp.dependency);
         }
-        let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-        match lifecycle::publish(Rc::downgrade(code), &[stamp], &mut self.registry) {
+        match lifecycle::publish(Rc::downgrade(code), Certificate::exact(), std::slice::from_ref(&stamp), &mut self.registry) {
             Ok(entry) => {
                 self.readers.insert(reader, entry);
                 true
@@ -115,7 +112,7 @@ impl CodeReaders {
     pub(crate) fn change(&mut self, dependency: Dep) -> (AffectedFrames, Vec<Rc<dyn DependentCode>>) {
         let (affected, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
         report_retire(&affected);
-        (affected, evicted.into_iter().filter_map(|code| code.upgrade()).collect())
+        (affected, evicted.into_iter().filter_map(|(_, code)| code.upgrade()).collect())
     }
 }
 
@@ -124,7 +121,7 @@ impl CodeReaders {
 #[cold]
 #[inline(never)]
 fn report_retire(affected: &AffectedFrames) {
-    if !Channel::Laws.on() {
+    if !Trace::Laws.on() {
         return;
     }
     let dep = affected.dependency;
@@ -162,9 +159,32 @@ pub(crate) fn retire_codes(codes: Vec<Rc<dyn DependentCode>>) -> bool {
     retired
 }
 
-/// Subscribes `code` to `owner` of `space` on this thread (`CodeReaders::subscribe`).
+/// The Jones census of this thread's installed residuals: the exit edges they keep. Zero once the thread's table is
+/// gone (thread exit), which has retired every residual already.
+pub fn jones_count() -> usize {
+    READERS.try_with(|table| table.borrow().installed.jones_count()).unwrap_or(0)
+}
+
+/// This thread's census handle, which a published code's exit lease is made from (`PublishedCode::count_exits`). Once
+/// the thread's table is gone, the handle is a fresh census nothing reads.
+pub(crate) fn installed() -> Installed {
+    READERS.try_with(|table| table.borrow().installed.clone()).unwrap_or_default()
+}
+
+/// Subscribes `code` to `stamps` on this thread (`CodeReaders::subscribe_stamps`).
+pub(crate) fn subscribe_stamps(stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
+    readers(|table| table.subscribe_stamps(stamps, code))
+}
+
+/// The stamp of `dependency` at the generation it holds now: what a fact observed now rests on. Its stamp is
+/// subscribed by `subscribe_stamps`, which refuses it once the dependency has moved on.
+pub(crate) fn current_stamp(dependency: Dep) -> Stamp {
+    registry(|registry| Stamp::at(dependency, registry))
+}
+
+/// Subscribes `code` to `owner` of `space` now, as the stamp `current_stamp` takes of it.
 pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-    readers(|table| table.subscribe(space, owner, code))
+    subscribe_stamps(&[current_stamp(Dep::owner(space, owner))], code)
 }
 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
@@ -211,5 +231,10 @@ impl CodeReaders {
     /// `retire`, with the codes retired (tests of one table).
     pub(crate) fn retire_now(&mut self, space: Space, owner: u32) -> bool {
         retire_codes(self.retire(space, owner))
+    }
+    /// `subscribe_stamps` of the stamp `owner` of `space` has now (tests of one table).
+    pub(crate) fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
+        let stamp = Stamp::at(Dep::owner(space, owner), &self.registry);
+        self.subscribe_stamps(&[stamp], code)
     }
 }

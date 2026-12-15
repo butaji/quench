@@ -56,9 +56,7 @@ impl Vm {
         let start = self.active.call_roots.len();
         self.active.call_roots.extend([target, key, descriptor]);
         let outcome = (|| {
-            if !self.is_object_like(target) {
-                return Err(self.type_error(p, "defineProperty target is not an object".into()));
-            }
+            self.require_object(p, target, Expected::DefinePropertyTargetIsNotAnObject)?;
             let key = self.to_property_key(p, key)?;
             self.active.call_roots.push(key);
             let record = self.property_descriptor_fields(p, descriptor)?;
@@ -87,7 +85,7 @@ impl Vm {
         if self.define_own_property_record(p, target, key, descriptor)? {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot define property".into()))
+            Err(self.expected_error(p, Expected::CannotDefineProperty))
         }
     }
 
@@ -354,7 +352,7 @@ impl Vm {
             );
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy defineProperty trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapIsNotCallable));
         }
         let trap = self.heap.root(trap);
         let result = self.run_define_trap(p, trap, handler, target, key, record);

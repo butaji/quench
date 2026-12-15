@@ -20,6 +20,7 @@ const FRACTIONAL_SECOND_DIGITS: usize = 9;
 const TIME_FIELD_COUNT: usize = 6;
 const LOCAL_TIME_FIELDS_OFFSET: usize = 3;
 use crate::temporal_date_parse::{MAX_DAY, MAX_MONTH};
+use quench_temporal::Overflow;
 const COMPACT_MONTH_DAY_LEN: usize = ISO_MONTH_DIGITS + ISO_DAY_DIGITS;
 const COMPACT_YEAR_MONTH_LEN: usize = ISO_YEAR_DIGITS + ISO_MONTH_DIGITS;
 const DATE_HYPHEN_COUNT: usize = 2;
@@ -167,12 +168,12 @@ fn read_time_bag(
     if require_any && fields.iter().all(Option::is_none) {
         return Err(vm.type_error(p, "Missing hour".into()));
     }
-    let constrain = match options {
+    let overflow = match options {
         Some(options) => vm.plain_date_overflow(p, options)?,
-        None => true,
+        None => Overflow::Constrain,
     };
-    let time = clamp_time_fields(fields, constrain)?;
-    if constrain {
+    let time = clamp_time_fields(fields, overflow)?;
+    if overflow == Overflow::Constrain {
         Ok(time)
     } else {
         vm.validate_plain_date_time_time(p, &time)?;
@@ -181,17 +182,17 @@ fn read_time_bag(
 }
 
 /// The bag's time fields in `[hour, minute, second, ...]` order, clamped to their limits
-/// when `constrain` is set; an absent field reads as zero.
+/// when `overflow` is set; an absent field reads as zero.
 fn clamp_time_fields(
     fields: [Option<i32>; TIME_FIELD_COUNT],
-    constrain: bool,
+    overflow: Overflow,
 ) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     let bag_fields = fields
         .into_iter()
         .enumerate()
         .map(|(index, value)| {
             let value = value.unwrap_or_default();
-            if constrain {
+            if overflow == Overflow::Constrain {
                 value.clamp(0, TIME_LIMITS[index])
             } else {
                 value
@@ -442,7 +443,7 @@ fn construct(
     year: i32,
     month: u32,
     day: u32,
-    calendar: String,
+    calendar: CalendarId,
     time: [i32; TIME_FIELD_COUNT],
 ) -> Result<Value, JsError> {
     let temporal_atom = vm.intern_atom("Temporal");
@@ -459,6 +460,6 @@ fn construct(
     {
         *argument = Value::number(f64::from(part));
     }
-    args[CALENDAR_ARGUMENT_INDEX] = vm.allocate_string(calendar.into());
+    args[CALENDAR_ARGUMENT_INDEX] = vm.allocate_string(calendar.name().into());
     vm.temporal_plain_date_time_construct(p, &args, constructor)
 }

@@ -1,7 +1,8 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::call_method;
 use crate::modules::js::{get, set};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn read_error(
@@ -11,7 +12,7 @@ fn read_error(
 ) -> Result<(), RootedError> {
     let status_number = context.to_number(status)?;
     let text = super::util_system_error_shared_vm::system_error_name(status_number);
-    let error = plain_coded(context, Plain::Error, &text, &format!("read {text}"))?;
+    let error = plain_text_coded(context, Plain::Error, &text, &format!("read {text}"))?;
     set(context, error, "errno", status)?;
     let syscall = context.string_rooted("read");
     set(context, error, "syscall", syscall)?;
@@ -151,15 +152,32 @@ pub(crate) fn redirect_parent_reading(
     )?;
     let name = context.string_rooted("name");
     let value = context.string_rooted("get");
-    context.define_data_property_rooted(getter, name, value, false, false, true)?;
+    install_members(
+        context,
+        getter,
+        &[Member::Data(Key::Rooted(name), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
     let value = context.string_rooted("set");
-    context.define_data_property_rooted(setter, name, value, false, false, true)?;
-    let descriptor = context.null_object_rooted()?;
-    set(context, descriptor, "get", getter)?;
-    set(context, descriptor, "set", setter)?;
-    let key = context.string_rooted("reading");
-    context.define_property_descriptor_rooted(parent, key, descriptor)?;
-    Ok(())
+    install_members(
+        context,
+        setter,
+        &[Member::Data(Key::Rooted(name), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
+    install_members(
+        context,
+        parent,
+        &[Member::AccessorValues {
+            key: Key::Name("reading"),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::of(&[]),
+        &[getter, setter],
+    )
 }
 pub(crate) fn parent_reading_get(
     context: &mut NativeContext<'_>,

@@ -151,7 +151,7 @@ impl super::Lowering<'_> {
         let right = self.pop()?;
         let left = self.pop()?;
         let depth = self.depth;
-        self.depth = right + 1;
+        self.depth = right.raw() + 1;
         let high = self.push()?;
         self.emit_emission(wasm_emit::i64_binary(product_high, high, left, right))?;
         self.emit_emission(wasm_emit::i64_binary(arithmetic, left, left, right))?;
@@ -169,7 +169,7 @@ impl super::Lowering<'_> {
         let left_high = self.pop()?;
         let left_low = self.pop()?;
         let depth = self.depth;
-        self.depth = right_high + 1;
+        self.depth = right_high.raw() + 1;
         let low = self.push()?;
         let carry = self.push()?;
         let high = self.push()?;

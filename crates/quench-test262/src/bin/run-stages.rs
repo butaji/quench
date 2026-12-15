@@ -13,7 +13,7 @@ use std::{
 use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet};
 use quench_test262::waivers::Waivers;
 use quench_test262::{
-    HarnessCache, ResolvedStage, Test262Runner, Test262RuntimeHost, TestOutcome,
+    HarnessCache, ResolvedStage, Test262Runner, Test262RuntimeHost, Verdict,
     required_timeout_ms, resolve_stages, worker_jobs,
 };
 
@@ -436,8 +436,8 @@ fn run_test_worker() -> ExitCode {
     let mut runner = Test262Runner::new(Test262RuntimeHost::default());
     let mut harness = HarnessCache::new(root.join("harness"));
     match runner.run_file_with_cache(path, &mut harness) {
-        Ok(TestOutcome::Pass) => ExitCode::SUCCESS,
-        Ok(TestOutcome::Fail { reason }) => {
+        Ok(Verdict::Pass) => ExitCode::SUCCESS,
+        Ok(Verdict::Fail { reason }) => {
             eprintln!("{reason}");
             ExitCode::from(1)
         }

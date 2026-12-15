@@ -74,7 +74,7 @@ impl super::super::Lowering<'_> {
         &mut self,
         direction: Direction,
         lane: bool,
-    ) -> Result<(Option<Register>, Register, Register), crate::Diagnostic> {
+    ) -> Result<(Option<Register>, Register, u16), crate::Diagnostic> {
         let value = if direction == Direction::Store || lane {
             Some(self.pop()?)
         } else {
@@ -82,7 +82,7 @@ impl super::super::Lowering<'_> {
         };
         let address = self.pop()?;
         let depth = self.depth;
-        self.depth = address
+        self.depth = address.raw()
             + if value.is_some() {
                 OPERAND_DEPTH_WITH_VALUE
             } else {

@@ -30,6 +30,7 @@ impl LaneMethod {
             fault_poll: false,
             names_shapes: false,
             exits: ExitTable::default(),
+            certificate: quench_rows::residual::Certificate::exact(),
             scratch_width: 0,
             framed: true,
             caller_registers: registers,

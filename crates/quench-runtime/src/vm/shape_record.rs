@@ -2,6 +2,7 @@
 
 use super::shape_lookup::set_stored_attributes;
 use super::*;
+use quench_edge::ShapeId;
 
 pub(in crate::vm) struct ShapeLookupIndex {
     /// The shape's properties in definition order with their slots; deleted ones are `VACANT_SLOT`.
@@ -287,7 +288,7 @@ pub(in crate::vm) fn introduced(fact: bool, bit: u16) -> u16 {
 
 /// Each shape's storage length and its parent's id and length, in table order (a parent
 /// precedes its children): the table as the heap registers slot owners from it.
-pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32, usize)>)> {
+pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(ShapeId, usize)>)> {
     shapes
         .iter()
         .map(|shape| {
@@ -295,7 +296,7 @@ pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32,
                 shape.storage_len(),
                 shape
                     .parent()
-                    .map(|parent| (parent, shapes[parent as usize].storage_len())),
+                    .map(|parent| (parent, shapes[parent.index()].storage_len())),
             )
         })
         .collect()
@@ -303,7 +304,7 @@ pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32,
 
 #[quench_macros::test_visible]
 pub(in crate::vm) struct Shape {
-    /// The shape this one extends; `NO_PARENT_SHAPE` for the root.
+    /// The shape this one extends, as its raw id; `NO_PARENT_SHAPE` for the root (`parent`).
     pub(in crate::vm) parent: u32,
     pub(in crate::vm) transition: ShapeTransition,
     /// Property slots an object of this shape stores (slot indices are `u32`).
@@ -326,6 +327,9 @@ pub(in crate::vm) struct Shape {
 // (lookup index) + 4 (last child) = 48, where separate memo and trigger fields made 56.
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<Shape>() == 48);
+
+/// The root shape: the table's first entry, and the parent every chain starts from.
+pub(in crate::vm) const ROOT_SHAPE: ShapeId = ShapeId::from_raw(0);
 
 /// `Shape::parent` of the root shape.
 pub(in crate::vm) const NO_PARENT_SHAPE: u32 = u32::MAX;
@@ -372,9 +376,18 @@ impl Shape {
         table
     }
 
+    /// A shape table holding the root shape, and the mint that numbers its entries: the root is
+    /// the first id minted, and each later entry the next.
+    pub(in crate::vm) fn table_and_ids() -> (Vec<Self>, ShapeMint) {
+        let mut ids = ShapeMint::new();
+        ids.mint();
+        (Self::table(), ids)
+    }
+
+    /// The shape this one extends; `None` for the root.
     #[inline(always)]
-    pub(in crate::vm) fn parent(&self) -> Option<u32> {
-        (self.parent != NO_PARENT_SHAPE).then_some(self.parent)
+    pub(in crate::vm) fn parent(&self) -> Option<ShapeId> {
+        (self.parent != NO_PARENT_SHAPE).then(|| ShapeId::from_raw(self.parent))
     }
 
     #[quench_macros::test_visible]
@@ -433,14 +446,14 @@ impl Shape {
     }
 
     pub(in crate::vm) fn child(
-        parent: Option<u32>,
+        parent: Option<ShapeId>,
         transition: ShapeTransition,
         storage_len: usize,
         dictionary_trigger: Option<DictionaryTrigger>,
         parent_facts: ShapeFacts,
     ) -> Self {
         Self {
-            parent: parent.unwrap_or(NO_PARENT_SHAPE),
+            parent: parent.map_or(NO_PARENT_SHAPE, ShapeId::raw),
             transition,
             storage_len: u32::try_from(storage_len).expect("object property index exceeds u32"),
             facts: parent_facts

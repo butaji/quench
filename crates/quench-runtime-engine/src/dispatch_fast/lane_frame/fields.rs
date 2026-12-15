@@ -157,8 +157,8 @@ pub(crate) const FLAG_ORDINARY: u8 = 152;
 pub(crate) const FLAG_PLACED: u8 = 150;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
-        && (op == quench_runtime::staged::BINARY_ROW
-            || op == quench_runtime::staged::NUMERIC_ADD_ROW)
+        && (op == quench_runtime::bytecode::index::BINARY
+            || op == quench_runtime::bytecode::index::NUMERIC_ADD)
 }
 
 /// Whether opcode `op`'s lane handler is its staged row (`generated_row`): a row that falls through,
@@ -336,9 +336,9 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
         // The property decoder sends deletes to Keyed. Its remaining
         // bytecodes produce exactly one of SetField or GetField.
         R::Property if LaneFields::<OP>::OPCODE.is_field_store() =>
-            staged::step_property_of::<{ staged::op_kind::SET_FIELD }, _, _>(stage, frame, operation),
+            staged::step_property_of::<staged::op_kind::kind_types::SetField_, _, _>(stage, frame, operation),
         R::Property =>
-            staged::step_property_of::<{ staged::op_kind::GET_FIELD }, _, _>(stage, frame, operation),
+            staged::step_property_of::<staged::op_kind::kind_types::GetField_, _, _>(stage, frame, operation),
         R::Keyed => staged::step_keyed(stage, frame, operation),
         R::Generic => staged::step_generic(stage, frame, operation),
         R::Literal => staged::step_literal(stage, frame, operation),

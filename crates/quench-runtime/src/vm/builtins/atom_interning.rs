@@ -67,7 +67,7 @@ impl Vm {
     pub(super) fn index_atom_hash(&mut self, hash: u64, atom: Atom) {
         let (text, sequence) = (&self.atom.text, &self.atom.sequence);
         self.atoms.insert_unique(hash, atom, |&atom| {
-            let index = atom as usize;
+            let index = atom.index();
             if index < text.len() {
                 Self::atom_hash_str(&text[index])
             } else {
@@ -77,7 +77,7 @@ impl Vm {
     }
 
     pub fn atom_name(&self, atom: Atom) -> &str {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             &self.atom.text[index]
         } else {

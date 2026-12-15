@@ -1,6 +1,7 @@
 //! The value rows: equality, `void`, local initialization, object coercibility and value-form relations of a stencil,
 //! run as each row's own step.
 
+use crate::staged::op_kind::KindGroup;
 use super::super::numeric::step_of as number_step_of;
 use super::super::steps::{step_generic_of, step_local_of, step_value_of};
 use super::super::{Domain, NumberOperation, NumericFrame, NumericStage, Operation, Step};
@@ -12,7 +13,7 @@ use crate::vm::operations::NumberRelation;
 
 /// `InitializeTdz` of local slot `slot` (the deleted marker), run as its local step.
 #[inline(always)]
-pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_initialize_local_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     slot: u16,
@@ -22,7 +23,7 @@ pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage + crate:
 
 /// `RequireObjectCoercible` of `register`: continues where it is neither `null` nor `undefined`, run as its value step.
 #[inline(always)]
-pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_coercible_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -32,7 +33,7 @@ pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage + crate::staged
 
 /// `Void` into `destination` (`undefined`), run as its generic step.
 #[inline(always)]
-pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_void_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -40,25 +41,25 @@ pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::Are
     step_generic_of::<KIND, _, _>(stage, frame, Operation::Void { destination })
 }
 
-/// `Equality` of registers `left` and `right` into `destination` (`strict`, `negated`), run as its generic step.
+/// `Equality` of registers `left` and `right` into `destination` for the flags `STRICT` and `NEGATED`, run as its row.
 #[inline(always)]
-pub(crate) fn step_equality_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_equality_of<
+    KIND: KindGroup,
+    const STRICT: bool,
+    const NEGATED: bool,
+    S: NumericStage + crate::staged::ArenaStage,
+    F: NumericFrame<S>,
+>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     (left, right): (Register, Register),
-    (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
-    step_generic_of::<KIND, _, _>(
+    super::super::generic::equality_row_of::<KIND, STRICT, NEGATED, S, F>(
         stage,
         frame,
-        Operation::Equality {
-            destination,
-            left: Operand::register(left),
-            right: Operand::register(right),
-            strict,
-            negated,
-        },
+        destination,
+        [Operand::register(left), Operand::register(right)],
     )
 }
 
@@ -77,7 +78,7 @@ const fn relation_value_of(kind: u8) -> NumberRelation {
 /// A relation of code `kind` as a value (`NumberOperation::RelationValue`) in `domain`, its Boolean into `destination`,
 /// run as its Number step.
 #[inline(always)]
-pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_relation_value_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     kind: u8,

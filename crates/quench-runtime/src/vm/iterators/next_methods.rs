@@ -1,6 +1,7 @@
 //! iterator protocol: next methods.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -128,7 +129,7 @@ impl Vm {
         let atom = self.atom.runtime.next;
         let method = self.get_property(p, this, atom)?;
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator next method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable));
         }
         let result = self.call_value(p, method, this, args)?;
         self.require_iterator_result(p, result)?;
@@ -183,7 +184,7 @@ impl Vm {
                 next_method
             }
             _ => {
-                return Err(self.type_error(p, "iterator next method is not callable".into()));
+                return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable));
             }
         };
         self.call_value(p, next_method, source, &[])
@@ -274,7 +275,7 @@ impl Vm {
                 global,
                 unicode,
             }) => Ok((*input, *global, *unicode)),
-            _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
+            _ => Err(self.expected_error(p, Expected::InvalidRegExpStringIterator)),
         }
     }
 
@@ -298,12 +299,11 @@ impl Vm {
                 let input_string = self.heap.string(input).expect("the input is a string");
                 let units = input_string.units();
                 let next = super::super::regexp::advance_string_index_units(units, index, unicode);
-                self.set_property_with_program_mode(
+                self.set_property_with_program_mode::<Strict>(
                     p,
                     source,
                     last_index_atom,
                     Value::number(next as f64),
-                    true,
                 )?;
             }
         } else if let Some(record) = self.heap.iterator_mut(this) {

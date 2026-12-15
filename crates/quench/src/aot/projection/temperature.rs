@@ -5,14 +5,11 @@
 //! This is the one place the decision is made; `module::define` takes the temperature from it, and the object compiles
 //! and lays out its bodies by that same `Temperature` (`native_object`).
 use quench_layers::engine::Temperature;
-use quench_runtime::staged::proofs::{Frequency, Proofs};
+use quench_runtime::staged::proofs::Proofs;
 
-/// The temperature of body `index`, as the solve's sealed facts prove it.
+/// The temperature of body `index`, as the solve's sealed facts prove it (the solver's `Frequency` is the temperature).
 pub(super) fn of(proofs: &Proofs<'_>, index: u32) -> Temperature {
-    match proofs.frequency(index) {
-        Frequency::Once => Temperature::Once,
-        Frequency::Hot => Temperature::Hot,
-    }
+    proofs.frequency(index)
 }
 
 #[cfg(test)]

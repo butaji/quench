@@ -36,10 +36,8 @@ impl Vm {
     }
 
     fn total_unit_index(&mut self, p: &ResidualProgram, unit: &str) -> Result<usize, JsError> {
-        let unit = unit.strip_suffix('s').unwrap_or(unit);
-        DURATION_FIELDS
-            .iter()
-            .position(|field| field.strip_suffix('s').unwrap_or(field) == unit)
+        TemporalUnit::from_spelling(unit)
+            .map(|unit| unit as usize)
             .ok_or_else(|| self.range_error(p, "Invalid unit".into()))
     }
 
@@ -134,10 +132,10 @@ impl Vm {
         p: &ResidualProgram,
         fields: &[f64; TEMPORAL_DURATION_FIELDS],
         unit: usize,
-        start: quench_temporal::IsoDate,
+        start: crate::temporal_date::IsoDate,
     ) -> Result<Value, JsError> {
         let fields = std::array::from_fn(|index| fields[index] as i128);
-        let total = quench_temporal::total_duration(start, fields, unit)
+        let total = quench_temporal::total_duration(start, fields, TemporalUnit::VARIANTS[unit])
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         Ok(Value::number(total))
     }

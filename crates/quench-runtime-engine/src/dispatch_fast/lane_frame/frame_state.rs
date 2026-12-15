@@ -60,7 +60,7 @@ macro_rules! vacant_frame {
     };
 }
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
@@ -151,7 +151,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
 /// The field reads a planned named read runs over the running lane's record: the cached read of
 /// a site, the private field of a record, and the private store.
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// The value of `register` as a row reads it (`Frame::read`), typed: a proven int32 operand
     /// (`operands_int`) is its value half re-tagged as a constant, so the staged row's tag tests fold;
     /// the carried accumulator stands for field B, the one register a single-operand row reads, and a
@@ -346,7 +346,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<Value> {
         let slot = crate::dispatch_fast::field_activations::private_field_slot_at_in_lane(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
-        vm.heap_reads().property_get(vm.object_data(object)?, slot)
+        vm.heap_reads().property_get(vm.object_data(object)?, slot.index())
     }
 }
 

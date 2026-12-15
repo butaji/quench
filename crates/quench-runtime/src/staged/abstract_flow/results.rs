@@ -1,20 +1,26 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
+use crate::bytecode::Atom;
+mod rows;
+use rows::{blocking_rows, plain_effects};
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
-use crate::staged::Frame;
-use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
-use quench_facts::ids::TextId;
+use crate::staged::abstract_frame::NormalResults;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
-    pub fn normal_result(&self, pc: usize, instruction: WideInstruction, register: Register) -> Option<Slot> {
-        let index = usize::from(register);
+    pub fn normal_result(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        register: Register,
+    ) -> Option<Slot> {
+        let index = register.index();
         if let Some(after) = self.before.get(pc)?.as_ref()?.returned.as_deref() {
             return Some(after.slots[index]);
         }
@@ -88,7 +94,9 @@ impl Count {
             (Self::Pending, value) | (value, Self::Pending) => value,
             (a, b) if a == b => a,
             (Self::Multiple(_), Self::Multiple(_)) => Self::Multiple(None),
-            _ => Self::Dynamic,
+            (Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_), Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_)) => {
+                Self::Dynamic
+            }
         }
     }
 }
@@ -133,8 +141,12 @@ impl Flow<'_> {
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((set, ..)) = self.program.as_ref() else { return false };
-        if !set.record(source).handlers.is_empty() || self.code[pc].returns_from_frame() {
+        let Some((program, ..)) = self.program.as_ref() else {
+            return false;
+        };
+        if !program.function(source as usize).handlers.is_empty()
+            || self.code[pc].returns_from_frame()
+        {
             return false;
         }
         for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
@@ -144,13 +156,18 @@ impl Flow<'_> {
             match Operation::<(), ()>::decode(row, self.context) {
                 Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
                 Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
-                _ => return false,
+                Some(blocking_rows!()) | None => return false,
             }
         }
         false
     }
 
-    fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
+    fn observed(
+        &mut self,
+        pc: usize,
+        frame: &mut AbstractFrame,
+        effect: Option<Effect>,
+    ) -> Option<Effect> {
         if let Some(Effect::Open(slot)) = effect
             && self.overwritten_open(frame.at.0, pc, slot)
         {
@@ -158,7 +175,9 @@ impl Flow<'_> {
         }
         // Under nullish-or-false truth every number is present. Both
         // successors must discard the original numeric payload.
-        let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
+        let Some(Effect::Recognize { callee, .. }) = effect else {
+            return effect;
+        };
         let result = self.code[pc].result_register();
         if !self.presence_only(frame.at.0, pc, result) {
             return Some(Effect::Callee(callee));
@@ -173,12 +192,22 @@ impl Flow<'_> {
         if self.code[pc].returns_from_frame() || self.blocks.leaders.contains(branch) {
             return false;
         }
-        let Some(&next) = self.code.get(branch) else { return false };
-        let Some(Operation::JumpIf { register, truth: crate::staged::TruthRule::NullishOrFalse, .. }) =
-            Operation::<(), ()>::decode(next, self.context)
-        else { return false };
+        let Some(&next) = self.code.get(branch) else {
+            return false;
+        };
+        let Some(fields) = Operation::<(), ()>::decode(next, self.context)
+            .and_then(|op| op.as_jump_if())
+        else {
+            return false;
+        };
+        if !matches!(fields.truth, crate::staged::TruthRule::NullishOrFalse) {
+            return false;
+        }
+        let register = fields.register;
         let edges = crate::bytecode::instruction_successors(branch, next);
-        let &[fallthrough, taken] = edges.as_slice() else { return false };
+        let &[fallthrough, taken] = edges.as_slice() else {
+            return false;
+        };
         result == register
             && self.dead_after(source, fallthrough, result)
             && self.dead_after(source, taken, result)
@@ -193,9 +222,11 @@ impl Flow<'_> {
         if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
             return false;
         }
-        let Some(body) = self.callee_body(pc) else { return true };
-        let function = set.record(calls.source(body));
-        function.is_async || function.is_generator || calls.resume(body, frame)
+        let Some(body) = self.callee_body(pc) else {
+            return true;
+        };
+        let function = program.function(calls.source(body) as usize);
+        function.kind.is_async() || function.kind.is_generator() || calls.resume(body, frame)
     }
 
     /// The effect the row at `pc` proved. Only a program's solve records effects (`before`).
@@ -204,14 +235,61 @@ impl Flow<'_> {
     }
 
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
-    pub(super) fn callee_body(&self, pc: usize) -> Option<u32> {
+    fn callee_body(&self, pc: usize) -> Option<Atom> {
         match self.effect_at(pc)? {
-            Effect::Direct(body) | Effect::Super(body) => Some(body),
+            Effect::Direct(body) => Some(body),
             Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
-            _ => None,
+            Effect::ReturnWindow { .. } | Effect::Virtual { .. } | Effect::Alias { .. } | Effect::Constant { .. } |
+            Effect::Choice { .. } | Effect::Recognize { .. } | Effect::Literal { .. } | Effect::Pack { .. } |
+            plain_effects!() => None,
         }
     }
 
+    /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
+    /// A completely projected call has only its normal results. An
+    /// unresolved callee may throw any word.
+    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
+        if !call
+            || self
+                .effect_at(pc)
+                .and_then(Effect::normal_results)
+                .is_some()
+        {
+            return;
+        }
+        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
+            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
+            _ => Slot::ANY,
+        };
+        self.escape(block, thrown);
+    }
+
+    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
+    /// row always raises (`Effect::Abrupt`).
+    pub(super) fn escapes(
+        &mut self,
+        block: usize,
+        frame: &AbstractFrame,
+        control: Option<AbstractControl>,
+    ) {
+        if let Some(AbstractControl::Raise(register)) = control {
+            self.escape(block, frame.slot(register));
+        }
+        if matches!(frame.effect, Some(Effect::Abrupt)) {
+            self.escape(block, Slot::ANY);
+        }
+    }
+
+    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it.
+    fn escape(&mut self, block: usize, thrown: Slot) {
+        let caught = self.blocks.targets[block]
+            .iter()
+            .zip(&self.blocks.kinds[block])
+            .any(|(_, kind)| *kind == ControlEdge::Handler);
+        if !caught {
+            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
+        }
+    }
 
     #[cold]
     pub(super) fn record_return(&mut self, frame: &AbstractFrame, register: Register) {
@@ -223,7 +301,7 @@ impl Flow<'_> {
         }
         let slot = frame
             .slots
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Slot::ANY);
         self.returned = self.returned.join(self.stage.get_mut(), slot);
@@ -260,14 +338,7 @@ impl Flow<'_> {
             // A `super(...)` answers its `this` once, whatever the parent returns.
             Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
-            effect => match effect.and_then(Effect::normal_results) {
-                Some(NormalResults::One) => Count::One,
-                Some(NormalResults::Window(second)) => {
-                    let slot = row.slots[usize::from(second)];
-                    Count::Multiple(Extra::of(&self.stage.borrow(), slot))
-                }
-                _ => Count::Dynamic,
-            },
+            None | Some(Effect::Pack { .. } | Effect::Callee { .. } | plain_effects!()) => Count::Dynamic,
         }
     }
 
@@ -293,7 +364,9 @@ impl Flow<'_> {
                     return Some(Effect::Call(site, None));
                 }
                 Some(Effect::Pack(None)) => Effect::Callee(Slot::UNSET),
-                _ => return original,
+                None | Some(Effect::Direct { .. } | Effect::Callee { .. } | Effect::ReturnWindow { .. } |
+                    Effect::Virtual { .. } | Effect::Alias { .. } | Effect::Constant { .. } | Effect::Choice { .. } |
+                    Effect::Recognize { .. } | Effect::Literal { .. } | plain_effects!()) => return original,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
@@ -328,7 +401,7 @@ impl Flow<'_> {
         let second = match self.call_count(pc - 1) {
             Count::Zero | Count::One => Extra::Nil,
             Count::Multiple(Some(value)) => value,
-            _ => return None,
+            Count::Pending | Count::Multiple { .. } | Count::Dynamic => return None,
         };
         let (effect, constant) = second.constant();
         let (value, ty) = super::super::abstract_frame::constant_word(constant);

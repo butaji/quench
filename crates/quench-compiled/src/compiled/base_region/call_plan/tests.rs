@@ -7,7 +7,7 @@ use crate::compiled_ext_traits::*;
 use quench_runtime::vm::pinned::Pinned;
 use crate::compiled::direct_callee::DirectCallee;
 use crate::compiled::{LaneHelper, LaneHelpers};
-use crate::compiled::base_region::{Exit, NO_SYMBOLS, SLOT, Symbolic};
+use crate::compiled::base_region::{HoleKind, NO_SYMBOLS, SLOT, Symbolic};
 use crate::aot_image::Symbol;
 use crate::compiled::base_region::call_plan::builtin::BuiltinCall;
 use crate::compiled::base_region::call_plan::chain::ChainRead;
@@ -33,11 +33,11 @@ use quench_bjit::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
-    callee: 1,
-    this: 2,
-    window: 3,
+    callee: Register::from_raw(1),
+    this: Register::from_raw(2),
+    window: Register::from_raw(3),
     argc: 2,
-    result: 6,
+    result: Register::from_raw(6),
     returning: false,
     form: CallForm::Plain,
     method: None,
@@ -209,7 +209,7 @@ fn a_direct_chain_is_spills_direct_helper_reloads_with_the_direct_row_skipping_t
         Some(helper_at + 1),
         "completion skips the helper row"
     );
-    assert_eq!(chain.parts[direct_at].exits, [Exit::Status]);
+    assert_eq!(chain.parts[direct_at].exits, [HoleKind::Status]);
     assert_helper_row(&chain, helper_at);
     let record = chain
         .records
@@ -261,7 +261,7 @@ fn a_step_chain_is_spills_helper_reloads() {
         plan_step(9, HelperPlace::Address(0x4000), None, &spills, &reloads).expect("a chain");
     assert_eq!(parts.len(), spills.len() + 1 + reloads.len());
     assert_eq!(parts[spills.len()].holes[..2], [9, 0x4000]);
-    assert_eq!(parts[spills.len()].exits, [Exit::At(9), Exit::Status]);
+    assert_eq!(parts[spills.len()].exits, [HoleKind::At(9), HoleKind::Status]);
     assert!(
         plan_step(9, HelperPlace::Address(0), None, &[], &[]).is_err(),
         "a helper row needs its address"

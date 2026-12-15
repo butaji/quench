@@ -4,9 +4,9 @@
 //! general loop suspends the activation with.
 
 use super::call_out::{CallSite, HostControl, HostFrame, HostRegisters, OwnerRegisters};
-use crate::staged::Arenas;
 use super::*;
 use crate::bytecode::WideInstruction;
+use crate::staged::Arenas;
 use crate::staged::{
     CallFrame, Concrete, DelegationStep, Operation, Step, SuspendEffect, Suspending,
 };
@@ -56,7 +56,7 @@ impl Vm {
         let atom = self.atom.runtime.next;
         let method = self.get_property(p, receiver, atom)?;
         if !self.is_function(method) {
-            return Err(self.type_error(p, "iterator next method is not callable".into()));
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable));
         }
         Ok(method)
     }
@@ -155,7 +155,12 @@ impl<R: HostRegisters> CallFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     }
 
     fn asynchronous(&self) -> Option<bool> {
-        Some(self.program.function(self.site.function as usize).is_async)
+        Some(
+            self.program
+                .function(self.site.function as usize)
+                .kind
+                .is_async(),
+        )
     }
 
     fn object_test(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<bool> {

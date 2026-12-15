@@ -1,9 +1,10 @@
 //! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
 //! the frame answers in place by the interpreter's own definition.
 
+use crate::bytecode::Atom;
 use super::{Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
-use quench_facts::host_edges::HostEdge;
+use crate::staged::Strictness;
 
 /// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
 /// instruction to the interpreter.
@@ -42,7 +43,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     fn name_call(
         &mut self,
         _stage: &mut S,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
     ) -> Option<[(S::Word, Self::Fact); 2]> {
         None
@@ -95,16 +96,15 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     }
 
     /// `delete base[key]` by the VM's deletion of a reference (a non-configurable property, a proxy, an exotic
-    /// object), which refuses by throwing where `strict` or the running function is strict: the boolean it
+    /// object), which refuses by throwing where the strictness `T` or the running function is strict: the boolean it
     /// defines with the fact the frame keeps of it. `None` where the frame has no host, or the deletion raised,
     /// leaving the instruction to the interpreter.
     #[inline]
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
         _stage: &mut S,
         _base: Register,
         _key: Register,
-        _strict: bool,
     ) -> Option<(S::Word, Self::Fact)> {
         None
     }

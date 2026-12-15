@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 pub(crate) fn to_plain_month_day(
     vm: &mut Vm,
@@ -7,7 +8,7 @@ pub(crate) fn to_plain_month_day(
 ) -> Result<Value, JsError> {
     let (year, month, day, calendar) = vm.temporal_plain_date_slots(p, this)?;
     let constructor = vm.native_value(Native::TemporalPlainMonthDay);
-    vm.make_plain_month_day_from_iso_date(p, constructor, (year, month, day), calendar, true)
+    vm.make_plain_month_day_from_iso_date(p, constructor, (year, month, day), calendar, quench_temporal::Overflow::Constrain)
 }
 
 pub(crate) fn to_plain_year_month(
@@ -16,13 +17,13 @@ pub(crate) fn to_plain_year_month(
     this: Value,
 ) -> Result<Value, JsError> {
     let (year, month, day, calendar) = vm.temporal_plain_date_slots(p, this)?;
-    let reference_iso_day = quench_intl::calendar_fields_from_iso(year, month, day, &calendar)
+    let reference_iso_day = quench_intl::calendar_fields_from_iso(year, month, day, calendar)
         .and_then(|fields| {
             quench_intl::calendar_year_month_reference_date(
                 fields.year,
                 fields.month,
-                &calendar,
-                false,
+                calendar,
+                Overflow::Reject,
             )
         })
         .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);
@@ -30,7 +31,7 @@ pub(crate) fn to_plain_year_month(
         object: Box::new(Vm::empty_object(vm.proto.temporal_plain_year_month)),
         year,
         month,
-        calendar: Box::new(calendar),
+        calendar,
         reference_iso_day,
     }))
 }
@@ -102,7 +103,7 @@ fn zoned_start_of_day(
     p: &ResidualProgram,
     date: crate::temporal_date::IsoDate,
     time_zone: String,
-    calendar: String,
+    calendar: CalendarId,
 ) -> Result<Value, JsError> {
     let epoch_nanoseconds =
         crate::temporal_zoned_date_time::timezone_start_of_day_epoch(date, &time_zone)

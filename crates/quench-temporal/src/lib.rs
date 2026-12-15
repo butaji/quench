@@ -1,8 +1,11 @@
 //! Runtime-independent calendrical algorithms shared by both Quench engines.
 
+mod calendar_id;
+mod direction;
 mod duration;
 mod duration_total;
 mod offset;
+mod option;
 mod rounding;
 mod timezone_aliases;
 
@@ -27,12 +30,15 @@ pub mod units {
     pub const ROUNDING_TIE_FACTOR: i128 = 2;
 }
 
+pub use calendar_id::CalendarId;
+pub use direction::{Arithmetic, DifferenceDirection};
 pub use duration::parse_duration;
 pub use duration_total::{relative_duration_nanoseconds, total_duration};
 pub use offset::{
     offset_minutes, offset_seconds, offset_sign, valid_date_time_offset, valid_string_offset,
     valid_timezone_offset,
 };
+pub use option::{OptionEnum, Overflow, RoundingMode, StringUnit, TemporalUnit};
 pub use rounding::round_temporal_nanoseconds;
 use timezone_aliases::TIMEZONE_ALIASES;
 
@@ -109,7 +115,7 @@ pub fn days_in_month(year: i32, month: u32) -> Option<u32> {
 pub fn add_iso_date(
     date: IsoDate,
     (years, months, weeks, days): (i64, i64, i64, i64),
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<IsoDate> {
     if !(1..=days_in_month(date.year, date.month)?).contains(&date.day) {
         return None;
@@ -122,12 +128,10 @@ pub fn add_iso_date(
     let year = i32::try_from(month_index.div_euclid(ISO_MONTHS_PER_YEAR)).ok()?;
     let month = u32::try_from(month_index.rem_euclid(ISO_MONTHS_PER_YEAR)).ok()? + 1;
     let last_day = days_in_month(year, month)?;
-    let day = if constrain {
-        date.day.min(last_day)
-    } else if date.day <= last_day {
-        date.day
-    } else {
-        return None;
+    let day = match overflow {
+        Overflow::Constrain => date.day.min(last_day),
+        Overflow::Reject if date.day <= last_day => date.day,
+        Overflow::Reject => return None,
     };
     let days = weeks.checked_mul(ISO_DAYS_PER_WEEK)?.checked_add(days)?;
     civil_from_days(days_from_civil(IsoDate { year, month, day }).checked_add(days)?)

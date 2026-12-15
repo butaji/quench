@@ -1,6 +1,7 @@
 //! Module sources: registering native modules, a module's source value and tag, dynamic and synthetic module evaluation, and its local exports.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     #[cfg(feature = "native-execution")]
@@ -79,11 +80,7 @@ impl Vm {
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(self.proto.array_buffer)),
             bytes: bytes.into(),
-            shared: false,
-            detached: false,
-            max_byte_length: length,
-            resizable: false,
-            immutable: true,
+            state: BufferState::Immutable,
         });
 
         self.heap.alloc(Cell::TypedArray {
@@ -122,7 +119,7 @@ impl Vm {
                 self.module_namespace_default(value)
             }
             "javascript" => self.evaluate_javascript_module(p, module),
-            _ => Err(self.type_error(p, "unsupported dynamic import type".into())),
+            _ => Err(self.expected_error(p, Expected::UnsupportedDynamicImportType)),
         }
     }
 
@@ -148,10 +145,7 @@ impl Vm {
                     reason,
                     "synthetic module evaluation failed".into(),
                 )),
-                ModuleOutcome::Pending(_) => Err(self.type_error(
-                    p,
-                    "synthetic module is not ready for synchronous evaluation".into(),
-                )),
+                ModuleOutcome::Pending(_) => Err(self.expected_error(p, Expected::SyntheticModuleIsNotReadyForSynchronousEvaluation)),
             };
         }
         let namespace = self.evaluate_dynamic_module(
@@ -179,7 +173,7 @@ impl Vm {
         };
         let waiters = record
             .retry_instantiation()
-            .ok_or_else(|| self.type_error(p, "module was not being instantiated".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleWasNotBeingInstantiated))?;
         // Queued imports own their promises outside the module record. Return
         // the transient error to that job instead of leaving it waiting on an
         // unlinked record that deliberately does not cache the error.

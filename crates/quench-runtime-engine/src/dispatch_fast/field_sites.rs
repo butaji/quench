@@ -1,6 +1,7 @@
 //! dispatch_fast: field sites.
 use super::*;
 use quench_runtime::vm::engine_types::LeafRow;
+use quench_edge::LayoutId;
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
@@ -107,16 +108,10 @@ pub(crate) fn is_typed_element_row(kind: RowKind, read: bool) -> bool {
         if row_op == op && TYPED_KIND_SITES.contains(&flag))
 }
 
-/// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
-/// whose generated row (`generated_row`) a store record runs: its hint as a layout store.
-pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) -> u16 {
-    Op::field_store_with(FieldStore { receiver, strict }) as u16
-}
-
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
 pub(super) const fn field_store_row(store: FieldStore, typed: bool) -> LaneRow {
-    plain_field_row(field_store_opcode(store.receiver, store.strict), typed)
+    plain_field_row(Op::field_store_with(store) as u16, typed)
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).
@@ -154,7 +149,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
 pub(crate) fn requicken_store_form<const OP: u16>(
     script: *mut LaneContext,
     ip: Ip,
-    layout: u32,
+    layout: LayoutId,
     in_row: bool,
 ) {
     if unsafe { vm(script) }
@@ -170,8 +165,8 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_store_form::<OP>(script, ip, form) {
-        requicken(script, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
+    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
+        requicken(script, ip, handler);
     }
 }
 
@@ -237,7 +232,7 @@ pub(crate) const fn nested_hop_forms(site: u8) -> [Form; 2] {
 /// The storage-form class of a nested hop whose layout id is `layout`: `0` a flat run, `1` packed
 /// inline values; `None` for another form, whose hop keeps `NESTED_SITE`'s `Form::Either`. Reads the
 /// hint's form through `own_form_index` at this requicken.
-pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
+pub(super) fn nested_hop_class(layout: LayoutId) -> Option<usize> {
     match own_form_index(Some(layout)) {
         PLAIN_TAGGED_FORM_INDEX => Some(0),
         INLINE_FORM_INDEX => Some(1),
@@ -264,13 +259,10 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
-    if base == quench_runtime::bytecode::FieldBase::THIS.0 {
+pub(super) fn general_handler(at: FieldSite, base: FieldBase) -> LaneRow {
+    if base == FieldBase::THIS {
         read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT, false).expect("a general read")
-    } else if quench_runtime::bytecode::FieldBase(base)
-        .register_index()
-        .is_some()
-    {
+    } else if base.register_index().is_some() {
         read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT, false).expect("a general read")
     } else {
         lane_row!(general_step_in_lane)
@@ -350,18 +342,18 @@ pub(crate) const fn entry_site(site: u8) -> bool {
         || site == INHERITED_WALK_SITE
 }
 
-/// The entry lookup a non-polymorphic entry site makes (`EntryKind`); the polymorphic site's own
-/// plan is `FieldPlan::Hinted`, whose entry is `EntryKind::Polymorphic` too.
-pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryKind {
-    use quench_runtime::staged::property::EntryKind;
+/// The entry lookup a non-polymorphic entry site makes (`EntryLookup`); the polymorphic site's own
+/// plan is `FieldPlan::Hinted`, whose entry is `EntryLookup::Polymorphic` too.
+pub(crate) const fn entry_kind(site: u8) -> quench_runtime::staged::property::EntryLookup {
+    use quench_runtime::staged::property::EntryLookup;
     if site == POLYMORPHIC_SITE {
-        EntryKind::Polymorphic
+        EntryLookup::Polymorphic
     } else if site == HASHED_SITE {
-        EntryKind::Hashed
+        EntryLookup::Hashed
     } else if site == HOLDER_SITE {
-        EntryKind::Holder
+        EntryLookup::Holder
     } else {
-        EntryKind::Inherited
+        EntryLookup::Inherited
     }
 }
 

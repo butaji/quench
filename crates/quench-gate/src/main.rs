@@ -16,6 +16,8 @@ mod conformance;
 mod cparity;
 mod debug;
 mod differential;
+mod ir;
+mod ledger;
 mod ir_budget;
 mod ir_floor;
 mod ir_predict;

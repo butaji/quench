@@ -22,7 +22,7 @@ macro_rules! math_rows {
             match row { $($row => Native::$native,)* _ => unreachable!() }
         }
         pub(super) fn math_handler(native: Native) -> Option<LaneRow> {
-            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
+            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
         }
         /// The miss body of Math row `row` (`leaf_call_miss_of`).
         pub(crate) const fn math_miss_of(row: u8) -> LaneRow {
@@ -105,12 +105,12 @@ fn one_argument_math_resume<
     unsafe {
         let (copy, call_ip) = (&*first_ip, following(first_ip));
         let call = &*call_ip;
-        let argument = r.get(copy.b);
+        let argument = r.get(Register::from_raw(copy.b));
         let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else {
             return first_ip;
         };
-        r.set(copy.a, argument);
-        r.set(call.a, Value::from_bits(value));
+        r.set(Register::from_raw(copy.a), argument);
+        r.set(Register::from_raw(call.a), Value::from_bits(value));
         following(call_ip)
     }
 }
@@ -135,9 +135,9 @@ fn two_argument_math_resume<
         let second_value = if const { SITE == MATH_CALL2_CONST_SITE } {
             second.constant()
         } else {
-            r.get(second.b)
+            r.get(Register::from_raw(second.b))
         };
-        let arguments = [r.get(first.b), second_value];
+        let arguments = [r.get(Register::from_raw(first.b)), second_value];
         let Some(value) = frame.math_call(
             stage,
             callee,
@@ -146,9 +146,9 @@ fn two_argument_math_resume<
         ) else {
             return first_ip;
         };
-        r.set(first.a, arguments[0]);
-        r.set(second.a, arguments[1]);
-        r.set(call.a, Value::from_bits(value));
+        r.set(Register::from_raw(first.a), arguments[0]);
+        r.set(Register::from_raw(second.a), arguments[1]);
+        r.set(Register::from_raw(call.a), Value::from_bits(value));
         following(call_ip)
     }
 }
@@ -182,8 +182,7 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
         requicken(
             cx,
             field_ip,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
-            Why::quicken(proof),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
         );
     }
 }
@@ -197,9 +196,25 @@ fn install_math_field_call2(cx: *mut LaneContext, call_ip: Ip) {
     let (second_ip, first_ip, field_ip) = unsafe {
         (call_ip.sub(1), call_ip.sub(TWO_ARG_FIRST_BACK), call_ip.sub(TWO_ARG_FIELD_BACK))
     };
-    if let Some((row, proof)) =
-        proof::derivation::two_argument_field(base, call_ip, second_ip, first_ip, field_ip)
-    {
-        requicken(cx, field_ip, row, Why::quicken(proof));
+    let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
+    let window = ImmediateLayout::call_window_base(call.imm());
+    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
+        .kind();
+    let load_kind =
+        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD)
+            .kind();
+    let (first_kind, second_kind) = (kind_in(base, first_ip), kind_in(base, second_ip));
+    let constant_second = second_kind == load_kind;
+    let shaped = first_kind == copy_kind
+        && (second_kind == copy_kind || constant_second)
+        && first.a == window
+        && second.a == window + 1;
+    if shaped && reads_callee_field(base, call, field_ip, window) {
+        let row = if constant_second {
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE)
+        } else {
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE)
+        };
+        requicken(cx, field_ip, row);
     }
 }

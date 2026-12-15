@@ -2,6 +2,7 @@
 
 use super::field_cache_steps::retire_field_step;
 use super::*;
+use crate::staged::{Sloppy, Strictness};
 
 impl Vm {
     pub(in crate::vm) fn set_property_with_program(
@@ -11,72 +12,68 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<(), JsError> {
-        self.set_property_with_program_mode(p, object, atom, value, false)
+        self.set_property_with_program_mode::<Sloppy>(p, object, atom, value)
     }
 
-    pub(in crate::vm) fn set_property_with_program_mode(
+    pub(in crate::vm) fn set_property_with_program_mode<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
-        self.set_property_program_writes(p, object, atom, value, strict)
+        self.set_property_program_writes::<S>(p, object, atom, value)
     }
 
     /// The writes of `set_property_with_program_mode`, which settles the prototype changes they queue.
-    fn set_property_program_writes(
+    fn set_property_program_writes<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if object.is_null() || object.is_undefined() {
             let key = self.atom_name(atom).to_owned();
             return Err(self.nullish_assignment_error(p, object, &key));
         }
         if !self.is_object_like(object) {
-            return self.set_non_object_property(p, object, atom, value, strict);
+            return self.set_non_object_property::<S>(p, object, atom, value);
         }
         let written = if let Some((target, handler)) = self.proxy_parts(object) {
-            self.proxy_set_mode(
+            self.proxy_set_mode::<S>(
                 p,
                 target,
                 handler,
                 object,
                 PropertyKey::string(atom),
                 value,
-                strict,
             )?
         } else {
             self.set_property_with_receiver(p, object, atom, value, object)?
         };
-        if written || !strict {
+        if written || !S::STRICT {
             Ok(())
         } else {
             Err(self.rejected_assignment_error(p, object, atom, false))
         }
     }
 
-    fn set_non_object_property(
+    fn set_non_object_property<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if p.key_rule == crate::bytecode::KeyRule::TypedValue {
             let key = self.atom_string(atom);
             if self.invoke_meta_newindex(p, object, key, value)? {
                 return Ok(());
             }
-            return Err(self.type_error(p, "attempt to index a non-object value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToIndexANonObjectValue));
         }
-        self.set_field_on_primitive(p, object, atom, value, strict)
+        self.set_field_on_primitive::<S>(p, object, atom, value)
     }
 
     pub fn prototype_chain_contains_proxy(&self, object: Value) -> bool {

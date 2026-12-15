@@ -24,6 +24,8 @@ mod workers;
 pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::{Liveness, RefState};
 use crate::host::NodeHost;
 use crate::modules::js::{Context, node_state};
 pub(crate) use api::{
@@ -45,14 +47,32 @@ use std::sync::Arc;
 pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
 
+/// Whether a port delivers messages. A port starts when it is listened to and stays started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum PortStart {
+    #[default]
+    Idle,
+    Started,
+}
+
+impl PortStart {
+    fn start(&mut self) {
+        *self = Self::Started;
+    }
+
+    fn is_started(self) -> bool {
+        matches!(self, Self::Started)
+    }
+}
+
 /// A port this VM holds: its endpoint and its JavaScript object, retained while open.
 struct LocalPort {
     endpoint: Arc<Endpoint>,
     object: RootId,
-    started: bool,
-    referenced: bool,
-    /// Closed here; the 'close' event is still due.
-    closing: bool,
+    started: PortStart,
+    referenced: RefState,
+    /// Closing here; the 'close' event is still due.
+    liveness: Liveness,
     /// The name a broadcast channel's endpoint is subscribed under.
     broadcast: Option<String>,
 }
@@ -61,7 +81,7 @@ struct LocalPort {
 struct LocalWorker {
     control: Arc<thread::WorkerControl>,
     object: RootId,
-    referenced: bool,
+    referenced: RefState,
     online_delivered: bool,
 }
 
@@ -94,10 +114,10 @@ impl State {
 
     fn has_work(&self) -> bool {
         self.ports.values().any(|port| {
-            port.closing
-                || (port.started && (port.referenced || port.endpoint.has_messages()))
-                || (port.referenced && port.endpoint.peer_closed())
-        }) || self.workers.iter().any(|worker| worker.referenced)
+            port.liveness.is_closing()
+                || (port.started.is_started() && (port.referenced.has_ref() || port.endpoint.has_messages()))
+                || (port.referenced.has_ref() && port.endpoint.peer_closed())
+        }) || self.workers.iter().any(|worker| worker.referenced.has_ref())
             || self
                 .context
                 .as_ref()
@@ -140,7 +160,13 @@ pub(crate) fn initialize_globals(
     for name in crate::modules::events_shared_vm::MESSAGING_GLOBALS {
         let class = api::global_class(c, name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, class, true, false, true)?;
+        install_members(
+            c,
+            global,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[class],
+        )?;
     }
     Ok(c.undefined())
 }
@@ -175,9 +201,13 @@ fn register(
     let port = LocalPort {
         endpoint,
         object: placeholder,
-        started: referenced,
-        referenced,
-        closing: false,
+        started: if referenced {
+            PortStart::Started
+        } else {
+            PortStart::Idle
+        },
+        referenced: RefState::from(referenced),
+        liveness: Liveness::Open,
         broadcast,
     };
     shared.modules.messaging.ports.insert(id, port);
@@ -226,7 +256,7 @@ fn validate_transfer_ports(
             .messaging
             .ports
             .get(id)
-            .is_some_and(|port| !port.closing);
+            .is_some_and(|port| port.liveness.is_open());
         if !usable {
             return Err(data_clone_error(
                 c,
@@ -308,7 +338,7 @@ fn post(
         .messaging
         .ports
         .get(&id)
-        .filter(|port| !port.closing)
+        .filter(|port| port.liveness.is_open())
         .map(|port| port.endpoint.clone());
     if let Some(endpoint) = endpoint {
         endpoint.send(message);
@@ -424,9 +454,10 @@ pub(crate) fn poll(
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             ports,
             workers,
@@ -438,16 +469,15 @@ impl State {
             ports.is_empty() && workers.is_empty() && context.is_none(),
             "a message port",
         )?;
-        next_port.write(writer)?;
-        api.write(writer)
+        next_port.snap(writer)?;
+        api.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_port = HostSnap::read(reader)?;
-        self.api = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_port = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

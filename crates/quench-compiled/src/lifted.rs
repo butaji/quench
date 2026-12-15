@@ -46,36 +46,34 @@ impl AheadImages {
 #[quench_macros::ext(LaneViewLifted648)]
 impl LaneView {
     /// Retires field hints and native bodies (and plans) that name shape IDs when compaction renumbers them.
-    pub fn invalidate_shape_bindings(&self) {
+    pub fn invalidate_shape_bindings(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) {
         // SAFETY: no lane body runs during a collection.
         let names_shapes = self
             .installed()
             .filter(|live| live.method.lease().is_some_and(|method| method.names_shapes))
-            .map(|live| (live.tier_prologue, live.method.clone()));
-        if let Some((tier_prologue, method)) = names_shapes {
+            .map(|live| live.tier_prologue);
+        if let Some(tier_prologue) = names_shapes {
             // SAFETY: as `claim_for_tier`; no lane body or handler runs during a collection,
             // and no method borrower is held.
-            unsafe {
-                self.restore_prologue(tier_prologue);
-                method.retire();
-            }
-            self.drop_body();
+            unsafe { self.restore_prologue(tier_prologue) };
+            self.retire_body(codes);
         }
         self.tier().retired.borrow_mut().clear();
         self.clear_hints(&self.field_records);
         self.clear_name_hints();
         for site in &self.loops {
-            let tier = site.tier.borrow();
-            // A compile under way names shape ids, which the compaction renumbers.
-            if let Some(work) = tier.memo.work() {
-                crate::compiled::pending_osr_ref(&*work.pending).retire_named_shapes();
-            }
-            if let Some(publication) = tier.code()
-                && publication
-                    .lease()
+            let names_shapes = {
+                let tier = site.tier.borrow();
+                // A compile under way names shape ids, which the compaction renumbers.
+                if let Some(work) = tier.memo.work() {
+                    crate::compiled::pending_osr_ref(&*work.pending).retire_named_shapes();
+                }
+                tier.code()
+                    .and_then(|publication| publication.lease())
                     .is_some_and(|code| !code.facts.shape_dependencies.is_empty())
-            {
-                publication.retire();
+            };
+            if names_shapes {
+                site.tier.borrow_mut().retire_code(codes, site.code_id());
             }
         }
     }

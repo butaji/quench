@@ -104,7 +104,7 @@ fn new_socket_state(
 
 /// `new WebSocket(url, protocols)`: validates the arguments, then starts the handshake.
 pub(super) fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    web::require_new(c, INTERFACE)?;
+    crate::modules::util_shared_vm::require_new(c, INTERFACE, None)?;
     if args.is_empty() {
         let error =
             c.type_error_rooted("WebSocket constructor: 1 argument required, but 0 found.")?;

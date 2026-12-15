@@ -15,7 +15,7 @@ fn check(source: &str, promoted: bool) {
             .position(|f| {
                 f.header()
                     .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "subject")
+                    .is_some_and(|name| &program.atoms[name.index()] == "subject")
             })
             .unwrap();
         let body = program.function(id);

@@ -115,7 +115,7 @@ pub struct JsStepDispatch {
     /// binding probes before its helper; an empty table where an eval binds no callee.
     pub call_targets: usize,
     /// Whether the host makes a strict function's terminal calls proper tail calls
-    /// (`Host::proper_tail_calls`), which leaves its returning calls to their exact step.
+    /// (`HostProfile::proper_tail_calls`), which leaves its returning calls to their exact step.
     pub proper_tail_calls: u64,
     pub outcome: Option<JsNativeStep>,
     /// Past every word generated code reads: a feature's field leaves their offsets as they are.
@@ -295,15 +295,13 @@ miss_reasons! {
     NativeNotCompleted => "native:not-completed",
 }
 
-/// A lane's immutable record-range binding and its owning Host's resume operation.
-/// Every context starts with this prefix, so nested runs can resume a different Host safely.
+/// A lane's retirement operation for its owning Host. Every context starts with this prefix, so a
+/// nested run can retire a different Host's context safely.
 #[repr(C)]
 pub struct LaneBinding {
-    pub resume: unsafe fn(*mut ()),
     /// Drops what the context resolved under the collection epoch before
     /// (`retire_lane_binding`), for its owning Host.
     pub retire: unsafe fn(*mut ()),
-    pub object_base: *const Object,
 }
 
 /// What a lane run starts from.

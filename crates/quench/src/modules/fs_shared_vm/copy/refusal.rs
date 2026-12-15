@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::modules::codes;
+use crate::modules::node_errors_shared_vm::codes::Code;
 
 /// The conditions a copy refuses, each reported in the binding's or the library's form.
 #[derive(Clone, Copy)]
@@ -28,7 +29,7 @@ fn directory_text(path: &str) -> String {
 
 /// What a refusal reports in each form: the code `cpSync` reports and the kind `cp` reports.
 struct Row {
-    binding_code: &'static str,
+    binding_code: Code,
     library_kind: Coded,
 }
 
@@ -56,11 +57,7 @@ fn row(refusal: Refusal) -> Row {
 }
 
 /// The error code `cpSync` reports for a refusal, with its message.
-pub(super) fn binding_error(
-    refusal: Refusal,
-    source: &str,
-    destination: &str,
-) -> (&'static str, String) {
+pub(super) fn binding_error(refusal: Refusal, source: &str, destination: &str) -> (Code, String) {
     (
         row(refusal).binding_code,
         binding_message(refusal, source, destination),

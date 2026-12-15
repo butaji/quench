@@ -2,6 +2,7 @@
 
 use quench_runtime::staged::Arenas;
 use super::*;
+use quench_runtime::staged::{Slots, slot_define_this, slot_read, slot_write};
 
 #[path = "frame_trait/memory.rs"]
 mod memory;
@@ -12,7 +13,7 @@ mod vm_step;
 #[path = "frame_trait/wasm.rs"]
 mod wasm;
 
-impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> Frame<Concrete> for LaneFrame<ACC, MODE> {
     type Fact = Boxing;
     type Control = LaneControl;
 
@@ -35,13 +36,13 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
-        self.read_value(register).to_bits()
+    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+        slot_read(self, register)
     }
 
     #[inline(always)]
-    fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, fact: Self::Fact) {
-        self.frame_write(_stage, register, value, fact)
+    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Self::Fact) {
+        slot_write(self, register, value, fact)
     }
 
     #[inline(always)]
@@ -56,8 +57,8 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
-        self.registers.set(destination, Value::from_bits(this));
+    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+        slot_define_this(self, destination, this);
     }
 
     #[inline(always)]
@@ -213,6 +214,9 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// instructions). The call runs over a copy instead, made and written back on its own cold path.
     #[inline(always)]
     fn out_of_line<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+        if const { MODE != MODE_PLAIN } {
+            return run(self);
+        }
         // SAFETY: the copy stands for the frame while the call runs, which reads nothing else of it, and is written
         // back over it; a frame owns nothing to drop, and a call that unwinds leaves the frame as it was.
         let mut copy = std::mem::ManuallyDrop::new(unsafe { std::ptr::read(self) });
@@ -288,9 +292,30 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 }
 
-/// The allocations of a superinstruction pair (`step_out_of_line`); a literal row's are its own frame's
-/// (`LiteralFrame`).
-impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+/// The register words of every lane row mode: a value carries its fact boxed, as the `Slots` of the frame's
+/// registers (`slot_read`, `slot_write`). A plain row's boxing keeps a raw result's double bits (`raw_result`).
+impl<const ACC: u8, const MODE: u8> Slots for LaneFrame<ACC, MODE> {
+    type Fact = Boxing;
+
+    #[inline(always)]
+    fn load(&mut self, register: Register) -> Value {
+        self.read_value(register)
+    }
+
+    #[inline(always)]
+    fn store(&mut self, register: Register, value: Value) {
+        self.registers.set(register, value);
+    }
+
+    #[inline(always)]
+    fn value_of(&self, fact: Boxing, word: u64) -> Value {
+        fact.boxed(word, self.raw_result)
+    }
+}
+
+/// The allocations of a superinstruction pair (`step_out_of_line`); a literal row's are made in its lane
+/// context (`define_element_in_lane`).
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::AllocationFrame<Concrete> for LaneFrame<ACC, MODE> {
     #[inline(always)]
     fn allocate_value(
         &mut self,
@@ -301,9 +326,23 @@ impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> fo
     ) -> Option<u64> {
         self.frame_allocate_value(_stage, destination, allocation, _proof)
     }
+
+    /// The VM's definition into a literal's fresh hole (`define_element_in_lane`).
+    #[inline(always)]
+    fn define_element(
+        &mut self,
+        _stage: &mut Concrete,
+        array: u64,
+        index: u32,
+        value: u64,
+    ) -> Option<()> {
+        let host = self.host?;
+        // SAFETY: the lane context is the running row's.
+        unsafe { define_element_in_lane(host.cx, array, index, value) }.then_some(())
+    }
 }
 
-impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC, MODE> {
     /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
     #[inline(always)]
     fn protocol(
@@ -344,7 +383,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for 
     }
 }
 
-impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC, MODE> {
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         self.frame_environment(_stage)
@@ -391,14 +430,14 @@ impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
         _stage: &mut Concrete<Arenas>,
         destination: Register,
         receiver: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         self.frame_scoped_name(_stage, destination, receiver, atom)
     }
 
     /// The store of `value` to the `with` object the window's scope holds the name in (`ScopeReads::store`).
     #[inline(always)]
-    fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: u32, value: u64) -> Option<()> {
+    fn scoped_store(&mut self, _stage: &mut Concrete<Arenas>, atom: Atom, value: u64) -> Option<()> {
         self.frame_scoped_store(_stage, atom, value)
     }
 

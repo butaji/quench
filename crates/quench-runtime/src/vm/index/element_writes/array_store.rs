@@ -1,17 +1,17 @@
 //! array index access: dense and sparse array and object element backing store helpers.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     /// The refusals of a store at `index` by a frozen or non-extensible object, and by an
     /// array's non-writable length. `Ok(false)` leaves the store to the element write.
-    pub(super) fn settle_refused_array_store(
+    pub(super) fn settle_refused_array_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         index: usize,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some(data) = self.heap.object(object) else {
             return Ok(false);
@@ -20,13 +20,13 @@ impl Vm {
         if self.integrity_refuses_store(object, existing) {
             let atom = self.index_key_atom(index);
             return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
+                .set_property_with_program_mode::<S>(p, object, atom, value)
                 .map(|()| true);
         }
         // An array cannot gain an index at or past a non-writable length
         // (ArrayDefineOwnProperty step 3.f), so the store fails.
         if !existing && self.index_past_read_only_length(object, index) {
-            return if strict {
+            return if S::STRICT {
                 Err(self.type_error(p, "array length is not writable".into()))
             } else {
                 Ok(true)
@@ -210,16 +210,17 @@ impl Vm {
     }
 
     fn store_in_dense_range(&mut self, object: Value, index: usize, slot: usize, stored: Value) {
-        if let Some(array_object) = self.heap.array_store_mut(object, stored)
-            && array_object.try_store_inline(slot, stored)
+        if self
+            .heap
+            .array_store_mutation(object, stored)
+            .is_some_and(|mut edge| edge.store_inline(slot, stored))
         {
             return;
         }
-        let Some(edge) = self.heap.object_store_mutation(object, stored) else {
+        let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        let (elements, arena) = edge.into_elements();
-        set_dense_element(elements, arena, slot, stored);
+        edge.write_element(slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
 
@@ -240,15 +241,19 @@ impl Vm {
             if let Some(array_object) = self.heap.array(object)
                 && array_object.is_inline_elements()
                 && slot < crate::staged::object_encoding::INLINE_PROPERTY_COUNT
-                && let Some(array_object) = self.heap.array_store_mut(object, value)
-                && array_object.try_store_inline(slot, value)
+                && self
+                    .heap
+                    .array_store_mutation(object, value)
+                    .is_some_and(|mut edge| edge.store_inline(slot, value))
             {
                 return;
             }
-            self.heap.grow_elements(object, |elements, arena| {
-                elements.resize(arena, slot + 1, Value::DELETED);
-                elements.set(arena, slot, value);
+            let grown = self.heap.object_mutation(object).map_or(0, |mut edge| {
+                let grown = edge.resize_elements(slot + 1, Value::DELETED);
+                edge.write_element(slot, value);
+                grown
             });
+            self.heap.charge_grown_elements(grown);
         }
     }
 

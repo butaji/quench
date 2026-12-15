@@ -2,6 +2,7 @@
 //! declared accesses (`MemoryLoad::read`, `MemoryStore::write`, `checked_range`), the order of
 //! a bulk operation's checks on a probe stage, and the opcode table.
 
+use crate::bytecode::Register;
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::{
     Access, Memory, WasmMemory, WasmMemoryWrite, copy, fill, load, size, store,
@@ -244,7 +245,8 @@ fn an_access_checks_its_extent_unless_the_guard_covers_it() {
             guarded,
             ..Probe::default()
         };
-        load(&mut probe, access, 0, 8, proven).expect("the probe never traps");
+        let proof = if proven { probe.reservation() } else { None };
+        load(&mut probe, access, 0, 8, proof).expect("the probe never traps");
         probe.log
     };
     let mut full = vec!["constant I64 12".to_owned()];

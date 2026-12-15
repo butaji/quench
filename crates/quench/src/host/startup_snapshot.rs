@@ -12,53 +12,50 @@
 use crate::modules::js::node_host;
 
 /// Bump when the serialized host state or its bootstrap/resume invariants change.
-pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 7;
-
-mod host_snap;
-pub(crate) use host_snap::{host_snap_struct, HostSnap};
+pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 8;
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
-pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> Result<(), String> {
+pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> quench_runtime::snapshot::SnapshotResult<()> {
     if quiescent {
         Ok(())
     } else {
-        Err(format!("startup snapshot taken with {what} in use"))
+        Err(format!("startup snapshot taken with {what} in use").into())
     }
 }
 
 /// Snapshot methods for a state each of whose fields must be empty at the snapshot point:
 /// the snapshot writes nothing for it, and a restored process keeps its own, fresh one.
-macro_rules! host_snap_empty {
+macro_rules! snap_empty {
     ($ty:ty { $($field:ident),* $(,)? } $what:literal) => {
         impl $ty {
-            pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+            pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
                 let Self { $($field),* } = self;
                 $crate::host::startup_snapshot::require_quiescent(true $(&& $field.is_empty())*, $what)
             }
-            pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+            pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
                 Ok(())
             }
         }
     };
 }
-pub(crate) use host_snap_empty;
+pub(crate) use snap_empty;
 
-/// Snapshot methods for a state written whole, each field by its `HostSnap`.
-macro_rules! host_snap_state {
+/// Snapshot methods for a state written whole, each field by its `Snap`.
+macro_rules! snap_state {
     ($ty:ty { $($field:ident),* $(,)? }) => {
-        $crate::host::startup_snapshot::host_snap_struct!($ty { $($field),* });
+        quench_runtime::snap_struct!($ty { $($field),* });
         impl $ty {
-            pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-                $crate::host::startup_snapshot::HostSnap::write(self, writer)
+            pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
+                quench_runtime::snapshot::Snap::snap(self, writer)
             }
-            pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
-                *self = $crate::host::startup_snapshot::HostSnap::read(reader)?;
+            pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
+                *self = quench_runtime::snapshot::Snap::unsnap(reader)?;
                 Ok(())
             }
         }
     };
 }
-pub(crate) use host_snap_state;
+pub(crate) use snap_state;
 
 /// Environment variables that give the process a channel of its own (an IPC descriptor): a
 /// native image's bootstrap is built and restored without them.

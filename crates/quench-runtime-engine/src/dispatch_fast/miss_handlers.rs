@@ -149,7 +149,7 @@ pub(super) enum InPlaceMade {
 /// (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
 fn requicken_capture_root(cx: *mut LaneContext, ip: Ip, depth: u16) {
     if let Some(proof) = crate::dispatch_fast::proof::sites::prove_capture_root(cx, depth) {
-        requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
+        requicken(cx, ip, lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_CAPTURE, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 
@@ -160,11 +160,17 @@ miss_projection! { @raw
     #[inline(never)]
     pub(super) fn load_capture_walk_miss<>(cx, r, ip, i, view) chain [
         let depth = ImmediateLayout::capture_depth(i.imm());
-        let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())), else general;
-        step requicken_capture_root(cx, ip, depth);
-        step r.set(i.a, value);
-        resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
-    ]
+        let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())) else {
+            resume!(cx, general_step(cx, r, ip, view))
+        };
+        // A walk that settles on a root binding requickens the record to its root row (`FLAG_ROOT`),
+        // which reads the binding through the same reads the walk takes.
+        if capture_settles_on_root(cx, depth) {
+            requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT));
+        }
+        r.set(i.a, value);
+        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    }
 }
 
 /// The own entry a `GetField` past its record's hint reads from its receiver, as its record's object,
@@ -176,7 +182,7 @@ fn own_hit<const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruc
     // A receiver outside the object records (a Lua table made empty, an array record) is the
     // miss's to place: the own-field rows address object records only, so a formed row would
     // miss it on every read.
-    (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) }).and_then(|object| {
+    (unsafe { known_field_base_in_lane::<THIS>(cx, r, FieldBase(i.b)) }).and_then(|object| {
         let id = object.direct_object_index()?;
         Some((object, id, own_entry_hit(vm, code, object, i.c)?))
     })
@@ -191,7 +197,7 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // The formed row already holds this hint and missed this object (a storage form it does
     // not read, as a Lua table's array part): the hit is the read's value, with no step.
     if i.field_hint().receiver == hint.receiver {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     // The hit is the read's value: the record only moves to the receiver's layout, with no
@@ -203,13 +209,9 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
 
 /// The own-field row past its hit (`row_get_field_own_refresh`): the probe's own constant row, the general
 /// row for a receiver with no object record, or the hint the hit proves.
-fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
+fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
     let (object, id, value) = hit;
     let vm = unsafe { vm(cx) };
-    if !BOUND {
-        // SAFETY: a successful direct-object lookup proves the range is reserved.
-        unsafe { (*cx).binding.object_base = vm.heap_reads().object_record_base().unwrap_unchecked() };
-    }
     // The own hit already produced the value. The probe selects only the next row.
     if !THIS && !holds_loop_site(ip) {
         use quench_runtime::vm::OwnConstantProbe;
@@ -221,7 +223,7 @@ fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext
                 }
                 requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             return Resumed::At(r, following(ip), Carried::script_in(cx, view));
         }
     }
@@ -232,7 +234,7 @@ fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER, false)
         };
         requicken(cx, ip, general, crate::dispatch_fast::rewrite::Why::WIDEN);
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     own_hint_resumed::<THIS>(cx, r, ip, i, view, object, value)
@@ -242,8 +244,60 @@ miss_projection! {
     /// the own-field row (`own_formed_handler`) past its record's hint: the site's primary own entry, whose hit
     /// becomes the hint; any other read goes through `row_get_field_miss`.
     #[inline(never)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express this row_get_field_* miss as a staged miss plan generated with generated_row!, not a hand-written handler.
-    pub(super) fn row_get_field_own_refresh<THIS: bool, BOUND: bool>(cx, r, ip, i, view) chain [
-        let Some(hit) = own_hit::<THIS>(cx, r, i), else sibling!(row_get_field_miss);
-        resume own_refresh_resumed::<THIS, BOUND>(cx, r, ip, i, view, hit)
-    ]
+    pub(super) fn row_get_field_own_refresh<THIS: bool, BOUND: bool>(cx, r, ip, i, view) {
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*cx).code };
+        let vm = unsafe { vm(cx) };
+        // A receiver outside the object records (a Lua table made empty, an array record) is the
+        // miss's to place: the own-field rows address object records only, so a formed row would
+        // miss it on every read.
+        let Some((object, id, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
+            .and_then(|object| {
+                let id = object.direct_object_index()?;
+                Some((object, id, own_entry_hit(vm, code, object, i.c)?))
+            })
+        else {
+            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
+        };
+        if !BOUND {
+            // SAFETY: a successful direct-object lookup proves the range is reserved.
+            unsafe { (*cx).binding.object_base = vm.heap_reads().object_record_base().unwrap_unchecked() };
+        }
+        // The own hit already produced the value. The probe selects only the next row.
+        if !THIS && !holds_loop_site(ip) {
+            use quench_runtime::vm::OwnConstantProbe;
+            let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
+            if !matches!(probe, OwnConstantProbe::Ordinary) {
+                if let OwnConstantProbe::Constant(index) = probe {
+                    set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
+                    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
+                }
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
+            }
+        }
+        if vm.heap_reads().record_object_value(object).is_none() {
+            let general = if THIS {
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+            } else {
+                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+            };
+            requicken(cx, ip, general);
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        // The hit proved the entry an own one of the receiver's shape.
+        let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
+        // The formed row already holds this hint and missed this object (a storage form it does
+        // not read, as a Lua table's array part): the hit is the read's value, with no step.
+        if i.field_hint().receiver == hint.receiver {
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        // The hit is the read's value: the record only moves to the receiver's layout, with no
+        // step (receivers of one shape under two prototypes alternate layouts at one site).
+        set_field_hint(cx, ip, hint);
+        requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    }
 }

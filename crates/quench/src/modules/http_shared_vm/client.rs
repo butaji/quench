@@ -45,50 +45,46 @@ use quench_runtime::{RootId, RootedError};
 crate::modules::host_members::members!(
     Member,
     "httpClient",
-    [
-        Construct,
-        Finish,
-        ImplicitHeader,
-        Abort,
-        Destroy,
-        OnSocket,
-        DeferToConnect,
-        SetTimeout,
-        SetNoDelay,
-        SetSocketKeepAlive,
-        ClearTimeout,
-        /// `emitAbortNT(req)`.
-        EmitAbort,
-        /// `onSocketNT(req, socket, err)`.
-        OnSocketTick,
-        /// `_destroy(req, err)` once a socket destroyed for a destroyed request finishes.
-        SocketDestroyed,
-        /// The socket listeners a request installs: `socketCloseListener`,
-        /// `socketErrorListener`, `socketOnEnd`, `socketOnData` and `ondrain`.
-        SocketClose,
-        SocketError,
-        SocketEnd,
-        SocketData,
-        SocketDrain,
-        /// `responseOnTimeout` and `emitRequestTimeout`, on the socket.
-        ResponseTimeout,
-        RequestTimeout,
-        /// `responseOnEnd`, on the response; `requestOnFinish`, on the request.
-        ResponseEnd,
-        RequestFinish,
-        /// `emitFreeNT(req)`.
-        EmitFree,
-        /// `listenSocketTimeout`'s `socket` listener.
-        ListenSocketTimeout,
-        /// `setSocketTimeout(sock, msecs)`, once a socket is assigned or connects.
-        SocketSetTimeout,
-        /// `_deferToConnect`'s `onSocket` and `callSocketMethod`, each over the request, the
-        /// method name and its arguments.
-        DeferredOnSocket,
-        DeferredCall,
-        /// The `createConnection` callback, called at most once.
-        ConnectionCreated,
-    ]
+    RequestRoute,
+    {
+        Request(RequestMember) [Construct, Finish, ImplicitHeader, Abort, Destroy, OnSocket],
+        Option(OptionMember) [DeferToConnect, SetTimeout, SetNoDelay, SetSocketKeepAlive, ClearTimeout],
+        Socket(SocketMember) [
+            /// The socket listeners a request installs: `socketCloseListener`,
+            /// `socketErrorListener`, `socketOnEnd`, `socketOnData` and `ondrain`.
+            SocketClose,
+            SocketError,
+            SocketEnd,
+            SocketData,
+            SocketDrain,
+            /// `responseOnTimeout` and `emitRequestTimeout`, on the socket.
+            ResponseTimeout,
+            RequestTimeout,
+            /// `responseOnEnd`, on the response; `requestOnFinish`, on the request.
+            ResponseEnd,
+            RequestFinish,
+        ],
+        Tick(TickMember) [
+            /// `emitAbortNT(req)`.
+            EmitAbort,
+            /// `onSocketNT(req, socket, err)`.
+            OnSocketTick,
+            /// `_destroy(req, err)` once a socket destroyed for a destroyed request finishes.
+            SocketDestroyed,
+            /// `emitFreeNT(req)`.
+            EmitFree,
+            /// `listenSocketTimeout`'s `socket` listener.
+            ListenSocketTimeout,
+            /// `setSocketTimeout(sock, msecs)`, once a socket is assigned or connects.
+            SocketSetTimeout,
+            /// `_deferToConnect`'s `onSocket` and `callSocketMethod`, each over the request, the
+            /// method name and its arguments.
+            DeferredOnSocket,
+            DeferredCall,
+            /// The `createConnection` callback, called at most once.
+            ConnectionCreated,
+        ],
+    }
 );
 
 /// The listener functions a client request's classes hold, each run by the member it names.

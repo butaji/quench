@@ -111,8 +111,8 @@ impl Vm {
         self.proof.array_species.take();
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
-        self.proof.species_slot.set(None);
-        self.proof.iterator_absence.take();
+        *self.proof.species_slot.get_mut() = None;
+        self.proof.iterator_absence.set(None);
         self.proof.then_absence = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();
@@ -150,7 +150,7 @@ impl Vm {
         self.lane_stack.clear_script_targets();
         let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
+            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
         }
         self.atom.runtime = self.intern_runtime_atoms();
     }

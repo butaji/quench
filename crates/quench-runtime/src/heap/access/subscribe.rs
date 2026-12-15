@@ -1,18 +1,20 @@
-//! The slot and shape facts a native reader subscribes to, forwarded to the value arena that
-//! owns their reader tables, and the prototype chains it read through, held in the dependency
-//! table by their prototypes' subjects.
+//! The slot and shape facts a native reader records, forwarded to the value arena that owns their reader tables, and
+//! the prototype chains it read through, whose layouts the dependency table holds by their prototypes' subjects.
 
-use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
+use crate::code_dependencies::{self as deps, DependentCode, PrototypeChain, SlotDependency, space};
 use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
+use quench_edge::ShapeId;
+use quench_rows::{Dep, Stamp, Stamps};
 use std::rc::Rc;
 
 /// The subjects of one chain's prototypes, nearest first (`Heap::chain_subjects`).
 pub(crate) type ChainSubjects = smallvec::SmallVec<[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]>;
 
 impl Heap {
-    pub fn subscribe_shape(&mut self, shape: u32, code: &Rc<dyn DependentCode>) -> bool {
-        self.properties.subscribe_shape(shape, code)
+    /// The stamp that observes a departure from `shape` (`ValueArena::record_shape`).
+    pub fn record_shape(&self, shape: ShapeId) -> Option<Stamp> {
+        self.properties.record_shape(shape)
     }
 
     /// The slot's observation and its shape's departures together (tests of both tables).
@@ -25,14 +27,10 @@ impl Heap {
         self.properties.subscribe_slot(dependency, code)
     }
 
-    /// Subscribe to a slot's observation without its shape's departures: the code guards the
-    /// shape it embeds at each use.
-    pub fn subscribe_slot_observation(
-        &mut self,
-        dependency: SlotDependency,
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
-        self.properties.subscribe_slot_observation(dependency, code)
+    /// The stamp of a slot's observation without its shape's departures: the code guards the shape it embeds at each
+    /// use (`ValueArena::record_slot_observation`).
+    pub fn record_slot_observation(&self, dependency: SlotDependency) -> Option<Stamp> {
+        self.properties.record_slot_observation(dependency)
     }
 
     /// The subjects of the `depth` prototypes from `prototype`, each marked a prototype first;
@@ -49,18 +47,20 @@ impl Heap {
         Some(subjects)
     }
 
-    /// Makes `code` retire when a prototype of `chain` changes its layout or dies, or at an event
-    /// no prototype names (`Dependencies::hold_layouts`). A chain no subject names (a link that is
-    /// no watched object) falls back to every prototype's layout
-    /// (`heap::subscribe_prototype_layouts`). `false` where a reader table is full.
-    pub fn subscribe_prototype_chain(
-        &mut self,
-        chain: PrototypeChain,
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
+    /// The stamps that make the code retire when a prototype of `chain` changes its layout or dies, or at an event no
+    /// prototype names (`heap::cell::prototype_values`). A chain no subject names (a link that is no watched object)
+    /// holds the layouts of all prototypes instead (`heap::record_prototype_layouts`). Chains are walked before any
+    /// other fact is recorded: a walk can mark a new prototype and advance a layout's generation.
+    pub(crate) fn record_prototype_chain(&mut self, chain: PrototypeChain) -> Stamps {
+        let mut stamps = Stamps::default();
         match self.chain_subjects(ProtoLink::from_bits(chain.link).prototype(), chain.depth) {
-            Some(subjects) => self.dependencies.hold_layouts(&subjects, code),
-            None => crate::heap::subscribe_prototype_layouts(code),
+            Some(subjects) => stamps.extend(
+                subjects
+                    .iter()
+                    .map(|subject| deps::current_stamp(Dep::owner(space::LAYOUT, *subject))),
+            ),
+            None => stamps.push(crate::heap::record_prototype_layouts()),
         }
+        stamps
     }
 }

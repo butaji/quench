@@ -1,8 +1,10 @@
 //! The Number answers of a closed frame (`staged::NumericFrame`) and the Number row of an operation (`number`).
+use quench_edge::{Held, Pinned};
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
+impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    type Number = staged::Proven<ir::Value>;
     /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
     /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.
     fn constant_operand(&mut self, operand: Operand) -> Option<quench_runtime::Value> {
@@ -108,7 +110,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             return None;
         }
         match self.operand(stage, operand)? {
-            (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
+            (word, Rep::Int32) => Some(Int32::by_fact(Held::pinned(word, Pinned::int32()))),
             _ => None,
         }
     }
@@ -122,7 +124,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     ) -> Option<Int32<ir::Value>> {
         let operand = self.operand(stage, operand)?;
         let word = int32_word(stage, self.plans.truncated, operand)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
     fn number_operand(
@@ -137,19 +139,19 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             Absence::Nan | Absence::Equal => staged::closed_numbers::Reading::Nan,
         };
         let word = staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading);
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
+        Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     fn prove_number(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
-        _register: Register,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
         _miss: ir::Block,
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<Self::Number> {
+        Some(staged::Proven::of(self.read(stage, register)))
     }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;
-        (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
+        (rep == Rep::Int32).then(|| Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     fn miss(&self) -> ir::Block {
         self.miss
@@ -201,7 +203,7 @@ pub fn number(
         context: DecodeContext::EMPTY,
         edges: None,
     };
-    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(
+    let step = staged::numeric::step_of::<staged::numeric::kind::Any_, _, _>(
         &mut stage, &mut frame, operation,
     );
     let residue = frame.residue;

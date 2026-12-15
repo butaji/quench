@@ -1,5 +1,6 @@
 //! TLS session queries behind `getTLS*`-style accessors, materialized as guest values.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::THIRD_ARGUMENT;
 
 unsafe extern "C" {
@@ -243,10 +244,12 @@ pub(super) fn define_issuer(
     issuer: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted("issuerCertificate");
-    if !context.define_data_property_rooted(certificate, key, issuer, true, true, true)? {
-        return Err(RootedError::host(
-            "Cannot define TLS issuer certificate property",
-        ));
-    }
-    Ok(())
+    install_members(
+        context,
+        certificate,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[issuer],
+    )
+    .map_err(|_| RootedError::host("Cannot define TLS issuer certificate property"))
 }

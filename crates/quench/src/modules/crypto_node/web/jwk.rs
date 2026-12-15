@@ -29,7 +29,14 @@ fn expected_jwk_alg(algorithm: &KeyAlgorithm) -> Option<Vec<String>> {
         | Algorithm::X448
         | Algorithm::Pbkdf2
         | Algorithm::Hkdf => return None,
-        _ => vec![jwk_alg(algorithm)?],
+        Algorithm::RsassaPkcs1
+        | Algorithm::RsaPss
+        | Algorithm::RsaOaep
+        | Algorithm::AesCtr
+        | Algorithm::AesCbc
+        | Algorithm::AesGcm
+        | Algorithm::AesKw
+        | Algorithm::Hmac => vec![jwk_alg(algorithm)?],
     })
 }
 
@@ -134,7 +141,16 @@ pub(super) fn jwk_alg(algorithm: &KeyAlgorithm) -> Option<String> {
         Algorithm::RsaPss => format!("PS{suffix}"),
         Algorithm::RsaOaep => rsa_oaep_jwk_alg(algorithm.hash, suffix),
         Algorithm::Ed25519 | Algorithm::Ed448 => algorithm.algorithm.name().to_owned(),
-        _ => return None,
+        Algorithm::Ecdsa
+        | Algorithm::Ecdh
+        | Algorithm::AesCtr
+        | Algorithm::AesCbc
+        | Algorithm::AesGcm
+        | Algorithm::AesKw
+        | Algorithm::X25519
+        | Algorithm::X448
+        | Algorithm::Pbkdf2
+        | Algorithm::Hkdf => return None,
     })
 }
 
@@ -144,7 +160,19 @@ fn aes_jwk_mode(kind: Algorithm) -> &'static str {
         Algorithm::AesGcm => "GCM",
         Algorithm::AesCbc => "CBC",
         Algorithm::AesCtr => "CTR",
-        _ => "KW",
+        Algorithm::RsassaPkcs1
+        | Algorithm::RsaPss
+        | Algorithm::RsaOaep
+        | Algorithm::Ecdsa
+        | Algorithm::Ecdh
+        | Algorithm::AesKw
+        | Algorithm::Hmac
+        | Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448
+        | Algorithm::Pbkdf2
+        | Algorithm::Hkdf => "KW",
     }
 }
 

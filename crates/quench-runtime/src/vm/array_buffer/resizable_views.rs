@@ -1,6 +1,7 @@
 //! ArrayBuffer builtins: resizable views.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(in crate::vm) fn array_buffer_out_of_bounds(
@@ -10,9 +11,9 @@ impl Vm {
         length: usize,
     ) -> bool {
         match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes, detached, ..
-            }) => *detached || offset.saturating_add(length) > bytes.len(),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => {
+                state.detached() || offset.saturating_add(length) > bytes.len()
+            }
             _ => true,
         }
     }
@@ -20,10 +21,7 @@ impl Vm {
     pub(in crate::vm) fn array_buffer_resizable(&self, buffer: Value) -> bool {
         matches!(
             self.heap.get(buffer),
-            Some(Cell::ArrayBuffer {
-                resizable: true,
-                ..
-            })
+            Some(Cell::ArrayBuffer { state, .. }) if state.resizable()
         )
     }
 
@@ -33,27 +31,20 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let (immutable, detached, shared, resizable, max_byte_length) = match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                immutable,
-                detached,
-                shared,
-                resizable,
-                max_byte_length,
-                ..
-            }) => (*immutable, *detached, *shared, *resizable, *max_byte_length),
+        let state = match self.heap.get(this) {
+            Some(Cell::ArrayBuffer { state, .. }) => *state,
             _ => {
                 return Err(self.type_error(p, "ArrayBuffer.resize receiver is invalid".into()));
             }
         };
-        if immutable {
+        if state.immutable() {
             return Err(self.type_error(p, "cannot resize an immutable ArrayBuffer".into()));
         }
         let requested =
             self.array_buffer_to_index(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if shared || detached || !resizable {
+        let BufferState::Resizable { max_byte_length } = state else {
             return Err(self.type_error(p, "ArrayBuffer is not resizable".into()));
-        }
+        };
         if requested > max_byte_length {
             return Err(self.range_error(p, "ArrayBuffer resize exceeds maxByteLength".into()));
         }
@@ -72,11 +63,7 @@ impl Vm {
         let can_resize = matches!(
             self.heap.get(this),
             Some(Cell::ArrayBuffer {
-                shared: false,
-                detached: false,
-                immutable: false,
-                resizable: true,
-                max_byte_length,
+                state: BufferState::Resizable { max_byte_length },
                 ..
             }) if requested <= *max_byte_length
         );
@@ -108,29 +95,16 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let requested =
             self.array_buffer_to_index(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let (current_length, max_length, shared, detached, resizable) = match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                detached,
-                max_byte_length,
-                resizable,
-                ..
-            }) => (
-                bytes.len(),
-                *max_byte_length,
-                *shared,
-                *detached,
-                *resizable,
-            ),
+        let (current_length, state) = match self.heap.get(this) {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => (bytes.len(), *state),
             _ => {
                 return Err(self.type_error(p, "SharedArrayBuffer.grow receiver is invalid".into()));
             }
         };
-        if !shared || detached || !resizable {
+        let BufferState::Growable { max_byte_length } = state else {
             return Err(self.type_error(p, "SharedArrayBuffer is not growable".into()));
-        }
-        if requested < current_length || requested > max_length {
+        };
+        if requested < current_length || requested > max_byte_length {
             return Err(self.range_error(p, "SharedArrayBuffer grow length is out of range".into()));
         }
         self.grow_bytes(p, this, requested)?;

@@ -70,12 +70,30 @@ impl FunctionCompiler<'_, '_> {
     fn logical_assignment_skip(&mut self, operator: u8, old: Register) -> usize {
         match operator {
             LOGICAL_OR_ASSIGN => {
-                let evaluate_right = self.emit(Op::JumpFalse, old, 0, 0, 0);
-                let skip = self.emit(Op::Jump, 0, 0, 0, 0);
+                let evaluate_right = self.emit(
+                    Op::JumpFalse,
+                    old,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
+                let skip = self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
                 self.patch(evaluate_right);
                 skip
             }
-            LOGICAL_AND_ASSIGN => self.emit(Op::JumpFalse, old, 0, 0, 0),
+            LOGICAL_AND_ASSIGN => self.emit(
+                Op::JumpFalse,
+                old,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
             LOGICAL_NULLISH_ASSIGN => {
                 let null = self.literal(Constant::Null);
                 let is_null = self.emit_binary(
@@ -83,8 +101,20 @@ impl FunctionCompiler<'_, '_> {
                     Operand::register(old),
                     Operand::register(null),
                 );
-                let not_null = self.emit(Op::JumpFalse, is_null, 0, 0, 0);
-                let evaluate_null = self.emit(Op::Jump, 0, 0, 0, 0);
+                let not_null = self.emit(
+                    Op::JumpFalse,
+                    is_null,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
+                let evaluate_null = self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
                 self.patch(not_null);
                 let undefined = self.literal(Constant::Undefined);
                 let is_undefined = self.emit_binary(
@@ -92,7 +122,13 @@ impl FunctionCompiler<'_, '_> {
                     Operand::register(old),
                     Operand::register(undefined),
                 );
-                let skip = self.emit(Op::JumpFalse, is_undefined, 0, 0, 0);
+                let skip = self.emit(
+                    Op::JumpFalse,
+                    is_undefined,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
                 self.patch(evaluate_null);
                 skip
             }
@@ -194,7 +230,7 @@ impl FunctionCompiler<'_, '_> {
         let skip = self.logical_assignment_skip(operator, old);
         let right = self.expression(&value.right);
         self.name_anonymous_assignment(value, right);
-        self.emit(Op::Move, old, right, 0, 0);
+        self.emit(Op::Move, old, right, Register::from_raw(0), 0);
         self.with_source_offset(write_source, |compiler| {
             compiler.store_assignment_reference(reference, old)
         });

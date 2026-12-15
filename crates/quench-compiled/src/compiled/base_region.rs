@@ -27,7 +27,7 @@ use quench_runtime::bytecode::{
     Atom, FieldBase, FieldLookup, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::code_dependencies::InstanceofFact;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use quench_runtime::value::Value;
 use quench_runtime::vm::in_presence::InPresence;
 use std::collections::BTreeMap;
@@ -51,6 +51,7 @@ pub use function::inlined_exit_key;
 pub mod globals;
 pub mod link;
 pub mod locals;
+mod entry_liveness;
 pub mod numbers;
 pub mod plan;
 pub mod proofs;
@@ -145,10 +146,21 @@ pub struct Known<'a> {
 /// The realm a body's inlined callees were found in: where the active realm's global object sits in
 /// the VM (`Vm::realm_globals_offset`) and the global object itself. A body that inlines code runs
 /// it under its own realm's globals, so its entry proves this realm active (`Heap::Realm`).
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct RealmProof {
     pub offset: u64,
     pub global: u64,
+}
+
+impl RealmProof {
+    /// A second holder of the same realm: a body keeps its spec's proof and its entry facts' copy,
+    /// both naming the one realm, so the duplicate is intended.
+    pub fn share(&self) -> Self {
+        Self {
+            offset: self.offset,
+            global: self.global,
+        }
+    }
 }
 
 impl Known<'_> {
@@ -264,7 +276,7 @@ static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] =
 /// Whether regions and events are counted: the js-jit report that reads them is on (`report`).
 fn counted() -> bool {
     static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        quench_runtime::trace::Channel::JsJit.on()
+        quench_runtime::trace::Trace::JsJit.on()
     });
     *COUNTED
 }
@@ -282,7 +294,7 @@ pub fn count(event: Event) {
 }
 
 extern "C" fn report() {
-    if !quench_runtime::trace::Channel::JsJit.on() {
+    if !quench_runtime::trace::Trace::JsJit.on() {
         return;
     }
     let (Ok(totals), Ok(rejects)) = (TOTALS.lock(), REJECTS.lock()) else {
@@ -387,22 +399,22 @@ fn analyze(
         let (webs, renamed) = Webs::split(span, decoded, &merged);
         let reprs = representations(span, &renamed, widened, seen, &webs);
         let homes = Homes::of(
-            &ranked(&renamed, &reprs, Some(Representation::Int32)),
-            &ranked(&renamed, &reprs, Some(Representation::Float64)),
+            &ranked(&renamed, &reprs, Some(Rep::Int32)),
+            &ranked(&renamed, &reprs, Some(Rep::Float64)),
             webs.orig.clone(),
             &webs.clashes(span, &renamed),
         );
         let split: Vec<Register> = homes
             .slots
             .iter()
-            .map(|web| webs.orig[usize::from(*web)])
+            .map(|web| webs.orig[web.index()])
             .filter(|register| webs.count(*register) > 1)
             .collect();
         if split.is_empty() {
             return (reprs, homes, webs, renamed);
         }
         for register in split {
-            merged.insert(usize::from(register));
+            merged.insert(register.index());
         }
     }
 }

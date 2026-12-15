@@ -257,7 +257,7 @@ fn join_held(sets: &mut Sets, defs: &Defs, state: &[u64], column: usize) {
 /// is left whole (`merged`).
 fn joined(span: &Span, decoded: &[Decoded], merged: &Bits, defs: &Defs, flow: &Flow) -> Sets {
     let mut sets = Sets::new(defs.total());
-    let whole = |register: Register| merged.contains(usize::from(register));
+    let whole = |register: Register| merged.contains(register.index());
     for (k, row) in decoded.iter().enumerate() {
         let pc = span.header + k as Pc;
         for (column, register) in defs.named.iter().enumerate() {

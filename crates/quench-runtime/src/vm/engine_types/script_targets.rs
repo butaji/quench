@@ -178,7 +178,7 @@ pub enum MemoRead {
     Leaf(MemoLeaf),
     Forward {
         /// The forwarding body's field read: the object `base` names, then its method.
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         method_field: crate::vm::FieldCache,
         /// The forwarding body's parameters, which it passes on in order.
@@ -203,23 +203,23 @@ pub struct TargetHits {
 pub enum MemoLeaf {
     /// The field of the object `base` names (`read_base_in_lane`).
     Field {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
     },
     /// That field's array, then its dense element the parameter `index` names.
     Element {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         index: u16,
     },
     /// That field's array, then its `length` (`Vm::array_length_field`).
     Length {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
     },
     /// That field's object, then its own field `second`.
     Nested {
-        base: u16,
+        base: Register,
         field: crate::vm::FieldCache,
         second: crate::vm::FieldCache,
     },
@@ -330,7 +330,7 @@ impl CallTarget {
             CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => {
                 Some(value)
             }
-            _ => None,
+            CalleeBinding::Function => None,
         }
     }
 }

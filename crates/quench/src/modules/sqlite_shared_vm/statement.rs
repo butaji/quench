@@ -5,6 +5,9 @@ use super::{
     boolean_argument, define_accessors, define_methods, invalid_this, put_pair, tagged, throw,
     with_state, Failure, Kind, State,
 };
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
 use crate::modules::js::{get, put, Context, Outcome};
 use crate::modules::keys::DONE;
@@ -169,7 +172,15 @@ fn property(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) 
         Member::ReturnArrays => set_flag(c, this, args, "returnArrays", |entry, on| {
             entry.return_arrays = on
         }),
-        _ => Err(throw_coded_error(
+        Member::Construct
+        | Member::Run
+        | Member::Get
+        | Member::All
+        | Member::Iterate
+        | Member::Columns
+        | Member::IterNext
+        | Member::IterReturn
+        | Member::IterSelf => Err(throw_coded_error(
             c,
             crate::modules::codes::ILLEGAL_CONSTRUCTOR,
             "Illegal constructor",
@@ -265,7 +276,18 @@ fn drive(
             }
             Output::Rows(rows)
         }
-        _ => {
+        Member::Construct
+        | Member::Run
+        | Member::Iterate
+        | Member::Columns
+        | Member::SourceSql
+        | Member::ExpandedSql
+        | Member::ReadBigInts
+        | Member::AllowBareNamed
+        | Member::ReturnArrays
+        | Member::IterNext
+        | Member::IterReturn
+        | Member::IterSelf => {
             while next_row(io, stmt)? {}
             Output::Run {
                 changes: connection.changes(),
@@ -337,7 +359,13 @@ fn iterate(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     }
     let key = super::iterator_symbol(c)?;
     let identity = function(c, Member::IterSelf, "[Symbol.iterator]", &[])?;
-    c.define_data_property_rooted(iterator, key, identity, true, false, true)?;
+    install_members(
+        c,
+        iterator,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[identity],
+    )?;
     Ok(iterator)
 }
 

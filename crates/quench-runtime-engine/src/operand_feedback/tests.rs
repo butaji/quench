@@ -11,7 +11,7 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
+                .is_some_and(|name| &program.atoms[name.index()] == "run")
         })
         .unwrap();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);

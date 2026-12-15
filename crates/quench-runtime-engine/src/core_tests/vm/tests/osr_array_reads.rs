@@ -357,7 +357,7 @@ fn function_position(program: &quench_runtime::ResidualProgram, expected: &str) 
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == expected)
+                .is_some_and(|name| &program.atoms[name.index()] == expected)
         })
         .unwrap()
 }

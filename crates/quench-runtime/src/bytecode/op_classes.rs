@@ -238,9 +238,14 @@ mod role_tests {
         );
         assert_selects(
             Op::is_indexed_access,
-            &[Op::GetIndex, Op::SetIndex, Op::RequireObjectCoercible],
+            &[
+                Op::GetIndex,
+                Op::SetIndex,
+                Op::SetIndexStrict,
+                Op::RequireObjectCoercible,
+            ],
         );
-        assert_selects(Op::stores_element, &[Op::SetIndex]);
+        assert_selects(Op::stores_element, &[Op::SetIndex, Op::SetIndexStrict]);
         assert_selects(Op::stores_name, &[Op::StoreName]);
         assert_selects(
             Op::loads_name,

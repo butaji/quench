@@ -31,6 +31,7 @@ enum BodyValue {
 /// The parameter the body's `copyWithin` reads its source from, and the one its byte count comes from.
 const SOURCE_PARAMETER: usize = 1;
 const COUNT_PARAMETER: usize = 2;
+const NO_FLAGS: Register = Register::from_raw(0);
 
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
@@ -63,13 +64,13 @@ struct CopyWithinBody {
 impl CopyWithinBody {
     fn value(&self, register: Register) -> BodyValue {
         self.registers
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(BodyValue::Other)
     }
 
     fn define(&mut self, register: Register, value: BodyValue) {
-        let index = usize::from(register);
+        let index = register.index();
         if index >= self.registers.len() {
             self.registers.resize(index + 1, BodyValue::Other);
         }
@@ -99,8 +100,8 @@ impl CopyWithinBody {
         }
         match step {
             ValueStep::Call(call) => self.invoke(call, flags),
-            ValueStep::Return(source) if flags == 0 => self.ret(source),
-            _ => flags == 0 && self.data(step),
+            ValueStep::Return(source) if flags == NO_FLAGS => self.ret(source),
+            _ => flags == NO_FLAGS && self.data(step),
         }
     }
 
@@ -197,7 +198,8 @@ impl CopyWithinBody {
             .all(|(index, expected)| {
                 u16::try_from(index)
                     .ok()
-                    .and_then(|offset| first.checked_add(offset))
+                    .and_then(|offset| first.raw().checked_add(offset))
+                    .map(Register::from_raw)
                     .is_some_and(|register| self.value(register) == *expected)
             });
         if self.call.is_some()
@@ -205,12 +207,12 @@ impl CopyWithinBody {
             || usize::from(count) != COPY_WITHIN_ARGUMENTS.len()
             || !on_method
             || !arguments
-            || !matches!(flags, 0 | RETURN_REGISTER)
+            || !matches!(flags, NO_FLAGS | RETURN_REGISTER)
         {
             return false;
         }
         self.call = Some(call.result);
-        self.returned = flags != 0;
+        self.returned = flags != NO_FLAGS;
         self.define(call.result, BodyValue::CallResult);
         true
     }

@@ -36,7 +36,7 @@ impl Vm {
         let callback = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         self.require_object_coercible(p, source)?;
         if !self.is_function(callback) {
-            return Err(self.type_error(p, "groupBy callback is not callable".into()));
+            return Err(self.expected_error(p, Expected::GroupByCallbackIsNotCallable));
         }
         let mut roots = GroupByRoots {
             source: self.heap.root(source),
@@ -111,7 +111,7 @@ impl Vm {
         loop {
             if index >= MAX_SAFE_INTEGER as u64 {
                 let error =
-                    self.type_error(p, "groupBy iteration exceeds the safe integer limit".into());
+                    self.expected_error(p, Expected::GroupByIterationExceedsTheSafeIntegerLimit);
                 return Err(self.close_group_iteration(p, cursor.iterator, error));
             }
             let Some(value) = self.rooted_iterator_step_value(p, cursor.iterator, cursor.next)?
@@ -202,11 +202,7 @@ impl Vm {
         };
         match self.existing_group(kind, result, key, key_atom) {
             Some(group) => {
-                if self
-                    .heap
-                    .grow_array_elements(group, |elements, arena| elements.push(arena, value))
-                    .is_none()
-                {
+                if self.heap.push_array_element(group, value).is_none() {
                     unreachable!("groupBy owns array groups")
                 }
                 Ok(())

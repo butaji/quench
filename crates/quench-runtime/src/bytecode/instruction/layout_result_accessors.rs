@@ -5,9 +5,9 @@ macro_rules! layout_result_accessors {
     ($instruction:ty) => {
         impl $instruction {
             pub(crate) fn effect(self) -> Effects {
-                let mut effect = self.op().effect();
+                let mut effect = crate::staged::op_summary::effects_of_op(self.op());
                 if self.writes_current_this() {
-                    effect = effect.union(Effects::HEAP_WRITE);
+                    effect = effect.union(crate::staged::effects::HEAP_WRITE);
                 }
                 if self.returns_from_frame() {
                     effect = effect.union(Effects::CONTROL);
@@ -19,7 +19,7 @@ macro_rules! layout_result_accessors {
             #[inline]
             pub fn observable(self) -> bool {
                 let effect = self.effect();
-                effect.writes_heap() || effect.may_throw()
+                effect.contains(Effects::WRITES_HEAP) || effect.contains(Effects::MAY_THROW)
             }
 
             #[inline]
@@ -37,7 +37,7 @@ macro_rules! layout_result_accessors {
                     self.op().field_layout(InstructionField::A),
                     FieldLayout::ResultRegister
                 );
-                self.a() & REGISTER_MASK
+                Register::from_raw(self.a() & REGISTER_MASK)
             }
 
             /// The register this instruction writes through its result: A, for an op whose A field is a
@@ -49,7 +49,7 @@ macro_rules! layout_result_accessors {
                 (self.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
                     && !self.writes_numeric_local()
                     && !self.returns_from_frame())
-                .then(|| self.a() & REGISTER_MASK)
+                .then(|| Register::from_raw(self.a() & REGISTER_MASK))
             }
 
             /// Every register this instruction writes: its result (`defined_register`), its write and
@@ -76,7 +76,9 @@ macro_rules! layout_result_accessors {
                         FieldLayout::NumericLocalTarget => self
                             .numeric_local_store_target()
                             .map(|target| target.register),
-                        layout if layout.writes_register() => Some(self.field_value(field)),
+                        layout if layout.writes_register() => {
+                            Some(Register::from_raw(self.field_value(field)))
+                        }
                         _ => None,
                     };
                     index += 1;
@@ -88,13 +90,11 @@ macro_rules! layout_result_accessors {
                 }
                 let fill = if op.traits().has(Traits::REGISTER_FILL) {
                     let window = self.register_window();
-                    window.base..window.base.saturating_add(window.count)
+                    register_run(window.base.raw(), window.count)
                 } else if op.field_layout(InstructionField::A) == FieldLayout::LoopWindowBase {
-                    let base = self.a();
-                    base..base.saturating_add(crate::bytecode::LOOP_WINDOW_LEN)
+                    register_run(self.a(), crate::bytecode::LOOP_WINDOW_LEN)
                 } else if op.field_layout(InstructionField::B) == FieldLayout::LoopWindowBase {
-                    let base = self.b();
-                    base..base.saturating_add(crate::bytecode::LOOP_WINDOW_LEN)
+                    register_run(self.b(), crate::bytecode::LOOP_WINDOW_LEN)
                 } else {
                     0..0
                 };
@@ -102,7 +102,7 @@ macro_rules! layout_result_accessors {
             }
 
             #[inline(always)]
-            pub fn result_flags(self) -> Register {
+            pub fn result_flags(self) -> u16 {
                 self.a() & !REGISTER_MASK
             }
 
@@ -127,9 +127,15 @@ macro_rules! layout_result_accessors {
                     self.op().field_layout(InstructionField::A),
                     FieldLayout::ResultRegister
                 );
-                debug_assert!(register <= REGISTER_MASK);
+                debug_assert!(register.raw() <= REGISTER_MASK);
                 let flags = self.result_flags();
-                *self = Self::new(self.op(), register | flags, self.b(), self.c(), self.imm());
+                *self = Self::new(
+                    self.op(),
+                    register.raw() | flags,
+                    self.b(),
+                    self.c(),
+                    self.imm(),
+                );
             }
 
             // Each result-flag predicate tests its bit first: the bit is clear on almost every
@@ -155,18 +161,18 @@ macro_rules! layout_result_accessors {
 
             #[allow(dead_code)]
             #[inline(always)]
-            pub fn numeric_local_target(self) -> Option<Register> {
-                self.writes_numeric_local().then(|| self.result_register())
+            pub fn numeric_local_target(self) -> Option<u16> {
+                self.writes_numeric_local().then(|| self.result_register().raw())
             }
 
             #[allow(dead_code)]
             #[inline]
             pub(crate) fn set_result_local_target(&mut self, local: Register) {
                 debug_assert!(self.op().result_layout().allows_numeric_local());
-                debug_assert!(local <= REGISTER_MASK);
+                debug_assert!(local.raw() <= REGISTER_MASK);
                 *self = Self::new(
                     self.op(),
-                    self.result_flags() | super::NUMERIC_LOCAL_TARGET | local,
+                    self.result_flags() | super::NUMERIC_LOCAL_TARGET | local.raw(),
                     self.b(),
                     self.c(),
                     self.imm(),
@@ -236,7 +242,7 @@ macro_rules! layout_result_accessors {
                         .field_layout(InstructionField::A)
                         .is_register_field()
                 );
-                self.a()
+                Register::from_raw(self.a())
             }
 
             #[allow(dead_code)]
@@ -247,7 +253,7 @@ macro_rules! layout_result_accessors {
                         .field_layout(InstructionField::B)
                         .is_register_field()
                 );
-                self.b()
+                Register::from_raw(self.b())
             }
 
             #[allow(dead_code)]
@@ -258,8 +264,10 @@ macro_rules! layout_result_accessors {
                     FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister
                 ));
                 match self.b() {
-                    super::NO_OPTIONAL_REGISTER => None,
-                    encoded => encoded.checked_sub(super::OPTIONAL_REGISTER_BIAS),
+                    encoded if encoded == super::NO_OPTIONAL_REGISTER.raw() => None,
+                    encoded => encoded
+                        .checked_sub(super::OPTIONAL_REGISTER_BIAS.raw())
+                        .map(Register::from_raw),
                 }
             }
 
@@ -270,7 +278,7 @@ macro_rules! layout_result_accessors {
                     self.op().field_layout(InstructionField::B),
                     FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister
                 ));
-                self.set_b(super::encode_optional_register(register));
+                self.set_b(super::encode_optional_register(register).raw());
             }
 
             #[allow(dead_code)]
@@ -288,7 +296,7 @@ macro_rules! layout_result_accessors {
                 );
                 (self.c() == super::NUMERIC_LOCAL_INC_STORE).then_some(
                     super::NumericLocalStoreTarget {
-                        register: self.b() & REGISTER_MASK,
+                        register: Register::from_raw(self.b() & REGISTER_MASK),
                         decrement: self.b() & super::NUMERIC_LOCAL_DECREMENT_FLAG != 0,
                     },
                 )
@@ -306,7 +314,9 @@ macro_rules! layout_result_accessors {
                     FieldLayout::NumericLocalStoreMarker
                 );
                 match self.c() {
-                    super::NO_NUMERIC_LOCAL_STORE_MARKER => self.b() == super::NO_OPTIONAL_REGISTER,
+                    super::NO_NUMERIC_LOCAL_STORE_MARKER => {
+                        self.b() == super::NO_OPTIONAL_REGISTER.raw()
+                    }
                     super::NUMERIC_LOCAL_INC_STORE => {
                         self.b() & !(REGISTER_MASK | super::NUMERIC_LOCAL_DECREMENT_FLAG) == 0
                     }
@@ -330,16 +340,16 @@ macro_rules! layout_result_accessors {
                 );
                 let (encoded_target, marker) = match target {
                     Some(target) => (
-                        target.register
+                        target.register.raw()
                             | if target.decrement {
                                 super::NUMERIC_LOCAL_DECREMENT_FLAG
                             } else {
-                                super::NO_OPTIONAL_REGISTER
+                                super::NO_OPTIONAL_REGISTER.raw()
                             },
                         super::NUMERIC_LOCAL_INC_STORE,
                     ),
                     None => (
-                        super::NO_OPTIONAL_REGISTER,
+                        super::NO_OPTIONAL_REGISTER.raw(),
                         super::NO_NUMERIC_LOCAL_STORE_MARKER,
                     ),
                 };

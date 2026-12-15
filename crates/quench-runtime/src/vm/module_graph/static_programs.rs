@@ -18,7 +18,7 @@ impl Vm {
                 self.evaluate_static_synthetic_module(p, &module, module_type)?;
                 Ok(())
             }
-            _ => Err(self.type_error(p, "unsupported static module type attribute".into())),
+            _ => Err(self.expected_error(p, Expected::UnsupportedStaticModuleTypeAttribute)),
         }
     }
 
@@ -114,7 +114,7 @@ impl Vm {
         let residual = self
             .programs
             .get(program)
-            .ok_or_else(|| self.type_error(p, "module program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramIsUnavailable))?;
         self.instantiate_module_environment(&residual, program)?;
         let namespace = match self
             .realm
@@ -156,7 +156,7 @@ impl Vm {
             .map(|request| {
                 self.resolve_module_request(p, &module.name, request)?
                     .ok_or_else(|| {
-                        self.type_error(p, "static module request was not resolved".into())
+                        self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -201,7 +201,7 @@ impl Vm {
             return self.syntax_error_result(p, &message).map(|_| ());
         }
         let Some(plan) = self.static_module_plan(&module) else {
-            return Err(self.type_error(p, "static module metadata is unavailable".into()));
+            return Err(self.expected_error(p, Expected::StaticModuleMetadataIsUnavailable));
         };
         if !resuming_waiting && !self.realm.promise.modules.contains_key(&cache_key) {
             self.realm
@@ -374,14 +374,14 @@ impl Vm {
             let value = self
                 .heap
                 .environment_slot(environment, usize::from(slot))
-                .ok_or_else(|| self.type_error(p, "module export slot is unavailable".into()))?;
+                .ok_or_else(|| self.expected_error(p, Expected::ModuleExportSlotIsUnavailable))?;
             let property = self
                 .object_data(namespace)
                 .and_then(|object| self.shape_slot(object.shape(), atom))
                 .ok_or_else(|| {
-                    self.type_error(p, "module export property is unavailable".into())
+                    self.expected_error(p, Expected::ModuleExportPropertyIsUnavailable)
                 })?;
-            self.heap.property_set(namespace, property, value);
+            self.heap.property_set(namespace, property.index(), value);
         }
         Ok(())
     }
@@ -449,7 +449,7 @@ fn admitted_static_module_analysis(
         plan: Some(crate::compile::StaticModulePlan {
             link_plan: program.module_link_plan.clone(),
             requests: program.module_requests.clone(),
-            has_top_level_await: program.function(0).is_async,
+            has_top_level_await: program.function(0).kind.is_async(),
         }),
     }
 }

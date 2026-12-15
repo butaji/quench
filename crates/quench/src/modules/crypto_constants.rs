@@ -1,6 +1,9 @@
 //! Native ABI constants shared by the public and internal crypto namespaces.
 //! Padding values come from the linked OpenSSL headers; the salt/check flags
 //! below are the literal ABI definitions in openssl/rsa.h and openssl/dh.h.
+use crate::modules::event_target_shared_vm::{
+    Attr, Attrs, DataValue, Key, Member, install_members,
+};
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 // node_constants.cc retains this historical ABI when OpenSSL removes its macro.
@@ -71,15 +74,6 @@ enum PointConversion {
     Uncompressed = 4,
     Hybrid = 6,
 }
-/// A crypto constant's value: a number, Node's default cipher list, or the loaded OpenSSL's
-/// version number.
-enum Constant {
-    Number(f64),
-    Text(&'static str),
-    /// Read from the loaded library's version text (`process_state::openssl_version`), so a
-    /// static image that links no OpenSSL still answers `constants.crypto`.
-    OpenSslVersion,
-}
 
 /// The bit positions of the major, minor and patch fields of `OPENSSL_VERSION_NUMBER`.
 const MAJOR_SHIFT: u32 = 28;
@@ -105,216 +99,69 @@ fn openssl_version_number() -> u64 {
 
 /// The numeric and text constants in node_constants.cc's DefineCryptoConstants order, which
 /// is the order the binding's properties are defined in.
-const CONSTANTS: &[(&str, Constant)] = &[
-    ("OPENSSL_VERSION_NUMBER", Constant::OpenSslVersion),
-    ("SSL_OP_ALL", Constant::Number(ssl_op::ALL as f64)),
-    (
-        "SSL_OP_ALLOW_NO_DHE_KEX",
-        Constant::Number(ssl_op::ALLOW_NO_DHE_KEX as f64),
-    ),
-    (
-        "SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION",
-        Constant::Number(ssl_op::ALLOW_UNSAFE_LEGACY_RENEGOTIATION as f64),
-    ),
-    (
-        "SSL_OP_CIPHER_SERVER_PREFERENCE",
-        Constant::Number(ssl_op::CIPHER_SERVER_PREFERENCE as f64),
-    ),
-    (
-        "SSL_OP_CISCO_ANYCONNECT",
-        Constant::Number(ssl_op::CISCO_ANYCONNECT as f64),
-    ),
-    (
-        "SSL_OP_COOKIE_EXCHANGE",
-        Constant::Number(ssl_op::COOKIE_EXCHANGE as f64),
-    ),
-    (
-        "SSL_OP_CRYPTOPRO_TLSEXT_BUG",
-        Constant::Number(ssl_op::CRYPTOPRO_TLSEXT_BUG as f64),
-    ),
-    (
-        "SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS",
-        Constant::Number(ssl_op::DONT_INSERT_EMPTY_FRAGMENTS as f64),
-    ),
-    (
-        "SSL_OP_LEGACY_SERVER_CONNECT",
-        Constant::Number(ssl_op::LEGACY_SERVER_CONNECT as f64),
-    ),
-    (
-        "SSL_OP_NO_COMPRESSION",
-        Constant::Number(ssl_op::NO_COMPRESSION as f64),
-    ),
-    (
-        "SSL_OP_NO_ENCRYPT_THEN_MAC",
-        Constant::Number(ssl_op::NO_ENCRYPT_THEN_MAC as f64),
-    ),
-    (
-        "SSL_OP_NO_QUERY_MTU",
-        Constant::Number(ssl_op::NO_QUERY_MTU as f64),
-    ),
-    (
-        "SSL_OP_NO_RENEGOTIATION",
-        Constant::Number(ssl_op::NO_RENEGOTIATION as f64),
-    ),
-    (
-        "SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION",
-        Constant::Number(ssl_op::NO_SESSION_RESUMPTION_ON_RENEGOTIATION as f64),
-    ),
-    ("SSL_OP_NO_SSLv2", Constant::Number(ssl_op::NO_SSLV2 as f64)),
-    ("SSL_OP_NO_SSLv3", Constant::Number(ssl_op::NO_SSLV3 as f64)),
-    (
-        "SSL_OP_NO_TICKET",
-        Constant::Number(ssl_op::NO_TICKET as f64),
-    ),
-    ("SSL_OP_NO_TLSv1", Constant::Number(ssl_op::NO_TLSV1 as f64)),
-    (
-        "SSL_OP_NO_TLSv1_1",
-        Constant::Number(ssl_op::NO_TLSV1_1 as f64),
-    ),
-    (
-        "SSL_OP_NO_TLSv1_2",
-        Constant::Number(ssl_op::NO_TLSV1_2 as f64),
-    ),
-    (
-        "SSL_OP_NO_TLSv1_3",
-        Constant::Number(ssl_op::NO_TLSV1_3 as f64),
-    ),
-    (
-        "SSL_OP_PRIORITIZE_CHACHA",
-        Constant::Number(ssl_op::PRIORITIZE_CHACHA as f64),
-    ),
-    (
-        "SSL_OP_TLS_ROLLBACK_BUG",
-        Constant::Number(ssl_op::TLS_ROLLBACK_BUG as f64),
-    ),
-    (
-        "ENGINE_METHOD_RSA",
-        Constant::Number(engine_method::RSA as f64),
-    ),
-    (
-        "ENGINE_METHOD_DSA",
-        Constant::Number(engine_method::DSA as f64),
-    ),
-    (
-        "ENGINE_METHOD_DH",
-        Constant::Number(engine_method::DH as f64),
-    ),
-    (
-        "ENGINE_METHOD_RAND",
-        Constant::Number(engine_method::RAND as f64),
-    ),
-    (
-        "ENGINE_METHOD_EC",
-        Constant::Number(engine_method::EC as f64),
-    ),
-    (
-        "ENGINE_METHOD_CIPHERS",
-        Constant::Number(engine_method::CIPHERS as f64),
-    ),
-    (
-        "ENGINE_METHOD_DIGESTS",
-        Constant::Number(engine_method::DIGESTS as f64),
-    ),
-    (
-        "ENGINE_METHOD_PKEY_METHS",
-        Constant::Number(engine_method::PKEY_METHS as f64),
-    ),
-    (
-        "ENGINE_METHOD_PKEY_ASN1_METHS",
-        Constant::Number(engine_method::PKEY_ASN1_METHS as f64),
-    ),
-    (
-        "ENGINE_METHOD_ALL",
-        Constant::Number(super::crypto_engine_shared_vm::ENGINE_METHOD_ALL as f64),
-    ),
-    (
-        "ENGINE_METHOD_NONE",
-        Constant::Number(engine_method::NONE as f64),
-    ),
-    (
-        "DH_CHECK_P_NOT_SAFE_PRIME",
-        Constant::Number(DhCheck::NotSafePrime as u32 as f64),
-    ),
-    (
-        "DH_CHECK_P_NOT_PRIME",
-        Constant::Number(DhCheck::NotPrime as u32 as f64),
-    ),
-    (
-        "DH_UNABLE_TO_CHECK_GENERATOR",
-        Constant::Number(DhCheck::UnableToCheckGenerator as u32 as f64),
-    ),
-    (
-        "DH_NOT_SUITABLE_GENERATOR",
-        Constant::Number(DhCheck::NotSuitableGenerator as u32 as f64),
-    ),
-    (
-        "RSA_PKCS1_PADDING",
-        Constant::Number(openssl_sys::RSA_PKCS1_PADDING as f64),
-    ),
-    (
-        "RSA_SSLV23_PADDING",
-        Constant::Number(RSA_SSLV23_PADDING as f64),
-    ),
-    (
-        "RSA_NO_PADDING",
-        Constant::Number(openssl_sys::RSA_NO_PADDING as f64),
-    ),
-    (
-        "RSA_PKCS1_OAEP_PADDING",
-        Constant::Number(openssl_sys::RSA_PKCS1_OAEP_PADDING as f64),
-    ),
-    (
-        "RSA_X931_PADDING",
-        Constant::Number(openssl_sys::RSA_X931_PADDING as f64),
-    ),
-    (
-        "RSA_PKCS1_PSS_PADDING",
-        Constant::Number(openssl_sys::RSA_PKCS1_PSS_PADDING as f64),
-    ),
-    (
-        "RSA_PSS_SALTLEN_DIGEST",
-        Constant::Number(SaltLength::Digest as i32 as f64),
-    ),
-    (
-        "RSA_PSS_SALTLEN_MAX_SIGN",
-        Constant::Number(SaltLength::Auto as i32 as f64),
-    ),
-    (
-        "RSA_PSS_SALTLEN_AUTO",
-        Constant::Number(SaltLength::Auto as i32 as f64),
-    ),
-    (
-        "defaultCoreCipherList",
-        Constant::Text(super::tls_shared_vm::DEFAULT_CIPHER_LIST),
-    ),
-    (
-        "TLS1_VERSION",
-        Constant::Number(openssl_sys::TLS1_VERSION as f64),
-    ),
-    (
-        "TLS1_1_VERSION",
-        Constant::Number(openssl_sys::TLS1_1_VERSION as f64),
-    ),
-    (
-        "TLS1_2_VERSION",
-        Constant::Number(openssl_sys::TLS1_2_VERSION as f64),
-    ),
-    (
-        "TLS1_3_VERSION",
-        Constant::Number(openssl_sys::TLS1_3_VERSION as f64),
-    ),
-    (
-        "POINT_CONVERSION_COMPRESSED",
-        Constant::Number(PointConversion::Compressed as u32 as f64),
-    ),
-    (
-        "POINT_CONVERSION_UNCOMPRESSED",
-        Constant::Number(PointConversion::Uncompressed as u32 as f64),
-    ),
-    (
-        "POINT_CONVERSION_HYBRID",
-        Constant::Number(PointConversion::Hybrid as u32 as f64),
-    ),
+/// The value of `OPENSSL_VERSION_NUMBER`, read when the binding is built.
+fn openssl_version_value(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    Ok(c.number(openssl_version_number() as f64))
+}
+
+const CONSTANTS: &[Member] = &[
+
+    Member::Data(Key::Name("OPENSSL_VERSION_NUMBER"), DataValue::Computed(openssl_version_value)),
+    Member::Data(Key::Name("SSL_OP_ALL"), DataValue::Number(ssl_op::ALL as f64)),
+    Member::Data(Key::Name("SSL_OP_ALLOW_NO_DHE_KEX"), DataValue::Number(ssl_op::ALLOW_NO_DHE_KEX as f64)),
+    Member::Data(Key::Name("SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION"), DataValue::Number(ssl_op::ALLOW_UNSAFE_LEGACY_RENEGOTIATION as f64)),
+    Member::Data(Key::Name("SSL_OP_CIPHER_SERVER_PREFERENCE"), DataValue::Number(ssl_op::CIPHER_SERVER_PREFERENCE as f64)),
+    Member::Data(Key::Name("SSL_OP_CISCO_ANYCONNECT"), DataValue::Number(ssl_op::CISCO_ANYCONNECT as f64)),
+    Member::Data(Key::Name("SSL_OP_COOKIE_EXCHANGE"), DataValue::Number(ssl_op::COOKIE_EXCHANGE as f64)),
+    Member::Data(Key::Name("SSL_OP_CRYPTOPRO_TLSEXT_BUG"), DataValue::Number(ssl_op::CRYPTOPRO_TLSEXT_BUG as f64)),
+    Member::Data(Key::Name("SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS"), DataValue::Number(ssl_op::DONT_INSERT_EMPTY_FRAGMENTS as f64)),
+    Member::Data(Key::Name("SSL_OP_LEGACY_SERVER_CONNECT"), DataValue::Number(ssl_op::LEGACY_SERVER_CONNECT as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_COMPRESSION"), DataValue::Number(ssl_op::NO_COMPRESSION as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_ENCRYPT_THEN_MAC"), DataValue::Number(ssl_op::NO_ENCRYPT_THEN_MAC as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_QUERY_MTU"), DataValue::Number(ssl_op::NO_QUERY_MTU as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_RENEGOTIATION"), DataValue::Number(ssl_op::NO_RENEGOTIATION as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION"), DataValue::Number(ssl_op::NO_SESSION_RESUMPTION_ON_RENEGOTIATION as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_SSLv2"), DataValue::Number(ssl_op::NO_SSLV2 as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_SSLv3"), DataValue::Number(ssl_op::NO_SSLV3 as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_TICKET"), DataValue::Number(ssl_op::NO_TICKET as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_TLSv1"), DataValue::Number(ssl_op::NO_TLSV1 as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_TLSv1_1"), DataValue::Number(ssl_op::NO_TLSV1_1 as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_TLSv1_2"), DataValue::Number(ssl_op::NO_TLSV1_2 as f64)),
+    Member::Data(Key::Name("SSL_OP_NO_TLSv1_3"), DataValue::Number(ssl_op::NO_TLSV1_3 as f64)),
+    Member::Data(Key::Name("SSL_OP_PRIORITIZE_CHACHA"), DataValue::Number(ssl_op::PRIORITIZE_CHACHA as f64)),
+    Member::Data(Key::Name("SSL_OP_TLS_ROLLBACK_BUG"), DataValue::Number(ssl_op::TLS_ROLLBACK_BUG as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_RSA"), DataValue::Number(engine_method::RSA as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_DSA"), DataValue::Number(engine_method::DSA as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_DH"), DataValue::Number(engine_method::DH as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_RAND"), DataValue::Number(engine_method::RAND as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_EC"), DataValue::Number(engine_method::EC as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_CIPHERS"), DataValue::Number(engine_method::CIPHERS as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_DIGESTS"), DataValue::Number(engine_method::DIGESTS as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_PKEY_METHS"), DataValue::Number(engine_method::PKEY_METHS as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_PKEY_ASN1_METHS"), DataValue::Number(engine_method::PKEY_ASN1_METHS as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_ALL"), DataValue::Number(super::crypto_engine_shared_vm::ENGINE_METHOD_ALL as f64)),
+    Member::Data(Key::Name("ENGINE_METHOD_NONE"), DataValue::Number(engine_method::NONE as f64)),
+    Member::Data(Key::Name("DH_CHECK_P_NOT_SAFE_PRIME"), DataValue::Number(DhCheck::NotSafePrime as u32 as f64)),
+    Member::Data(Key::Name("DH_CHECK_P_NOT_PRIME"), DataValue::Number(DhCheck::NotPrime as u32 as f64)),
+    Member::Data(Key::Name("DH_UNABLE_TO_CHECK_GENERATOR"), DataValue::Number(DhCheck::UnableToCheckGenerator as u32 as f64)),
+    Member::Data(Key::Name("DH_NOT_SUITABLE_GENERATOR"), DataValue::Number(DhCheck::NotSuitableGenerator as u32 as f64)),
+    Member::Data(Key::Name("RSA_PKCS1_PADDING"), DataValue::Number(openssl_sys::RSA_PKCS1_PADDING as f64)),
+    Member::Data(Key::Name("RSA_SSLV23_PADDING"), DataValue::Number(RSA_SSLV23_PADDING as f64)),
+    Member::Data(Key::Name("RSA_NO_PADDING"), DataValue::Number(openssl_sys::RSA_NO_PADDING as f64)),
+    Member::Data(Key::Name("RSA_PKCS1_OAEP_PADDING"), DataValue::Number(openssl_sys::RSA_PKCS1_OAEP_PADDING as f64)),
+    Member::Data(Key::Name("RSA_X931_PADDING"), DataValue::Number(openssl_sys::RSA_X931_PADDING as f64)),
+    Member::Data(Key::Name("RSA_PKCS1_PSS_PADDING"), DataValue::Number(openssl_sys::RSA_PKCS1_PSS_PADDING as f64)),
+    Member::Data(Key::Name("RSA_PSS_SALTLEN_DIGEST"), DataValue::Number(SaltLength::Digest as i32 as f64)),
+    Member::Data(Key::Name("RSA_PSS_SALTLEN_MAX_SIGN"), DataValue::Number(SaltLength::Auto as i32 as f64)),
+    Member::Data(Key::Name("RSA_PSS_SALTLEN_AUTO"), DataValue::Number(SaltLength::Auto as i32 as f64)),
+    Member::Data(Key::Name("defaultCoreCipherList"), DataValue::Text(super::tls_shared_vm::DEFAULT_CIPHER_LIST)),
+    Member::Data(Key::Name("TLS1_VERSION"), DataValue::Number(openssl_sys::TLS1_VERSION as f64)),
+    Member::Data(Key::Name("TLS1_1_VERSION"), DataValue::Number(openssl_sys::TLS1_1_VERSION as f64)),
+    Member::Data(Key::Name("TLS1_2_VERSION"), DataValue::Number(openssl_sys::TLS1_2_VERSION as f64)),
+    Member::Data(Key::Name("TLS1_3_VERSION"), DataValue::Number(openssl_sys::TLS1_3_VERSION as f64)),
+    Member::Data(Key::Name("POINT_CONVERSION_COMPRESSED"), DataValue::Number(PointConversion::Compressed as u32 as f64)),
+    Member::Data(Key::Name("POINT_CONVERSION_UNCOMPRESSED"), DataValue::Number(PointConversion::Uncompressed as u32 as f64)),
+    Member::Data(Key::Name("POINT_CONVERSION_HYBRID"), DataValue::Number(PointConversion::Hybrid as u32 as f64)),
 ];
 
 pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -323,15 +170,7 @@ pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
         return Ok(root);
     }
     let object = c.null_object_rooted()?;
-    for (name, value) in CONSTANTS {
-        let property = c.string_rooted(name);
-        let value = match value {
-            Constant::Number(value) => c.number(*value),
-            Constant::Text(text) => c.string_rooted(text),
-            Constant::OpenSslVersion => c.number(openssl_version_number() as f64),
-        };
-        c.define_data_property_rooted(object, property, value, false, true, false)?;
-    }
+    install_members(c, object, CONSTANTS, Attrs::of(&[Attr::Enumerable]), &[])?;
     let cli_options = shared.borrow().config.cli.clone();
     let cipher_list = cli_options
         .string_value("--tls-cipher-list")
@@ -354,19 +193,31 @@ fn define_cipher_lists(
     object: RootId,
     cipher_list: &str,
 ) -> Result<(), RootedError> {
-    for (name, value) in [
-        ("defaultCipherList", cipher_list),
-        (
-            "defaultCoreCipherList",
-            super::tls_shared_vm::DEFAULT_CIPHER_LIST,
-        ),
-    ] {
-        let property = c.string_rooted(name);
-        let value = c.string_rooted(value);
-        // `crypto` replaces `defaultCipherList` with Node's lazy accessor (`lib/crypto.js`),
-        // which reads this value, so it stays configurable.
-        let configurable = name == "defaultCipherList";
-        c.define_data_property_rooted(object, property, value, false, true, configurable)?;
-    }
-    Ok(())
+    let values = [
+        c.string_rooted(cipher_list),
+        c.string_rooted(super::tls_shared_vm::DEFAULT_CIPHER_LIST),
+    ];
+    // `crypto` replaces `defaultCipherList` with Node's lazy accessor (`lib/crypto.js`),
+    // which reads this value, so it stays configurable.
+    install_members(
+        c,
+        object,
+        &[Member::Data(
+            Key::Name("defaultCipherList"),
+            DataValue::Capture(0),
+        )],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &values,
+    )?;
+    install_members(
+        c,
+        object,
+        &[Member::Data(
+            Key::Name("defaultCoreCipherList"),
+            DataValue::Capture(1),
+        )],
+        Attrs::of(&[Attr::Enumerable]),
+        &values,
+    )
+
 }

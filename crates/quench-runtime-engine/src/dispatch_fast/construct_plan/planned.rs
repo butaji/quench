@@ -138,7 +138,7 @@ pub(crate) fn construct_argument_in_lane(
     let argc = ImmediateLayout::argument_count(i.imm());
     move |parameter| {
         if parameter < argc {
-            r.get(i.c + parameter)
+            r.get(Register::from_raw(i.c + parameter))
         } else {
             Value::UNDEFINED
         }

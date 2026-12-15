@@ -63,58 +63,6 @@ pub mod unary_operator {
     pub const Delete: u32 = 6;
 }
 
-/// The relations' operator codes: the first of each group (`Equal` and `NotEqual` name two operators each,
-/// `==` and `===`, so a caller that needs one of them must not ask), and the relation a code denotes.
-macro_rules! number_relation_codes {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {
-        impl NumberRelation {
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$relation => [$(binary_operator::$operator),+][0],)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(op: u32) -> Option<Self> {
-                $(
-                    if $(op == binary_operator::$operator)||+ {
-                        return Some(Self::$relation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_relation_rows!(number_relation_codes);
-
-/// The arithmetic operations' operator codes, both ways.
-macro_rules! number_arithmetic_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        impl NumberArithmetic {
-            /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub const fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_arithmetic_rows!(number_arithmetic_codes);
-
 impl NumberArithmetic {
     /// Addition and subtraction preserve the exact sum of any two int32 operands in binary64.
     pub const fn is_additive(self) -> bool {
@@ -127,32 +75,6 @@ impl NumberArithmetic {
         !matches!(self, Self::Divide)
     }
 }
-
-/// The bitwise operations' operator codes, both ways.
-macro_rules! number_bitwise_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        impl NumberBitwise {
-            /// The binary operator this bitwise operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_bitwise_rows!(number_bitwise_codes);
 
 /// Whether an equality operator is strict and whether it is negated; `None` for any other.
 #[inline(always)]

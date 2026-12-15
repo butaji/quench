@@ -1,31 +1,146 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use quench_runtime::HostFunctionId;
+use crate::host::shared_vm::marked_operation;
+use crate::modules::handle_state::RefState;
+use quench_runtime::{HostFunctionId, HostWeakRoot, Runtime};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
-#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
-enum HandleRefState {
-    Refed,
-    Unrefed,
-    Settled,
+/// Which kind of handle an entry belongs to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum HandleKind {
+    Timeout,
+    Immediate,
 }
 
-impl HandleRefState {
-    fn from_rooted(context: &NativeContext<'_>, value: RootId) -> Self {
-        context
-            .rooted_value(value)
-            .and_then(|value| value.as_bool())
-            .map_or(Self::Settled, |refed| {
-                if refed { Self::Refed } else { Self::Unrefed }
-            })
+/// One handle's reference state. `refed` is `None` once a guest Immediate has run or been
+/// cleared: Node then clears the handle's ref slot, so `hasRef()` is false and `ref()` and
+/// `unref()` do nothing.
+struct HandleEntry {
+    identity: HostWeakRoot,
+    refed: Option<RefState>,
+}
+
+/// The reference state of every Timeout and Immediate handle, keyed by kind and scheduler id.
+/// An entry lives as long as its handle object, so a fired or cleared handle keeps its last
+/// value. The loop's copy of a live timer's state is set through `set_ref`.
+#[derive(Default)]
+pub(crate) struct HandleRefs {
+    entries: HashMap<(HandleKind, u64), HandleEntry>,
+}
+
+impl HandleRefs {
+    fn insert(&mut self, kind: HandleKind, id: u64, identity: HostWeakRoot, refed: RefState) {
+        self.entries.insert(
+            (kind, id),
+            HandleEntry {
+                identity,
+                refed: Some(refed),
+            },
+        );
     }
 
-    fn transition(self, refed: bool) -> Option<bool> {
-        match (self, refed) {
-            (Self::Unrefed, true) => Some(true),
-            (Self::Refed, false) => Some(false),
-            _ => None,
+    /// Whether the handle is referenced. A settled or unknown handle is not.
+    pub(crate) fn has_ref(&self, kind: HandleKind, id: u64) -> bool {
+        self.entries
+            .get(&(kind, id))
+            .and_then(|entry| entry.refed)
+            .is_some_and(RefState::has_ref)
+    }
+
+    /// Writes a new reference state. Returns true when it changed a state that is set.
+    fn write(&mut self, kind: HandleKind, id: u64, refed: RefState) -> bool {
+        let Some(entry) = self.entries.get_mut(&(kind, id)) else {
+            return false;
+        };
+        match entry.refed {
+            Some(current) if current != refed => {
+                entry.refed = Some(refed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Settles an Immediate. Returns true when it was referenced.
+    fn settle(&mut self, id: u64) -> bool {
+        self.entries
+            .get_mut(&(HandleKind::Immediate, id))
+            .and_then(|entry| entry.refed.take())
+            .is_some_and(RefState::has_ref)
+    }
+
+    /// Whether no handle is tracked.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Forgets every handle, for a replaced VM heap whose weak roots are gone with it.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+/// The key a handle object stores its scheduler id under.
+fn id_key(kind: HandleKind) -> &'static str {
+    match kind {
+        HandleKind::Timeout => TIMER_ID,
+        HandleKind::Immediate => IMMEDIATE_ID,
+    }
+}
+
+/// Binds a new handle object to its scheduler id and its reference state at creation.
+pub(super) fn bind_handle(
+    context: &mut NativeContext<'_>,
+    handle: RootId,
+    kind: HandleKind,
+    id: u64,
+    refed: bool,
+) -> Result<(), RootedError> {
+    let identity = context.host_weak_root(handle)?;
+    let key = context.string_rooted(id_key(kind));
+    let value = context.string_rooted(&id.to_string());
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
+    node_state(context).borrow_mut().timer_handles.insert(
+        kind,
+        id,
+        identity,
+        RefState::from(refed),
+    );
+    Ok(())
+}
+
+/// Settles a guest Immediate that ran or was cleared: its entry settles, and the loop releases
+/// the reference it held.
+pub(crate) fn settle_guest_immediate(shared: &RefCell<crate::host::SharedNodeState>, id: u64) {
+    let mut state = shared.borrow_mut();
+    if state.timer_handles.settle(id) {
+        state.scheduler.transition_shared_immediate_ref(false);
+    }
+}
+
+/// Releases the entries of handle objects the collector freed.
+pub(crate) fn prune(runtime: &mut Runtime<crate::host::NodeHost>) {
+    let shared = runtime.host_mut().shared_state();
+    let dead: Vec<(HandleKind, u64)> = shared
+        .borrow()
+        .timer_handles
+        .entries
+        .iter()
+        .filter(|(_, entry)| !runtime.host_weak_root_is_live(entry.identity))
+        .map(|(key, _)| *key)
+        .collect();
+    for key in dead {
+        let removed = shared.borrow_mut().timer_handles.entries.remove(&key);
+        if let Some(entry) = removed {
+            runtime.release_host_weak_root(entry.identity);
         }
     }
 }
@@ -35,7 +150,7 @@ pub(crate) fn timer_ref(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    set_timer_ref(context, receiver, true, TimerHandleKind::Timeout)
+    set_ref(context, receiver, true, HandleKind::Timeout)
 }
 
 pub(crate) fn timer_unref(
@@ -43,7 +158,7 @@ pub(crate) fn timer_unref(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    set_timer_ref(context, receiver, false, TimerHandleKind::Timeout)
+    set_ref(context, receiver, false, HandleKind::Timeout)
 }
 
 pub(crate) fn immediate_ref(
@@ -51,7 +166,7 @@ pub(crate) fn immediate_ref(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    set_timer_ref(context, receiver, true, TimerHandleKind::Immediate)
+    set_ref(context, receiver, true, HandleKind::Immediate)
 }
 
 pub(crate) fn immediate_unref(
@@ -59,62 +174,49 @@ pub(crate) fn immediate_unref(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    set_timer_ref(context, receiver, false, TimerHandleKind::Immediate)
+    set_ref(context, receiver, false, HandleKind::Immediate)
 }
 
-#[derive(Clone, Copy)]
-enum TimerHandleKind {
-    Timeout,
-    Immediate,
-}
-
-fn set_timer_ref(
+/// `ref()` and `unref()`: writes the handle's reference state and, when it changed, tells the
+/// loop, which follows the live timer or immediate.
+fn set_ref(
     context: &mut NativeContext<'_>,
     receiver: RootId,
     refed: bool,
-    kind: TimerHandleKind,
+    kind: HandleKind,
 ) -> Result<RootId, RootedError> {
-    let api = timer_handle_api(context)?;
-    let current = context.get_property_rooted(receiver, api.refed_key)?;
-    let current = HandleRefState::from_rooted(context, current); // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): read the current ref state from the scheduler's record, not from the JS property.
-    let Some(next_refed) = current.transition(refed) else {
+    let Some(id) = handle_id(context, receiver, kind)? else {
         return Ok(receiver);
     };
-
-    let timer = match kind {
-        TimerHandleKind::Timeout => timer_id(context, receiver)?,
-        TimerHandleKind::Immediate => None,
-    };
-    let value = context.boolean(next_refed);
-    if !context.set_property_rooted(receiver, api.refed_key, value, receiver)? {
-        let error = context.type_error_rooted("Cannot update timer handle reference state")?;
-        return Err(context.throw(error));
+    let refed = RefState::from(refed);
+    let shared = node_state(context);
+    let mut state = shared.borrow_mut();
+    if !state.timer_handles.write(kind, id, refed) {
+        return Ok(receiver);
     }
-    let shared_state = node_state(context);
-    let mut state = shared_state.borrow_mut();
     match kind {
-        TimerHandleKind::Timeout => {
-            if let Some(id) = timer {
-                state.scheduler.set_shared_timer_ref(id, next_refed);
-            }
-        }
-        TimerHandleKind::Immediate => {
-            state.scheduler.transition_shared_immediate_ref(next_refed);
-        }
+        HandleKind::Timeout => state.scheduler.set_shared_timer_ref(id, refed.has_ref()),
+        HandleKind::Immediate => state
+            .scheduler
+            .transition_shared_immediate_ref(refed.has_ref()),
     }
     Ok(receiver)
 }
 
-/// `hasRef()` of a timer or an immediate handle.
+/// `hasRef()` of a timer or an immediate handle, read from the handle's entry.
 pub(crate) fn handle_has_ref(
     context: &mut NativeContext<'_>,
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let api = timer_handle_api(context)?;
-    let refed = context.get_property_rooted(receiver, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
-    Ok(context.boolean(refed))
+    let mut referenced = false;
+    for kind in [HandleKind::Timeout, HandleKind::Immediate] {
+        if let Some(id) = handle_id(context, receiver, kind)? {
+            referenced = node_state(context).borrow().timer_handles.has_ref(kind, id);
+            break;
+        }
+    }
+    Ok(context.boolean(referenced))
 }
 
 pub(crate) fn timer_handle_api(
@@ -131,7 +233,6 @@ pub(crate) fn timer_handle_api(
 }
 
 fn build_timer_handle_api(context: &mut NativeContext<'_>) -> Result<TimerHandleApi, RootedError> {
-    let refed_key = context.symbol_rooted(Some(TIMER_REFED));
     let async_id_key = context.symbol_rooted(Some("asyncId"));
     let primitive_key = context.symbol_rooted(Some("kHasPrimitive"));
     // This is Node's primitive alias registry, not an activity projection.
@@ -151,7 +252,6 @@ fn build_timer_handle_api(context: &mut NativeContext<'_>) -> Result<TimerHandle
     install_libuv_clock(context, binding)?;
     let (timeout_prototype, immediate_prototype) = timer_handle_prototypes(context)?;
     let api = TimerHandleApi {
-        refed_key: context.retain(refed_key)?,
         async_id_key: context.retain(async_id_key)?,
         primitive_key: context.retain(primitive_key)?,
         primitive_registry: context.retain(primitive_registry)?,
@@ -174,10 +274,16 @@ fn install_libuv_clock(
     binding: RootId,
 ) -> Result<(), RootedError> {
     let clock = context.host_function(crate::host::shared_vm::operation!("timerLibuvNow"))?;
-    let name = context.string_rooted("name");
-    let value = context.string_rooted("getLibuvNow");
-    context.define_data_property_rooted(clock, name, value, false, false, true)?;
-    install(context, binding, "getLibuvNow", clock)
+    let name = [Member::Data(
+        Key::Name("name"),
+        DataValue::Text("getLibuvNow"),
+    )];
+    install_members(context, clock, &name, Attrs::CONFIGURABLE, &[])?;
+    let getter = [Member::Data(
+        Key::Name("getLibuvNow"),
+        DataValue::Capture(0),
+    )];
+    install_members(context, binding, &getter, Attrs::ENUMERABLE, &[clock])
 }
 
 /// The `Timeout` and `Immediate` prototypes, in that order.
@@ -213,14 +319,17 @@ fn timer_handle_prototype(
             crate::host::shared_vm::operation!("timerRefresh"),
         )))
     {
-        install_method(context, prototype, owner, name, operation)?;
+        install_method(context, prototype, name, operation)?;
     }
-    install_method(context, prototype, owner, "hasRef", has_ref_operation)?;
+    install_method(context, prototype, "hasRef", has_ref_operation)?;
     install_symbol_methods(context, prototype, owner)?;
     if owner == "Timeout" {
-        let method = context
-            .host_function_named(crate::host::shared_vm::operation!("timerClose"), "close")?;
-        install(context, prototype, "close", method)?;
+        let close = [Member::Method(Method::named(
+            "close",
+            marked_operation!("timerClose"),
+            MethodData::Plain,
+        ))];
+        install_members(context, prototype, &close, Attrs::ENUMERABLE, &[])?;
     }
     Ok(prototype)
 }
@@ -244,32 +353,14 @@ fn ref_operations(owner: &str) -> Result<(HostFunctionId, HostFunctionId), Roote
 fn install_method(
     context: &mut NativeContext<'_>,
     prototype: RootId,
-    owner: &str,
-    name: &str,
+    name: &'static str,
     operation: HostFunctionId,
 ) -> Result<(), RootedError> {
     let method = context.host_function(operation)?;
-    let key = context.string_rooted(name);
-    if !context.define_data_property_rooted(prototype, key, method, true, false, true)? {
-        return Err(RootedError::host(format!(
-            "cannot install {owner}.prototype.{name}"
-        )));
-    }
-    let function_name = context.string_rooted("name");
-    let function_value = context.string_rooted(name);
-    if !context.define_data_property_rooted(
-        method,
-        function_name,
-        function_value,
-        false,
-        false,
-        true,
-    )? {
-        return Err(RootedError::host(format!(
-            "cannot name {owner}.prototype.{name}"
-        )));
-    }
-    Ok(())
+    let members = [Member::Data(Key::Name(name), DataValue::Capture(0))];
+    install_members(context, prototype, &members, Attrs::HIDDEN, &[method])?;
+    let function_name = [Member::Data(Key::Name("name"), DataValue::Text(name))];
+    install_members(context, method, &function_name, Attrs::CONFIGURABLE, &[])
 }
 
 /// `[Symbol.dispose]` on both handle kinds, and `[Symbol.toPrimitive]` on timeouts.
@@ -282,38 +373,52 @@ fn install_symbol_methods(
     let symbol = get(context, global, "Symbol")?;
     let dispose = get(context, symbol, "dispose")?;
     let to_primitive = get(context, symbol, "toPrimitive")?;
-    let methods: &[(RootId, &str, MarkedOperation)] = if owner == "Timeout" {
-        &[
-            (
-                dispose,
-                "[Symbol.dispose]",
-                marked_operation!("timerDispose"),
+    let members = if owner == "Timeout" {
+        vec![
+            Member::Method(
+                Method::keyed(
+                    Key::Rooted(dispose),
+                    marked_operation!("timerDispose"),
+                    MethodData::Plain,
+                )
+                .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
             ),
-            (
-                to_primitive,
-                "[Symbol.toPrimitive]",
-                marked_operation!("timerToPrimitive"),
+            Member::Method(
+                Method::keyed(
+                    Key::Rooted(to_primitive),
+                    marked_operation!("timerToPrimitive"),
+                    MethodData::Plain,
+                )
+                .with_function_name(FunctionName::Exact("[Symbol.toPrimitive]")),
             ),
         ]
     } else {
-        &[(
-            dispose,
-            "[Symbol.dispose]",
-            marked_operation!("immediateDispose"),
+        vec![Member::Method(
+            Method::keyed(
+                Key::Rooted(dispose),
+                marked_operation!("immediateDispose"),
+                MethodData::Plain,
+            )
+            .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
         )]
     };
-    for &(key, name, operation) in methods {
-        let method = context.host_function_named(operation.id(), name)?;
-        context.define_data_property_rooted(prototype, key, method, true, true, true)?;
-    }
-    Ok(())
+    install_members(context, prototype, &members, Attrs::ENUMERABLE, &[])
 }
 
 pub(super) fn timer_id(
     context: &mut NativeContext<'_>,
     handle: RootId,
 ) -> Result<Option<u64>, RootedError> {
-    let key = context.string_rooted(TIMER_ID);
+    handle_id(context, handle, HandleKind::Timeout)
+}
+
+/// The scheduler id a handle object stores, or `None` when it stores none.
+fn handle_id(
+    context: &mut NativeContext<'_>,
+    handle: RootId,
+    kind: HandleKind,
+) -> Result<Option<u64>, RootedError> {
+    let key = context.string_rooted(id_key(kind));
     let value = context.get_property_rooted(handle, key)?;
     let value = context.string_text(value)?;
     Ok(value.and_then(|value| value.parse::<u64>().ok()))
@@ -373,9 +478,27 @@ fn cancel_timer(
     id: u64,
 ) -> Result<(), RootedError> {
     let cancelled = context.null();
-    install(context, handle, TIMER_CALLBACK, cancelled)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_CALLBACK),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[cancelled],
+    )?;
     let destroyed = context.boolean(true);
-    install(context, handle, TIMER_DESTROYED, destroyed)?;
+    install_members(
+        context,
+        handle,
+        &[Member::Data(
+            Key::Name(TIMER_DESTROYED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[destroyed],
+    )?;
     let undefined = context.undefined();
     primitive_cleanup(context, undefined, &[handle])?;
     let callback = node_state(context)
@@ -386,7 +509,13 @@ fn cancel_timer(
         release_callback(context, callback)?;
     }
     let inactive = context.number(-1.0);
-    install(context, handle, TIMER_DELAY, inactive)
+    install_members(
+        context,
+        handle,
+        &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[inactive],
+    )
 }
 
 pub(crate) fn active_resources(

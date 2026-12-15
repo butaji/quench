@@ -1,4 +1,5 @@
 //! Effects proved by running one staged row.
+use crate::bytecode::Atom;
 use super::{Operand, Register, Slot};
 use quench_facts::ids::TextId;
 
@@ -84,7 +85,7 @@ pub enum Effect {
     },
     Field {
         base: Slot,
-        atom: u32,
+        atom: Atom,
         access: Access,
     },
     /// A fresh array literal (`Allocation::Array`, `ArrayOf`), or an `Array` construction with a dense

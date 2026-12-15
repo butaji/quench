@@ -72,22 +72,13 @@ fn walk_stmts(stmts: &[Stmt], scan: &mut FnScan, in_child: bool) {
 fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
     match stmt {
         Stmt::Do { body } => walk_block(body, scan, in_child),
-        Stmt::Assign {
-            targets, values, ..
-        } => walk_assign(targets, values, scan, in_child),
+        Stmt::Assign { targets, values, .. } => walk_assign(targets, values, scan, in_child),
         Stmt::Local { names, values, .. } => {
             walk_exprs(values, scan, in_child);
             scan.bind(names.iter().map(|(name, _)| name), in_child);
         }
         Stmt::Return { values, .. } => walk_exprs(values, scan, in_child),
         Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
-        _ => walk_stmt_declaration(stmt, scan, in_child),
-    }
-}
-
-/// A function declaration, a jump target or a jump; else a control statement.
-fn walk_stmt_declaration(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
-    match stmt {
         Stmt::LocalFunc { name, func } => {
             scan.bind([name], in_child);
             walk_child_fn(func, None, scan);
@@ -104,23 +95,7 @@ fn walk_stmt_declaration(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             }
         }
         Stmt::Break(_) => {}
-        _ => walk_stmt_control(stmt, scan, in_child),
-    }
-}
-
-fn walk_assign(targets: &[LValue], values: &[Expr], scan: &mut FnScan, in_child: bool) {
-    for target in targets {
-        walk_lvalue(target, scan, in_child);
-    }
-    walk_exprs(values, scan, in_child);
-}
-
-fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
-    match stmt {
-        Stmt::If {
-            branches,
-            else_block,
-        } => {
+        Stmt::If { branches, else_block } => {
             for (cond, body) in branches {
                 walk_expr(cond, scan, in_child);
                 walk_block(body, scan, in_child);
@@ -138,33 +113,23 @@ fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             walk_stmts(&body.stmts, scan, in_child);
             walk_expr(cond, scan, in_child);
         }),
-        Stmt::ForNum { .. } | Stmt::ForIn { .. } => walk_for(stmt, scan, in_child),
-        _ => {}
-    }
-}
-
-/// A numeric or generic `for`: its control expressions, then its body with its variables bound.
-fn walk_for(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
-    match stmt {
-        Stmt::ForNum {
-            var,
-            start,
-            stop,
-            step,
-            body,
-            ..
-        } => {
+        // A numeric `for` binds its variable in its body, after its control expressions.
+        Stmt::ForNum { var, start, stop, step, body, .. } => {
             walk_exprs([start, stop].into_iter().chain(step), scan, in_child);
             walk_loop_body([var], body, scan, in_child);
         }
-        Stmt::ForIn {
-            vars, iters, body, ..
-        } => {
+        Stmt::ForIn { vars, iters, body, .. } => {
             walk_exprs(iters, scan, in_child);
             walk_loop_body(vars, body, scan, in_child);
         }
-        _ => {}
     }
+}
+
+fn walk_assign(targets: &[LValue], values: &[Expr], scan: &mut FnScan, in_child: bool) {
+    for target in targets {
+        walk_lvalue(target, scan, in_child);
+    }
+    walk_exprs(values, scan, in_child);
 }
 
 /// A loop's body, in whose scope its control variables are bound.

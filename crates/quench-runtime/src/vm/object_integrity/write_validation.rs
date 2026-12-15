@@ -81,10 +81,7 @@ impl Vm {
         if !record.compatible_with(current, self.truthy(extensible), |a, b| {
             self.same_value(a, b)
         }) {
-            return Err(self.type_error(
-                p,
-                "proxy defineProperty trap returned an incompatible descriptor".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapReturnedAnIncompatibleDescriptor));
         }
         self.check_define_configurability(p, record, current)
     }
@@ -101,19 +98,13 @@ impl Vm {
         if record.configurable == Some(false)
             && current.is_none_or(|r| r.configurable == Some(true))
         {
-            return Err(self.type_error(
-                p,
-                "proxy defineProperty trap introduced a non-configurable property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapIntroducedANonConfigurableProperty));
         }
         if current.is_some_and(|r| {
             r.has_data_fields() && r.configurable == Some(false) && r.writable == Some(true)
         }) && record.writable == Some(false)
         {
-            return Err(self.type_error(
-                p,
-                "proxy defineProperty trap changed a non-writable target property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyDefinePropertyTrapChangedANonWritableTargetProperty));
         }
         Ok(())
     }

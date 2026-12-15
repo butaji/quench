@@ -1,5 +1,7 @@
 //! How the VM's identity types are written to and read from a snapshot.
 use super::*;
+use crate::bytecode::{Atom, Register};
+use quench_rows::{ShapeId, SlotIndex};
 use std::ops::Range;
 
 impl Snap for Native {
@@ -21,6 +23,26 @@ impl Snap for WellKnownSymbols {
     }
 }
 
+impl Snap for ShapeId {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.u32(self.word());
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self::from_word(reader.u32()?))
+    }
+}
+
+impl Snap for SlotIndex {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.u32(self.word());
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self::from_word(reader.u32()?))
+    }
+}
+
 impl Snap for ProgramId {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         writer.u32(self.raw());
@@ -28,6 +50,26 @@ impl Snap for ProgramId {
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Ok(Self::from_raw(reader.u32()?))
+    }
+}
+
+impl Snap for Atom {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.u32(self.raw());
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self::from_raw(reader.u32()?))
+    }
+}
+
+impl Snap for Register {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        writer.u16(self.raw());
+        Ok(())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self::from_raw(reader.u16()?))
     }
 }
 
@@ -53,7 +95,7 @@ impl Snap for property_key::PropertyKey {
         match *self {
             Self::String(atom) => {
                 writer.u8(property_key_tag::STRING);
-                writer.u32(atom);
+                writer.u32(atom.raw());
             }
             Self::Symbol(symbol) => {
                 writer.u8(property_key_tag::SYMBOL);
@@ -62,16 +104,18 @@ impl Snap for property_key::PropertyKey {
             Self::Private(home, atom) => {
                 writer.u8(property_key_tag::PRIVATE);
                 writer.value(home);
-                writer.u32(atom);
+                writer.u32(atom.raw());
             }
         }
         Ok(())
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Ok(match reader.u8()? {
-            property_key_tag::STRING => Self::String(reader.u32()?),
+            property_key_tag::STRING => Self::String(Atom::from_raw(reader.u32()?)),
             property_key_tag::SYMBOL => Self::Symbol(reader.value()?),
-            property_key_tag::PRIVATE => Self::Private(reader.value()?, reader.u32()?),
+            property_key_tag::PRIVATE => {
+                Self::Private(reader.value()?, Atom::from_raw(reader.u32()?))
+            }
             _ => return Err(SnapshotError("invalid snapshot property key".into())),
         })
     }
@@ -192,22 +236,22 @@ const KEY_SHIFT: u32 = 4;
 /// The two words a property key takes in a shape record: its atom and its value.
 fn key_words(key: property_key::PropertyKey) -> (u8, u32, u64) {
     match key {
-        property_key::PropertyKey::String(atom) => (property_key_tag::STRING, atom, 0),
+        property_key::PropertyKey::String(atom) => (property_key_tag::STRING, atom.raw(), 0),
         property_key::PropertyKey::Symbol(symbol) => {
             (property_key_tag::SYMBOL, 0, symbol.to_bits())
         }
         property_key::PropertyKey::Private(home, atom) => {
-            (property_key_tag::PRIVATE, atom, home.to_bits())
+            (property_key_tag::PRIVATE, atom.raw(), home.to_bits())
         }
     }
 }
 
 fn key_of_words(kind: u8, atom: u32, value: u64) -> SnapshotResult<property_key::PropertyKey> {
     Ok(match kind {
-        property_key_tag::STRING => property_key::PropertyKey::String(atom),
+        property_key_tag::STRING => property_key::PropertyKey::String(Atom::from_raw(atom)),
         property_key_tag::SYMBOL => property_key::PropertyKey::Symbol(Value::from_bits(value)),
         property_key_tag::PRIVATE => {
-            property_key::PropertyKey::Private(Value::from_bits(value), atom)
+            property_key::PropertyKey::Private(Value::from_bits(value), Atom::from_raw(atom))
         }
         _ => return Err(SnapshotError("invalid snapshot property key".into())),
     })
@@ -262,7 +306,9 @@ type TransitionFields = (u8, u8, u32, u32, u64, u32);
 fn transition_fields(shape: &Shape) -> TransitionFields {
     match shape.transition {
         ShapeTransition::Root => (transition_tag::ROOT, 0, 0, 0, 0, 0),
-        ShapeTransition::FunctionName { name } => (transition_tag::FUNCTION_NAME, 0, name, 0, 0, 0),
+        ShapeTransition::FunctionName { name } => {
+            (transition_tag::FUNCTION_NAME, 0, name.raw(), 0, 0, 0)
+        }
         ShapeTransition::FunctionNameReconfigured => {
             (transition_tag::FUNCTION_NAME_RECONFIGURED, 0, 0, 0, 0, 0)
         }
@@ -396,7 +442,9 @@ fn transition_of_fields(
     extra: u32,
 ) -> SnapshotResult<ShapeTransition> {
     Ok(match tag {
-        transition_tag::FUNCTION_NAME => ShapeTransition::FunctionName { name: atom },
+        transition_tag::FUNCTION_NAME => ShapeTransition::FunctionName {
+            name: Atom::from_raw(atom),
+        },
         transition_tag::CONSTRUCTED => ShapeTransition::Constructed {
             constructor: Value::from_bits(value),
             new_target_is_base: flags & 1 != 0,

@@ -1,5 +1,5 @@
 use crate::units::HEXADECIMAL_RADIX;
-use quench_regexp::UNICODE_ESCAPE_DIGITS;
+use quench_regexp::{RegExpError, RegExpFlags, UNICODE_ESCAPE_DIGITS};
 const MAX_UNICODE_CODEPOINT: u32 = char::MAX as u32;
 #[path = "regexp/classes.rs"]
 mod classes;
@@ -24,23 +24,24 @@ use widths::*;
 
 /// A pattern's early errors: those its parse finds (`quench_regexp::validate_property_escapes`)
 /// and those of its text (`validate_pattern_text`).
-pub(crate) fn validate_pattern(pattern: &str, flags: &str) -> Result<(), String> {
+pub(crate) fn validate_pattern(pattern: &str, flags: RegExpFlags) -> Result<(), RegExpError> {
     quench_regexp::validate_property_escapes(pattern, flags)?;
-    validate_pattern_text(pattern, flags)
+    Ok(validate_pattern_text(pattern, flags)?)
 }
 
 /// The early errors `validate_pattern` finds in a pattern's text beyond its parse, for a
 /// pattern whose matcher compilation parses it with the same checks
 /// (`quench_regexp::Regex::with_flags`).
-pub(crate) fn validate_pattern_text(pattern: &str, flags: &str) -> Result<(), String> {
+pub(crate) fn validate_pattern_text(pattern: &str, flags: RegExpFlags) -> Result<(), String> {
+    let unicode = flags.unicode_mode();
+    let unicode_sets = flags.contains(RegExpFlags::UNICODE_SETS);
     validate_initial_quantifier(pattern)?;
     validate_braced_quantifier(pattern)?;
-    validate_quantified_assertions(pattern, flags.contains('u') || flags.contains('v'))?;
-    let unicode = flags.contains('u') || flags.contains('v');
+    validate_quantified_assertions(pattern, unicode)?;
     if unicode {
-        validate_unicode_escapes(pattern, flags.contains('v'))?;
-        validate_unicode_quantifier_braces(pattern, flags.contains('v'))?;
-        validate_unicode_class_ranges(pattern, flags.contains('v'))?;
+        validate_unicode_escapes(pattern, unicode_sets)?;
+        validate_unicode_quantifier_braces(pattern, unicode_sets)?;
+        validate_unicode_class_ranges(pattern, unicode_sets)?;
     }
     validate_named_groups(pattern, unicode)
 }

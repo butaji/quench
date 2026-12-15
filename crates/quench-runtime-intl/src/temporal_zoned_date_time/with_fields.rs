@@ -1,4 +1,6 @@
 use super::*;
+use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeWithFieldsVm)]
 impl Vm {
@@ -7,7 +9,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         partial: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<Vec<(&'static str, ZonedFieldValue)>, JsError> {
         self.check_with_partial_object(p, partial)?;
         let mut supplied = Vec::with_capacity(ZONED_WITH_FIELD_NAMES.len());
@@ -103,13 +105,11 @@ impl Vm {
             &OFFSET_OPTIONS,
             "prefer",
         )?;
-        let overflow = self.read_zoned_with_option(
-            p,
-            (options, primitive),
-            "overflow",
-            &OVERFLOW_OPTIONS,
-            "constrain",
-        )?;
+        let overflow = if options.is_undefined() || primitive {
+            Overflow::Constrain
+        } else {
+            get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain)
+        };
         Ok(ZonedWithOptions {
             disambiguation,
             offset_mode,
@@ -148,20 +148,20 @@ impl Vm {
         p: &ResidualProgram,
         supplied: &[(&str, ZonedFieldValue)],
         (year, month, day): (i32, i32, i32),
-        calendar: &str,
-        overflow: &str,
+        calendar: CalendarId,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let base_date = self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),
             year,
             month: month as u32,
             day: day as u32,
-            calendar: Box::new(calendar.to_owned()),
+            calendar,
         });
         let changes = self.set_date_changes(supplied)?;
         let internal_options = self.object();
         let overflow_key = self.intern_atom("overflow");
-        let overflow_value = self.allocate_string(overflow.to_owned().into());
+        let overflow_value = self.allocate_string(overflow.name().into());
         self.set_property(internal_options, overflow_key, overflow_value)?;
         match changes {
             Some(changes) => {
@@ -204,7 +204,7 @@ impl Vm {
         p: &ResidualProgram,
         supplied: &[(&str, ZonedFieldValue)],
         mut time: [i32; ZONED_TIME_FIELD_COUNT],
-        overflow: &str,
+        overflow: Overflow,
     ) -> Result<[i32; ZONED_TIME_FIELD_COUNT], JsError> {
         for (name, value) in supplied {
             let Some(index) = ZONED_WITH_TIME_FIELD_NAMES
@@ -221,7 +221,7 @@ impl Vm {
             }
             let limit = ZONED_DATE_TIME_TIME_FIELD_LIMITS[index];
             let integer = number.trunc() as i32;
-            time[index] = if overflow == "constrain" {
+            time[index] = if overflow == Overflow::Constrain {
                 integer.clamp(0, limit)
             } else if integer < 0 || integer > limit {
                 return Err(self.range_error(p, "Invalid time".into()));

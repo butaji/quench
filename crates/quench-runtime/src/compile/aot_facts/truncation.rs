@@ -7,8 +7,8 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField,
-    Register, RegisterWindow, WideInstruction, for_each_instruction_successor,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
+    RegisterWindow, WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};

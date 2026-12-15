@@ -1,5 +1,6 @@
 //! Byte ranges of a Buffer: `compare` and `copy` over ranges, `slice`, `indexOf` and the
 //! search operands the binding runs, `swap16`-style byte swaps, and `Buffer.copyBytesFrom`.
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
 use crate::modules::string_decoder_codec::ENCODINGS;
 
@@ -79,7 +80,7 @@ fn copy_target_start(c: &mut Context<'_>, value: RootId) -> Result<f64, RootedEr
     }
     let number = to_integer(c, value, 0.0)?;
     if number < 0.0 {
-        return Err(out_of_range(c, "targetStart", ">= 0", value)?);
+        return Err(out_of_range(c, "targetStart", ">= 0", value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -98,8 +99,7 @@ fn copy_source_start(
             c,
             "sourceStart",
             &format!(">= 0 && <= {source_length}"),
-            value,
-        )?);
+            value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -114,7 +114,7 @@ fn copy_source_end(
     }
     let number = to_integer(c, value, 0.0)?;
     if number < 0.0 {
-        return Err(out_of_range(c, "sourceEnd", ">= 0", value)?);
+        return Err(out_of_range(c, "sourceEnd", ">= 0", value, Decoration::Shown));
     }
     Ok(number)
 }

@@ -1,26 +1,28 @@
 //! Staged property tests: stores.
 
-use quench_rows::Lattice;
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::*;
 
 #[test]
 fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_given() {
     let (add, host) = (StorePlan::Add, StorePlan::Host);
     for (plan, name) in [(add, "field_add"), (host, "field_store_host")] {
-        let plans = Plans {
+        let plans = SitePlans {
             read: FieldPlan::Host { atom: 0, site: 0 },
             store: plan,
         };
         let value = Value::integer(4).to_bits();
-        let mut frame = Host::new(&plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = crate::staged::tests::stage();
-        let stored = property::property_step_of::<{ op_kind::SET_FIELD }, _, _>(
+        let mut frame = host_frame(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
+        let mut stage = Concrete::new(std::ptr::null());
+        let stored = step(
             &mut stage,
             &mut frame,
             Operation::SetField {
                 value: 2,
                 base: Some(1),
-                atom: 7,
+                atom: Atom::from_raw(7),
                 site: 3,
                 strict: false,
             },
@@ -98,7 +100,7 @@ fn a_widening_arm_stores_the_values_its_type_admits_in_place_and_leaves_the_rest
 }
 
 /// An arm that stores `slot` of `shape` in place, with no type test and no layout to prove.
-fn plain_arm(shape: u32, slot: u16) -> StoreArm {
+fn plain_arm(shape: ShapeId, slot: u16) -> StoreArm {
     StoreArm {
         shape,
         slot,
@@ -178,7 +180,7 @@ fn a_word_no_register_names_stores_through_the_sites_plan_with_the_fact_it_is_gi
         base: Some(1),
         value: word.to_bits(),
         fact: Type::INT32,
-        atom: 7,
+        atom: Atom::from_raw(7),
         site: 3,
     };
     let (stored, log) = store_step::<{ op_kind::STORE_FIELD }>(&mut heap, plan, vec![0, object.to_bits()], operation);
@@ -201,7 +203,7 @@ fn a_layout_plan_stores_in_place_under_its_layout_id_and_leaves_any_other_receiv
     let id = heap
         .record_object_value(object)
         .expect("record")
-        .hint_shape();
+        .hint_layout();
     let plan = StorePlan::Layout {
         id,
         slot: 0,

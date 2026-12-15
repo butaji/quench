@@ -1,7 +1,10 @@
 //! Object symbol-keyed property: property copy.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 #[path = "property_copy/memo.rs"]
 mod memo;
@@ -11,9 +14,9 @@ mod memo;
 /// no excluded key).
 #[derive(Clone, Copy)]
 struct PlainCopyShapes {
-    target_shape: u32,
+    target_shape: ShapeId,
     target_proto: Value,
-    source_shape: u32,
+    source_shape: ShapeId,
     memoizes: bool,
 }
 
@@ -163,7 +166,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match kind {
-            PropertyCopyKind::Set => self.set_index_mode(p, target, key, value, true)?,
+            PropertyCopyKind::Set => self.set_index_mode::<Strict>(p, target, key, value)?,
             PropertyCopyKind::CreateDataProperty => self.define_property_or_throw(
                 p,
                 target,
@@ -241,7 +244,7 @@ impl Vm {
     fn plain_copy_shapes_of(
         &self,
         target_data: &Object,
-        source_shape: u32,
+        source_shape: ShapeId,
         excluded: &[Value],
     ) -> PlainCopyShapes {
         let target_shape = target_data.shape();
@@ -250,7 +253,7 @@ impl Vm {
             target_proto: target_data.proto(),
             source_shape,
             memoizes: excluded.is_empty()
-                && self.shapes[target_shape as usize].storage_len() == 0
+                && self.shapes[target_shape.index()].storage_len() == 0
                 && !target_data.was_used_as_prototype(self.heap.extras_arena()),
         }
     }
@@ -313,7 +316,7 @@ impl Vm {
         &self,
         kind: PropertyCopyKind,
         shapes: PlainCopyShapes,
-    ) -> Option<u32> {
+    ) -> Option<ShapeId> {
         match kind {
             PropertyCopyKind::CreateDataProperty => self
                 .shape
@@ -337,7 +340,7 @@ impl Vm {
         target: Value,
         source: Value,
         slots: &EnumerableSlots,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let Some(data) = self.object_data(source) else {
             return false;
@@ -373,14 +376,14 @@ impl Vm {
             if excluded.contains(&Some(*atom)) {
                 continue;
             }
-            let slot = *slot as usize;
+            let slot = SlotIndex::from_word(*slot);
             if self
                 .slot_attributes(data, slot)
                 .is_none_or(|attributes| attributes.accessor)
             {
                 return None;
             }
-            let value = self.heap.property_get(data, slot)?;
+            let value = self.heap.property_get(data, slot.index())?;
             let write = self.plain_copy_write(target_object, shapes, kind, *atom)?;
             copies.push((*atom, value, write));
         }
@@ -440,7 +443,7 @@ impl Vm {
     /// Writes one entry of a plain copy into `target`: over its slot, or as a data add.
     fn write_plain_copy(&mut self, target: Value, atom: Atom, value: Value, write: PlainCopyWrite) {
         match write {
-            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot, value),
+            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot.index(), value),
             PlainCopyWrite::Add => {
                 if self
                     .create_shape_data_property(

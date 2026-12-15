@@ -17,14 +17,15 @@
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
 //! - A **lifecycle** (`lifecycle`, `snapshot`, `registry`) is a specialization's life as types: `specialize` mints a
-//!   `Plan<Pending>`, `install` mints an `Entry<Live>` only while its generations hold, and `invalidate` retires them.
+//!   `Plan<D>` at the depth `D` it installs at, `install` mints an `Entry<D>` only while its generations hold,
+//!   `publish_classified` mints one that carries its residual's exit census, and `invalidate` retires them.
 //!
 //! The five primitives of the machine, as this crate names them:
 //! - `interpret` (`interpret`): `Semantics::step` gives an event its meaning as `M<State>`, the state with its ordered
 //!   trace; `interpret` folds it over events, and `kleisli` sequences steps.
 //! - `abstract` (`abstraction`): `Abstraction::abstract_` computes facts from a snapshot, without effects.
-//! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<Pending>`.
-//! - `memo` (`memo`): the one code cache, `Memo<K, R>`, keyed by `K` (`Key`: combinator and stamps for specialized
+//! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<D>`.
+//! - `memo` (`memo`): the one code cache, `Memo<K, D, R>`, keyed by `K` (`Key`: combinator and stamps for specialized
 //!   residuals). Entries come only from `lifecycle::install` or `publish`; `retire` is its eviction.
 //! - `compose` (`combinator`): the algebra's sequential composition.
 //!
@@ -40,22 +41,30 @@ pub mod depth;
 pub mod depth_state;
 pub mod dependencies;
 pub mod effects;
+pub mod epoch;
 pub mod guard;
 pub mod image;
 pub mod interpret;
 pub mod lattice;
 pub mod lifecycle;
 pub mod memo;
+pub mod optics;
 pub mod oracle;
 pub mod projection;
 pub mod region;
 pub mod registry;
+pub mod reorder;
+pub mod residual;
 pub mod row;
+pub mod rewrite;
 pub mod session;
 #[path = "../../quench-bjit/src/call_record.rs"]
 pub mod call_record;
+pub mod call_facts;
+pub mod samples;
 pub mod snapshot;
 pub mod specialization;
+pub mod stamps;
 pub mod trace;
 pub mod typed;
 
@@ -65,16 +74,18 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
-pub use combinator::{Combinator, GuardedLeaf, Test, Trip, compose};
-pub use cost::Ir;
+pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, ShapeId, SlotIndex, Space, Stable, Stamp, Static};
+pub use combinator::{Combinator, GuardedLeaf, compose};
+pub use cost::{Bytes, Ir, IrPerByte, Runs};
 pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;
 pub use effects::Effects;
 pub use image::{RowImage, Shape};
+pub use quench_edge::{Id, IdFamily, id};
 pub use lattice::Lattice;
-pub use projection::{Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
+pub use projection::{Projection, Tier};
 pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};
 pub use row::{RowRef, RowTable};
 pub use specialization::{Observed, Site, SiteFact, Specialization};
+pub use stamps::Stamps;
 pub use trace::{Step, Trace};

@@ -103,13 +103,13 @@ impl Vm {
         let symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Split)
-            .ok_or_else(|| self.type_error(p, "RegExp split symbol is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::RegExpSplitSymbolIsUnavailable))?;
         let method = self.string_protocol_method(p, separator, symbol)?;
         if method.is_undefined() || method.is_null() {
             return Ok(None);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "String split method is not callable".into()));
+            return Err(self.expected_error(p, Expected::StringSplitMethodIsNotCallable));
         }
         self.call_protocol_method(
             p,
@@ -139,12 +139,12 @@ impl Vm {
             let symbol = vm
                 .well_known_symbols
                 .named(name)
-                .ok_or_else(|| vm.type_error(p, "RegExp method symbol is unavailable".into()))?;
+                .ok_or_else(|| vm.expected_error(p, Expected::RegExpMethodSymbolIsUnavailable))?;
             if vm.is_object_like(pattern) {
                 let method = vm.string_protocol_method(p, pattern, symbol)?;
                 if !method.is_undefined() && !method.is_null() {
                     if !vm.is_function(method) {
-                        return Err(vm.type_error(p, "RegExp method is not callable".into()));
+                        return Err(vm.expected_error(p, Expected::RegExpMethodIsNotCallable));
                     }
                     return vm.call_protocol_method(p, method, pattern, &[this]);
                 }
@@ -166,7 +166,7 @@ impl Vm {
             let symbol = vm
                 .well_known_symbols
                 .get(WellKnownSymbol::MatchAll)
-                .ok_or_else(|| vm.type_error(p, "RegExp matchAll symbol is unavailable".into()))?;
+                .ok_or_else(|| vm.expected_error(p, Expected::RegExpMatchAllSymbolIsUnavailable))?;
             if vm.is_object_like(pattern) {
                 if vm.regexp_is_regexp(p, pattern)? {
                     let atom = vm.atom.runtime.regexp_flags;
@@ -174,16 +174,13 @@ impl Vm {
                     vm.require_object_coercible(p, flags)?;
                     let flags = vm.coerce_js_string(p, flags)?;
                     if !flags.host_string().contains(MATCH_ALL_FLAGS) {
-                        return Err(vm.type_error(
-                            p,
-                            "String.prototype.matchAll requires a global RegExp".into(),
-                        ));
+                        return Err(vm.expected_error(p, Expected::StringPrototypeMatchAllRequiresAGlobalRegExp));
                     }
                 }
                 let method = vm.string_protocol_method(p, pattern, symbol)?;
                 if !method.is_undefined() && !method.is_null() {
                     if !vm.is_function(method) {
-                        return Err(vm.type_error(p, "@@matchAll is not callable".into()));
+                        return Err(vm.expected_error(p, Expected::MatchAllIsNotCallable));
                     }
                     return vm.call_protocol_method(p, method, pattern, &[this]);
                 }
@@ -209,7 +206,7 @@ impl Vm {
                 vm.with_call_roots([matcher], |vm| {
                     let method = vm.get_index(p, matcher, symbol)?;
                     if !vm.is_function(method) {
-                        return Err(vm.type_error(p, "RegExp method is not callable".into()));
+                        return Err(vm.expected_error(p, Expected::RegExpMethodIsNotCallable));
                     }
                     vm.call_value(p, method, matcher, &[input])
                 })
@@ -299,13 +296,13 @@ impl Vm {
         let symbol = self
             .well_known_symbols
             .get(WellKnownSymbol::Replace)
-            .ok_or_else(|| self.type_error(p, "RegExp replace symbol is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::RegExpReplaceSymbolIsUnavailable))?;
         let method = self.string_protocol_method(p, search_value, symbol)?;
         if method.is_undefined() || method.is_null() {
             return Ok(None);
         }
         if !self.is_function(method) {
-            return Err(self.type_error(p, "String replace method is not callable".into()));
+            return Err(self.expected_error(p, Expected::StringReplaceMethodIsNotCallable));
         }
         self.call_protocol_method(p, method, search_value, &[this, replacement_value])
             .map(Some)
@@ -324,10 +321,7 @@ impl Vm {
         if flags.host_string().contains(MATCH_ALL_FLAGS) {
             return Ok(());
         }
-        Err(self.type_error(
-            p,
-            "String.prototype.replaceAll requires a global RegExp".into(),
-        ))
+        Err(self.expected_error(p, Expected::StringPrototypeReplaceAllRequiresAGlobalRegExp))
     }
 
     /// The replacement of each match of `search` in `input` by `method`'s result (coerced to a

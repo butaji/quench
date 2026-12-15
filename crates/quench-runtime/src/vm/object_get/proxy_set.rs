@@ -4,26 +4,26 @@
 use super::super::*;
 use super::PropertyKey;
 use crate::api::DescriptorFields;
+use crate::staged::Strictness;
 
 impl Vm {
     /// `[[Set]]` of the target, for a handler without a `set` trap: a proxy target runs its
     /// own, any other the ordinary set with `receiver`, whose rejection a strict store raises.
-    pub(in crate::vm) fn proxy_set_target(
+    pub(in crate::vm) fn proxy_set_target<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         target: Value,
         receiver: Value,
         property: PropertyKey,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         if let Some((inner, handler)) = self.proxy_parts(target) {
-            return self.proxy_set_mode(p, inner, handler, receiver, property, value, strict);
+            return self.proxy_set_mode::<S>(p, inner, handler, receiver, property, value);
         }
         match property {
             PropertyKey::String(atom) => {
                 let written = self.set_property_with_receiver(p, target, atom, value, receiver)?;
-                if !written && strict {
+                if !written && S::STRICT {
                     return Err(self.rejected_assignment_error(p, target, atom, true));
                 }
                 Ok(written)
@@ -39,17 +39,16 @@ impl Vm {
     /// `target` stands (ECMA-262 10.5.9 steps 9 to 14): a falsish result is the store's
     /// `TypeError` only where `strict`; a truthy one must not contradict a non-configurable
     /// own property of the target. Run after the trap, which may have changed the target.
-    pub fn validate_proxy_store(
+    pub fn validate_proxy_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         target: Value,
         key: Value,
         value: Value,
-        strict: bool,
         result: Value,
     ) -> Result<(), JsError> {
         if !self.truthy(result) {
-            return if strict {
+            return if S::STRICT {
                 Err(self.proxy_set_refused_error(p, key))
             } else {
                 Ok(())
@@ -81,14 +80,11 @@ impl Vm {
                 .is_some_and(|held| !self.same_value(value, held))
         {
             return Err(
-                self.type_error(p, "proxy set trap changed a frozen target property".into())
+                self.expected_error(p, Expected::ProxySetTrapChangedAFrozenTargetProperty)
             );
         }
         if !is_data && descriptor.set.is_none_or(Value::is_undefined) {
-            return Err(self.type_error(
-                p,
-                "proxy set trap accepted a property without a setter".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxySetTrapAcceptedAPropertyWithoutASetter));
         }
         Ok(())
     }

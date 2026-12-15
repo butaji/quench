@@ -2,6 +2,8 @@
 //! program's functions under AOT). A region is a graph of blocks, each a combinator, with branch and join edges; a
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
+use quench_edge::SiteId;
+
 use crate::row::RowTable;
 use crate::{Combinator, Ir, Effects};
 
@@ -9,9 +11,8 @@ use crate::{Combinator, Ir, Effects};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u32);
 
-/// A function of a program: its index in `Program::regions`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FunctionId(pub u32);
+/// A function of a program: its index in `Program::regions` (`quench_edge::FunctionId`).
+pub use quench_edge::FunctionId;
 
 /// How control leaves a block.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -98,7 +99,7 @@ pub struct Program {
 
 impl Program {
     pub fn region(&self, function: FunctionId) -> &Region {
-        &self.regions[function.0 as usize]
+        &self.regions[function.index()]
     }
 }
 
@@ -113,7 +114,7 @@ pub struct Point {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Instr {
     pub function: FunctionId,
-    pub pc: u32,
+    pub pc: SiteId,
 }
 
 #[cfg(test)]
@@ -149,7 +150,7 @@ mod tests {
             },
         );
         let body = region.push(
-            Combinator::seq(leaf(2), Combinator::call(FunctionId(1))),
+            Combinator::seq(leaf(2), Combinator::call(FunctionId::from_raw(1))),
             Edge::Goto(head),
         );
         let exit = region.push(Combinator::id(), Edge::Return);
@@ -158,8 +159,8 @@ mod tests {
         assert!(region.effects(&Table).contains(Effects::CONTROL));
         let program = Program {
             regions: vec![region, Region::straight(leaf(4))],
-            entry: FunctionId(0),
+            entry: FunctionId::from_raw(0),
         };
-        assert_eq!(program.region(FunctionId(1)).blocks.len(), 1);
+        assert_eq!(program.region(FunctionId::from_raw(1)).blocks.len(), 1);
     }
 }

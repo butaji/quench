@@ -141,9 +141,9 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     view: Carried,
 ) -> LaneFrame<ACC> {
     let heap: *const Vm = unsafe { vm(cx) };
-    let is_arg_get = const { OP == quench_runtime::staged::ARGUMENT_GET_ROW };
+    let is_arg_get = const { OP == quench_runtime::bytecode::index::ARGUMENT_GET };
     let kept = if is_arg_get { i.c } else { 0 };
-    let window = quench_runtime::staged::window_base(i.imm());
+    let window = Register::from_raw(quench_runtime::staged::window_base(i.imm()));
     LaneFrame::<ACC> {
         heap: Some(heap),
         arguments: Some((cx, FLAG)),
@@ -165,7 +165,7 @@ fn global_store_of<const OP: u16, const FLAG: u8>(
     cx: *mut LaneContext,
     i: &LaneInstruction,
 ) -> Option<GlobalStore> {
-    if const { OP == quench_runtime::staged::GLOBAL_WRITE_ROW && FLAG != FLAG_SCOPE } {
+    if const { OP == quench_runtime::bytecode::index::STORE_NAME && FLAG != FLAG_SCOPE } {
         Some(GlobalStore {
             cx,
             hint: i.field_hint(),
@@ -181,10 +181,10 @@ fn clone_window_of<const OP: u16>(
     cx: *mut LaneContext,
     i: &LaneInstruction,
 ) -> Option<EnvironmentClones> {
-    if const { OP == quench_runtime::staged::CLONE_ENV_ROW } {
+    if const { OP == quench_runtime::bytecode::index::CLONE_ENV } {
         Some(EnvironmentClones {
             context: cx,
-            window: (i.imm() >> super::super::ENVIRONMENT_WINDOW_SHIFT) as u16,
+            window: Register::from_raw((i.imm() >> super::super::ENVIRONMENT_WINDOW_SHIFT) as u16),
         })
     } else {
         None
@@ -215,7 +215,7 @@ fn string_case_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
-    let string_case = const { OP == quench_runtime::staged::STRING_CASE_INDEX_ROW };
+    let string_case = const { OP == quench_runtime::bytecode::index::STRING_CASE_INDEX };
     let string_cases = string_cases_of::<FLAG>(cx, i, string_case);
     let heap: Option<*const Vm> = if string_case {
         let heap: *const Vm = unsafe { vm(cx) };

@@ -33,14 +33,14 @@ impl<'a, const GENERAL: bool> LaneWindowCall<'a, GENERAL> {
         cx: *mut LaneContext,
         (r, ip): (Registers, Ip),
         target: &'a ScriptCallTarget,
-        arguments: u16,
+        arguments: Register,
         this: Value,
     ) -> Self {
         // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
         let (argc, passed) = unsafe {
             (
                 ImmediateLayout::argument_count((*ip).imm()),
-                r.0.add(usize::from(arguments)).cast_const(),
+                r.0.add(arguments.index()).cast_const(),
             )
         };
         let shape = KeepingWindow {
@@ -208,7 +208,7 @@ pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
     r: Registers,
     ip: Ip,
     target: &ScriptCallTarget,
-    arguments: u16,
+    arguments: Register,
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let call = &mut LaneWindowCall::<GENERAL>::keeping(cx, (r, ip), target, arguments, this);

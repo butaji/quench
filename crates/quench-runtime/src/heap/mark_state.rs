@@ -2,6 +2,7 @@
 //! It also holds the object-root trace and the prototypes the last visit pushed.
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[inline(always)]
 pub(super) fn mark_word_if_new(word: &AtomicU64, mask: u64) -> bool {
@@ -42,7 +43,7 @@ impl ParallelObjectRootTrace<'_> {
         &self,
         kind: GcTraceKind,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
@@ -54,13 +55,13 @@ impl ParallelObjectRootTrace<'_> {
 
     /// Whether the trace would add nothing for a holder of `shape` that is no prototype.
     #[inline(always)]
-    pub(crate) fn adds_nothing(&self, kind: GcTraceKind, shape: u32) -> bool {
+    pub(crate) fn adds_nothing(&self, kind: GcTraceKind, shape: ShapeId) -> bool {
         kind != GcTraceKind::VerifyFull
             && self
                 .seen_shapes
-                .get(shape as usize / u64::BITS as usize)
+                .get(shape.index() / u64::BITS as usize)
                 .is_some_and(|word| {
-                    word.load(Ordering::Relaxed) & (1_u64 << (shape % u64::BITS)) != 0
+                    word.load(Ordering::Relaxed) & (1_u64 << (shape.index() % u64::BITS as usize)) != 0
                 })
     }
 }

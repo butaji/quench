@@ -51,13 +51,13 @@ fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, 
         Step::First => (Slot::FirstBase, Slot::FirstIndex, Slot::FirstRead),
         Step::Second => (Slot::SecondBase, Slot::SecondIndex, Slot::SecondRead),
     };
-    let next = integer_increment::<false>(r.get(index as u16)).ok_or(Stop::Update(step))?;
-    r.set(index as u16, Value::integer(next));
+    let next = integer_increment::<false>(r.get(Register::from_raw(index as u16))).ok_or(Stop::Update(step))?;
+    r.set(Register::from_raw(index as u16), Value::integer(next));
     let value = usize::try_from(next)
         .ok()
-        .and_then(|index| proofs.element(base as u16, r.get(base as u16), index))
+        .and_then(|index| proofs.element(base as u16, r.get(Register::from_raw(base as u16)), index))
         .ok_or(Stop::Read(step))?;
-    r.set(result as u16, value);
+    r.set(Register::from_raw(result as u16), value);
     Ok(value)
 }
 
@@ -71,7 +71,7 @@ fn first_sum<const FORWARD: bool>(r: Registers, accumulator: Value, element: Val
             .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
     } else {
         let value = number_value_operator::<ADDITION>(accumulator, element)?;
-        r.set(Slot::Intermediate as u16, value);
+        r.set(Register::from_raw(Slot::Intermediate as u16), value);
         // Unused in the materialized variant; it reads the actual register below.
         Some(0.0)
     }
@@ -91,7 +91,7 @@ fn second_sum<const FORWARD: bool>(
             .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
             .map(Value::number)
     } else {
-        number_value_operator::<ADDITION>(r.get(Slot::Intermediate as u16), element)
+        number_value_operator::<ADDITION>(r.get(Register::from_raw(Slot::Intermediate as u16)), element)
     };
     result.ok_or(Stop::Operator(Step::Second))
 }
@@ -102,7 +102,7 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
         Ok(value) => value,
         Err(stop) => return stop,
     };
-    let accumulator = r.get(Slot::Accumulator as u16);
+    let accumulator = r.get(Register::from_raw(Slot::Accumulator as u16));
     let Some(first) = first_sum::<FORWARD>(r, accumulator, element) else {
         return Stop::Operator(Step::First);
     };
@@ -110,11 +110,11 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
     // A later fallback must observe the completed first operation, even when the
     // intermediate would be dead on successful completion of the pair.
     if FORWARD && (LIVE || second.is_err()) {
-        r.set(Slot::Intermediate as u16, Value::number(first));
+        r.set(Register::from_raw(Slot::Intermediate as u16), Value::number(first));
     }
     match second {
         Ok(value) => {
-            r.set(Slot::Result as u16, value);
+            r.set(Register::from_raw(Slot::Result as u16), value);
             Stop::Complete
         }
         Err(stop) => stop,

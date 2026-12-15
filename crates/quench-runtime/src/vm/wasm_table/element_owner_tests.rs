@@ -235,8 +235,8 @@ fn assert_undeclared_ref_cast_rejected(
     function.code[target] = Instr::wide(function.wide.len()).unwrap();
     function.wide.push(crate::bytecode::WideInstruction::new(
         Op::WasmRefCast,
-        original.result_register(),
-        original.register_b(),
+        original.result_register().raw(),
+        original.register_b().raw(),
         0,
         crate::wasm::reference::ReferenceTarget::from_type(
             wasmparser::RefType::new(
@@ -277,9 +277,9 @@ fn assert_descriptor_operations_rejected(
         function.code[target] = Instr::wide(function.wide.len()).unwrap();
         function.wide.push(crate::bytecode::WideInstruction::new(
             op,
-            original.result_register(),
-            original.register_b(),
-            original.register_b(),
+            original.result_register().raw(),
+            original.register_b().raw(),
+            original.register_b().raw(),
             crate::wasm::reference::ReferenceTarget::from_type(wasmparser::RefType::STRUCTREF)
                 .unwrap()
                 .tag(),

@@ -2,6 +2,7 @@ use super::promise::ThenCapability;
 use super::*;
 use crate::api::DescriptorFields;
 use crate::heap::{ArrayFromAsyncAwait, ArrayFromAsyncState};
+use crate::staged::Strict;
 
 mod array_from;
 mod array_from_async;
@@ -69,13 +70,17 @@ impl Vm {
     /// `store_fresh_array_element` of a map's result (`fresh_array_iteration`), which
     /// `hole_array` made with the receiver's length, below that length: the value written into
     /// the array record's own wide backing in place where the write barrier logs nothing
-    /// (`record_array_store_mut_unlogged`), with no barrier call, copy or growth. Any other
+    /// (`unlogged_array_mutation`), with no barrier call, copy or growth. Any other
     /// store (a slot array, a logging store, a backing a collection encoded) takes
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if self.heap.unlogged_array_store_unique(array, index, value).is_none() {
-            self.store_fresh_array_element(array, index, value);
+        if self
+            .heap
+            .unlogged_array_mutation(array, value)
+            .is_some_and(|mut edge| edge.replace_array_element_in_place(index, value))
+        {
+            return;
         }
     }
 
@@ -137,7 +142,7 @@ impl Vm {
             }
             let method = self.get_property(p, value, to_locale_string)?;
             if !self.is_function(method) {
-                return Err(self.type_error(p, "toLocaleString is not callable".into()));
+                return Err(self.expected_error(p, Expected::ToLocaleStringIsNotCallable));
             }
             let element = self.call_value(p, method, value, &invoke_arguments)?;
             // The element's units are appended as they are, so a lone surrogate survives.
@@ -176,7 +181,7 @@ impl Vm {
         if self.define_own_property_record(p, target, key, record)? {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot create data property".into()))
+            Err(self.expected_error(p, Expected::CannotCreateDataProperty))
         }
     }
 
@@ -228,7 +233,7 @@ impl Vm {
         if let Some(value) = comparator
             && !self.is_function(value)
         {
-            return Err(self.type_error(p, "sort comparator is not callable".into()));
+            return Err(self.expected_error(p, Expected::SortComparatorIsNotCallable));
         }
         let object = self.box_object_or_type_error(p, this)?;
         // The receiver, the comparator and every value read stay reachable while guest code
@@ -293,10 +298,10 @@ impl Vm {
         let sorted_count = values.len();
         // Each Set of a dense array's present element writes an own writable data element.
         if sorted_count == length && self.can_copy_back(object, length) {
-            let Some((elements, arena)) = self.heap.array_elements_and_arena(object) else {
+            let Some(mut edge) = self.heap.array_mutation(object) else {
                 unreachable!("matched an array above");
             };
-            super::index::mutable_array_elements(elements, arena).copy_from(arena, 0, values);
+            edge.copy_elements_from(0, values);
             return Ok(object);
         }
         self.write_sorted_elements(p, object, values, sorted_count, undefined_count, length)?;
@@ -315,21 +320,20 @@ impl Vm {
         length: usize,
     ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
-            self.set_index_mode(p, object, Value::number(index as f64), *value, true)?;
+            self.set_index_mode::<Strict>(p, object, Value::number(index as f64), *value)?;
         }
         for index in sorted_count..sorted_count + undefined_count {
-            self.set_index_mode(
+            self.set_index_mode::<Strict>(
                 p,
                 object,
                 Value::number(index as f64),
                 Value::UNDEFINED,
-                true,
             )?;
         }
         for index in sorted_count + undefined_count..length {
             let deleted = self.object_delete_property(p, &[object, Value::number(index as f64)])?;
             if !self.truthy(deleted) {
-                return Err(self.type_error(p, "cannot delete array-like element".into()));
+                return Err(self.expected_error(p, Expected::CannotDeleteArrayLikeElement));
             }
         }
         Ok(())

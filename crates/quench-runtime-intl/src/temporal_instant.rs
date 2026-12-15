@@ -1,5 +1,7 @@
+use crate::dispatch::temporal::InstantNative;
 use crate::intl_prelude::*;
 use crate::temporal_date_projection::TemporalDateProjectionVm;
+use quench_temporal::Arithmetic;
 mod install;
 use install::TemporalInstantInstallVm;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
@@ -79,57 +81,56 @@ impl Vm {
     pub(super) fn temporal_instant_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: InstantNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalInstant => {
+        match call {
+            InstantNative::TemporalInstant => {
                 Err(self.type_error(p, "Temporal.Instant requires new".into()))
             }
-            Native::TemporalInstantFrom => {
+            InstantNative::TemporalInstantFrom => {
                 self.temporal_instant_from(p, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            Native::TemporalInstantFromEpochNanoseconds
-            | Native::TemporalInstantFromEpochMilliseconds => {
-                self.temporal_instant_epoch_factory(p, native, args)
+            InstantNative::TemporalInstantFromEpochNanoseconds => {
+                self.temporal_instant_from_epoch_nanoseconds(p, args)
             }
-            Native::TemporalInstantCompare => self.temporal_instant_compare(p, args),
-            _ => self.temporal_instant_prototype_native(p, native, this, args),
-        }
-    }
-
-    fn temporal_instant_prototype_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalInstantEpochNanosecondsGetter
-            | Native::TemporalInstantEpochMillisecondsGetter => {
-                self.temporal_instant_getter(p, native, this)
+            InstantNative::TemporalInstantFromEpochMilliseconds => {
+                self.temporal_instant_from_epoch_milliseconds(p, args)
             }
-            Native::TemporalInstantToString => self.temporal_instant_to_string(p, this, args),
-            Native::TemporalInstantToJSON => self.temporal_instant_to_string(p, this, &[]),
-            Native::TemporalInstantValueOf => self.temporal_instant_value_of(p),
-            Native::TemporalInstantEquals => self.temporal_instant_equals(p, this, args),
-            Native::TemporalInstantAdd | Native::TemporalInstantSubtract => {
-                self.temporal_instant_arithmetic(p, native, this, args)
+            InstantNative::TemporalInstantCompare => self.temporal_instant_compare(p, args),
+            InstantNative::TemporalInstantEpochNanosecondsGetter => {
+                self.temporal_instant_epoch_nanoseconds_getter(p, this)
             }
-            Native::TemporalInstantRound => {
+            InstantNative::TemporalInstantEpochMillisecondsGetter => {
+                self.temporal_instant_epoch_milliseconds_getter(p, this)
+            }
+            InstantNative::TemporalInstantToString => {
+                self.temporal_instant_to_string(p, this, args)
+            }
+            InstantNative::TemporalInstantToJSON => self.temporal_instant_to_string(p, this, &[]),
+            InstantNative::TemporalInstantValueOf => self.temporal_instant_value_of(p),
+            InstantNative::TemporalInstantEquals => self.temporal_instant_equals(p, this, args),
+            InstantNative::TemporalInstantAdd => {
+                self.temporal_instant_arithmetic(p, this, args, Arithmetic::Add)
+            }
+            InstantNative::TemporalInstantSubtract => {
+                self.temporal_instant_arithmetic(p, this, args, Arithmetic::Subtract)
+            }
+            InstantNative::TemporalInstantRound => {
                 crate::temporal_instant_round::round(self, p, this, args)
             }
-            Native::TemporalInstantSince | Native::TemporalInstantUntil => {
-                crate::temporal_instant_difference::difference(self, p, native, this, args)
+            InstantNative::TemporalInstantSince => {
+                crate::temporal_instant_difference::since(self, p, this, args)
             }
-            Native::TemporalInstantToZonedDateTimeISO => {
+            InstantNative::TemporalInstantUntil => {
+                crate::temporal_instant_difference::until(self, p, this, args)
+            }
+            InstantNative::TemporalInstantToZonedDateTimeISO => {
                 let epoch = self.temporal_instant_epoch(p, this)?;
                 let time_zone = args.first().copied().unwrap_or(Value::UNDEFINED);
                 self.temporal_instant_to_zoned_date_time_iso(p, epoch, time_zone)
             }
-            _ => unreachable!("not a Temporal.Instant native"),
         }
     }
 
@@ -143,32 +144,32 @@ impl Vm {
         self.make_temporal_instant(p, epoch, constructor)
     }
 
-    fn temporal_instant_epoch_factory(
+    fn temporal_instant_from_epoch_nanoseconds(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let epoch = match native {
-            Native::TemporalInstantFromEpochNanoseconds => {
-                i128::try_from(self.to_bigint(p, value)?).map_err(|_| {
-                    self.range_error(p, "epochNanoseconds outside supported range".into())
-                })?
-            }
-            Native::TemporalInstantFromEpochMilliseconds => {
-                let milliseconds = self.to_number(p, value)?;
-                let limit = (MAX_INSTANT_EPOCH_NANOSECONDS / NANOSECONDS_PER_MILLISECOND) as f64;
-                if !milliseconds.is_finite()
-                    || milliseconds.fract() != 0.0
-                    || milliseconds.abs() > limit
-                {
-                    return Err(self.range_error(p, "Invalid epochMilliseconds".into()));
-                }
-                (milliseconds as i128) * NANOSECONDS_PER_MILLISECOND
-            }
-            _ => unreachable!("not an epoch factory"),
-        };
+        let epoch = i128::try_from(self.to_bigint(p, value)?).map_err(|_| {
+            self.range_error(p, "epochNanoseconds outside supported range".into())
+        })?;
+        let constructor = self.temporal_instant_constructor(p)?;
+        self.make_temporal_instant(p, epoch, constructor)
+    }
+
+    fn temporal_instant_from_epoch_milliseconds(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let milliseconds = self.to_number(p, value)?;
+        let limit = (MAX_INSTANT_EPOCH_NANOSECONDS / NANOSECONDS_PER_MILLISECOND) as f64;
+        if !milliseconds.is_finite() || milliseconds.fract() != 0.0 || milliseconds.abs() > limit
+        {
+            return Err(self.range_error(p, "Invalid epochMilliseconds".into()));
+        }
+        let epoch = (milliseconds as i128) * NANOSECONDS_PER_MILLISECOND;
         let constructor = self.temporal_instant_constructor(p)?;
         self.make_temporal_instant(p, epoch, constructor)
     }
@@ -186,22 +187,24 @@ impl Vm {
         Ok(Value::number(order))
     }
 
-    fn temporal_instant_getter(
+    fn temporal_instant_epoch_nanoseconds_getter(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
     ) -> Result<Value, JsError> {
         let epoch = self.temporal_instant_epoch(p, this)?;
-        match native {
-            Native::TemporalInstantEpochNanosecondsGetter => {
-                Ok(self.allocate_cell(Cell::bigint(epoch.into())))
-            }
-            Native::TemporalInstantEpochMillisecondsGetter => Ok(Value::number(
-                epoch.div_euclid(NANOSECONDS_PER_MILLISECOND) as f64,
-            )),
-            _ => unreachable!("not an Instant getter"),
-        }
+        Ok(self.allocate_cell(Cell::bigint(epoch.into())))
+    }
+
+    fn temporal_instant_epoch_milliseconds_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let epoch = self.temporal_instant_epoch(p, this)?;
+        Ok(Value::number(
+            epoch.div_euclid(NANOSECONDS_PER_MILLISECOND) as f64,
+        ))
     }
 
     fn temporal_instant_to_string(
@@ -277,17 +280,16 @@ impl Vm {
     fn temporal_instant_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
+        operation: Arithmetic,
     ) -> Result<Value, JsError> {
         let epoch = self.temporal_instant_epoch(p, this)?;
         let input = args.first().copied().unwrap_or(Value::UNDEFINED);
         let duration = self.temporal_instant_duration_nanoseconds(p, input)?;
-        let delta = if native == Native::TemporalInstantSubtract {
-            duration.checked_neg()
-        } else {
-            Some(duration)
+        let delta = match operation {
+            Arithmetic::Add => Some(duration),
+            Arithmetic::Subtract => duration.checked_neg(),
         }
         .ok_or_else(|| self.range_error(p, "Instant duration is outside supported range".into()))?;
         let epoch = epoch

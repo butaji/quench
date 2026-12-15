@@ -50,10 +50,10 @@ pub(super) fn query_server(
     let listening = with_state(c, |state| {
         let server = state.servers.get_mut(&key).expect("server inserted above");
         server.workers.push(id);
-        if !server.listening {
+        if server.listen == ListenState::Pending {
             server.waiting.push((id, message));
         }
-        server.listening
+        server.listen == ListenState::Listening
     });
     if listening {
         reply(c, &key, id, message, None)?;
@@ -73,7 +73,11 @@ fn open_server(c: &mut Context<'_>, key: &str, message: RootId) -> Result<(), Ro
         shared_handle(c, message)?
     };
     let owner = c.retain(owner)?;
-    let listening = !round_robin;
+    let listen = if round_robin {
+        ListenState::Pending
+    } else {
+        ListenState::Listening
+    };
     with_state(c, |state| {
         state.servers.insert(
             key.to_owned(),
@@ -82,7 +86,7 @@ fn open_server(c: &mut Context<'_>, key: &str, message: RootId) -> Result<(), Ro
                 round_robin,
                 workers: Vec::new(),
                 waiting: Vec::new(),
-                listening,
+                listen,
                 connections: Default::default(),
                 free: Default::default(),
             },
@@ -179,7 +183,7 @@ pub(crate) fn round_robin_listening(
     let key = c.to_string(key)?;
     let waiting = with_state(c, |state| match state.servers.get_mut(&key) {
         Some(server) => {
-            server.listening = true;
+            server.listen = ListenState::Listening;
             std::mem::take(&mut server.waiting)
         }
         None => Vec::new(),

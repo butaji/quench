@@ -3,6 +3,7 @@
 //! (`staged::object::instanceof_by_words`, which the b-jit's row runs too), and the facts a lowering takes of a
 //! constructor (`Vm::instanceof_fact`).
 
+use quench_rows::SlotIndex;
 use super::finalization::instanceof_layout_index;
 use super::*;
 use crate::heap::ProtoLink;
@@ -53,7 +54,7 @@ impl Vm {
     /// What the steady case remembers of `constructor` (its layout, its prototype slot, the holder it inherits
     /// the native `@@hasInstance` from) where it has proved them: its record, the encoded link of its
     /// `prototype` and that property's slot.
-    fn proved_constructor(&self, constructor: Value) -> Option<(&crate::heap::Object, u32, usize)> {
+    fn proved_constructor(&self, constructor: Value) -> Option<(&crate::heap::Object, u32, SlotIndex)> {
         let record = self.heap.function(constructor)?;
         let object = &record.object;
         if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
@@ -69,7 +70,7 @@ impl Vm {
             return None;
         }
         // SAFETY: as `steady_instanceof`: the memo names the slot of `prototype` in the shape it holds.
-        let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
+        let prototype = unsafe { self.heap.property_get_shaped(object, slot.index()) }?;
         Some((
             object,
             ProtoLink::object_record(prototype.direct_object_index()?)?.bits(),
@@ -87,7 +88,7 @@ impl Vm {
         Some(crate::code_dependencies::InstanceofFact {
             link,
             shape: object.exact_shape(),
-            slot: u16::try_from(slot).ok()?,
+            slot: u16::try_from(slot.index()).ok()?,
             holder: self.heap.object(object.proto())?.exact_shape(),
             chain: self.has_instance_chain(constructor)?,
         })

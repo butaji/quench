@@ -21,7 +21,7 @@ pub fn sums_exactly(ty: Type) -> bool {
 }
 
 /// Which registers an open solve records before each instruction. This selects the int32 proofs a view asks for, and is
-/// not the backward per-register lattice of `demand` (`demand::Demand`), which the closed solve computes from these facts.
+/// not the backward per-register lattice of `demand` (`demand::Demand`), which the closed solve computes from the solve's frames.
 #[derive(Clone, Copy)]
 pub enum Demand {
     /// Plain records ask only about the two operands at an operator or comparison.
@@ -82,7 +82,7 @@ impl Int32Facts {
             }
             Demand::Operands if reads_operator_operands(instruction) => {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
-                    if let Some(register) = operand.register_index().map(usize::from) {
+                    if let Some(register) = operand.register_index().map(Register::index) {
                         record(register, &frame.slots[register]);
                     }
                 }

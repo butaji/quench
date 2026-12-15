@@ -19,26 +19,26 @@ macro_rules! arm_frame {
     };
 }
 
-/// The arm of an operation a dispatcher for `KIND` admits (`op_kind::admits` over `kinds`): `$body`, and
-/// `unreachable` for any other kind, which the match never sends it.
+/// The arm of the operations of group `$group` that a dispatcher for `$KIND` admits (`op_kind::admits`): `$body`,
+/// and `Unresolved` for a dispatcher that admits none of them: an operation of another kind is not this arm's.
 macro_rules! admitted_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::admits($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::admits::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
-            unreachable!()
+            Step::Unresolved
         }
     };
 }
 
-/// The catch-all arm of a dispatcher for `KIND` (`op_kind::outside` over `kinds`): `$body` for the kinds
-/// that do not run the arms `kinds` names, and `unreachable` for those that do.
+/// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
+/// that do not run the arms `$group` names, and `Unresolved` for those that do.
 macro_rules! excluded_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::outside($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::outside::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
-            unreachable!()
+            Step::Unresolved
         }
     };
 }
@@ -57,6 +57,7 @@ mod locals;
 mod registers;
 #[path = "steps/rows.rs"]
 mod rows;
+mod run;
 #[path = "steps/values.rs"]
 mod values;
 
@@ -73,6 +74,7 @@ mod runtime;
 pub use runtime::*;
 
 pub use rows::{step_number_of, step_property_of};
+pub use run::run_op;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
     step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of,

@@ -2,8 +2,9 @@
 //! names.
 
 use super::flow::FunctionFlow;
-use super::value::{Fact, Key, Origin, PrototypeBase};
+use super::value::{AotSlot, Key, Origin, PrototypeBase};
 use crate::bitset::BitSet;
+use crate::bytecode::Atom;
 use crate::dense_map::DenseMap;
 use std::collections::BTreeMap;
 
@@ -16,7 +17,7 @@ const MIN_CANDIDATES: usize = 2;
 /// Every binding write of the program, counted.
 pub(super) struct Census {
     /// Per binding: its number of writes, and the fact of its last write.
-    writes: BTreeMap<Key, (u32, Fact)>,
+    writes: BTreeMap<Key, (u32, AotSlot)>,
     /// Whether a write the analysis cannot follow reaches the globals.
     global_wild: bool,
     /// The functions no write it cannot follow reaches the slots of; any other function is wild.
@@ -32,7 +33,7 @@ pub(super) struct Census {
 
 impl Census {
     pub(super) fn of(flows: &[FunctionFlow]) -> Self {
-        let mut writes: BTreeMap<Key, (u32, Fact)> = BTreeMap::new();
+        let mut writes: BTreeMap<Key, (u32, AotSlot)> = BTreeMap::new();
         for &(key, fact) in flows.iter().flat_map(|flow| &flow.writes) {
             let entry = writes.entry(key).or_insert((0, fact));
             entry.0 += 1;
@@ -96,7 +97,7 @@ impl Census {
 
     /// The closures stored under name `atom` (`members`): the closed set a method call of that name may
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
-    pub(super) fn method_closures(&self, atom: u32) -> Option<&[u32]> {
+    pub(super) fn method_closures(&self, atom: Atom) -> Option<&[u32]> {
         self.members
             .get(&atom)
             .map(Vec::as_slice)
@@ -104,7 +105,7 @@ impl Census {
     }
 
     /// Whether `target(callee)` is a method read's guess rather than a proof.
-    pub(super) fn guessed(&self, callee: Fact) -> bool {
+    pub(super) fn guessed(&self, callee: AotSlot) -> bool {
         callee.ty.body_index().is_none()
             && matches!(
                 callee.origin,
@@ -139,7 +140,7 @@ impl Census {
     }
 
     /// The function a callee fact names: a closure, or the single closure of a binding.
-    pub(super) fn target(&self, callee: Fact) -> Option<u32> {
+    pub(super) fn target(&self, callee: AotSlot) -> Option<u32> {
         if let Some(function) = callee.ty.body_index() {
             return Some(function);
         }
@@ -170,7 +171,7 @@ impl Census {
     /// The closed set of functions a method read's callee may be, where it is more than one: every closure stored
     /// under its name (`members`), as `target`'s one closure is. The call's records still guard the callee each
     /// arm reaches, and a callee none names takes the VM's call.
-    pub(super) fn candidates(&self, callee: Fact) -> Option<&[u32]> {
+    pub(super) fn candidates(&self, callee: AotSlot) -> Option<&[u32]> {
         if callee.ty.body_index().is_some() {
             return None;
         }

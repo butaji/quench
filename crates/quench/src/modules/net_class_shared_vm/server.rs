@@ -3,23 +3,30 @@
 
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::define_method;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
+    Member as TableMember,
+};
+use crate::modules::js;
 
-const SERVER_METHODS: &[(&str, MarkedOperation)] = &[
-    ("listen", marked_operation!("netServerListenMethod")),
-    (
+/// The `Server` class as the net table's member.
+const EXPORTED_SERVER: [Member; 1] = [Member::Data(Key::Name("Server"), DataValue::Capture(0))];
+
+const SERVER_METHODS: &[Member] = &[
+    table_method("listen", marked_operation!("netServerListenMethod")),
+    table_method(
         "getConnections",
         marked_operation!("netServerGetConnectionsMethod"),
     ),
-    ("address", marked_operation!("netServerAddressMethod")),
-    ("emit", marked_operation!("netServerEmit")),
-    ("close", marked_operation!("netServerCloseMethod")),
-    (
+    table_method("address", marked_operation!("netServerAddressMethod")),
+    table_method("emit", marked_operation!("netServerEmit")),
+    table_method("close", marked_operation!("netServerCloseMethod")),
+    table_method(
         "_emitCloseIfDrained",
         marked_operation!("netServerEmitCloseIfDrained"),
     ),
-    ("ref", marked_operation!("netServerRef")),
-    ("unref", marked_operation!("netServerUnref")),
+    table_method("ref", marked_operation!("netServerRef")),
+    table_method("unref", marked_operation!("netServerUnref")),
 ];
 
 /// Node's `nodejs.rejection` handler: a rejected connection listener destroys its socket.
@@ -34,12 +41,15 @@ fn define_rejection_handler(
         let key = c.string_rooted("nodejs.rejection");
         call_method(c, symbol, "for", &[key])?
     };
-    let handler = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerRejection"),
-        "",
-        table,
-    )?;
-    c.define_data_property_rooted(prototype, rejection, handler, true, false, true)?;
+    let rejection_member = [Member::Method(
+        Method::keyed(
+            Key::Rooted(rejection),
+            crate::host::shared_vm::marked_operation!("netServerRejection"),
+            MethodData::Capture(0),
+        )
+        .with_function_name(FunctionName::Empty),
+    )];
+    install_members(c, prototype, &rejection_member, Attrs::HIDDEN, &[table])?;
     Ok(())
 }
 
@@ -58,20 +68,23 @@ pub(super) fn build_class(
     let emitter_prototype = get(c, operations.emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(server, operations.emitter)?;
-    let key = c.string_rooted("Server");
-    c.define_data_property_rooted(table, key, server, false, false, false)?;
-    define_methods(c, prototype, table, SERVER_METHODS)?;
+    install_members(c, table, &EXPORTED_SERVER, Attrs::of(&[]), &[server])?;
+    install_members(c, prototype, SERVER_METHODS, Attrs::HIDDEN, &[table])?;
     define_rejection_handler(c, prototype, table)?;
-    let dispose = c.host_function_named(
-        crate::host::shared_vm::operation!("netServerAsyncDispose"),
-        "[Symbol.asyncDispose]",
-    )?;
     let key = crate::modules::fs_shared_vm::classes::well_known_symbol(
         c,
         "asyncDispose",
         "nodejs.asyncDispose",
     )?;
-    c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;
+    let dispose = [Member::Method(
+        Method::keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("netServerAsyncDispose"),
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Exact("[Symbol.asyncDispose]")),
+    )];
+    install_members(c, prototype, &dispose, Attrs::HIDDEN, &[])?;
     crate::modules::net_server_listen::install(c, prototype)?;
     Ok(server)
 }
@@ -174,7 +187,17 @@ pub(crate) fn server_abort_detach(c: &mut Context<'_>, _: RootId, _: &[RootId]) 
 pub(crate) fn server_listen(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     for name in [CLOSE_SCHEDULED, CLOSE_EMITTED, CLOSE_STARTED] {
         let no = c.boolean(false);
-        define_method(c, this, name, no)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            this,
+            &[TableMember::Data(
+                TableKey::Rooted(install_key),
+                TableDataValue::Capture(0),
+            )],
+            TableAttrs::HIDDEN,
+            &[no],
+        )?;
     }
     let options = arg(c, args, 0);
     if c.is_object_rooted(options)? {
@@ -208,16 +231,43 @@ pub(crate) fn server_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
             return Ok(c.boolean(false));
         }
         let yes = c.boolean(true);
-        define_method(c, this, CLOSE_EMITTED, yes)?;
+        install_members(
+            c,
+            this,
+            &[TableMember::Data(
+                TableKey::Name(CLOSE_EMITTED),
+                TableDataValue::Capture(0),
+            )],
+            TableAttrs::HIDDEN,
+            &[yes],
+        )?;
         let no = c.boolean(false);
-        define_method(c, this, CLOSE_SCHEDULED, no)?;
+        install_members(
+            c,
+            this,
+            &[TableMember::Data(
+                TableKey::Name(CLOSE_SCHEDULED),
+                TableDataValue::Capture(0),
+            )],
+            TableAttrs::HIDDEN,
+            &[no],
+        )?;
     }
     call_inherited(c, "emitter", "emit", this, args)
 }
 
 pub(crate) fn server_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let yes = c.boolean(true);
-    define_method(c, this, CLOSE_STARTED, yes)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(CLOSE_STARTED),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[yes],
+    )?;
     let close = operation(c, "close")?;
     let callback = arg(c, args, 0);
     let arguments: &[RootId] = if is_undefined(c, callback) {
@@ -246,7 +296,16 @@ pub(crate) fn server_emit_close_if_drained(
         return Ok(this);
     }
     let yes = c.boolean(true);
-    define_method(c, this, CLOSE_SCHEDULED, yes)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(CLOSE_SCHEDULED),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[yes],
+    )?;
     let announce = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("netServerAnnounceClose"),
         "",
@@ -259,7 +318,16 @@ pub(crate) fn server_emit_close_if_drained(
 pub(crate) fn server_announce_close(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let server = c.host_function_data()?;
     let no = c.boolean(false);
-    define_method(c, server, CLOSE_SCHEDULED, no)?;
+    install_members(
+        c,
+        server,
+        &[TableMember::Data(
+            TableKey::Name(CLOSE_SCHEDULED),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[no],
+    )?;
     if server_drained(c, server)? {
         emit(c, server, "close", &[])?;
     }

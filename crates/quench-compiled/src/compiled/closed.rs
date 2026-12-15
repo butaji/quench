@@ -7,6 +7,7 @@
 //! a row still emits jumps to the frame's miss block, and a projection with a reachable miss is no
 //! Jones-optimal residual: it is refused, so the caller keeps nothing a Static fact decides.
 
+use quench_edge::Held;
 use super::*;
 use crate::compiled::object_slots::Emit;
 
@@ -16,7 +17,7 @@ use quench_runtime::staged::proofs::{Fit, RowFacts, Slot};
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
-    self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
+    self as staged, Float64, Int32, NumberOperation,
 };
 
 mod edges;
@@ -43,8 +44,8 @@ mod step;
 
 pub use numeric::number;
 pub use plans::{
-    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt,
-    SlotAt, StepAt, StoreAt, StoredTicket,
+    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ClosedProofs, ElementAt, ElementStore, ElementWrite, ErrorMessagePlan,
+    FieldAt, MessageWrite, SlotAt, StepAt, StoreAt, StoredTicket,
 };
 pub use sealed::{
     cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
@@ -59,9 +60,9 @@ pub use step::{Stepped, step};
 /// a word, a boolean as a byte; a value the build knows, or one no single word holds, is no register word at all
 /// (`Static`).
 ///
-/// The one enum is the solver's (`RepProof`): the closed layer names it, and its words (`RepProof::encode`,
-/// `RepProof::decode`) are defined beside the runtime `Value`.
-pub use quench_runtime::staged::proofs::RepProof as Rep;
+/// The closed layer's representation is the solver's `ClosedRep`, the open depths' `Rep` extended with the closed-only
+/// words. Its words (`ClosedRep::encode`, `ClosedRep::decode`) are defined beside the runtime `Value`.
+pub use quench_runtime::staged::proofs::ClosedRep as Rep;
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.

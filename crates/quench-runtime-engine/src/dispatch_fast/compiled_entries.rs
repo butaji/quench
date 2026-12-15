@@ -125,14 +125,14 @@ const _: [fn(&LaneView) -> usize; 2] = [lane_view_entry_cell, crate::compiled::l
 #[unsafe(export_name = "quench_lane_lane_view_pinned_callee")]
 pub(crate) fn lane_view_pinned_callee(
     view: &LaneView,
-    own: bool,
+    ownership: crate::compiled::lane_interface::Ownership,
 ) -> (
     Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
     Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ) {
-    view.pinned_callee(own)
+    view.pinned_callee(ownership)
 }
-const _: [fn(&LaneView, bool) -> (
+const _: [fn(&LaneView, crate::compiled::lane_interface::Ownership) -> (
     Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
     Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ); 2] = [lane_view_pinned_callee, crate::compiled::lane_interface::lane_view_pinned_callee];

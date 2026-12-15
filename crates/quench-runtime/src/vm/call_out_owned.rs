@@ -59,7 +59,7 @@ impl Vm {
         let running = self.owner_view(owner).function();
         let function = &p.function(running as usize);
         if function.is_self_binding_slot(slot) && function.strict {
-            return Err(self.type_error(p, "assignment to function name binding".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding));
         }
         if !function.is_self_binding_slot(slot) {
             self.check_local_assignment_initialized(p, owner, slot, initialize.unwrap_or(false))?;
@@ -70,7 +70,7 @@ impl Vm {
                     .get(slot)
                     .is_some_and(|atom| function.declares_global_immutable(*atom))
             {
-                return Err(self.type_error(p, "Assignment to constant variable.".into()));
+                return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
             }
             *self
                 .owner_binding_mut(p, owner, slot)

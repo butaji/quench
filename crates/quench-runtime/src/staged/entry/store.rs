@@ -5,7 +5,7 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 #[cfg(stencil_build)]
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
@@ -40,7 +40,7 @@ fn plain_store<S: ArenaStage>(
         slot,
         Form::Either,
         Type::ANY,
-        (value, Representation::Tagged),
+        (value, Rep::Tagged),
         miss,
     )
 }

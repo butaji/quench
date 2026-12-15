@@ -213,7 +213,7 @@ fn plain_window_entry(
 fn call_window_of(r: Registers, i: &LaneInstruction) -> *const Value {
     // SAFETY: the record's window of `r` holds its values.
     unsafe {
-        r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())))
+        r.0.add(ImmediateLayout::call_window_base(i.imm()).index())
             .cast_const()
     }
 }

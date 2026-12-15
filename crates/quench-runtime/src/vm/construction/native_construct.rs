@@ -142,17 +142,13 @@ impl Vm {
         match native {
             Native::CallSiteConstructor => self.call_site_constructor(p),
             Native::AbstractModuleSource => {
-                Err(self.type_error(p, "AbstractModuleSource cannot be constructed".into()))
+                Err(self.expected_error(p, Expected::AbstractModuleSourceCannotBeConstructed))
             }
             Native::Function
             | Native::AsyncFunction
             | Native::GeneratorFunction
             | Native::AsyncGeneratorFunction => self.function_native(p, native, args),
-            Native::Iterator if new_target == self.native_value(Native::Iterator) => Err(self
-                .type_error(
-                    p,
-                    "Iterator constructor cannot be called or constructed".into(),
-                )),
+            Native::Iterator if new_target == self.native_value(Native::Iterator) => Err(self.expected_error(p, Expected::IteratorConstructorCannotBeCalledOrConstructed)),
             Native::Iterator => Ok(self.object()),
             Native::Object => self.construct_object_native(args, new_target),
             Native::Proxy => self.construct_proxy_native(p, args),
@@ -190,12 +186,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let target = args.first().copied().unwrap_or(Value::UNDEFINED);
         let handler = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_object_like(target) {
-            return Err(self.type_error(p, "Proxy target must be an object".into()));
-        }
-        if !self.is_object_like(handler) {
-            return Err(self.type_error(p, "Proxy handler must be an object".into()));
-        }
+        self.require_object(p, target, Expected::ProxyTargetMustBeAnObject)?;
+        self.require_object(p, handler, Expected::ProxyHandlerMustBeAnObject)?;
         let kind = if self.is_constructable(target) {
             ProxyKind::Constructor
         } else if self.is_function(target) {
@@ -222,13 +214,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match native {
             Native::TypedArray => {
-                Err(self.type_error(p, "TypedArray is an abstract constructor".into()))
+                Err(self.expected_error(p, Expected::TypedArrayIsAnAbstractConstructor))
             }
             Native::ArrayBuffer | Native::SharedArrayBuffer => {
                 self.construct_buffer_native(p, native, args, new_target)
             }
             Native::DataView => self.construct_data_view_native(p, args),
-            Native::BigInt => Err(self.type_error(p, "BigInt cannot be called with new".into())),
+            Native::BigInt => Err(self.expected_error(p, Expected::BigIntCannotBeCalledWithNew)),
             Native::Map | Native::Set => {
                 self.construct_collection_native(p, native, args, new_target)
             }
@@ -247,11 +239,13 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        match native {
-            #[cfg(feature = "wasm")]
-            native if super::super::wasm_js::is_wasm_js_constructor(native) => {
-                self.construct_wasm_js_routed(p, native, args)
+        #[cfg(feature = "wasm")]
+        {
+            if let Some(constructor) = super::super::wasm_js::ConstructorNative::of(native) {
+                return self.construct_wasm_js_routed(p, constructor, args);
             }
+        }
+        match native {
             Native::WeakMap | Native::WeakSet => {
                 self.construct_weak_collection_native(p, native, args, new_target)
             }
@@ -300,7 +294,7 @@ impl Vm {
                 self, p, native, args, new_target,
             ),
             Native::AggregateError => self.construct_aggregate_error(p, args, new_target),
-            Native::Symbol => Err(self.type_error(p, "Symbol is not a constructor".into())),
+            Native::Symbol => Err(self.expected_error(p, Expected::SymbolIsNotAConstructor)),
             _ => self.construct_error_or_wrapper_native(p, native, args, new_target),
         }
     }

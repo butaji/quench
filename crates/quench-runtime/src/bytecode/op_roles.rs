@@ -70,6 +70,14 @@ pub(crate) const fn negated_jump(op: Op) -> Option<Op> {
     found
 }
 
+impl Op {
+    /// Whether this op stores or deletes with strict-mode semantics: a `STRICT_STORE` row, named or keyed.
+    #[inline(always)]
+    pub const fn is_strict_store(self) -> bool {
+        self.traits().has(Traits::STRICT_STORE)
+    }
+}
+
 /// The strict form of a `SLOPPY_STORE` row: the `STRICT_STORE` row sharing its encoding. `None` for any other op.
 pub(crate) const fn strict_variant(op: Op) -> Option<Op> {
     if !op.traits().has(Traits::SLOPPY_STORE) {
@@ -131,7 +139,7 @@ macro_rules! row_ops {
 pub(crate) const REGISTER_MOVE: Op = the_op(Traits::REGISTER_COPY);
 pub(crate) const JUMP_IF_FALSE: Op = the_op(Traits::JUMPS_ON_FALSE);
 pub(crate) const CALL_INVOKE: Op = the_op(Traits::CALL_INVOKE);
-pub(crate) const ELEMENT_STORE: Op = the_op(Traits::ELEMENT_STORE);
+pub(crate) const SLOPPY_ELEMENT_STORE: Op = the_op(Traits::SLOPPY_ELEMENT_STORE);
 pub(crate) const OBJECT_FIELD_STORE: Op = the_op(Traits::OBJECT_FIELD_STORE);
 pub(crate) const RETURN_OP: Op = the_op(Traits::RETURN_VALUE);
 
@@ -162,7 +170,7 @@ mod role_tests {
             Op::SetFunctionNameKey
         );
         assert_eq!(the_op(Traits::CALL_INVOKE), Op::Call);
-        assert_eq!(the_op(Traits::ELEMENT_STORE), Op::SetIndex);
+        assert_eq!(the_op(Traits::SLOPPY_ELEMENT_STORE), Op::SetIndex);
         assert_eq!(the_op(Traits::OBJECT_FIELD_STORE), Op::SetField);
         assert_eq!(the_op(Traits::PRIVATE_FIELD_DEFINE), Op::DefinePrivateField);
         assert_eq!(

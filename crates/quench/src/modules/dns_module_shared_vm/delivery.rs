@@ -1,6 +1,7 @@
 //! How a request's completion is delivered (a callback or a promise), and the value reads
 //! every surface shares.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::tables::{IPV4, IPV6};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -38,7 +39,15 @@ pub(super) fn method(
 ) -> Result<(), RootedError> {
     let function = c.host_function_named_with_data(operation, name, data)?;
     let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, function, true, false, true)?;
+    install_members(
+        c,
+        target,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[function],
+    )?;
     Ok(())
 }
 

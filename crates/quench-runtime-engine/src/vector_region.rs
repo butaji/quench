@@ -73,18 +73,34 @@ struct RegionFrame<'a> {
     integers: quench_runtime::value::IntegerEncoding,
 }
 
-impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
+impl staged::Slots for RegionFrame<'_> {
+    type Fact = ();
+
+    fn load(&mut self, register: Register) -> Value {
+        self.registers.get(register)
+    }
+
+    fn store(&mut self, register: Register, value: Value) {
+        self.registers.set(register, value);
+    }
+
+    fn value_of(&self, _fact: (), word: u64) -> Value {
+        Value::from_bits(word)
+    }
+}
+
+impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
     type Fact = ();
     type Control = Infallible;
 
     fn fact(&self, _register: Register) {}
 
-    fn read(&mut self, _stage: &mut staged::Concrete<Arenas>, register: Register) -> u64 {
-        self.registers.get(register).to_bits()
+    fn read(&mut self, _stage: &mut staged::Concrete, register: Register) -> u64 {
+        staged::slot_read(self, register)
     }
 
-    fn write(&mut self, _stage: &mut staged::Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
-        self.registers.set(register, Value::from_bits(value));
+    fn write(&mut self, _stage: &mut staged::Concrete, register: Register, value: u64, _fact: ()) {
+        staged::slot_write(self, register, value, ());
     }
 
     /// The region's activation holds no `this` of its own: a run has no `LoadThis`.
@@ -92,8 +108,8 @@ impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         Value::DELETED.to_bits()
     }
 
-    fn define_this(&mut self, _stage: &mut staged::Concrete<Arenas>, destination: Register, this: u64) {
-        self.registers.set(destination, Value::from_bits(this));
+    fn define_this(&mut self, _stage: &mut staged::Concrete, destination: Register, this: u64) {
+        staged::slot_define_this(self, destination, this);
     }
 
     fn constant(&mut self, _stage: &mut staged::Concrete<Arenas>, constant: staged::Constant) -> (u64, ()) {
@@ -224,7 +240,8 @@ impl staged::ElementFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 /// rows and its moves, which read the register file through `Frame`.
 impl staged::AllocationFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
-impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
+impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
+    type Number = quench_edge::Value<quench_edge::Number>;
     fn int_operand(
         &mut self,
         _stage: &mut staged::Concrete<Arenas>,
@@ -246,7 +263,7 @@ impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         _stage: &mut staged::Concrete<Arenas>,
         _register: Register,
         _miss: (),
-    ) -> Option<()> {
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
         None
     }
     fn miss(&self) {}

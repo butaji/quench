@@ -78,7 +78,22 @@ pub(super) fn deep_equality(
     let mode = match call.assertion {
         Assertion::DeepStrictEqual | Assertion::NotDeepStrictEqual => Mode::Strict,
         Assertion::PartialDeepStrictEqual => Mode::Partial,
-        _ => Mode::Loose,
+        Assertion::Ok
+        | Assertion::Fail
+        | Assertion::Equal
+        | Assertion::NotEqual
+        | Assertion::DeepEqual
+        | Assertion::NotDeepEqual
+        | Assertion::StrictEqual
+        | Assertion::NotStrictEqual
+        | Assertion::Match
+        | Assertion::DoesNotMatch
+        | Assertion::Throws
+        | Assertion::Rejects
+        | Assertion::DoesNotThrow
+        | Assertion::DoesNotReject
+        | Assertion::IfError
+        | Assertion::Strict => Mode::Loose,
     };
     let expect_equal = matches!(
         call.assertion,

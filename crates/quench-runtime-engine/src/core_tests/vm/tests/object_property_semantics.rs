@@ -153,7 +153,7 @@ fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     vm.execute(&program).unwrap();
     let color = global_value(&mut vm, "Color");
     let twin = global_value(&mut vm, "Twin");
-    let green: quench_runtime::bytecode::Atom = 7;
+    let green = quench_runtime::bytecode::Atom::from_raw(7);
     let index = vm
         .hold_own_constant_hint(None, green, color, Value::integer(1), 8)
         .expect("a hint");

@@ -1,6 +1,7 @@
 //! The Number's remainder, Math and integer rows: `%`, the Math functions of one Number, `Math.min` and `Math.max`,
 //! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
 
+use std::marker::PhantomData;
 use super::*;
 use crate::stage::bound_stage;
 use crate::staged::call_native::{MathCall, NumberNative, step_number_native_of};
@@ -25,7 +26,7 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
             divisor_nonzero: false,
             mode: crate::staged::ArithmeticMode::Canonical,
         }),
-        Kind::<{ numeric::kind::REMAINDER }>,
+        PhantomData::<numeric::kind::Remainder_>,
     )
     .is_some()
 }
@@ -57,7 +58,7 @@ pub(super) fn extreme_row<const K: u8>(mut frame: Places) -> Out {
         right: Operand::register(RIGHT),
         maximum: K == MAX,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Extreme_>).is_some();
     finish(frame, done)
 }
 
@@ -75,7 +76,7 @@ pub(super) fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
                 left: Operand::register(LEFT),
                 right: Operand::register(RIGHT),
             }),
-            Kind::<{ numeric::kind::IMUL }>,
+            PhantomData::<numeric::kind::Imul_>,
         )
         .is_some()
     }
@@ -108,7 +109,7 @@ pub(super) fn math_row<const K: u8>(mut frame: Places) -> Out {
             source: Operand::register(LEFT),
             operation,
         }),
-        Kind::<{ numeric::kind::MATH }>,
+        PhantomData::<numeric::kind::Math_>,
     )
     .is_some();
     finish(frame, done)
@@ -129,7 +130,7 @@ pub(super) fn leading_zeros_row(mut frame: Places) -> Out {
     );
     let done = match answer {
         Some(value) => {
-            frame.write(&mut stage, DEST, value, Representation::Tagged);
+            frame.write(&mut stage, DEST, value, Rep::Tagged);
             true
         }
         None => false,
@@ -151,7 +152,7 @@ pub(super) fn int_case_row(mut frame: Places) -> Out {
         maximum,
         count,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::IntCase_>).is_some();
     finish(frame, done)
 }
 
@@ -165,7 +166,7 @@ fn neg_row(mut frame: Places) -> Out {
         operation: NumberUnary::Negate,
         domain: Domain::Float64,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
     finish(frame, done)
 }
 

@@ -52,19 +52,8 @@ pub(crate) fn retire_running_lane_context() {
     if cx.is_null() {
         return;
     }
-    // SAFETY: every active context has the repr(C) `LaneBinding` prefix, whose callback
-    // owns its actual Host type.
-    unsafe { (cx.cast::<LaneBinding>().as_ref().unwrap_unchecked().retire)(cx) };
-}
-
-pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
-    let cx = context.cast::<LaneContext>();
-    // SAFETY: the prefix's callback was installed for this context's Host.
-    let base = unsafe { vm(cx) }
-        .heap_reads()
-        .object_record_base()
-        .unwrap_or(std::ptr::null());
-    unsafe { (*cx).binding.object_base = base };
+    // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
+    unsafe { ((*cx.cast::<LaneContext>()).binding.retire)(cx) };
 }
 
 /// Whether the running frame of `function` keeps its local `slot` as the binding itself (any slot where

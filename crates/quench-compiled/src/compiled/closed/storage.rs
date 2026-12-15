@@ -1,15 +1,16 @@
-//! Storage is laid out from the solve's facts (`StorageFacts`), independently of instruction encoding. The solver decides
-//! which cell, field and element keeps a word and in which representation; this module only places those words in memory.
-//! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
-//! packing rule.
-use super::{CellWrite, Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::lifetime::{ProofTable};
-use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
-use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
-use quench_runtime::staged::proofs::{EnvironmentCell, Site};
+//! Storage is derived from the solved effects, independently of instruction
+//! encoding. A site has one contiguous run of fields in property order.
+//! Captured slots and fields share the same packing rule.
+use quench_edge::Held;
+use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes};
+use super::representation::{join, rep_of};
+use super::{Rep, SlotAt, closed_code, ir};
+use quench_runtime::staged::abstract_flow::Solved;
+use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
+use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
+use quench_runtime::bytecode::Atom;
 
 #[derive(Default)]
 pub struct Storage {
@@ -107,7 +108,7 @@ impl Storage {
 
     /// A single load or store is valid only when every possible base
     /// agrees on the offset, machine representation and alias region.
-    pub fn place(&self, sites: &[Site], atom: u32) -> Result<Option<Place>, String> {
+    pub fn place(&self, sites: &[Site], atom: Atom) -> Result<Option<Place>, String> {
         let mut places = sites.iter().map(|&site| self.place_in(site, atom));
         let first = places
             .next()
@@ -120,17 +121,11 @@ impl Storage {
         Ok(first)
     }
 
-    /// The fields of `site`'s record, in property order: the run `lay_out` gave it.
-    fn fields_of(&self, site: Site) -> Option<&[(u32, Option<Place>)]> {
-        let record = self.records.get(site as usize)?;
-        Some(&self.fields[record.first..][..record.count])
-    }
-
-    fn place_in(&self, site: Site, atom: u32) -> Result<Option<Place>, String> {
+    fn place_in(&self, site: Site, atom: Atom) -> Result<Option<Place>, String> {
         let missing = "a read of a field no store reaches";
         let fields = self.fields_of(site).ok_or(missing)?;
         let at = fields
-            .binary_search_by_key(&atom, |field| field.0)
+            .binary_search_by_key(&atom.raw(), |field| field.0)
             .map_err(|_| missing)?;
         Ok(fields[at].1)
     }

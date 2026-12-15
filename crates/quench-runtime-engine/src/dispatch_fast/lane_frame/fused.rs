@@ -96,7 +96,7 @@ fn value_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip, raw: u64) -> Resu
             if const { !quench_runtime::staged::row_writes_result(LaneFields::<L>::OPCODE) }
                 && head.mode & quench_runtime::staged::MODE_DEAD_FIRST == 0
             {
-                head.r.set(i.a, raw_word(raw_result, value));
+                head.r.set(Register::from_raw(i.a), raw_word(raw_result, value));
             }
             Ok(())
         }
@@ -201,7 +201,7 @@ fn last_at<const L: u16, const FLAG: u8>(head: &Head, ip: Ip) -> SeqFlow {
     match step_row::<L, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => {
             if const { !quench_runtime::staged::row_writes_result(LaneFields::<L>::OPCODE) } {
-                head.r.set(i.a, raw_word(raw_result, value));
+                head.r.set(Register::from_raw(i.a), raw_word(raw_result, value));
             }
             if const { row_produces(LaneFields::<L>::OPCODE) } {
                 // A raw result's NaN keeps its canonical form, as `LaneFrame::write` gives it (`raw_word`).

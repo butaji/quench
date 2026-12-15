@@ -193,7 +193,7 @@ pub(super) fn push_array_step_in_lane(
 /// The innermost step's completion for its callback's return.
 fn array_step_returned_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Resumed {
     let mut call = LaneCallbackReturned::innermost(cx);
-    step_callback_returned_of(&mut read_stage(cx), &mut call, r.get(i.a).to_bits(), ())
+    step_callback_returned_of(&mut read_stage(cx), &mut call, r.get(Register::from_raw(i.a)).to_bits(), ())
 }
 
 miss_projection! {

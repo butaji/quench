@@ -91,9 +91,9 @@ pub const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 
 /// A record block's four bit sets, in the order native code reads them (`marked` at `NATIVE_RECORD_MARK_OFFSET`).
 #[repr(C)]
-pub struct RecordBlock {
-    pub occupied: [u64; BLOCK_WORDS],
-    pub marked: [u64; BLOCK_WORDS],
+pub(crate) struct RecordBlock {
+    pub(crate) occupied: [u64; BLOCK_WORDS],
+    pub(crate) marked: [u64; BLOCK_WORDS],
     /// Young records that survived one minor collection (`PromotionAge::Second`): unmarked,
     /// swept by the next minor collection, which frees or promotes them.
     pub aged: [u64; BLOCK_WORDS],

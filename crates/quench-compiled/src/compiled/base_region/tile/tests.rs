@@ -23,7 +23,7 @@ use quench_runtime::bytecode::{
     Atom, FieldBase, FieldLookup, OperandKind, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::code_dependencies::InstanceofFact;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use quench_runtime::value::Value;
 use quench_runtime::vm::in_presence::InPresence;
 use std::collections::BTreeMap;
@@ -57,13 +57,13 @@ fn register(web: Register) -> Option<Source> {
 /// `d = b * c`, then `e = a + d` with the product in the given operand.
 fn mul_then_add(product_in: Operand) -> Vec<Decoded> {
     let (x, y) = if product_in == Operand::B {
-        (register(3), register(5))
+        (register(Register::from_raw(3)), register(Register::from_raw(5)))
     } else {
-        (register(5), register(3))
+        (register(Register::from_raw(5)), register(Register::from_raw(3)))
     };
     vec![
-        Decoded::number(Kind::Mul, Some(5), register(1), register(2), None),
-        Decoded::number(Kind::Add, Some(6), x, y, None),
+        Decoded::number(Kind::Mul, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)), None),
+        Decoded::number(Kind::Add, Some(Register::from_raw(6)), x, y, None),
     ]
 }
 
@@ -119,13 +119,13 @@ fn the_kinds_and_the_dataflow_edge_must_agree() {
         matched("NumericMultiply(*) ; Binary(-) [0>1]", &rows, 0, &[], &[]),
         None
     );
-    rows[1] = Decoded::number(Kind::Add, Some(6), register(3), register(4), None);
+    rows[1] = Decoded::number(Kind::Add, Some(Register::from_raw(6)), register(Register::from_raw(3)), register(Register::from_raw(4)), None);
     assert_eq!(
         matched(MUL_ADD, &rows, 0, &[], &[]),
         None,
         "the sum does not read the product"
     );
-    rows[1] = Decoded::number(Kind::Add, Some(6), register(5), register(5), None);
+    rows[1] = Decoded::number(Kind::Add, Some(Register::from_raw(6)), register(Register::from_raw(5)), register(Register::from_raw(5)), None);
     assert_eq!(
         matched(MUL_ADD, &rows, 0, &[], &[]),
         None,
@@ -168,7 +168,7 @@ fn a_tile_starts_anywhere_in_the_block_and_stays_inside_it() {
     let mut rows = vec![Decoded::number(
         Kind::Move,
         Some(9),
-        register(8),
+        register(Register::from_raw(8)),
         None,
         None,
     )];
@@ -185,7 +185,7 @@ fn a_tile_starts_anywhere_in_the_block_and_stays_inside_it() {
 #[test]
 fn a_branching_first_row_is_no_tile() {
     let rows = vec![
-        Decoded::number(Kind::Mul, Some(5), register(1), register(2), Some(4)),
+        Decoded::number(Kind::Mul, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)), Some(4)),
         mul_then_add(Operand::B).remove(1),
     ];
     assert_eq!(matched(MUL_ADD, &rows, 0, &[], &[]), None);
@@ -193,8 +193,8 @@ fn a_branching_first_row_is_no_tile() {
 
 #[test]
 fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
-    let index = Decoded::heap(Heap::Index, Some(5), register(1), register(2));
-    let compare = Decoded::number(Kind::Lt, None, register(3), register(5), Some(9));
+    let index = Decoded::heap(Heap::Index, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)));
+    let compare = Decoded::number(Kind::Lt, None, register(Register::from_raw(3)), register(Register::from_raw(5)), Some(9));
     assert_eq!(
         matched(
             "GetIndex ; JumpBinaryFalse(<) [0>1]",
@@ -205,8 +205,8 @@ fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
         ),
         Some(Operand::B)
     );
-    let sum = Decoded::number(Kind::Add, Some(5), register(1), register(2), None);
-    let compare = Decoded::number(Kind::Lt, None, register(5), register(3), Some(9));
+    let sum = Decoded::number(Kind::Add, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)), None);
+    let compare = Decoded::number(Kind::Lt, None, register(Register::from_raw(5)), register(Register::from_raw(3)), Some(9));
     assert_eq!(
         matched(
             "NumericAdd(+) ; JumpBinaryFalse(<) [0>1]",
@@ -222,7 +222,7 @@ fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
 #[test]
 fn unlisted_pairs_skip_liveness() {
     let mut rows = mul_then_add(Operand::B);
-    rows[0] = Decoded::number(Kind::Sub, Some(5), register(1), register(2), None);
+    rows[0] = Decoded::number(Kind::Sub, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)), None);
     let facts = Block {
         targets: &BitSet::new(rows.len()),
         dead_after: &|_, _| panic!("unlisted pair queried liveness"),
@@ -277,7 +277,7 @@ fn a_tile_is_one_stencil_that_exits_at_its_first_pc_with_the_rows_own_holes() {
     for fed in [Operand::A, Operand::B] {
         let tile = fuse(40, &first, &second, fed, supernode)
             .expect("a stencil for MUL then ADD over pins");
-        assert!(tile.node.is_none() && tile.exits == [Exit::Pc(40)] && tile.branch.is_none());
+        assert!(tile.node.is_none() && tile.exits == [HoleKind::Pc(40)] && tile.branch.is_none());
         assert_eq!(
             &tile.holes[..3],
             &[20, 12, 21],

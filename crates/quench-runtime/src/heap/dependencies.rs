@@ -19,12 +19,17 @@
 //! shape compaction, a restore) retire every layout holder (`Dependencies::retire_layouts`) with
 //! the global `prototype_layout_epoch`.
 
-use crate::code_dependencies::{self as deps, space};
+use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::value::Value;
 use std::cell::UnsafeCell;
 use std::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-mod subject_readers;
-use subject_readers::{SubjectReaders, push_reader};
+mod chain_cell;
+#[quench_macros::test_visible]
+pub(crate) use chain_cell::ChainCell;
+use chain_cell::CellHold;
 
 mod fact_store;
 pub(crate) use fact_store::FactStore;
@@ -36,6 +41,54 @@ pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 /// An `InheritedFieldCache::layout` no layout id reaches.
 pub(crate) const NO_INHERITED_LAYOUT: u32 = u32::MAX;
 
+/// What a table reader (`TableReader`) clears when a subject it rests on changes: a proof, an inherited entry's
+/// proof, or a fact-table entry.
+#[derive(Clone, Copy)]
+enum Holds {
+    Proof(ProofKind),
+    Inherited(u32),
+    Fact(u32),
+}
+
+/// A reader the table holds for the subjects it read, resting on each subject's layout in the readers memo. Its
+/// retirement clears what it holds in the table, so it runs once no borrow of the table is held (`Retired`).
+struct TableReader {
+    table: NonNull<UnsafeCell<Table>>,
+    holds: Holds,
+}
+
+impl DependentCode for TableReader {
+    fn is_published(&self) -> bool {
+        true
+    }
+
+    fn retire(&self) {
+        // SAFETY: the table owns every reader it made and clears them before its own drop (`Drop for Table`); a
+        // reader is retired only where no borrow of the table is held (`Retired`, `Watch::retire`).
+        unsafe { (*self.table.as_ref().get()).retire_holds(self.holds) };
+    }
+}
+
+/// A reader of `table` for `holds`, which the table keeps: the readers memo holds it weakly.
+fn table_reader(table: &UnsafeCell<Table>, holds: Holds) -> Rc<dyn DependentCode> {
+    Rc::new(TableReader {
+        table: NonNull::from(table),
+        holds,
+    })
+}
+
+/// The reader at `index` of `readers`, made by `make` the first time it is asked for.
+fn reader_at(
+    readers: &mut Vec<Option<Rc<dyn DependentCode>>>,
+    index: usize,
+    make: impl FnOnce() -> Rc<dyn DependentCode>,
+) -> Rc<dyn DependentCode> {
+    if readers.len() <= index {
+        readers.resize(index + 1, None);
+    }
+    readers[index].get_or_insert_with(make).clone()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InheritedFieldAnswer {
     /// The last recorded prototype holds the data property at this slot.
@@ -45,12 +98,32 @@ pub enum InheritedFieldAnswer {
     Absent,
 }
 
-/// A kind of cached proof, by its bit in a subject's `SubjectReaders::proofs`.
+/// A kind of cached proof. The table holds one reader per kind (`Holds::Proof`), which each subject it read names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ProofKind {
     /// No prototype on the chain a recorded link names holds an array index.
     IndexFreeChain,
+}
+
+/// That no prototype on the chain from `first` holds an array index property: no indexed
+/// descriptor or index key, no element (an array holder's dense or sparse), and none of
+/// them exotic. Held while every prototype it read keeps its layout and elements.
+#[derive(Debug)]
+pub(crate) struct IndexFreeChainProof {
+    pub(crate) first: Value,
+    /// `first`'s prototype, whose chain the proof covers as well: a watched `first` keeps it.
+    pub(crate) next: Value,
+    /// `first` and `next` as prototype links (`ProtoLink::bits`), which a holder's header
+    /// matches without decoding its link.
+    pub(crate) links: [u32; 2],
+}
+
+impl IndexFreeChainProof {
+    pub(crate) fn new(first: Value, next: Value) -> Self {
+        let links = [first, next].map(|proto| super::cell::ProtoLink::of(proto).bits());
+        Self { first, next, links }
+    }
 }
 
 /// The proofs the table holds, each cleared when a subject it read changes.
@@ -78,21 +151,38 @@ const PROOF_KINDS: [ProofKind; 1] = [ProofKind::IndexFreeChain];
 #[derive(Default)]
 struct Table {
     proofs: Proofs,
-    /// Per subject, what read it (`SubjectReaders`): the proofs and fact entries a change to it
-    /// retires.
-    subjects: Vec<SubjectReaders>,
-    /// The fact table whose entries a retirement clears.
+    /// The reader each proof kind holds, by kind, made at its first proof (`Dependencies::prove`).
+    proof_readers: Vec<Option<Rc<dyn DependentCode>>>,
+    /// The inherited field cache's entries (`Vm::inherited_field_indices`), each of whose
+    /// chain proofs the table retires, and the reader of each (`Holds::Inherited`).
+    inherited: Vec<InheritedFieldCache>,
+    inherited_readers: Vec<Rc<dyn DependentCode>>,
+    /// The prototype-shape chains inherited entries name (`InheritedFieldCache::chain`).
+    inherited_chains: InternedChains,
+    /// The fact table whose entries a retirement clears, and the reader of each entry (`Holds::Fact`).
     fact_store: Option<FactStore>,
+    fact_readers: Vec<Option<Rc<dyn DependentCode>>>,
     /// Subjects a dead prototype released, for reuse.
     free: Vec<u32>,
+    /// How many subjects have been given out; a subject is an owner of `space::LAYOUT`.
+    subject_count: u32,
     /// The intrinsic-builtin fuses, which watched prototypes hold.
     fuses: crate::code_dependencies::Fuses,
+    /// The cell last made for each chain, by its first subject and length: every proof about
+    /// one chain shares it while it holds. A chain is its first prototype's links, so while no
+    /// subject of the cell changed, the chain of that length from its first subject is the one
+    /// the cell was made for.
+    chain_cells: rustc_hash::FxHashMap<(u32, usize), CellHold>,
 }
 
 impl Drop for Table {
-    /// Retires what held a layout.
+    /// Releases the readers the table made, so no retirement reaches the table being dropped, then retires
+    /// every cell the table made, whose words return to the slab, and what held a layout.
     fn drop(&mut self) {
-        self.retire_layouts().retire();
+        self.proof_readers.clear();
+        self.inherited_readers.clear();
+        self.fact_readers.clear();
+        self.retire_cells().retire();
     }
 }
 
@@ -100,7 +190,7 @@ impl Drop for Table {
 /// dependencies and compiled code), to retire once
 /// the table is no longer borrowed.
 #[must_use]
-struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>, u16);
+struct Retired(Vec<Rc<dyn DependentCode>>);
 
 impl Retired {
     fn retire(self) {
@@ -112,30 +202,52 @@ impl Retired {
 }
 
 impl Table {
-    /// Retires what read `subject`; what held its layout is given back to retire (`Retired`).
+    /// Retires what read `subject`: its layout's readers and its chain cells; what they hold is given back to
+    /// retire (`Retired`).
     fn retire(&mut self, subject: u32) -> Retired {
-        let readers = deps::readers(|table| table.take(space::LAYOUT, subject));
-        let held = Retired(readers, self.fuses.note_layout_change(subject));
-        self.drain(subject);
-        held
+        let held = deps::readers(|table| {
+            let mut held = table.take(space::LAYOUT, subject);
+            held.extend(table.take(space::CHAIN_CELL, subject));
+            held
+        });
+        self.fuses.note_layout_change(subject);
+        Retired(held)
     }
 
-    /// Gives every layout holder to retire: an event no subject names (a collection that may reuse
-    /// a dead prototype's record, a shape compaction, a restore).
-    fn retire_layouts(&mut self) -> Retired {
-        Retired(deps::readers(|table| table.take_all(space::LAYOUT)), 0)
+    /// Retires every chain cell and gives every layout holder to retire: an event no subject names
+    /// (a collection that may reuse a dead prototype's record, a shape compaction, a restore).
+    fn retire_cells(&mut self) -> Retired {
+        let mut held = deps::readers(|table| {
+            let mut held = table.take_all(space::CHAIN_CELL);
+            held.extend(table.take_all(space::LAYOUT));
+            held
+        });
+        held.extend(self.chain_cells.drain().map(|(_, hold)| hold.reader));
+        Retired(held)
     }
 
-    /// Clears every proof of `kind`; the subjects that recorded a reader of it keep the
-    /// bit, which a later retirement clears with nothing left to clear.
+    /// Clears what `holds` names in the table.
+    fn retire_holds(&mut self, holds: Holds) {
+        match holds {
+            Holds::Proof(kind) => self.retire_kind(kind),
+            Holds::Inherited(entry) => {
+                if let Some(cache) = self.inherited.get_mut(entry as usize) {
+                    cache.proved = false;
+                }
+            }
+            Holds::Fact(entry) => {
+                if let Some(store) = self.fact_store {
+                    store.clear(entry);
+                }
+            }
+        }
+    }
+
+    /// Clears every proof of `kind`.
     fn retire_kind(&mut self, kind: ProofKind) {
         self.proofs.retire(kind);
     }
 }
-
-/// How many times its entries a subject's fact reader list may hold before it is deduplicated
-/// (`Dependencies::prove_fact`).
-const FACT_READERS_SLACK: usize = 2;
 
 /// The heap's dependency table.
 #[quench_macros::test_visible]
@@ -167,8 +279,8 @@ impl Dependencies {
     #[inline(always)]
     fn table(&self) -> &Table {
         // SAFETY: the table is reached only through this owner and the `Watch`es it hands
-        // out, all on the heap's thread; neither keeps a reference across a call, as every
-        // accessor here returns copies.
+        // out, all on the heap's thread; no reference outlives the call that made it: accessors
+        // return copies or a borrow the caller reads before any table mutation.
         unsafe { &*self.0.get() }
     }
 
@@ -177,10 +289,11 @@ impl Dependencies {
         self.0.get_mut()
     }
 
-    /// Whether the held proof covers the chain `link` names (`ProofKind::IndexFreeChain`).
+    /// The held index-free chain proof, if any (`ProofKind::IndexFreeChain`), borrowed for the
+    /// caller's read; no mutation of the table happens while it is held.
     #[inline(always)]
-    pub(crate) fn index_free_chain_holds(&self, link: super::cell::ProtoLink) -> bool {
-        self.table().proofs.index_free_chains.contains(&link.bits())
+    pub(crate) fn index_free_chain(&self) -> Option<&IndexFreeChainProof> {
+        self.table().proofs.index_free_chain.as_ref()
     }
 
     /// A subject for a newly watched prototype, and the watch its extras keep.
@@ -189,8 +302,8 @@ impl Dependencies {
         let subject = match table.free.pop() {
             Some(subject) => subject,
             None => {
-                table.subjects.push(SubjectReaders::default());
-                (table.subjects.len() - 1) as u32
+                table.subject_count += 1;
+                table.subject_count - 1
             }
         };
         Watch(Some((NonNull::from(&*self.0).cast(), subject)))
@@ -202,10 +315,15 @@ impl Dependencies {
     pub(crate) fn prove(&self, kind: ProofKind, subjects: &[u32], proof: impl FnOnce(&mut Proofs)) {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
-        for subject in subjects {
-            table.subjects[*subject as usize].proofs |= 1 << kind as u32;
+        let reader = reader_at(&mut table.proof_readers, kind as usize, || {
+            table_reader(&self.0, Holds::Proof(kind))
+        });
+        if subjects
+            .iter()
+            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
+        {
+            proof(&mut table.proofs);
         }
-        proof(&mut table.proofs);
     }
 
     #[quench_macros::test_visible]
@@ -225,14 +343,8 @@ impl Dependencies {
         for kind in PROOF_KINDS {
             table.retire_kind(kind);
         }
-        for subject in 0..table.subjects.len() {
-            table.drain(subject as u32);
-        }
-        let broken = table.fuses.forget_all();
-        let mut held = table.retire_layouts();
-        held.1 |= broken;
-        held.retire();
-        deps::reset(space::FUSE);
+        table.fuses.forget_all();
+        table.retire_cells().retire();
     }
 
     #[quench_macros::test_visible]
@@ -249,11 +361,21 @@ impl Dependencies {
     pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
-        table.fact_store = Some(store);
-        let bound = FACT_READERS_SLACK * store.count as usize;
-        for subject in subjects {
-            push_reader(&mut table.subjects[*subject as usize].facts, entry, bound);
+        let key = (
+            subjects.first().copied().unwrap_or(u32::MAX),
+            subjects.len(),
+        );
+        if let Some(hold) = table
+            .chain_cells
+            .get(&key)
+            .filter(|hold| hold.cell.holds())
+        {
+            return hold.cell;
         }
+        let hold = CellHold::new(subjects);
+        let cell = hold.cell;
+        table.chain_cells.insert(key, hold);
+        cell
     }
 
     /// Makes `dependency` retire when one of `subjects` changes its layout or dies, or at an

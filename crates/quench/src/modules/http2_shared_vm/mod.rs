@@ -27,6 +27,8 @@ pub(crate) use server::member as server_member;
 pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
 use crate::modules::js::{
@@ -63,13 +65,67 @@ struct SessionHandle {
     settings_callbacks: VecDeque<RootId>,
     ping_callbacks: VecDeque<RootId>,
     /// Whether `session::drive` is delivering this session's events.
-    driving: bool,
+    driving: Driving,
     /// Whether an immediate will send the connection's queued frames.
-    write_scheduled: bool,
+    write: Schedule,
     /// Events taken from the connection and not yet delivered, and whether a tick will
     /// deliver the next of them.
     deferred: VecDeque<connection::Event>,
-    continuation_scheduled: bool,
+    continuation: Schedule,
+}
+
+/// Whether `session::drive` is delivering a session's events.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Driving {
+    #[default]
+    Idle,
+    Delivering,
+}
+
+impl Driving {
+    /// Starts delivery; false when it is already under way.
+    fn start(&mut self) -> bool {
+        match self {
+            Self::Idle => {
+                *self = Self::Delivering;
+                true
+            }
+            Self::Delivering => false,
+        }
+    }
+
+    fn finish(&mut self) {
+        *self = Self::Idle;
+    }
+}
+
+/// Whether a tick or immediate is queued to continue a session's work.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Schedule {
+    #[default]
+    Unscheduled,
+    Scheduled,
+}
+
+impl Schedule {
+    /// Queues the work; false when it was already queued.
+    fn schedule(&mut self) -> bool {
+        match self {
+            Self::Unscheduled => {
+                *self = Self::Scheduled;
+                true
+            }
+            Self::Scheduled => false,
+        }
+    }
+
+    fn is_scheduled(self) -> bool {
+        matches!(self, Self::Scheduled)
+    }
+
+    fn clear(&mut self) {
+        *self = Self::Unscheduled;
+    }
 }
 
 /// A live stream's host side, from construction until it is destroyed.
@@ -106,9 +162,10 @@ impl State {
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             next_handle,
             sessions,
@@ -121,23 +178,22 @@ impl State {
             sessions.is_empty() && streams.is_empty(),
             "an HTTP/2 session",
         )?;
-        next_handle.write(writer)?;
-        intrinsics.write(writer)?;
-        status_message_warned.write(writer)?;
-        connection_header_warned.write(writer)
+        next_handle.snap(writer)?;
+        intrinsics.snap(writer)?;
+        status_message_warned.snap(writer)?;
+        connection_header_warned.snap(writer)
     }
 
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_handle = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_handle = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.sessions.clear();
         self.streams.clear();
-        self.intrinsics = HostSnap::read(reader)?;
-        self.status_message_warned = HostSnap::read(reader)?;
-        self.connection_header_warned = HostSnap::read(reader)?;
+        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.status_message_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.connection_header_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }
@@ -174,8 +230,7 @@ fn put_slot(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = intrinsics(c)?.slots[which as usize];
-    c.define_data_property_rooted(object, key, value, true, false, true)
-        .map(drop)
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::HIDDEN)
 }
 
 fn put_slot_number(
@@ -405,7 +460,7 @@ fn constants_object(c: &mut Context<'_>) -> Outcome {
             constants::Constant::Text(text) => c.string_rooted(text),
         };
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(object, key, value, false, true, false)?;
+        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))?;
     }
     Ok(object)
 }

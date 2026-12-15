@@ -44,13 +44,13 @@ pub(super) const FAMILY_ROUTES: &[Route] = &[
             | Native::ShadowRealmWrappedFunction
     ) => vm.shadow_realm_native(p, native, this, args)),
     family!(|vm, p, native, this, args| native == Native::ShadowRealm
-        => Err(vm.type_error(p, "ShadowRealm constructor requires 'new'".into()))),
+        => Err(vm.expected_error(p, Expected::ShadowRealmConstructorRequiresNew))),
     family!(|vm, p, native, this, args| matches!(native, Native::WeakMap | Native::WeakSet | Native::WeakRef)
         => Err(vm.type_error(p, format!("Constructor {} requires 'new'", weak_constructor_name(native))))),
     family!(|vm, p, native, this, args| native.is_typed_array_method() || native.is_typed_array_iterator()
         => vm.maybe_call_typed_array_native(p, native, this, args).expect("a typed array method's family is its own")),
     family!(|vm, p, native, this, args| native.is_typed_array_constructor()
-        => Err(vm.type_error(p, "typed array constructor requires new".into()))),
+        => Err(vm.expected_error(p, Expected::TypedArrayConstructorRequiresNew))),
     family!(|vm, p, native, this, args| native.is_atomics_native() => vm.atomics_native(p, native, args)),
     family!(|vm, p, native, this, args| native == Native::Test262Agent => vm.call_test262_agent(p, args)),
     family!(|vm, p, native, this, args| native.is_bigint_native() => vm.bigint_native(p, native, this, args)),

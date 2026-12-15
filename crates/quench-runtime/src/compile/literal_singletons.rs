@@ -37,14 +37,14 @@ impl Owner<'_, '_> {
         if self.parent.is_none()
             || self.binds_dynamically
             || options.with_depth != 0
-            || options.class_initializer
+            || options.kind.class_initializer()
             || options.implicit_body.is_some()
         {
             return Vec::new();
         }
         // A parameter's binding is the var's, which `arguments` may write.
         let candidates: Vec<(&str, u32)> = candidates(body)
-            .filter(|(name, _)| params.iter().all(|atom| &atoms[*atom as usize] != *name))
+            .filter(|(name, _)| params.iter().all(|atom| &atoms[atom.index()] != *name))
             .collect();
         if candidates.is_empty() {
             return Vec::new();

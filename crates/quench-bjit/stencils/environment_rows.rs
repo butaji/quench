@@ -2,15 +2,17 @@
 //! global object's slot, each read, stored or defined. The capture, environment and global-name
 //! rows run the staged names step over the stencil frame `Places` (`places.rs`, `places_environment.rs`),
 //! whose operation the family `stencil_rows/environment.rs` builds. The lexical rows run the same
-//! names over `PlannedPlaces` with the binding's address (`run_lexical`).
+//! names over `Planned` with the binding's address (`lexical_frame`).
 
 use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
-use crate::places::{DEST, LEFT, Places, deliver, settle, tagged_place};
-use crate::places_property::run_lexical;
-use crate::stage::{StencilStage, bound_stage};
+use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
+use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
+use crate::places::{DEST, LEFT, Places, settle, tagged_place};
+use crate::places_property::lexical_frame;
+use crate::stage::StencilStage;
 use crate::staged::stencil_rows::{
     global_write_row, name_read_row, step_capture_read_of, step_capture_store_of, step_env_read_of,
     step_env_store_of,
@@ -26,9 +28,9 @@ fn capture_row<const WRITE: bool, const P: u8>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut frame = if WRITE { Places::new::<P, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
     let step = if WRITE {
-        step_capture_store_of::<{ op_kind::STORE_CAPTURE }, _, _>(&mut stage, &mut frame, DEST)
+        step_capture_store_of::<op_kind::kind_types::StoreCapture_, _, _>(&mut stage, &mut frame, DEST)
     } else {
-        step_capture_read_of::<{ op_kind::LOAD_CAPTURE }, _, _>(&mut stage, &mut frame, DEST)
+        step_capture_read_of::<op_kind::kind_types::LoadCapture_, _, _>(&mut stage, &mut frame, DEST)
     };
     settle(frame, step, Out::Taken)
 }
@@ -45,9 +47,9 @@ fn env_row<const WRITE: bool, const P: u8, const DEFINE: bool>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut frame = if WRITE { Places::new::<P, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
     let step = if WRITE {
-        step_env_store_of::<{ op_kind::STORE_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST, DEFINE)
+        step_env_store_of::<op_kind::kind_types::StoreEnvLocal_, _, _>(&mut stage, &mut frame, DEST, DEFINE)
     } else {
-        step_env_read_of::<{ op_kind::LOAD_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST)
+        step_env_read_of::<op_kind::kind_types::LoadEnvLocal_, _, _>(&mut stage, &mut frame, DEST)
     };
     settle(frame, step, Out::Taken)
 }
@@ -58,7 +60,7 @@ fn env_row<const WRITE: bool, const P: u8, const DEFINE: bool>(s: S) -> Out {
 fn global_read_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = Places::new::<D, 0, 0>(s);
-    let step = step_names_of::<{ op_kind::LOAD_NAME }, _, _>(&mut stage, &mut frame, name_read_row(DEST));
+    let step = step_names_of::<op_kind::kind_types::LoadName_, _, _>(&mut stage, &mut frame, name_read_row(DEST));
     settle(frame, step, Out::Next)
 }
 
@@ -82,25 +84,27 @@ fn global_store_row<const A: u8, const GATED: bool>(s: S, payload: usize) -> Out
         need!(s, stage.guard(open, ()));
     }
     let mut frame = Places::new::<0, A, 0>(s);
-    let step = step_names_of::<{ op_kind::GLOBAL_WRITE }, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
+    let step = step_names_of::<op_kind::kind_types::GlobalWrite_, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
     settle(frame, step, Out::Next)
 }
 
 /// The global lexical binding at the address in hole 1 (a read) or hole 2 (a write): read into the destination, as the staged
-/// `LoadName` whose binding is `GlobalBinding::Lexical` (`PlannedPlaces::lexical`, the frame's `global_lexical`,
+/// `LoadName` whose binding is `GlobalBinding::Lexical` (`Planned::lexical`, the frame's `global_lexical`,
 /// `staged::lexical_read`); or, where `WRITE`, the first operand (hole 1) stored to the initialized binding as the staged
-/// `GlobalWrite` (`PlannedPlaces::global_write`): the binding is read live, then its cell is one write. A hit continues
+/// `GlobalWrite` (`Places::global_write`): the binding is read live, then its cell is one write. A hit continues
 /// at NEXT; a binding in its dead zone leaves.
 #[inline(always)]
 fn lexical_row<const WRITE: bool, const P: u8>(s: S) -> Out {
-    let mut stage = bound_stage(&s, 0);
-    let mut frame = if WRITE { Places::new::<0, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
-    let step = if WRITE {
-        run_lexical::<{ op_kind::GLOBAL_WRITE }>(&mut stage, &mut frame, hole64::<HOLE_B>(), global_write_row(LEFT))
+    let mut stage = StencilStage::from_hole(0);
+    if WRITE {
+        let mut frame = lexical_frame::<0, P, 0>(s, hole64::<HOLE_B>());
+        let step = step_names_of::<{ op_kind::GLOBAL_WRITE }, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
+        settle(frame, step, Out::Next)
     } else {
-        run_lexical::<{ op_kind::LOAD_NAME }>(&mut stage, &mut frame, hole64::<HOLE_A>(), name_read_row(DEST))
-    };
-    settle(frame, step, Out::Next)
+        let mut frame = lexical_frame::<P, 0, 0>(s, hole64::<HOLE_A>());
+        let step = step_names_of::<{ op_kind::LOAD_NAME }, _, _>(&mut stage, &mut frame, name_read_row(DEST));
+        settle(frame, step, Out::Next)
+    }
 }
 
 /// The capture slot of an inlined callee at the address in hole 1: the closure the site guards or holds is fixed, so its

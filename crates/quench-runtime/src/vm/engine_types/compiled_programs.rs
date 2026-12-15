@@ -121,10 +121,10 @@ pub struct World<'a> {
     pub allocate_callout: u64,
     /// The reference registers a pc's calls hold (`Plan::references`), which the native roots hold
     /// across them (`wasm_stitch_roots.rs`).
-    pub references: &'a dyn Fn(usize) -> Vec<u16>,
+    pub references: &'a dyn Fn(usize) -> Vec<crate::bytecode::Register>,
     /// The operand registers of an allocating GC step at a pc, each with its kind's code
     /// (`Plan::gc_reads`, the kind as `Kind as u64`), in the order `allocating_reads` gives them.
-    pub gc_reads: &'a dyn Fn(usize) -> Vec<(u16, u64)>,
+    pub gc_reads: &'a dyn Fn(usize) -> Vec<(crate::bytecode::Register, u64)>,
     /// The environment slots a table or segment operation at `pc` binds (`TableOp::bindings`:
     /// the first, then the second), from the function's full plan; `None` where the plan did not
     /// reach `pc` or names no first binding.
@@ -205,7 +205,7 @@ impl SidePayload {
     pub fn forwarder(self) -> Option<SkippedForwarder> {
         match self {
             Self::Forwarder(skipped) => Some(skipped),
-            _ => None,
+            Self::None | Self::Settles(_) | Self::ToWasm(_) | Self::Trapped(_) => None,
         }
     }
 }

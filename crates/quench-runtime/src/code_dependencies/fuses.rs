@@ -73,7 +73,7 @@ intact_fuses! {
 /// the fuse is, and `subject`, the watched prototype whose writes and layout changes it hears.
 /// `Intact` also names `slot`, where `holder` keeps the intrinsic. `Unproved` names nothing: a
 /// layout change of the subject sends the next use back to one proof.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 enum Proof {
     #[default]
     Unproved,
@@ -87,11 +87,13 @@ enum Proof {
 }
 
 impl Proof {
-    /// The watched prototype this proof names; `Unproved` names none.
-    fn subject(self) -> Option<u32> {
+    /// Whether this proof names watched prototype `subject`; `Unproved` names none.
+    fn names(&self, subject: u32) -> bool {
         match self {
-            Proof::Intact { subject, .. } | Proof::Popped { subject, .. } => Some(subject),
-            Proof::Unproved => None,
+            Proof::Intact { subject: proved, .. } | Proof::Popped { subject: proved, .. } => {
+                *proved == subject
+            }
+            Proof::Unproved => false,
         }
     }
 }
@@ -194,7 +196,7 @@ impl Fuses {
     pub(crate) fn forget(&mut self, subject: u32) -> u16 {
         let mut dropped: u16 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
-            if record.subject() == Some(subject) {
+            if record.names(subject) {
                 if matches!(record, Proof::Intact { .. }) {
                     dropped |= 1 << fuse;
                 }

@@ -293,8 +293,7 @@ impl Vm {
         if index >= len {
             return None;
         }
-        let (elements, arena) = self.heap.array_elements_and_arena(tbl)?;
-        let taken = super::index::mutable_array_elements(elements, arena).remove(arena, index);
+        let taken = self.heap.array_mutation(tbl)?.remove_element(index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
 

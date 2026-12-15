@@ -125,7 +125,17 @@ impl Assertion {
             | Assertion::DoesNotThrow
             | Assertion::DoesNotReject
             | Assertion::IfError => 1.0,
-            _ => COMPARISON_LENGTH,
+            Assertion::Equal
+            | Assertion::NotEqual
+            | Assertion::DeepEqual
+            | Assertion::NotDeepEqual
+            | Assertion::DeepStrictEqual
+            | Assertion::NotDeepStrictEqual
+            | Assertion::StrictEqual
+            | Assertion::NotStrictEqual
+            | Assertion::PartialDeepStrictEqual
+            | Assertion::Match
+            | Assertion::DoesNotMatch => COMPARISON_LENGTH,
         }
     }
 

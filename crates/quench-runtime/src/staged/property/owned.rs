@@ -2,12 +2,14 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
+use quench_rows::ShapeId;
+
 use super::super::Shaped;
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::Form;
 use super::slots::{self, formed_slot, kept_slot, word_formed_slot};
 use super::{Owner, PropertyFrame};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::staged::ArenaStage;
 
 /// Continues where `owner`'s object has exact shape `shape`: a proof the frame holds emits
@@ -18,13 +20,11 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    if let Some((proven, fact)) = frame.proven_shape(stage, owner)
-        && proven == shape
-    {
-        return Some(Shaped::by_fact(at.record, fact));
+    if frame.proven_shape(stage, owner) == Some(shape) {
+        return Some(Shaped::of_guard(at.record));
     }
     let shaped = ic::guard_shape(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
@@ -48,7 +48,7 @@ pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
         owned,
         at,
         (layout, form),
-        (slot, Representation::Tagged, usize::from(slot) + 1),
+        (slot, Rep::Tagged, usize::from(slot) + 1),
         miss,
     )
 }
@@ -79,7 +79,7 @@ pub(super) fn run_owned<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The parts of an own slot load: its slot, its storage form, its length and its representation.
 #[inline(always)]
-fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Representation)> {
+fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Rep)> {
     match op {
         IcOp::LoadSlot {
             slot,
@@ -136,9 +136,9 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, direct, shape): (Owner, bool, u32),
+    (owner, direct, shape): (Owner, bool, ShapeId),
     rest: &[IcOp<'_>],
-) -> Option<(u16, Representation, usize)> {
+) -> Option<(u16, Rep, usize)> {
     let [
         IcOp::LoadSlot {
             slot,
@@ -151,7 +151,7 @@ fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
         return None;
     };
     (direct
-        && frame.proven_shape(stage, owner).map(|(proven, _)| proven) != Some(shape)
+        && frame.proven_shape(stage, owner) != Some(shape)
         && frame.kept_layout(owner, shape).is_none())
     .then_some((*slot, *rep, *storage_len))
 }
@@ -165,7 +165,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: Reached<S::Word, S::Cond>,
-    (shape, rest): (u32, &[IcOp<'_>]),
+    (shape, rest): (ShapeId, &[IcOp<'_>]),
     miss: S::Miss,
 ) -> Option<S::Word> {
     if let Some((slot, rep, storage_len)) =
@@ -194,7 +194,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn kept_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, shape): (Owner, u32),
+    (owner, shape): (Owner, ShapeId),
     at: Reached<S::Word, S::Cond>,
     rest: &[IcOp<'_>],
     miss: S::Miss,

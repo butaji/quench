@@ -147,6 +147,7 @@ mod maintenance;
 mod reset;
 mod sparse;
 mod sweep;
+mod trace_walk;
 mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
@@ -179,6 +180,8 @@ pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
 };
 mod buffer_bytes;
+mod buffer_state;
+pub use buffer_state::BufferState;
 mod cell_access;
 mod collection_entries;
 mod environment_scopes;
@@ -261,9 +264,9 @@ use records::{
 pub use root::RootId;
 pub use root::{RootTable, WeakHandle};
 use slots::{FREE_SLOT_WORDS, FreeSlotBitmap, SLOTS_PER_SLAB, SlotArena};
-pub use this_holders::{retire_this_holders, subscribe_this_trust};
+pub use this_holders::{record_this_trust, retire_this_holders};
 pub(crate) use view_holders::live_view_changed;
-pub use view_holders::{subscribe_typed_views, typed_views_stable};
+pub use view_holders::{record_typed_views, typed_views_stable};
 mod young;
 use young::YoungSlots;
 mod alloc_arrays;
@@ -290,6 +293,8 @@ mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
 pub use heap_state::Heap;
+mod field_lens;
+pub use field_lens::FieldLens;
 pub use mark_state::GcTraceKind;
 use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
 pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};

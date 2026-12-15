@@ -1,6 +1,7 @@
 //! The Number arithmetic and relation rows: `+ - * /` and their exact int32 forms, the relations
 //! (`< <= > >= == !=`) and the jumps that test a relation, nullishness or a boolean identity.
 
+use std::marker::PhantomData;
 use super::*;
 use crate::staged::numeric::ArithmeticOperation;
 
@@ -38,7 +39,7 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
         zero: NegativeZero::Exit,
         mode: ArithmeticMode::Canonical,
     });
-    number_step(frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some()
+    number_step(frame, operation, PhantomData::<numeric::kind::Arithmetic_>).is_some()
 }
 
 /// An arithmetic row: doubles where a place holds one (and for a division), int32s where the
@@ -75,7 +76,7 @@ pub(super) fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
         zero: NegativeZero::Exit,
         mode: ArithmeticMode::Canonical,
     });
-    let done = number_step(&mut frame, operation, Kind::<{ numeric::kind::ARITHMETIC }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Arithmetic_>).is_some();
     finish(frame, done)
 }
 

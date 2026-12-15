@@ -9,6 +9,7 @@ use std::{
 };
 
 use super::classes::{FIELD_COUNT, Fields, field_names};
+use crate::ledger::LedgerMode;
 
 const UNRECORDED: &str = "-";
 /// A row for a kernel whose tier compiles no loop at all.
@@ -66,7 +67,7 @@ impl Tally {
     }
 }
 
-fn settle_field(limit: &mut Option<u32>, value: u32, record: bool) -> Settled {
+fn settle_field(limit: &mut Option<u32>, value: u32, mode: LedgerMode) -> Settled {
     match *limit {
         Some(ceiling) if value > ceiling => Settled::Grew { limit: ceiling },
         Some(ceiling) if value < ceiling => {
@@ -74,11 +75,13 @@ fn settle_field(limit: &mut Option<u32>, value: u32, record: bool) -> Settled {
             Settled::Lowered
         }
         Some(_) => Settled::Held,
-        None if record => {
-            *limit = Some(value);
-            Settled::Recorded
-        }
-        None => Settled::Unrecorded,
+        None => match mode {
+            LedgerMode::Hold => Settled::Unrecorded,
+            LedgerMode::Record | LedgerMode::Seed => {
+                *limit = Some(value);
+                Settled::Recorded
+            }
+        },
     }
 }
 
@@ -126,7 +129,7 @@ impl Row {
     }
 
     /// Settles a measurement against the row.
-    fn settle(&mut self, what: &str, measured: Measured, record: bool, tally: &mut Tally) {
+    fn settle(&mut self, what: &str, measured: Measured, mode: LedgerMode, tally: &mut Tally) {
         match (&mut *self, measured) {
             (Self::Loopless, _) => {}
             (Self::Limits(_), Measured::Nothing) => tally.failures.push(format!(
@@ -134,7 +137,7 @@ impl Row {
             )),
             (Self::Limits(limits), Measured::Code(fields)) => {
                 for ((limit, value), name) in limits.iter_mut().zip(fields).zip(field_names()) {
-                    let settled = settle_field(limit, value, record);
+                    let settled = settle_field(limit, value, mode);
                     tally.add(settled, &format!("{what} {name}"), value);
                 }
             }
@@ -179,17 +182,19 @@ impl Table {
         kernel: &str,
         tier: &str,
         measured: Measured,
-        record: bool,
+        mode: LedgerMode,
         tally: &mut Tally,
     ) {
         let what = format!("{kernel} {tier}");
         match self.0.entry((kernel.to_owned(), tier.to_owned())) {
-            Entry::Occupied(mut row) => row.get_mut().settle(&what, measured, record, tally),
-            Entry::Vacant(slot) if record => {
-                slot.insert(Row::first(measured));
-                tally.recorded += 1;
-            }
-            Entry::Vacant(_) => tally.unrecorded += 1,
+            Entry::Occupied(mut row) => row.get_mut().settle(&what, measured, mode, tally),
+            Entry::Vacant(slot) => match mode {
+                LedgerMode::Hold => tally.unrecorded += 1,
+                LedgerMode::Record | LedgerMode::Seed => {
+                    slot.insert(Row::first(measured));
+                    tally.recorded += 1;
+                }
+            },
         }
     }
 }
@@ -220,7 +225,7 @@ mod tests {
             "sum",
             "u-jit",
             Measured::Code([8, 0, 0, 0, 0, 0, 0, 0]),
-            false,
+            LedgerMode::Hold,
             &mut tally,
         );
         assert_eq!(
@@ -232,7 +237,7 @@ mod tests {
             "sum",
             "u-jit",
             Measured::Code([5, 0, 0, 0, 0, 0, 0, 0]),
-            true,
+            LedgerMode::Record,
             &mut tally,
         );
         assert_eq!(
@@ -246,9 +251,9 @@ mod tests {
     fn a_missing_loop_fails_only_where_ceilings_are_recorded() {
         let mut table = Table::parse(TEXT).expect("parses");
         let mut tally = Tally::default();
-        table.settle("sum", "u-jit", Measured::Nothing, false, &mut tally);
-        table.settle("fib", "u-jit", Measured::Nothing, false, &mut tally);
-        table.settle("dot", "u-jit", Measured::Nothing, false, &mut tally);
+        table.settle("sum", "u-jit", Measured::Nothing, LedgerMode::Hold, &mut tally);
+        table.settle("fib", "u-jit", Measured::Nothing, LedgerMode::Hold, &mut tally);
+        table.settle("dot", "u-jit", Measured::Nothing, LedgerMode::Hold, &mut tally);
         assert_eq!((tally.failures.len(), tally.unrecorded), (1, 1));
     }
 }

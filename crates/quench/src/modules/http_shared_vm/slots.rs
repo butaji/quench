@@ -141,7 +141,7 @@ pub(crate) struct Intrinsics {
     classes: [RootId; Class::COUNT],
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics { slots, classes });
+quench_runtime::snap_struct!(Intrinsics { slots, classes });
 
 const _: () = {
     let mut index = 0;

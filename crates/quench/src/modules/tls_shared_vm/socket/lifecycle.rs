@@ -22,9 +22,9 @@ pub(crate) fn upgrade(
         session
             .pending
             .take()
-            .map(|pending| (pending.ssl, pending.role, pending.start_requested))
+            .map(|pending| (pending.ssl, pending.role, pending.start))
     };
-    let Some((ssl, role, started)) = pending else {
+    let Some((ssl, role, start)) = pending else {
         return Ok(context.undefined());
     };
     let result = crate::modules::net_shared_vm::encrypt(
@@ -32,7 +32,7 @@ pub(crate) fn upgrade(
         socket,
         ssl,
         role,
-        started,
+        start,
     );
     result.map_err(|error| encrypt_failure(context, error))?;
     Ok(context.undefined())

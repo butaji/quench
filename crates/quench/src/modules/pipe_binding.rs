@@ -1,12 +1,14 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
+use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
-use crate::modules::js::{define, functions, get, node_state, Context};
+use crate::modules::handle_state::{Liveness, RefState};
+use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
 
@@ -42,8 +44,8 @@ struct Entry {
     pipe: Option<Pipe<WriteRequest>>,
     bound_listener: Option<UnixListener>,
     bound_path: Option<PathBuf>,
-    referenced: bool,
-    closing: bool,
+    referenced: RefState,
+    liveness: Liveness,
 }
 struct WriteRequest {
     root: RootId,
@@ -98,7 +100,13 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.set_prototype_rooted(p, parent)?;
     functions(c, p, &PIPE_METHODS)?;
     define_handle_getters(c, p)?;
-    define(c, b, "Pipe", ctor)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("Pipe"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[ctor],
+    )?;
     define_pipe_constants(c, b)?;
     Ok(b)
 }
@@ -160,13 +168,17 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
         ),
     ] {
         let f = c.host_function(op.id())?;
-        let d = c.object_rooted()?;
-        define(c, d, "get", f)?;
-        let yes = c.boolean(true);
-        define(c, d, "enumerable", yes)?;
-        define(c, d, "configurable", yes)?;
-        let k = c.string_rooted(name);
-        c.define_property_descriptor_rooted(p, k, d)?;
+        install_members(
+            c,
+            p,
+            &[Member::AccessorValues {
+                key: Key::Name(name),
+                get: Some(0),
+                set: None,
+            }],
+            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+            &[f],
+        )?;
     }
     Ok(())
 }
@@ -178,9 +190,22 @@ fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedErr
     let constants = c.object_rooted()?;
     for (name, value) in PIPE_TYPES {
         let value = c.number(value);
-        define(c, constants, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            constants,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
-    define(c, b, "constants", constants)?;
+    install_members(
+        c,
+        b,
+        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[constants],
+    )?;
     Ok(())
 }
 
@@ -210,9 +235,10 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             identities,
             entries,
@@ -223,13 +249,13 @@ impl State {
             identities.is_empty() && entries.is_empty() && reads.is_empty(),
             "a pipe",
         )?;
-        next_read.write(writer)
+        next_read.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_read = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_read = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

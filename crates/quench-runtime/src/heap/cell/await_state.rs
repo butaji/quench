@@ -1,3 +1,4 @@
+use crate::bytecode::Register;
 use crate::value::Value;
 use crate::vm::activation::{Continuation, FrameRecord, JobRoot, SuspendKind};
 use crate::vm::program_store::ProgramId;
@@ -96,7 +97,7 @@ impl AwaitState {
     /// Starts a lane run of a pending async function: its continuation stays here, running.
     /// The frame's address and the register that takes the awaited value
     /// (`Continuation::begin_window`); `None`, changing nothing, for any other state.
-    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<u16>)> {
+    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<Register>)> {
         match std::mem::replace(self, Self::Spent) {
             Self::Pending {
                 kind: AwaitKind::AsyncFunction(mut continuation),

@@ -126,7 +126,7 @@ fn native_osr_diagnostics(
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == function)
+                .is_some_and(|name| &program.atoms[name.index()] == function)
         })
         .unwrap();
     let views = vm

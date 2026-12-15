@@ -1,4 +1,5 @@
 //! Installs the secret-job binding: its shared API object, its job classes and its constants.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::host::shared_vm::operation;
 
@@ -71,15 +72,34 @@ pub(super) fn install_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let proto = get(c, wm, "prototype")?;
         let setter = get(c, proto, "set")?;
         let api = c.null_object_rooted()?;
-        define(c, api, "jobs", map)?;
-        define(c, api, "set", setter)?;
+        install_members(
+            c,
+            api,
+            &[
+                Member::Data(Key::Name("jobs"), DataValue::Capture(0)),
+                Member::Data(Key::Name("set"), DataValue::Capture(1)),
+            ],
+            Attrs::ENUMERABLE,
+            &[map, setter],
+        )?;
         for name in ["Promise", "DOMException"] {
             let ctor = get(c, global, name)?;
-            define(c, api, name, ctor)?;
+            {
+                let member_key = c.string_rooted(name);
+                install_members(c, api, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[ctor])?;
+            }
         }
         let reflect = get(c, global, "Reflect")?;
         let delete = get(c, reflect, "deleteProperty")?;
-        define(c, api, "delete", delete)?;
+        install_members(
+            c,
+            api,
+            &[
+                Member::Data(Key::Name("delete"), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[delete],
+        )?;
         Ok(api)
     })?;
     let root = c.retain(api)?;
@@ -183,7 +203,10 @@ fn define_constants(
 ) -> Result<(), RootedError> {
     for &(name, value) in table {
         let value = c.number(f64::from(value));
-        define(c, binding, name, value)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, binding, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+        }
     }
     Ok(())
 }
@@ -196,14 +219,41 @@ fn install_job_class(
     let constructor = c.host_constructor(operation)?;
     let key = c.string_rooted("name");
     let name_value = c.string_rooted(name);
-    c.define_data_property_rooted(constructor, key, name_value, false, false, true)?;
+    install_members(
+        c,
+        constructor,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::CONFIGURABLE,
+        &[name_value],
+    )?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    c.define_data_property_rooted(constructor, key, zero, false, false, true)?;
+    install_members(
+        c,
+        constructor,
+        &[
+            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
+        ],
+        Attrs::CONFIGURABLE,
+        &[zero],
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     // V8 gives each job class its own wrapper; the shared native operation is
     // authoritative while method identity remains constructor-specific.
     let run = c.host_function_named(operation!("cryptoSecretJobRun"), "run")?;
-    define(c, prototype, "run", run)?;
-    define(c, binding, name, constructor)
+    install_members(
+        c,
+        prototype,
+        &[
+            Member::Data(Key::Name("run"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[run],
+    )?;
+    {
+        let member_key = c.string_rooted(name);
+        install_members(c, binding, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[constructor])
+    }
 }

@@ -18,7 +18,13 @@ pub(crate) fn on_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
         let aborted = c
             .string_text(name)?
             .is_some_and(|name| name == "AbortError");
-        if !aborted && !errors::has_code(c, error, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
+        if !aborted
+            && !errors::has_code(
+                c,
+                error,
+                crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str(),
+            )?
+        {
             finish_impl(c, record, error, false)?;
         }
     }
@@ -80,7 +86,11 @@ fn keep_error(c: &mut Context<'_>, record: RootId, error: RootId) -> Result<(), 
     let held = get(c, record, "error")?;
     if c.truthy_rooted(error)?
         && (!c.truthy_rooted(held)?
-            || errors::has_code(c, held, crate::modules::codes::STREAM_PREMATURE_CLOSE)?)
+            || errors::has_code(
+                c,
+                held,
+                crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str(),
+            )?)
     {
         put(c, record, "error", error)?;
     }

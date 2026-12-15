@@ -81,7 +81,8 @@ fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
     };
     let respecializes = own.respecializes();
     if respecializes || own.body_view_in_lane().is_none() {
-        specialize_in_lane(cx, own, target.function, respecializes, &[], None);
+        let trigger = if respecializes { BodyTrigger::Respecialize } else { BodyTrigger::Constructor };
+        specialize_in_lane(cx, own, target.function, trigger);
     }
 }
 

@@ -32,23 +32,6 @@ pub const fn wasm_memory_store(op: Op) -> bool {
     matches!(op, Op::WasmMemoryStore)
 }
 
-/// The opcodes of the Wasm i32 zero tests, which the lane names to give a zero test's row the
-/// handler of its direction (`jump_row`).
-pub const WASM_I32_ADD_IMMEDIATE_ROW: u16 = Op::WasmI32AddImmediate as u16;
-/// The opcodes of the by-name load rows, one per `NameLoad`, which a tier names to instantiate
-/// the row of a binding it resolved (`lane_frame::name_row`).
-pub const LOAD_NAME_ROW: u16 = Op::LoadName as u16;
-pub const LOAD_NAME_CALL_ROW: u16 = Op::LoadNameCall as u16;
-pub const LOAD_NAME_TYPEOF_ROW: u16 = Op::LoadNameTypeof as u16;
-/// The opcodes whose rows are the checked local accesses (`checked_local`), which a window's
-/// specialization recognizes by their row.
-pub const LOCAL_LOAD_ROW: u16 = Op::LoadLocal as u16;
-pub const LOCAL_STORE_ROW: u16 = Op::StoreLocal as u16;
-pub const LOCAL_INITIALIZE_ROW: u16 = Op::InitializeTdz as u16;
-pub const LOAD_LOCAL_PLAIN_ROW: u16 = Op::LoadLocalPlain as u16;
-/// The opcodes whose rows read and write the running captured environment's slots (`LoadEnvLocal`,
-/// `StoreEnvLocal`), which a frame's specialization rewrites where the slot is not captured.
-pub const LOAD_ENV_LOCAL_ROW: u16 = Op::LoadEnvLocal as u16;
 
 /// The local slot a local-access record names. An environment window's record carries its register
 /// count above the slot (`dispatch_fast::specialize_environment_window`), so the slot is the low half
@@ -69,15 +52,15 @@ pub const fn window_base(imm: u32) -> u16 {
 /// or an environment slot), or `None` where `op` is no local access.
 pub const fn local_access_row(op: Op) -> Option<u16> {
     if op.loads_local_slot() {
-        Some(LOCAL_LOAD_ROW)
+        Some(crate::bytecode::index::LOAD_LOCAL)
     } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
-        Some(LOAD_LOCAL_PLAIN_ROW)
+        Some(crate::bytecode::index::LOAD_LOCAL_PLAIN)
     } else if op.traits().has(Traits::LOCAL_SLOT_STORE) {
-        Some(LOCAL_STORE_ROW)
+        Some(crate::bytecode::index::STORE_LOCAL)
     } else if op.traits().has(Traits::PLAIN_LOCAL_STORE) {
-        Some(STORE_LOCAL_PLAIN_ROW)
+        Some(crate::bytecode::index::STORE_LOCAL_PLAIN)
     } else if op.traits().has(Traits::TDZ_INITIALIZE) {
-        Some(LOCAL_INITIALIZE_ROW)
+        Some(crate::bytecode::index::INITIALIZE_TDZ)
     } else {
         None
     }
@@ -133,8 +116,3 @@ pub const fn row_op(row: u16) -> Op {
     }
 }
 
-/// The `*_ROW` constants of the records a tier builds: a call, a move, a named field read and its
-/// stores. `row_op` gives the record's `Op`.
-pub(crate) const CALL_ROW: u16 = Op::Call as u16;
-pub const MOVE_ROW: u16 = Op::Move as u16;
-pub const GET_FIELD_ROW: u16 = Op::GetField as u16;

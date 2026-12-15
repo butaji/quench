@@ -40,7 +40,7 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnar
 use super::NativeFieldLoad;
 use super::typed_ir::Type;
 use oxc_ast::ast::UnaryOperator;
-use quench_runtime::typed_ir::Representation;
+use quench_runtime::typed_ir::Rep;
 
 use crate::compiled::tier_policy::{
     MAX_REGION_ARRAYS, MAX_REGION_CAPTURES, MAX_REGION_FIELD_STORES, MAX_REGION_FIELDS,
@@ -320,7 +320,7 @@ fn field_candidates(
         .filter_map(object_reads)
         .chain(objects.iter().copied())
         .filter(|register| {
-            !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
+            !quench_runtime::compile::liveness::register_in(header_live, register.index())
                 && definitions_of(instructions, *register).next().is_some()
                 && definitions_of(instructions, *register)
                     .all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))

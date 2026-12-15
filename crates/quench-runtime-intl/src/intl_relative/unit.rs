@@ -1,3 +1,5 @@
+use super::RelativeStyle;
+
 const AUTO_PREVIOUS_OFFSET: f64 = -1.0;
 const AUTO_PHRASES: &[(&str, [&str; 3])] = &[
     ("day", ["yesterday", "today", "tomorrow"]),
@@ -55,13 +57,13 @@ fn auto_offset_index(value: f64) -> Option<usize> {
         .position(|offset| *offset == value)
 }
 
-pub(super) fn relative_unit_word(unit: &str, style: &str, plural: bool) -> &'static str {
+pub(super) fn relative_unit_word(unit: &str, style: RelativeStyle, plural: bool) -> &'static str {
     let Some((_, long, short)) = RELATIVE_UNIT_WORDS
         .iter()
         .find(|(name, _, _)| *name == unit)
     else {
         return "";
     };
-    let forms = if style == "long" { long } else { short };
+    let forms = if style == RelativeStyle::Long { long } else { short };
     forms[usize::from(plural)]
 }

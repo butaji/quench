@@ -157,7 +157,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::BigInt(old_number)) = self.heap.get(old) else {
-            return Err(self.type_error(p, "Atomics BigInt element is invalid".into()));
+            return Err(self.expected_error(p, Expected::AtomicsBigIntElementIsInvalid));
         };
         let old_number = old_number.to_num();
         let (first, replacement) = self.atomic_bigint_operands(p, native, args)?;

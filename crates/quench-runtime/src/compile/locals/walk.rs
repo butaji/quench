@@ -223,8 +223,8 @@ impl LocalsWalk<'_, '_, '_> {
             return;
         };
         let atom = self.compiler.atom(name);
-        self.function_scope.insert_growing(atom as usize);
-        if self.seen.insert_growing(atom as usize) {
+        self.function_scope.insert_growing(atom.index());
+        if self.seen.insert_growing(atom.index()) {
             self.output.push(atom);
         }
     }
@@ -240,9 +240,9 @@ impl LocalsWalk<'_, '_, '_> {
         super::super::early::pattern_names(pattern, &mut |name| {
             let atom = compiler.atom(name);
             if belongs_to_function_scope {
-                function_scope.insert_growing(atom as usize);
+                function_scope.insert_growing(atom.index());
             }
-            if seen.insert_growing(atom as usize) {
+            if seen.insert_growing(atom.index()) {
                 output.push(atom);
             }
         });

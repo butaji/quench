@@ -1,18 +1,16 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::temporal_date_arithmetic::{
     DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES,
 };
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values,
-    strip_unit_plural,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 
 #[quench_macros::ext(TemporalPlainTimeDifferenceVm)]
 impl Vm {
     pub(super) fn temporal_plain_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -22,12 +20,8 @@ impl Vm {
         }
         let receiver_time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let other_time = crate::temporal_plain_date_time_conversion::to_time(self, p, other)?;
-        let direction = if native == Native::TemporalPlainTimeSince {
-            -1_i128
-        } else {
-            1_i128
-        };
-        let delta = (time_of_day_nanos(other_time) - time_of_day_nanos(receiver_time)) * direction;
+        let delta = (time_of_day_nanos(other_time) - time_of_day_nanos(receiver_time))
+            * direction.sign();
         let options = read_difference_option_values(self, p, argument_at(args, 1))?;
         let (largest_unit, largest_scale) =
             self.plain_time_unit(p, &plain_time_largest_unit(&options))?;
@@ -54,11 +48,7 @@ impl Vm {
             smallest_scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let rounding_mode = crate::temporal_instant_round::validate_mode(
-            self,
-            p,
-            Some(options.rounding_mode.as_deref().unwrap_or(DEFAULT_ROUNDING_MODE)),
-        )?;
+        let rounding_mode = options.rounding_mode.unwrap_or(DEFAULT_ROUNDING_MODE);
         let quantum = smallest_scale * increment;
         let rounded =
             quench_temporal::round_temporal_nanoseconds(delta, quantum, rounding_mode) * quantum;

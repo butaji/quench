@@ -13,7 +13,10 @@ mod engine_facts;
 mod family;
 mod found;
 mod fact;
+mod held;
+pub mod id;
 pub mod lattice;
+pub mod types;
 mod immediate;
 mod kind;
 mod predicate;
@@ -28,11 +31,16 @@ mod world;
 
 use quench_layout::value_encoding as encoding;
 
-pub use family::{Family, direct_index, is_object_family};
 pub use engine_facts::*;
+pub use family::{Family, direct_index, is_object_family};
 pub use found::*;
 pub use reads::*;
-pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
+pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, TypedView, Weaker, Word};
+pub use held::{
+    Held, Pinned, Tested, int32_of_representation, int32_of_type, number_of_representation, number_of_type,
+    object_of_type,
+};
+pub use id::{FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint, SiteId, SpaceId};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use lattice::Lattice;

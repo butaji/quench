@@ -15,7 +15,7 @@ pub(super) fn format_duration_parts(
     options: &DurationFormatOptions,
     fields: [f64; 10],
 ) -> Vec<DurationPart> {
-    if options.style == "digital" {
+    if options.style == DurationStyle::Digital {
         return digital_duration_parts(options, fields);
     }
     let negative = fields.iter().any(|value| *value < 0.0);
@@ -23,7 +23,7 @@ pub(super) fn format_duration_parts(
     let mut need_separator = false;
     let mut show_negative = negative;
     for (index, (&unit, raw)) in DURATION_FIELDS.iter().zip(fields).enumerate() {
-        let unit_style = &options.units[index];
+        let unit_style = options.units[index];
         let (number, combined) = unit_number(options, fields, index);
         if is_omitted_unit(options, fields, index, (raw, &number), need_separator) {
             continue;
@@ -39,7 +39,7 @@ pub(super) fn format_duration_parts(
             (raw, &number),
             (need_separator, signed),
         );
-        need_separator = matches!(unit_style.as_str(), "numeric" | "2-digit");
+        need_separator = unit_style.is_numeric();
         if combined {
             break;
         }
@@ -68,7 +68,7 @@ fn is_omitted_unit(
 ) -> bool {
     raw == 0.0
         && !number.contains('.')
-        && options.displays[index] == "auto"
+        && options.displays[index] == DurationDisplay::Auto
         && !display_required(options, fields, DURATION_FIELDS[index], need_separator)
 }
 
@@ -86,8 +86,8 @@ fn join_unit_groups(
                     index,
                     group_count,
                     &options.locale,
-                    "unit",
-                    &options.style,
+                    ListType::Unit,
+                    options.style.list_style(),
                 )
                 .into(),
                 unit: None,
@@ -103,7 +103,7 @@ fn combines_subseconds(options: &DurationFormatOptions, index: usize, unit: &str
         && options
             .units
             .get(index + 1)
-            .is_some_and(|style| style == "numeric")
+            .is_some_and(|style| *style == DurationUnitStyle::Numeric)
 }
 
 fn subsecond_exponent(unit: &str) -> usize {
@@ -124,7 +124,7 @@ fn display_required(
         && ((unit == "minutes"
             && (options.displays[SECONDS_INDEX..]
                 .iter()
-                .any(|display| display == "always")
+                .any(|display| *display == DurationDisplay::Always)
                 || fields[SECONDS_INDEX..].iter().any(|value| *value != 0.0)))
             || (unit == "seconds"
                 && fields[SUBSECOND_START_INDEX..]
@@ -151,14 +151,14 @@ fn start_unit_group(
 fn push_unit_number(
     group: &mut Vec<DurationPart>,
     options: &DurationFormatOptions,
-    (unit, unit_style): (&'static str, &str),
+    (unit, unit_style): (&'static str, DurationUnitStyle),
     (raw, number): (f64, &str),
     (need_separator, signed): (bool, bool),
 ) {
     let unit_name = unit.trim_end_matches('s');
     let unsigned = number.trim_start_matches('-');
     let (integer, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let pad = unit_style == "2-digit" || (unit == "seconds" && need_separator);
+    let pad = unit_style == DurationUnitStyle::TwoDigit || (unit == "seconds" && need_separator);
     if signed {
         group.push(DurationPart {
             kind: "minusSign",
@@ -173,8 +173,8 @@ fn push_unit_number(
         unit: Some(unit_name),
     });
     push_fraction_parts(group, options, fraction, unit_name);
-    if !matches!(unit_style, "numeric" | "2-digit") {
-        push_unit_label(group, unit, unit_style, raw, unit_name);
+    if !unit_style.is_numeric() {
+        push_unit_label(group, unit, unit_style.label_display(), raw, unit_name);
     }
 }
 
@@ -202,11 +202,11 @@ fn push_fraction_parts(
 fn push_unit_label(
     group: &mut Vec<DurationPart>,
     unit: &str,
-    unit_style: &str,
+    label_display: UnitDisplay,
     raw: f64,
     unit_name: &'static str,
 ) {
-    if unit_style != "narrow" {
+    if label_display != UnitDisplay::Narrow {
         group.push(DurationPart {
             kind: "literal",
             value: " ".into(),
@@ -215,7 +215,7 @@ fn push_unit_label(
     }
     group.push(DurationPart {
         kind: "unit",
-        value: duration_unit_label(unit, unit_style, raw.abs()),
+        value: duration_unit_label(unit, label_display, raw.abs()),
         unit: Some(unit_name),
     });
 }
@@ -239,7 +239,7 @@ fn digital_duration_parts(options: &DurationFormatOptions, fields: [f64; 10]) ->
         FRACTION_DIGITS_SECONDS,
         options.fractional_digits,
     );
-    let show_hours = options.displays[HOURS_INDEX] == "always" || hours != 0.0;
+    let show_hours = options.displays[HOURS_INDEX] == DurationDisplay::Always || hours != 0.0;
     let mut parts = digital_date_parts(options, fields);
     let has_prefix = !parts.is_empty();
     let clock_start = parts.len();
@@ -272,7 +272,7 @@ fn digital_date_parts(options: &DurationFormatOptions, fields: [f64; 10]) -> Vec
     let mut parts = Vec::new();
     for (index, field) in fields.iter().enumerate().take(HOURS_INDEX) {
         let value = field.abs();
-        if value == 0.0 && options.displays[index] == "auto" {
+        if value == 0.0 && options.displays[index] == DurationDisplay::Auto {
             continue;
         }
         if !parts.is_empty() {
@@ -312,7 +312,11 @@ fn push_digital_date_unit(
     let label = if index == DAYS_INDEX && value != 1.0 {
         "days".into()
     } else {
-        duration_unit_label(DURATION_FIELDS[index], &options.units[index], value)
+        duration_unit_label(
+            DURATION_FIELDS[index],
+            options.units[index].label_display(),
+            value,
+        )
     };
     parts.push(DurationPart {
         kind: "unit",
@@ -431,7 +435,7 @@ fn push_duration_text(
 }
 
 /// A duration unit's label; duration units are the plural measure units.
-fn duration_unit_label(unit: &str, style: &str, value: f64) -> String {
+fn duration_unit_label(unit: &str, style: UnitDisplay, value: f64) -> String {
     let unit = unit.strip_suffix('s').unwrap_or(unit);
     let label = crate::intl_number::unit_label(unit, style, value == 1.0);
     label

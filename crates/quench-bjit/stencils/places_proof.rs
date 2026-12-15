@@ -4,7 +4,7 @@
 
 use crate::codes::*;
 use crate::places::{read_place, rep_of, stage, widen};
-use crate::staged::{EdgeEvent, FactEdge, Float64, Int32, IntFact, NumberFact};
+use crate::staged::{EdgeEvent, FactEdge, Float64, Held, Int32, Pinned, Tested};
 use crate::typed_ir::Representation;
 use crate::words::*;
 
@@ -19,16 +19,16 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
     let word = read_place::<P, H>(s);
     match rep_of(P) {
         Representation::Int32 | Representation::Int64 => {
-            Some(Int32::by_fact(word, IntFact::int32_home()))
+            Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
         }
-        Representation::Tagged => match ints {
+        Rep::Tagged => match ints {
             Some((left, right)) if H == HOLE_A || H == HOLE_B => {
                 Some(if H == HOLE_A { left } else { right })
             }
             _ => Int32::guard(&mut stage(), word, (), &edge),
         },
         Representation::Float64 => Int32::exact_by(
-            Float64::by_fact(word, NumberFact::float64_home()),
+            Float64::by_fact(Held::pinned(word, Pinned::float64())),
             truncate32,
             &edge,
         ),
@@ -41,13 +41,13 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
 pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u64>> {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        _ if P == CONST => Some(Float64::by_fact(word, NumberFact::float64_home())),
-        Representation::Float64 => Some(Float64::by_fact(word, NumberFact::float64_home())),
+        _ if P == CONST => Tested::of_raw(word).and_then(|test| Held::from_test(word, test)).map(Float64::by_fact),
+        Representation::Float64 => Some(Float64::by_fact(Held::pinned(word, Pinned::float64()))),
         Representation::Int32 | Representation::Int64 => Some(Float64::of_int(
             &mut stage(),
-            Int32::by_fact(word, IntFact::int32_home()),
+            Int32::by_fact(Held::pinned(word, Pinned::int32())),
         )),
-        Representation::Tagged => {
+        Rep::Tagged => {
             Float64::guard(&mut stage(), word, (), &FactEdge::at(EdgeEvent::Miss))
         }
     }
@@ -61,13 +61,13 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
     let word = read_place::<P, H>(s);
     match rep_of(P) {
         Representation::Int32 | Representation::Int64 => {
-            Some(Int32::by_fact(word, IntFact::int32_home()))
+            Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
         }
         Representation::Float64 => {
-            Int32::exact_truncation(Float64::by_fact(word, NumberFact::float64_home()), &edge)
+            Int32::exact_truncation(Float64::by_fact(Held::pinned(word, Pinned::float64())), &edge)
         }
         // A `match`, not `or_else`: a closure can't be marked always-inline, and a call is no stencil's.
-        Representation::Tagged => match Int32::guard(&mut stage(), word, (), &edge) {
+        Rep::Tagged => match Int32::guard(&mut stage(), word, (), &edge) {
             Some(int) => Some(int),
             None if numbers => match Float64::guard(&mut stage(), word, (), &edge) {
                 Some(number) => Int32::exact_truncation(number, &edge),
@@ -81,7 +81,7 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
 /// The int32 an array index operand holds: an int32, or a double equal to one.
 #[inline(always)]
 pub(crate) fn index_of<const P: u8, const H: u8>(s: &S) -> Option<i32> {
-    if rep_of(P) != Representation::Float64 {
+    if rep_of(P) != Rep::Float64 {
         return int_place::<P, H>(s, None).map(|int| int.word() as u32 as i32);
     }
     let f = f64::from_bits(read_place::<P, H>(s));

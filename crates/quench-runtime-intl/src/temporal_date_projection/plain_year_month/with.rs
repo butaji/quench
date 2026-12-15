@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainYearMonthWithVm)]
 impl Vm {
@@ -9,15 +10,15 @@ impl Vm {
         year: i32,
         month: u32,
         month_code: String,
-        calendar: String,
+        calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         let (changed_year, changed_month, changed_code, era, era_year) =
-            self.temporal_plain_year_month_change_fields(p, changes, &calendar)?;
+            self.temporal_plain_year_month_change_fields(p, changes, calendar)?;
         if changed_month.is_some_and(|month| month <= 0) {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
-        let constrain =
+        let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let has_changes = changed_year.is_some()
             || changed_month.is_some()
@@ -28,15 +29,15 @@ impl Vm {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
         let resolved_year =
-            self.resolve_changed_year(p, &calendar, year, changed_year, era.as_deref(), era_year)?;
+            self.resolve_changed_year(p, calendar, year, changed_year, era.as_deref(), era_year)?;
         let changed_code = self.settled_month_code(
             p,
             (changed_code, month_code),
             (changed_month.is_some(), resolved_year != year),
-            (resolved_year, &calendar, constrain),
+            (resolved_year, calendar, overflow),
         )?;
         let month = self.resolve_changed_month(p, month, changed_month, changed_code)?;
-        self.year_month_with_date(p, resolved_year, month, calendar, constrain)
+        self.year_month_with_date(p, resolved_year, month, calendar, overflow)
     }
 
     /// The PlainYearMonth a `with` names: the calendar's year and month, on its reference day.
@@ -45,15 +46,15 @@ impl Vm {
         p: &ResidualProgram,
         year: i32,
         month: i32,
-        calendar: String,
-        constrain: bool,
+        calendar: CalendarId,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let date = quench_intl::calendar_date_to_iso_with_overflow(
             year,
             month as u32,
             1,
-            &calendar,
-            constrain,
+            calendar,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         let constructor = self.native_value(Native::TemporalPlainYearMonth);
@@ -64,7 +65,7 @@ impl Vm {
     fn resolve_changed_year(
         &mut self,
         p: &ResidualProgram,
-        calendar: &str,
+        calendar: CalendarId,
         year: i32,
         changed_year: Option<i32>,
         era: Option<&str>,
@@ -89,12 +90,12 @@ impl Vm {
         p: &ResidualProgram,
         (changed_code, month_code): (Option<String>, String),
         (month_changed, year_moved): (bool, bool),
-        (year, calendar, constrain): (i32, &str, bool),
+        (year, calendar, overflow): (i32, CalendarId, Overflow),
     ) -> Result<Option<i32>, JsError> {
         changed_code
             .or_else(|| (!month_changed && year_moved).then_some(month_code))
             .map(|code| self.allocate_string(code.into()))
-            .map(|code| self.plain_date_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.plain_date_month_code(p, code, calendar, year, overflow))
             .transpose()
     }
 
@@ -120,7 +121,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
     ) -> Result<
         (
             Option<i32>,

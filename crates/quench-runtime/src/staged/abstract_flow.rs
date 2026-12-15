@@ -54,8 +54,8 @@ pub struct Solved {
     /// (`Flow::caught_targets`). A handler no throw enters has no entry.
     pub caught: Vec<(u32, quench_facts::thrown::Caught)>,
     pub count: Count,
-    /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
-    /// computes none, so every reader observes its value whole.
+    /// What the readers of each register observe of its value after each instruction (`demand`). The forward solve
+    /// leaves it empty, where every reader observes its value whole; `demand::fold_all` fills it in a closed solve.
     pub demand: super::demand::Demands,
     /// The call edges of this function's rows the closed solve tests against a declared parameter type. Empty where
     /// no call is tested, and in an open solve, which realizes no call.
@@ -127,8 +127,9 @@ impl<'code> Body<'code> {
         (open, solved)
     }
 
-    /// Re-run the rows with fresh propagation state on each visit. The closed solve records every
-    /// register's int32 and exact-integer proof, which the demands run after the forward solve read.
+    /// Re-run the rows with fresh propagation state on each visit. The demand is not computed here: the closed solve
+    /// runs it as a backward fold over the reached rows once every body is solved (`demand::fold_all`), reading the
+    /// frames this solve records.
     #[cold]
     pub(super) fn solve(
         &self,
@@ -138,7 +139,6 @@ impl<'code> Body<'code> {
         program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
         let registers = entry.slots.len();
-        let handled = self.blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler);
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), registers),
             speculated: false,
@@ -154,9 +154,6 @@ impl<'code> Body<'code> {
             let kinds = flow.thrown_kinds;
             (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
         };
-        // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
-        // the int32 facts prove them exact integers.
-        let demand = super::demand::demands(&self.code, registers, context, handled, &open.int32);
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
@@ -166,7 +163,7 @@ impl<'code> Body<'code> {
             exits: Exits::of(returned, thrown, kinds),
             caught,
             count,
-            demand,
+            demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
         }
     }
@@ -306,7 +303,7 @@ impl<'a> Flow<'a> {
         let Some(register) = self.code[pc].defined_register() else {
             return;
         };
-        let at = usize::from(register);
+        let at = register.index();
         let Some(&slot) = frame.slots.get(at) else {
             return;
         };
@@ -343,7 +340,8 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
             }
-            _ => self.normal_edges(block, out, &mut push),
+            None |
+            Some(AbstractControl::Jump { .. }) => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
         self.induction.send(block, &edges, &mut sent);
@@ -453,4 +451,43 @@ impl<'a> Flow<'a> {
             frame.slots[usize::from(register)] = thrown;
         }
     }
+}
+
+/// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
+/// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
+#[cold]
+fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
+    let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
+        Ok(registers) => registers
+            .into_iter()
+            .map(|register| frame.slot(register))
+            .collect(),
+        Err(_) => frame.slots.iter().copied().chain([frame.this]).collect(),
+    };
+    stage.release(read);
+    for register in instruction.written_registers() {
+        frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
+    }
+    stage.escape_by(crate::staged::op_summary::effects_of_op(instruction.op()));
+}
+
+/// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a
+/// literal and a proved name read under the abstract stage's proof, which holds nothing; any other
+/// under `context`; an instruction no row decodes, the allocation it makes of the instructions
+/// `following` it, where it makes one.
+fn decoded(
+    (instruction, following): (WideInstruction, &[WideInstruction]),
+    context: DecodeContext<'_>,
+    discard: bool,
+) -> Option<Operation<AbstractValue, ()>> {
+    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
+    staged.or_else(|| {
+        let (destination, allocation) = super::Allocation::decode(instruction, following)?;
+        let allocate = Operation::Allocate {
+            destination,
+            allocation,
+            proof: (),
+        };
+        Some(allocate)
+    })
 }

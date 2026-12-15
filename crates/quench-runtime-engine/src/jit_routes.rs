@@ -139,7 +139,7 @@ pub fn install_lane_fusion() {
 /// another opcode has no lane handler and runs on the general path, as one whose fields do not
 /// fit the lane does.
 pub fn install_lane_rows(rows: &[&'static JitLaneRow]) {
-    static JUMP: JitLaneRow = JitLaneRow::of::<{ quench_runtime::staged::JUMP_ROW }>();
+    static JUMP: JitLaneRow = JitLaneRow::of::<{ quench_runtime::bytecode::index::JUMP }>();
     let mut installed: Box<LaneRows> =
         Box::new([[None; TABLE_ROW as usize]; TABLE_ROWS]);
     for row in rows.iter().copied().chain([&JUMP]) {

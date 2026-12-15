@@ -1,8 +1,7 @@
 //! Loop regions: loop sites, the regions compiled from them and the loop tier.
 
 use super::*;
-use crate::vm::memo_entry::{DepthState, MemoEntry};
-use std::convert::Infallible;
+use crate::vm::memo_entry::MemoEntry;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
 /// `rewrite::loop_header_take`; read through `get`.
@@ -171,14 +170,18 @@ pub struct LoopPending {
 }
 
 /// A loop's memo: no code (`Zero`), a compile decided and in flight (`Compiling`, under its `LoopPending`), or the
-/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists.
-pub type LoopMemo = MemoEntry<LoopResidual, Infallible, LoopPending>;
+/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists. The
+/// code the memo's stencil stands for is the site's (`LoopTier::resident`).
+pub type LoopMemo = MemoEntry<LoopPending>;
 
 /// A loop site's compilations: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
 /// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
 pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
     pub views: ElementViews,
     pub memo: LoopMemo,
+    /// The installed region's residual in the code memo (`tier_machine::Codes`), held beside the memo: the memo writes
+    /// it where it installs or evicts the code, and it is set exactly where the memo stands at stencil depth.
+    pub resident: Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>>,
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -235,6 +238,18 @@ impl LoopSite {
 }
 
 impl LoopSite {
+    /// The function whose lane view owns this loop: the owner its code's memo entry rests on (`Codes::insert`).
+    #[inline]
+    pub fn owner(&self) -> quench_rows::FunctionId {
+        quench_rows::FunctionId::from_raw(self.function)
+    }
+
+    /// The code memo's key of this loop's region (`tier_machine::loop_id`).
+    #[inline]
+    pub fn code_id(&self) -> crate::vm::tier_machine::CodeId {
+        crate::vm::tier_machine::loop_id(self.owner(), self.header)
+    }
+
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {
@@ -248,6 +263,7 @@ impl LoopTier {
         Self {
             views: ElementViews::default(),
             memo: LoopMemo::start(),
+            resident: None,
             compilations: 0,
             runs: 0,
             iterations: 0,
@@ -259,11 +275,27 @@ impl LoopTier {
 
     /// The installed code, published or not.
     pub fn code(&self) -> Option<&LoopResidual> {
-        match self.memo.state() {
-            DepthState::Stencil(live) => Some(live.residual()),
-            DepthState::Full(layered) => match *layered.residual() {},
-            DepthState::Zero(_) | DepthState::Compiling(_) => None,
+        self.resident.as_deref().and_then(crate::vm::tier_machine::CodeResidual::loop_code)
+    }
+
+    /// Retires the installed code through the code memo, if any (`Codes::remove`): the memo leaves at zero facts and the
+    /// cell withdraws. The code retires for the runs already inside it to finish.
+    pub fn retire_code(&mut self, codes: &mut crate::vm::tier_machine::Codes, id: crate::vm::tier_machine::CodeId) {
+        if let Some(code) = codes.remove(&id) {
+            code.retire();
         }
+        self.evicted();
+    }
+
+    /// The memo evicted this loop's code (`LaneView::retire_body`), which the caller has retired: the memo leaves at
+    /// zero facts and the cell withdraws.
+    pub fn evicted(&mut self) {
+        let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
+        self.memo = match memo.retire() {
+            Ok((_, memo)) => memo,
+            Err(memo) => memo,
+        };
+        self.resident = None;
     }
 
     #[inline]

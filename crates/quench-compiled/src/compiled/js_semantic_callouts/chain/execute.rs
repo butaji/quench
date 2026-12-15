@@ -15,7 +15,7 @@ pub(super) fn execute_instruction(
     frame_function: u32,
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
-    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
+    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled().is_on()) {
         return Ok(run_instruction(site, operation, instruction, next, is_call)?.0);
     }
     let target = direct_call_target(site, instruction);

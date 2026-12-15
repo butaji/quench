@@ -153,7 +153,7 @@ pub(crate) fn write_after_fin(
     } else {
         args[WRITE_FALLBACK_SLOT]
     };
-    let error = plain_coded(
+    let error = plain_text_coded(
         context,
         Plain::Error,
         "EPIPE",

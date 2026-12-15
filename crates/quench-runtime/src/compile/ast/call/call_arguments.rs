@@ -60,7 +60,13 @@ impl FunctionCompiler<'_, '_> {
         let expanded_arguments = self.spread_arguments(&value.arguments);
         let base = self.regs.next_reg;
         let argument_array = self.reg();
-        self.emit(Op::Move, argument_array, expanded_arguments, 0, 0);
+        self.emit(
+            Op::Move,
+            argument_array,
+            expanded_arguments,
+            Register::from_raw(0),
+            0,
+        );
         let result = self.reg();
         let parameter_eval = self.parameters.context;
         let pc = self.emit(
@@ -113,7 +119,13 @@ impl FunctionCompiler<'_, '_> {
         };
         let base = self.regs.next_reg;
         let argument_array = self.reg();
-        self.emit(Op::Move, argument_array, arguments, 0, 0);
+        self.emit(
+            Op::Move,
+            argument_array,
+            arguments,
+            Register::from_raw(0),
+            0,
+        );
         let result = self.reg();
         self.emit(
             op,

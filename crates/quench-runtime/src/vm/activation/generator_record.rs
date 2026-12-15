@@ -1,7 +1,8 @@
 //! A generator's lifecycle: where it is, and the continuation it can resume from.
 
-use super::{AsyncGeneratorRequest, Completion, Continuation, FrameRecord};
+use super::{AsyncGeneratorRequest, Resumption, Continuation, FrameRecord};
 use crate::Value;
+use crate::bytecode::Register;
 use std::marker::PhantomData;
 use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use std::collections::VecDeque;
@@ -45,12 +46,12 @@ pub mod generator_state {
 /// transition functions mint one, after they check the stored state; a state's token is consumed by the transition
 /// out of that state, so a stale or repeated transition does not compile.
 pub struct Gen<S> {
-    window: (*mut FrameRecord, Option<u16>),
+    window: (*mut FrameRecord, Option<Register>),
     state: PhantomData<S>,
 }
 
 impl<S> Gen<S> {
-    fn mint(window: (*mut FrameRecord, Option<u16>)) -> Self {
+    fn mint(window: (*mut FrameRecord, Option<Register>)) -> Self {
         Self {
             window,
             state: PhantomData,
@@ -58,7 +59,7 @@ impl<S> Gen<S> {
     }
 
     /// The frame's address and the register that takes the sent value, which the window runs over.
-    pub fn window(&self) -> (*mut FrameRecord, Option<u16>) {
+    pub fn window(&self) -> (*mut FrameRecord, Option<Register>) {
         self.window
     }
 }
@@ -217,7 +218,7 @@ impl GeneratorRecord {
     /// that takes the sent value (`Continuation::begin_window`); `None`, leaving the generator
     /// as it was, when it holds no frame to resume.
     #[inline(always)]
-    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<u16>)> {
+    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<Register>)> {
         if !self.parks_resumable() {
             return None;
         }
@@ -266,7 +267,7 @@ impl GeneratorRecord {
     #[inline(always)]
     pub(crate) fn park_windowed(
         &mut self,
-        completion: Completion,
+        completion: Resumption,
         resume_register: Option<u16>,
         busy: bool,
     ) {

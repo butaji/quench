@@ -1,11 +1,12 @@
-//! The closed program's solve, sealed. `solve` runs the one abstract solve of a set of files, then proves what the closed
-//! lowering reads from it: each site's placement (`lifetime::plans`) and the storage its fields, cells and elements keep
-//! (`StorageFacts`). The result, a `ClosedWorld`, answers through `proven` (one typed decision per query), `storage` and
+//! The closed program's solve, sealed. `solve` runs the one abstract solve of a set of files, then the backward demand
+//! fold over its reached rows (`demand::fold_all`), then proves what the closed lowering reads from it: each site's
+//! placement (`lifetime::plans`) and the storage its fields, cells and elements keep (`StorageFacts`). The result, a `ClosedWorld`, answers through `proven` (one typed decision per query), `storage` and
 //! `reached`. The raw stage, its solves and its frames never leave the solver.
 use super::abstract_flow::Solved;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_program::{solve_modules, solve_set};
 use super::abstract_stage::{Abstract, Site};
+use super::demand;
 use super::lifetime::{self, Plans};
 use super::program_set::ProgramSet;
 use super::proofs::Proofs;
@@ -58,12 +59,14 @@ pub struct ClosedWorld {
 }
 
 /// The one solve of the files of `set`, entered at `roots`: one file at its body, so its prefix facts hold, and several each
-/// at its root, with each import read from its exporter (`solve_modules`). Then the placements and the storage the solve
-/// proves. Refused where the storage is: a field whose stores join no representation, or a capture no word holds.
+/// at its root, with each import read from its exporter (`solve_modules`). Then the backward demand of every body
+/// (`demand::fold_all`), then the placements and the storage the solve proves. Refused where the storage is: a field whose
+/// stores join no representation, or a capture no word holds.
 pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<ClosedWorld, String> {
     let mut stage = stage.0;
-    let solved = solve_roots(&mut stage, set, roots);
-    let storage = StorageFacts::of(&stage, &solved)?;
+    let mut solved = solve_roots(&mut stage, set, roots);
+    demand::fold_all(set, &mut solved);
+    let storage = StorageFacts::of(set, &stage, &solved)?;
     let placed = |site: Site, atom: u32| storage.word_held(site, atom);
     let plans = lifetime::plans(Some(set), &stage, &solved, &placed);
     Ok(ClosedWorld {

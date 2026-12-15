@@ -52,7 +52,7 @@ mod ahead_images;
 pub use ahead_images::*;
 mod call_contexts;
 pub use call_contexts::*;
-// Named here too: the core's own `CallContext` and `CallTarget` would otherwise meet these
+// Named here too: the core's own `CallOrigin` and `CallTarget` would otherwise meet these
 // in two glob imports.
 pub use call_contexts::CallContext;
 mod callbacks;

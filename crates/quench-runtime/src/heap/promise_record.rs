@@ -1,14 +1,14 @@
 //! A promise's state ([[PromiseState]], [[PromiseResult]], its reactions and the host's view
 //! of it), owned by its `Cell::Promise` so a collection traces it with the promise and frees it
 //! with the promise.
-use super::side_arena::NO_PART;
 use super::promise_rejection_state::{PromiseRejectionPhase, PromiseRejectionState};
 use super::promise_abandoned::AbandonedHostContexts;
 use super::promise_host_context::StoredHostContext;
 use super::slab::Slab;
 use super::{Object, Value};
+use std::num::{NonZeroU32, NonZeroU64};
 
-/// The slab of `PromiseRare` that each promise record's `rare` names (`NO_PART` for none). The
+/// The slab of `PromiseRare` that each promise record's `rare` names (`None` for none). The
 /// heap owns it (`Heap::promise_rare`), and a promise's slot is freed when the promise dies.
 pub(crate) type PromiseRareTable = Slab<PromiseRare>;
 
@@ -43,7 +43,8 @@ unsafe impl crate::heap::side_arena::Relocatable for PromiseCell {}
 const _: () = assert!(size_of::<PromiseCell>() == 48);
 
 // SAFETY: a promise record is field by field: `first` is three `Value` words (no address, every
-// bit pattern valid); `rare` is a slot id of the promise rare table, checked by `has_valid_codes`;
+// bit pattern valid); `rare` is an `Option<NonZeroU32>` (every bit pattern valid: zero is `None`),
+// whose slot `has_valid_codes` checks;
 // `state`, `phase`, `has_first` and `module_evaluation` are codes or 0-or-1 flags, checked by
 // `has_valid_codes`. `repr(C)` lays them at 0, 24, 28, 29, 30 and 31 with no gap. No drop glue.
 unsafe impl crate::heap::side_arena::Relocatable for PromiseRecord {}
@@ -95,11 +96,11 @@ pub(crate) type PromiseReactions = smallvec::SmallVec<[PromiseReaction; 1]>;
 pub struct PromiseRecord {
     /// Pending: the first reaction's values, when `has_first`. Settled: `on_fulfilled` is
     /// the result, `on_rejected` is undefined, and `next` holds the rejection's identifier
-    /// as a number (0 for none), never a heap value.
-    first: FirstReaction, // AUDIT(TOD-2542 #63b) open work order (do it, then delete this comment; never delete it unfixed): replace the overloaded first slot and the 0 rejection sentinel with enum {Pending{first, rare}, Settled{result, rejection}}.
+    /// as a number (undefined for none), never a heap value.
+    first: FirstReaction, // AUDIT(TOD-2542 #63b) open work order (do it, then delete this comment; never delete it unfixed): replace the overloaded first slot with enum {Pending{first, rare}, Settled{result, rejection}}.
     /// The id of the record's `PromiseRare` in `PromiseRareTable`: the host contexts and, while
-    /// pending, the reactions after the first. `NO_PART` when there is none.
-    rare: u32,
+    /// pending, the reactions after the first. `None` when there is none.
+    rare: Option<NonZeroU32>,
     /// The `PromiseState` code (`PromiseState::code`).
     state: u8,
     /// The `PromiseRejectionPhase` code (`PromiseRejectionPhase::code`).
@@ -173,16 +174,19 @@ impl PromiseRare {
 impl PromiseRecord {
     /// Stores a rare part in the table, its id. The table's id range is never exhausted in
     /// practice; past it the heap cannot hold the promise.
-    fn insert_rare(table: &mut PromiseRareTable, rare: PromiseRare) -> u32 {
-        table.insert(rare).expect("the promise rare table is full")
+    fn insert_rare(table: &mut PromiseRareTable, rare: PromiseRare) -> NonZeroU32 {
+        table
+            .insert(rare)
+            .and_then(NonZeroU32::new)
+            .expect("the promise rare table is full")
     }
 
     /// A pending promise with no reactions under `host_context`.
     pub(crate) fn pending(table: &mut PromiseRareTable, host_context: StoredHostContext) -> Self {
         let rare = if host_context.get().is_some() {
-            Self::insert_rare(table, PromiseRare::of(host_context))
+            Some(Self::insert_rare(table, PromiseRare::of(host_context)))
         } else {
-            NO_PART
+            None
         };
         Self {
             first: NO_FIRST,
@@ -209,26 +213,23 @@ impl PromiseRecord {
         self.has_first <= 1
             && self.module_evaluation == 0
             && !(settled && self.has_first == 1)
-            && (self.rare == NO_PART || table.get(self.rare).is_some())
+            && self.rare.is_none_or(|id| table.get(id.get()).is_some())
             && PromiseRejectionState::from_parts(phase, id).is_some()
     }
 
     /// The record's rare part, where it has one.
     #[inline(always)]
     fn rare_ref<'a>(&self, table: &'a PromiseRareTable) -> Option<&'a PromiseRare> {
-        table.get(self.rare)
+        table.get(self.rare?.get())
     }
 
     /// The record's rare part, made on first use.
     fn rare_mut<'a>(&mut self, table: &'a mut PromiseRareTable) -> &'a mut PromiseRare {
-        if self.rare == NO_PART {
-            self.rare = Self::insert_rare(
-                table,
-                PromiseRare::of(StoredHostContext::NONE),
-            );
-        }
+        let id = *self
+            .rare
+            .get_or_insert_with(|| Self::insert_rare(table, PromiseRare::of(StoredHostContext::NONE)));
         table
-            .get_mut(self.rare)
+            .get_mut(id.get())
             .expect("a promise's rare part is live")
     }
 
@@ -299,8 +300,11 @@ impl PromiseRecord {
     }
 
     /// The identifier `set_rejection` wrote, exact as a number below 2^53.
-    fn rejection_id(&self) -> Option<std::num::NonZeroU64> {
-        std::num::NonZeroU64::new(self.first.next.as_number().map_or(0, |id| id as u64))
+    fn rejection_id(&self) -> Option<NonZeroU64> {
+        self.first
+            .next
+            .as_number()
+            .and_then(|id| NonZeroU64::new(id as u64))
     }
 
     pub(crate) fn rejection(&self) -> PromiseRejectionState {
@@ -318,7 +322,7 @@ impl PromiseRecord {
     pub(crate) fn set_rejection(&mut self, rejection: PromiseRejectionState) {
         let (phase, id) = rejection.parts();
         if self.state() != PromiseState::Pending {
-            self.first.next = Value::number(id.map_or(0, std::num::NonZeroU64::get) as f64);
+            self.first.next = id.map_or(Value::UNDEFINED, |id| Value::number(id.get() as f64));
         } else {
             assert!(
                 id.is_none(),
@@ -404,27 +408,29 @@ impl PromiseRecord {
         if self.has_first() {
             reactions.push(self.first_reaction(table));
         }
-        if let Some(rare) = table.get_mut(self.rare) {
+        if let Some(rare) = self.rare.and_then(|id| table.get_mut(id.get())) {
             if let Some(more) = rare.more.as_mut() {
                 reactions.extend(more.drain(..));
             }
         }
         let host_context = self.host_context(table);
-        if host_context.get().is_some() {
-            *table
-                .get_mut(self.rare)
-                .expect("a promise's host context is in its rare part") =
-                PromiseRare::of(host_context);
-        } else {
-            table.remove(self.rare);
-            self.rare = NO_PART;
+        if let Some(id) = self.rare {
+            if host_context.get().is_some() {
+                *table
+                    .get_mut(id.get())
+                    .expect("a promise's host context is in its rare part") =
+                    PromiseRare::of(host_context);
+            } else {
+                table.remove(id.get());
+                self.rare = None;
+            }
         }
         self.set_has_first(false);
         self.set_state(state);
         self.first = FirstReaction {
             on_fulfilled: result,
             on_rejected: Value::UNDEFINED,
-            next: Value::number(0.0),
+            next: Value::UNDEFINED,
         };
         reactions
     }
@@ -437,11 +443,13 @@ impl PromiseRecord {
         abandoned: &mut AbandonedHostContexts,
     ) {
         abandoned.abandon(self, table);
-        table.remove(self.rare);
+        if let Some(id) = self.rare {
+            table.remove(id.get());
+        }
     }
 
     /// The rare part's id, which a parallel sweep lists for release in its settlement.
-    pub(crate) fn rare_id(&self) -> u32 {
+    pub(crate) fn rare_id(&self) -> Option<NonZeroU32> {
         self.rare
     }
 

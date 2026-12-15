@@ -83,10 +83,6 @@ impl quench_runtime::Host for NodeHost {
         }
     }
 
-    fn proper_tail_calls(&self) -> bool {
-        false
-    }
-
     fn allows_natives_syntax(&self) -> bool {
         self.shared_state.borrow().exec_argv.iter().any(|flag| {
             matches!(
@@ -96,13 +92,14 @@ impl quench_runtime::Host for NodeHost {
         })
     }
 
-    fn nonextensible_applies_to_private(&self) -> bool {
-        false
-    }
-
     /// Node agents (the main thread and workers) may block in `Atomics.wait`.
-    fn can_block(&self) -> bool {
-        true
+    fn profile(&self) -> quench_runtime::HostProfile {
+        quench_runtime::HostProfile {
+            proper_tail_calls: false,
+            nonextensible_applies_to_private: false,
+            can_block: true,
+            ..quench_runtime::HostProfile::standard()
+        }
     }
 
     fn write_line(&mut self, text: &str) {

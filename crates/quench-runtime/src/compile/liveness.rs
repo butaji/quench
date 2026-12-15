@@ -24,6 +24,7 @@ pub(super) use roots::live_masks;
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
 use solve::LiveMask;
+pub(crate) use solve::Narrow;
 pub(super) use solve::analyze_successors;
 pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 
@@ -367,7 +368,7 @@ fn register_set(registers: impl Iterator<Item = Register>) -> RegisterSet {
 }
 
 fn field_register(instruction: WideInstruction, field: InstructionField) -> Register {
-    instruction.field_value(field)
+    Register::from_raw(instruction.field_value(field))
 }
 
 fn field_base(instruction: WideInstruction, fields: &[FieldSite]) -> RegisterSet {
@@ -405,9 +406,9 @@ fn method_arguments(
 }
 
 /// The registers `base..base + count` that the set covers, as `register_bit` of each.
-fn range(base: u16, count: u16) -> RegisterSet {
-    let start = u32::from(base).min(RegisterSet::BITS);
-    let end = (u32::from(base) + u32::from(count)).min(RegisterSet::BITS);
+fn range(base: Register, count: u16) -> RegisterSet {
+    let start = u32::from(base.raw()).min(RegisterSet::BITS);
+    let end = (u32::from(base.raw()) + u32::from(count)).min(RegisterSet::BITS);
     match end - start {
         0 => RegisterSet::default(),
         span => (RegisterSet::MAX >> (RegisterSet::BITS - span)) << start,
@@ -415,8 +416,8 @@ fn range(base: u16, count: u16) -> RegisterSet {
 }
 
 /// The set of `register` alone; empty past the set's width.
-pub fn register_bit(register: u16) -> RegisterSet {
-    RegisterSet::bit(usize::from(register))
+pub fn register_bit(register: Register) -> RegisterSet {
+    RegisterSet::bit(register.index())
 }
 
 #[cfg(test)]

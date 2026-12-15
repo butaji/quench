@@ -113,7 +113,7 @@ fn remembered_bound_call_in_lane(
     window: &[Value],
 ) -> Option<(Value, Value, smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>)> {
     match vm.lane_stack.callees.bound_call {
-        Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
+        Some((bound, target, this, list)) if bound == r.get(Register::from_raw(i.b)) && !list.is_undefined() => {
             vm.heap_reads().array_elements(list).map(|elements| {
                 let bound = elements.values_cow(vm.heap_reads().element_arena());
                 let mut args = smallvec::SmallVec::<[Value; INLINE_ARGUMENTS]>::with_capacity(
@@ -138,8 +138,8 @@ fn walked_bound_call_in_lane(
     window: &[Value],
 ) -> Option<(Value, Value, smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>)> {
     let walked = vm.forwarded_call(
-        r.get(i.b),
-        r.get(i.c),
+        r.get(Register::from_raw(i.b)),
+        r.get(Register::from_raw(i.c)),
         quench_runtime::vm::function::WindowArgs::<INLINE_ARGUMENTS>::Window(window),
     );
     let quench_runtime::vm::function::Forwarded {
@@ -153,7 +153,7 @@ fn walked_bound_call_in_lane(
         return None;
     }
     let args = args.into_owned();
-    remember_bound_call_in_lane(vm, r.get(i.b));
+    remember_bound_call_in_lane(vm, r.get(Register::from_raw(i.b)));
     Some((callee, receiver, args))
 }
 
@@ -381,7 +381,7 @@ fn returning_native_in_place(
     args: &[Value],
 ) -> Option<Result<Option<Value>, Resumed>> {
     if let Some(value) =
-        lane_native_calls::in_place_lane_native(cx, native, r.get(i.b), r.get(i.c), args)
+        lane_native_calls::in_place_lane_native(cx, native, r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)), args)
     {
         return Some(Ok(Some(value)));
     }
@@ -419,8 +419,8 @@ pub(super) fn native_call_value_in_lane(
         ip,
         i,
         native,
-        r.get(i.b),
-        r.get(i.c),
+        r.get(Register::from_raw(i.b)),
+        r.get(Register::from_raw(i.c)),
         args,
     ))
 }

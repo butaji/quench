@@ -15,92 +15,92 @@ use super::*;
 
 /// `ClientRequest`'s member, handled by the group that owns it.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let which = current::<Member>(c)?;
-    request_member(c, this, args, which)
+    match current::<Member>(c)?.route() {
+        RequestRoute::Request(which) => request_member(c, this, args, which),
+        RequestRoute::Option(which) => option_member(c, this, args, which),
+        RequestRoute::Socket(which) => socket_member(c, this, args, which),
+        RequestRoute::Tick(which) => tick_member(c, args, which),
+    }
 }
 
 /// The request's lifecycle: construction, `_finish`, `abort`, `destroy` and `onSocket`.
-fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: RequestMember) -> Outcome {
     match which {
-        Member::Construct => construct(c, this, args).map(|_| c.undefined()),
-        Member::Finish => emit(c, this, "prefinish", &[]).map(|_| c.undefined()),
-        Member::ImplicitHeader => implicit_header(c, this).map(|_| c.undefined()),
-        Member::Abort => abort(c, this).map(|_| c.undefined()),
-        Member::Destroy => {
+        RequestMember::Construct => construct(c, this, args).map(|_| c.undefined()),
+        RequestMember::Finish => emit(c, this, "prefinish", &[]).map(|_| c.undefined()),
+        RequestMember::ImplicitHeader => implicit_header(c, this).map(|_| c.undefined()),
+        RequestMember::Abort => abort(c, this).map(|_| c.undefined()),
+        RequestMember::Destroy => {
             let error = arg(c, args, 0);
             destroy_request(c, this, error)
         }
-        Member::OnSocket => on_socket(c, this, args).map(|_| c.undefined()),
-        _ => option_member(c, this, args, which),
+        RequestMember::OnSocket => on_socket(c, this, args).map(|_| c.undefined()),
     }
 }
 
 /// The option setters, which act on the socket once it connects, and the timers.
-fn option_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn option_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: OptionMember) -> Outcome {
     match which {
-        Member::DeferToConnect => {
+        OptionMember::DeferToConnect => {
             let (method, values) = (arg(c, args, 0), arg(c, args, 1));
             defer_to_connect(c, this, method, values).map(|_| c.undefined())
         }
-        Member::SetTimeout => {
+        OptionMember::SetTimeout => {
             let (msecs, callback) = (arg(c, args, 0), arg(c, args, 1));
             set_timeout(c, this, msecs, callback)
         }
-        Member::SetNoDelay => {
+        OptionMember::SetNoDelay => {
             let value = arg(c, args, 0);
             defer_named(c, this, "setNoDelay", &[value]).map(|_| c.undefined())
         }
-        Member::SetSocketKeepAlive => {
+        OptionMember::SetSocketKeepAlive => {
             let (enable, delay) = (arg(c, args, 0), arg(c, args, 1));
             defer_named(c, this, "setKeepAlive", &[enable, delay]).map(|_| c.undefined())
         }
-        Member::ClearTimeout => {
+        OptionMember::ClearTimeout => {
             let zero = c.number(0.0);
             let callback = arg(c, args, 0);
             set_timeout(c, this, zero, callback).map(|_| c.undefined())
         }
-        _ => socket_member(c, this, args, which),
     }
 }
 
 /// The socket's and the response's listeners, which the socket and the parser fire.
-fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: SocketMember) -> Outcome {
     match which {
-        Member::SocketClose => socket_close(c, this).map(|_| c.undefined()),
-        Member::SocketError => {
+        SocketMember::SocketClose => socket_close(c, this).map(|_| c.undefined()),
+        SocketMember::SocketError => {
             let error = arg(c, args, 0);
             socket_error(c, this, error).map(|_| c.undefined())
         }
-        Member::SocketEnd => socket_end(c, this).map(|_| c.undefined()),
-        Member::SocketData => {
+        SocketMember::SocketEnd => socket_end(c, this).map(|_| c.undefined()),
+        SocketMember::SocketData => {
             let data = arg(c, args, 0);
             socket_data(c, this, data).map(|_| c.undefined())
         }
-        Member::SocketDrain => socket_drain(c, this).map(|_| c.undefined()),
-        Member::ResponseTimeout => response_timeout(c, this).map(|_| c.undefined()),
-        Member::RequestTimeout => request_timeout(c, this).map(|_| c.undefined()),
-        Member::ResponseEnd => response_end(c, this).map(|_| c.undefined()),
-        Member::RequestFinish => request_finish(c, this).map(|_| c.undefined()),
-        _ => tick_member(c, args, which),
+        SocketMember::SocketDrain => socket_drain(c, this).map(|_| c.undefined()),
+        SocketMember::ResponseTimeout => response_timeout(c, this).map(|_| c.undefined()),
+        SocketMember::RequestTimeout => request_timeout(c, this).map(|_| c.undefined()),
+        SocketMember::ResponseEnd => response_end(c, this).map(|_| c.undefined()),
+        SocketMember::RequestFinish => request_finish(c, this).map(|_| c.undefined()),
     }
 }
 
 /// The ticks a request schedules, each run with the arguments it was scheduled with.
-fn tick_member(c: &mut Context<'_>, args: &[RootId], which: Member) -> Outcome {
+fn tick_member(c: &mut Context<'_>, args: &[RootId], which: TickMember) -> Outcome {
     match which {
-        Member::EmitAbort => emit_abort_nt(c).map(|_| c.undefined()),
-        Member::OnSocketTick => on_socket_tick_nt(c).map(|_| c.undefined()),
-        Member::SocketDestroyed => socket_destroyed_nt(c, args).map(|_| c.undefined()),
-        Member::EmitFree => emit_free_nt(c).map(|_| c.undefined()),
-        Member::ListenSocketTimeout => {
+        TickMember::EmitAbort => emit_abort_nt(c).map(|_| c.undefined()),
+        TickMember::OnSocketTick => on_socket_tick_nt(c).map(|_| c.undefined()),
+        TickMember::SocketDestroyed => socket_destroyed_nt(c, args).map(|_| c.undefined()),
+        TickMember::EmitFree => emit_free_nt(c).map(|_| c.undefined()),
+        TickMember::ListenSocketTimeout => {
             let socket = arg(c, args, 0);
             listen_on_socket(c, socket).map(|_| c.undefined())
         }
-        Member::SocketSetTimeout => socket_set_timeout_nt(c, args).map(|_| c.undefined()),
-        Member::DeferredOnSocket => deferred_on_socket_nt(c).map(|_| c.undefined()),
-        Member::DeferredCall => deferred_call_nt(c).map(|_| c.undefined()),
-        Member::ConnectionCreated => connection_created_nt(c, args).map(|_| c.undefined()),
-        _ => unreachable!("not a client tick"),
+        TickMember::SocketSetTimeout => socket_set_timeout_nt(c, args).map(|_| c.undefined()),
+        TickMember::DeferredOnSocket => deferred_on_socket_nt(c).map(|_| c.undefined()),
+        TickMember::DeferredCall => deferred_call_nt(c).map(|_| c.undefined()),
+        TickMember::ConnectionCreated => connection_created_nt(c, args).map(|_| c.undefined()),
     }
 }
 

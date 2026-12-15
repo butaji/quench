@@ -18,14 +18,26 @@ impl FunctionCompiler<'_, '_> {
         if self.short_array_literal(dst, value) {
             return dst;
         }
-        self.emit(Op::MakeArray, dst, 0, 0, value.elements.len() as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            value.elements.len() as u32,
+        );
         let element_temporaries = self.regs.next_reg;
         for (index, item) in value.elements.iter().enumerate() {
             let Some(expr) = item.as_expression() else {
                 continue;
             };
             let item = self.expression(expr);
-            self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
+            self.emit(
+                Op::DefineArrayElement,
+                item,
+                dst,
+                Register::from_raw(0),
+                index as u32,
+            );
             self.regs.next_reg = element_temporaries;
         }
         dst
@@ -49,7 +61,7 @@ impl FunctionCompiler<'_, '_> {
             Op::MakeConstArray,
             dst,
             value.elements.len() as u16,
-            0,
+            Register::from_raw(0),
             start,
         );
         true
@@ -62,9 +74,21 @@ impl FunctionCompiler<'_, '_> {
         let Some(values) = self.literal_element_values(value) else {
             return false;
         };
-        self.emit(Op::MakeArray, dst, 0, 0, values.len() as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            values.len() as u32,
+        );
         for (index, item) in values.into_iter().enumerate() {
-            self.emit(Op::DefineArrayElement, item, dst, 0, index as u32);
+            self.emit(
+                Op::DefineArrayElement,
+                item,
+                dst,
+                Register::from_raw(0),
+                index as u32,
+            );
         }
         self.regs.next_reg = element_temporaries;
         true
@@ -130,7 +154,13 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .position(|element| matches!(element, AccumulatedElement::Spread(_)))
             .unwrap_or(elements.len());
-        self.emit(Op::MakeArray, dst, 0, 0, prefix as u32);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            prefix as u32,
+        );
         let element_temporaries = self.regs.next_reg;
         let mut holes = 0u32;
         for (index, element) in elements.iter().enumerate() {
@@ -144,7 +174,13 @@ impl FunctionCompiler<'_, '_> {
             };
             let value = self.expression(expression);
             if index < prefix {
-                self.emit(Op::DefineArrayElement, value, dst, 0, index as u32);
+                self.emit(
+                    Op::DefineArrayElement,
+                    value,
+                    dst,
+                    Register::from_raw(0),
+                    index as u32,
+                );
             } else {
                 self.append_array(dst, Some(value), spread, holes);
                 holes = 0;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::bitset::BitSet;
-use crate::bytecode::RETURN_OP;
+use crate::bytecode::{Body, Enclosure, FunctionKind, RETURN_OP};
 
 /// An arrow's locals and the scope facts its body compiles against (`Compiler::arrow_locals`).
 struct ArrowLocals {
@@ -67,7 +67,7 @@ impl Compiler<'_> {
         let environment_atoms = locals
             .iter()
             .copied()
-            .filter(|atom| function_scope.contains(*atom as usize))
+            .filter(|atom| function_scope.contains(atom.index()))
             .collect();
         ArrowLocals {
             strict,
@@ -219,18 +219,25 @@ struct ArrowShape<'v, 'a> {
     environment_atoms: Vec<Atom>,
     lexical_atoms: Vec<Atom>,
     strict: bool,
-    class_initializer: bool,
+    kind: FunctionKind,
     super_home_atom: Option<Atom>,
     inherited_with_scope: bool,
     declared_parameters: Vec<u16>,
 }
 
-/// The record of a compiled arrow: its identity, its parameters, then its code and tables.
+/// The kind of an arrow compiled in `context`: plain or `async`, and inside a class initializer or not.
+fn arrow_kind(
+    context: &super::replay::ArrowContext,
+    value: &oxc_ast::ast::ArrowFunctionExpression<'_>,
+) -> FunctionKind {
+    FunctionKind::Arrow(Body::of(value.r#async, false), context.enclosure)
+}
+
 /// The record of a compiled arrow: its identity, its parameters, then its code and tables.
 fn arrow_record(function: FunctionCompiler<'_, '_>, shape: ArrowShape<'_, '_>) -> BcFunction {
     let mut record = BcFunction {
         parent: shape.parent,
-        is_arrow: true,
+        kind: shape.kind,
         source_span: shape.source_span,
         params: shape.param_count as u16,
         length: shape
@@ -242,10 +249,8 @@ fn arrow_record(function: FunctionCompiler<'_, '_>, shape: ArrowShape<'_, '_>) -
             .count() as u16,
         parameter_atoms: shape.parameter_atoms.into_iter().collect(),
         rest: shape.value.params.rest.is_some(),
-        is_async: shape.value.r#async,
         simple_parameters: !FunctionCompiler::has_non_simple_parameters(&shape.value.params),
         strict: shape.strict,
-        class_initializer: shape.class_initializer,
         super_home_atom: shape.super_home_atom,
         // A call-only arrow (`call_only`) closes as a `Value::known_closure`, with no function object.
         prototype_unobservable: shape.call_only,
@@ -302,8 +307,7 @@ fn arrow_compiler<'a, 'b>(
             scopes: context.scopes.clone(),
             function_id: id,
             super_flags: (false, false),
-            async_function: value.r#async,
-            generator: false,
+            kind: arrow_kind(context, value),
             parameter_arguments_slot: None,
             parameter_local_count: locals.parameter_local_count,
             with_depth: context.with_depth,
@@ -330,7 +334,6 @@ fn configure_arrow(
     function.supers.static_ = context.super_static;
     function.supers.home = context.super_home;
     function.supers.home_atom = context.super_home_atom;
-    function.class_initializer = context.class_initializer;
     function.supers.call_binds_this = context.super_call_binds_this;
     function.this_override = context
         .lexical_this_atom
@@ -374,7 +377,7 @@ fn arrow_shape<'v, 'a>(
         environment_atoms: locals.environment_atoms,
         lexical_atoms: locals.lexical_atoms,
         strict: locals.strict,
-        class_initializer: context.class_initializer,
+        kind: arrow_kind(context, value),
         super_home_atom: context.super_home_atom,
         inherited_with_scope: context.with_depth != 0,
         declared_parameters,
@@ -411,12 +414,24 @@ fn emit_arrow_body(
             function.emit_hoisted(&body.statements);
             function.function_body_statements(&body.statements);
             let undefined = function.literal(Constant::Undefined);
-            function.emit(RETURN_OP, undefined, 0, 0, 0);
+            function.emit(
+                RETURN_OP,
+                undefined,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         body => {
             let expression = body.as_expression().expect("arrow expression body");
             let result = function.expression(expression);
-            function.emit(RETURN_OP, result, 0, 0, 0);
+            function.emit(
+                RETURN_OP,
+                result,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
     }
 }

@@ -2,6 +2,8 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
+use quench_rows::ShapeId;
+
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
@@ -9,7 +11,7 @@ use super::region::Region;
 use super::slot_store::{admitted_payload, admitted_word, gate_open, store_flat};
 use super::value::{upper_is_int, upper_word};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 use crate::{Value, ValueType};
 #[cfg(not(stencil_build))]
 use crate::typed_ir::SlotType;
@@ -29,7 +31,7 @@ pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     slot: u16,
     (value, fact): (S::Word, Type),
@@ -96,7 +98,7 @@ fn own_store_behind_extras<S: ArenaStage>(
     };
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     let address = stage.add_imm(run, offset);
-    super::slot_store::store_word(stage, address, value, Representation::Tagged);
+    super::slot_store::store_word(stage, address, value, Rep::Tagged);
     Some(())
 }
 
@@ -111,7 +113,7 @@ fn own_store_formed<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<()> {
     if !packed {
-        store_flat(stage, payload, slot, (value, Representation::Tagged));
+        store_flat(stage, payload, slot, (value, Rep::Tagged));
         return Some(());
     }
     let narrow = narrow_form(stage, value, fact);
@@ -162,7 +164,7 @@ pub(crate) fn own_store_flat_proved<S: ArenaStage>(
         record,
         OBJECT.payload_offset as i32,
     );
-    store_flat(stage, payload, slot, (value.0, Representation::Tagged));
+    store_flat(stage, payload, slot, (value.0, Rep::Tagged));
     Some(())
 }
 
@@ -189,7 +191,7 @@ fn own_store_with<S: ArenaStage>(
         },
         #[inline(always)]
         |stage| {
-            store_flat(stage, payload, slot, (value, Representation::Tagged));
+            store_flat(stage, payload, slot, (value, Rep::Tagged));
             stage.constant(0)
         },
     );
@@ -234,7 +236,7 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 pub(crate) unsafe fn concrete_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     slot: u16,
     value: crate::Value,
@@ -265,7 +267,7 @@ fn staged_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -287,30 +289,7 @@ fn staged_own_store(
 }
 
 #[cfg(not(stencil_build))]
-/// The type a store of a value of exact class `class` at `slot` of `shape` writes it under: the
-/// slot's recorded type where the value's class is within the recorded class (one class
-/// compare, the store's proof), else `Type::ANY`. An int32 value's class is its exact type, so
-/// it is `Type::INT32` whatever wider type the slot records: the narrow encoder then takes its
-/// integer arm alone (`narrow::narrow_form`).
-#[inline(always)]
-pub(crate) fn recorded_fact(
-    heap: &crate::heap::Heap,
-    shape: u32,
-    slot: u16,
-    class: &Proven<SlotClass>,
-) -> Type {
-    let recorded = heap.slot_type(shape, usize::from(slot));
-    if !SlotType::from_type(recorded).edge_class().contains(class.fact()) {
-        Type::ANY
-    } else if class.fact() == SlotClass(slot_class::INT32) {
-        Type::INT32
-    } else {
-        recorded
-    }
-}
-
-#[cfg(not(stencil_build))]
-/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_shape`)
+/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_layout`)
 /// names the shape and the form: one compare of the record's own word, then the form the id's
 /// entry tells picks the arm, as `own_store` does for a hint, without its second compare.
 ///
@@ -321,7 +300,7 @@ unsafe fn hinted_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -359,7 +338,7 @@ fn packed_own_store(
     heap: &mut crate::heap::Heap,
     record: *mut crate::heap::Object,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {
@@ -419,7 +398,7 @@ unsafe fn arena_own_store(
 pub(crate) unsafe fn concrete_narrow_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     value: crate::Value,
 ) -> bool {

@@ -338,12 +338,12 @@ impl WindowScope {
 
     /// The register file's `register`.
     #[inline]
-    pub fn register(&self, register: u16) -> Value {
+    pub fn register(&self, register: Register) -> Value {
         self.registers.get(register)
     }
 
     #[inline]
-    pub fn set_register(&self, register: u16, value: Value) {
+    pub fn set_register(&self, register: Register, value: Value) {
         self.registers.set(register, value);
     }
 

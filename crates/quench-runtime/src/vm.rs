@@ -64,6 +64,8 @@ pub mod wasm_global;
 pub mod wasm_host;
 pub mod wasm_js;
 pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
+mod require;
+pub(in crate::vm) use require::*;
 mod vm_constants;
 mod vm_reports;
 mod vm_setup;
@@ -71,6 +73,7 @@ pub mod wasm_indirect;
 pub mod wasm_table;
 pub mod wasm_table_op;
 use crate::Value;
+use quench_edge::{LayoutId, ShapeId, ShapeMint};
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
@@ -81,13 +84,13 @@ use crate::heap::{
     IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
     WeakHandle,
 };
-use crate::host::{CapabilityId, Host, HostContext};
+use crate::host::{CapabilityId, Host, HostContext, HostProfile};
 use crate::staged::add_plan::{
     AddSite, Transition, concrete_add_property, concrete_add_property_held,
     concrete_set_function_name,
 };
 use crate::value::number_to_u32;
-pub use activation::{CallCompletion, CallContext, ConstructionTarget};
+pub use activation::{CallCompletion, CallOrigin, ConstructionTarget};
 use atomics::Test262AgentState;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
@@ -139,6 +142,7 @@ pub mod call_arguments;
 pub mod call_printer;
 pub mod inplace;
 pub mod native_rows;
+mod native_family;
 pub(crate) use call_printer::freeze_call_sites;
 pub mod call_out;
 pub mod call_out_calls;
@@ -236,7 +240,8 @@ mod shape_attribute_tests;
 pub mod shape_memo;
 pub mod symbol_load_proof;
 pub mod symbol_write_proof;
-pub mod cache_dependents;
+mod cache_dependents;
+pub use cache_dependents::Rests;
 pub mod for_in_valid;
 use call_arguments::CallArguments;
 pub(crate) use json::json_literal_length;
@@ -397,6 +402,8 @@ pub struct Vm {
     /// Call and construction targets and the receiver layouts constructions learn.
     pub call: CallState,
     pub host: Box<dyn Host>,
+    /// The host's constant facts (`Host::profile`), read once when this VM was made.
+    pub profile: HostProfile,
     /// How this VM executes: its execution mode, its interrupt and the host's statics.
     pub execution: ExecutionState,
     /// The intrinsic families this realm installs (`builtin_table`): `ALL` unless an image
@@ -444,6 +451,8 @@ pub struct Vm {
     /// Module resolutions, module functions and the WebAssembly JS API state.
     module: ModuleState,
     shapes: Vec<Shape>,
+    /// Mints the shape table's ids: each entry's index in `shapes`, in creation order.
+    shape_ids: ShapeMint,
     /// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
     shape: ShapeLayouts,
     /// Private names' homes and the classes that own them.

@@ -99,7 +99,7 @@ pub mod operation {
     use crate::staged::register_frame::WasmRep;
     use crate::staged::wasm_simd_concrete::ConcreteSimd;
     use crate::staged::wasm_simd_rules::{Native, WasmSimd, native_of, simd};
-    use crate::staged::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
+    use crate::staged::{AllocKind, Concrete, Constant, DecodeContext, Fields, Operation, Stage, Step, WasmFrame};
     use crate::wasm::simd::SimdKernel;
 
     /// A Wasm vector operation on the lane's registers: a SIMD operator on its operands, or a byte
@@ -272,6 +272,7 @@ pub mod operation {
         destination: Register,
         bits: u128,
     ) -> Step<u64, F::Control> {
+        stage.allocate(AllocKind::Storage);
         match frame.set_vector(stage, destination, bits.to_le_bytes()) {
             Some(word) => Step::Value(word),
             None => Step::Unresolved,

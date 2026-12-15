@@ -15,10 +15,10 @@ impl super::Function {
             && self.params == 0
             && !self.rest
             && !self.simple_parameters
-            && !self.is_async
-            && !self.is_generator
-            && !self.is_arrow
-            && !self.is_class_constructor
+            && !self.kind.is_async()
+            && !self.kind.is_generator()
+            && !self.kind.is_arrow()
+            && !self.kind.is_class_constructor()
     }
 }
 

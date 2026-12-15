@@ -1,7 +1,8 @@
 //! The Socket's inactivity timeout: the timer it arms, its duration and `setTimeout`.
 
 use super::*;
-use crate::modules::js::{define_method, is_nullish};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::is_nullish;
 
 pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     let timer = get(c, socket, TIMEOUT_TIMER)?;
@@ -10,7 +11,16 @@ pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result
         call_method(c, global, "clearTimeout", &[timer])?;
     }
     let null = c.null();
-    define_method(c, socket, TIMEOUT_TIMER, null)
+    install_members(
+        c,
+        socket,
+        &[Member::Data(
+            Key::Name(TIMEOUT_TIMER),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[null],
+    )
 }
 
 /// Restart the inactivity timer of a connected socket with a timeout.
@@ -30,7 +40,16 @@ pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootI
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[fire, timeout])?;
         invoke(c, "unrefTimeout", &[timer])?;
-        define_method(c, this, TIMEOUT_TIMER, timer)?;
+        install_members(
+            c,
+            this,
+            &[Member::Data(
+                Key::Name(TIMEOUT_TIMER),
+                DataValue::Capture(0),
+            )],
+            Attrs::HIDDEN,
+            &[timer],
+        )?;
     }
     Ok(c.undefined())
 }
@@ -76,7 +95,13 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
         call_method(c, this, method, &[event, callback])?;
     }
     set(c, this, "timeout", timeout)?;
-    define_method(c, this, TIMEOUT, timeout)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Name(TIMEOUT), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[timeout],
+    )?;
     socket_reset_timeout(c, this, &[])?;
     Ok(this)
 }

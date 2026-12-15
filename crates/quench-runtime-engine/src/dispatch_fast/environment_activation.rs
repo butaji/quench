@@ -195,7 +195,7 @@ fn arguments_object_local(
     let Some(code) = vm.programs.residual(target.program()) else {
         return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
-    let context = CallContext::user_function(target.function, target.callee);
+    let context = CallOrigin::user_function(target.function, target.callee);
     // The program store outlives the entry; the record is borrowed only for the object's make.
     let body = std::ptr::from_ref(code.function(target.function as usize));
     // SAFETY: as above.

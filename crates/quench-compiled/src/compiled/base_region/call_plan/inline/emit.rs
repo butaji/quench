@@ -19,7 +19,7 @@ impl Emitter<'_> {
         self.aliases
             .iter()
             .find(|(home, _)| *home == register)
-            .map_or(self.base + register, |(_, argument)| *argument)
+            .map_or(self.base.offset(register.raw()), |(_, argument)| *argument)
     }
 
     /// The callee's live registers before `pc`, renamed, and `value` where a row reads one the

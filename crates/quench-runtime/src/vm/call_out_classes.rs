@@ -127,7 +127,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: u32,
+        atom: Atom,
     ) -> Result<(), JsError> {
         if self.private_field_value(p, object, atom).is_some() {
             return Ok(());
@@ -183,8 +183,7 @@ impl Vm {
             ClassStep::ValidateClassHeritage => {
                 let heritage = first.expect("a class heritage check names its heritage");
                 if !heritage.is_null() && !self.is_constructable(heritage) {
-                    return Err(self
-                        .type_error(p, "Class extends value is not a constructor or null".into()));
+                    return Err(self.expected_error(p, Expected::ClassExtendsValueIsNotAConstructorOrNull));
                 }
                 Ok(None)
             }

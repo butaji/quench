@@ -31,8 +31,10 @@ pub(super) fn parse_zoned_date_time_string(text: &str) -> Option<ParsedZonedDate
         rest = tail.strip_prefix('[')?;
     }
     let time_zone = canonical_time_zone(time_zone?)?;
-    let calendar =
-        crate::temporal_date_parse::parse_calendar_identifier(calendar.unwrap_or("iso8601"))?;
+    let calendar = match calendar {
+        Some(name) => crate::temporal_date_parse::parse_calendar_identifier(name)?,
+        None => CalendarId::Iso8601,
+    };
     let local = parse_iso_zoned_base_fields(base)?;
     Some(ParsedZonedDateTimeString {
         time_zone,

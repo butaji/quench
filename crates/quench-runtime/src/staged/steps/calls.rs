@@ -1,11 +1,12 @@
 //! The call, construction, return and suspension operations of `step`: the operations that enter or
 //! leave an activation.
+use crate::staged::op_kind::KindGroup;
 use super::*;
 
 /// A call, a construction, a return or a suspension: the operations that leave or enter an
 /// activation (`step`).
 #[inline(always)]
-pub(super) fn call_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn call_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -13,17 +14,17 @@ pub(super) fn call_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
     match operation {
         Operation::Call(CallOperation::Site(site)) => admitted_arm!(
             KIND,
-            &[super::op_kind::CALL],
+            super::op_kind::kind_types::Call_,
             super::invoke::invoke(stage, frame, frame.miss(), site)
         ),
         Operation::Return { source } => admitted_arm!(
             KIND,
-            &[super::op_kind::RETURN],
+            super::op_kind::kind_types::Return_,
             return_step(stage, frame, source)
         ),
         Operation::Call(operation) => admitted_arm!(
             KIND,
-            &[super::op_kind::CALL],
+            super::op_kind::kind_types::Call_,
             super::protocol::step(stage, frame.miss(), operation)
         ),
         rest => suspend_step_of::<KIND, _, _>(stage, frame, rest),
@@ -32,7 +33,7 @@ pub(super) fn call_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
 
 /// The suspension arm of `call_step_of`, and its catch-all.
 #[inline(always)]
-fn suspend_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn suspend_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -45,17 +46,10 @@ fn suspend_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFram
             value,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::SUSPEND],
+            super::op_kind::kind_types::Suspend_,
             super::suspend::suspend(stage, frame, kind, destination, value)
         ),
-        _ => {
-            if const { super::op_kind::outside(KIND, &[super::op_kind::CALL, super::op_kind::RETURN]) }
-            {
-                unreachable!("`step` sends only calls, returns and suspensions")
-            } else {
-                unreachable!()
-            }
-        }
+        _ => Step::Unresolved,
     }
 }
 

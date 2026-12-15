@@ -1,12 +1,14 @@
 //! The register frame of a closed function (`ClosedFrame`): its homes, plans and residue, the operand and slot reads
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
+use quench_edge::Held;
 use super::*;
+use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
 /// binary64 its place keeps; an absent word a binary64 place takes is its Number-or-undefined; any other word is as it is.
 fn enter(stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep, held: staged::sealed::Held, write: CellWrite) -> ir::Value {
-    use staged::proofs::RepProof::{Byte, Float64, Int32, MaybeNumber, Optional, Static, Word};
+    use staged::proofs::ClosedRep::{Byte, Float64, Int32, MaybeNumber, Optional, Static, Word};
     match (held, from, write.rep) {
         (staged::sealed::Held::Float64, _, Some(Int32)) => widened(stage, value, held),
         (staged::sealed::Held::Float64, Rep::Word | Rep::Optional | Rep::Static, _) => {
@@ -49,7 +51,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return None;
         };
         let address = staged::sealed::element(stage, array, index);
-        Some(staged::sealed::read_element(stage, address, place))
+        Some(ElementLens(place).get(stage, address))
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
@@ -88,12 +90,8 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
                 || ty.is_subtype(quench_runtime::typed_ir::Type::NULLABLE_DIRECT_OBJECT)
         })
     }
-    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, its place, and its write (`None` for a read).
-    fn slot_record(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        at: SlotAt,
-    ) -> Option<(ir::Value, staged::sealed::Place, Option<CellWrite>)> {
+    /// The cell `at` names (`SlotAt::Sealed`): its lens, the record it starts from, and its write (`None` for a read).
+    fn slot_cell(&self, at: SlotAt) -> Option<(CellLens, ir::Value, Option<CellWrite>)> {
         let SlotAt::Sealed {
             record,
             links,
@@ -103,12 +101,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         else {
             return None;
         };
-        let parent = staged::sealed::Place::word(0, staged::sealed::Held::Word);
-        let mut record = record;
-        for _ in 0..links {
-            record = staged::sealed::read(stage, record, parent);
-        }
-        Some((record, place, write))
+        Some((CellLens { links, place }, record, write))
     }
     /// The planned environment slot's value: its word at its place, or nothing for one the build holds whole.
     pub(super) fn slot_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
@@ -120,9 +113,9 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         if let SlotAt::Known = at {
             return Some((stage.constant(0), Rep::Static));
         }
-        let (record, place, _) = self.slot_record(stage, at)?;
-        let word = staged::sealed::read(stage, record, place);
-        let rep = held_rep(place.held);
+        let (cell, record, _) = self.slot_cell(at)?;
+        let word = cell.get(stage, record);
+        let rep = held_rep(cell.place.held);
         Some((byte_of(stage.builder, word, rep), rep))
     }
     /// Writes `value`, of representation `from` (the operand's proven one), to the planned environment slot. The value
@@ -132,11 +125,11 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         if let SlotAt::Known = at {
             return Some(());
         }
-        let (record, place, write) = self.slot_record(stage, at)?;
+        let (cell, record, write) = self.slot_cell(at)?;
         let write = write?;
-        let value = enter(stage, value, from, place.held, write);
+        let value = enter(stage, value, from, cell.place.held, write);
         let proof = self.plans.proofs.stored.mint(write.store);
-        staged::sealed::write(stage, record, place, quench_facts::held::StoredValue::with(value, proof));
+        cell.put(stage, record, quench_facts::held::StoredValue::with(value, proof));
         Some(())
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
@@ -165,7 +158,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
         let word = value.word();
-        staged::sealed::write_element(stage, address, place, value);
+        ElementLens(place).put(stage, address, value);
         Some(word)
     }
 
@@ -199,7 +192,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
     ) -> Option<()> {
         let error = self.plans.unbound?;
         self.homes

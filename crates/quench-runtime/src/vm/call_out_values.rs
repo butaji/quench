@@ -3,6 +3,7 @@
 use super::*;
 use crate::bytecode::{Register, RegisterWindow};
 use crate::staged::protocol_values::ValueStep;
+use crate::staged::{Sloppy, Strict};
 
 impl Vm {
     /// The by-name, environment, string and iteration-cleanup `step` of its operand values (`first` is the first operand register's
@@ -28,7 +29,10 @@ impl Vm {
             }
             ValueStep::StoreResolvedName { atom, strict } => {
                 let value = first.unwrap_or(Value::UNDEFINED);
-                self.store_resolved_name(p, operand, atom, value, strict)?;
+                match strict {
+                    true => self.store_resolved_name::<Strict>(p, operand, atom, value)?,
+                    false => self.store_resolved_name::<Sloppy>(p, operand, atom, value)?,
+                }
                 Ok(None)
             }
             ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),
@@ -60,14 +64,14 @@ impl Vm {
     ) -> Result<(), JsError> {
         let owner = VarOwner::Frame(self.own_frame());
         let next = self.owner_register(owner, base);
-        let state = self.owner_register(owner, base + 1);
-        let control = self.owner_register(owner, base + 2);
+        let state = self.owner_register(owner, base.offset(1));
+        let control = self.owner_register(owner, base.offset(2));
         let first = self.call_value(p, next, Value::UNDEFINED, &[state, control])?;
         let extra = self.take_extra_returns();
         let mut results = std::iter::once(first).chain(extra);
         for offset in 0..count {
             let value = results.next().unwrap_or(Value::UNDEFINED);
-            self.set_owner_register(owner, base + 4 + offset, value);
+            self.set_owner_register(owner, base.offset(4 + offset), value);
         }
         Ok(())
     }
@@ -82,7 +86,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let owner = VarOwner::Frame(self.own_frame());
         for offset in (0..window.count).rev() {
-            let value = self.owner_register(owner, window.base + offset);
+            let value = self.owner_register(owner, window.base.offset(offset));
             if value.is_undefined() || value.is_null() || value.as_bool() == Some(false) {
                 continue;
             }

@@ -4,6 +4,7 @@ use super::*;
 use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Unit};
+use quench_edge::ShapeId;
 
 #[path = "lane_methods/inputs.rs"]
 mod inputs;
@@ -112,6 +113,9 @@ pub struct LaneMethod {
     pub inlined: Vec<InlinedCall>,
     /// Its leaves, by place (`ExitTable`).
     pub exits: ExitTable,
+    /// The exit census of its classified residual (`Residual::classify`): the leaves its code keeps, which the Jones
+    /// census counts while the body is installed (`PublishedCode::count_exits`).
+    pub certificate: quench_rows::residual::Certificate,
     /// The scratch registers a leave inside an inlined call fills (`BodyRunContext::scratch`): one
     /// per register of the inlined callees, the unit's past the caller's.
     pub scratch_width: usize,
@@ -151,9 +155,12 @@ pub struct LaneMethod {
 
 /// The lane-body tier's per-function state (`LaneView::tier`).
 pub struct LaneTier {
-    /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state, whose
-    /// installed residual is the published body (`LaneResidual`).
+    /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state; the
+    /// published body at that depth is the body memo's (`LaneResidual`).
     pub memo: std::cell::UnsafeCell<LaneMemo>,
+    /// The residual the body runs at, held beside the memo so a call reads it without a lookup in the code memo: written
+    /// where the memo installs or evicts (`LaneView::set_resident`).
+    pub resident: std::cell::UnsafeCell<Option<std::rc::Rc<crate::vm::tier_machine::CodeResidual>>>,
     /// The body's state that is not its depth (`LaneBody`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
     /// Counts the state changes of the body (`LaneView::body_epoch`): a refused loop compile retries once it moves.
@@ -185,7 +192,7 @@ pub struct LaneTier {
 #[derive(Default)]
 pub struct LaneDependencies {
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
-    pub departure_shapes: Vec<u32>,
+    pub departure_shapes: Vec<ShapeId>,
     /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
     pub field_caches: Vec<u32>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of
@@ -193,8 +200,9 @@ pub struct LaneDependencies {
     pub callees: Vec<Rc<LaneMethod>>,
 }
 
-/// The installed residual of a lane body at any depth: the published body, and what its runs left for the body its
-/// successor plans around. Its unit is the price the promotion rule reads for this body (`LaneMemo::promote`).
+/// The residual of a lane body at one depth, held by the body memo (`tier_machine::Codes`): the published body, and
+/// what its runs left for the body its successor plans around. Its unit is the price the promotion rule reads for this
+/// body (`LaneMemo::decide`).
 pub struct LaneResidual {
     pub method: std::rc::Rc<PublishedLaneMethod>,
     /// The handler the prologue record had, which it takes back when the body retires.
@@ -205,13 +213,17 @@ pub struct LaneResidual {
     pub completed: std::cell::Cell<bool>,
     /// The unit the body was priced as: its IR size and what its code rests on.
     pub unit: Unit,
+    /// The exit census of the body's classified residual (`LaneMethod::certificate`), which its code counts in the Jones
+    /// census while the residual is installed (`PublishedCode::count_exits`).
+    pub certificate: quench_rows::residual::Certificate,
 }
 
-/// A view's lane body memo: the depth the body stands at, with its installed residual (`tier_machine`).
-pub type LaneMemo = MemoEntry<LaneResidual, LaneResidual>;
+/// A view's lane body memo: the depth the body stands at (`tier_machine`). Its residual is the program's body memo's,
+/// keyed by the function and the depth (`tier_machine::Codes`), and the view holds the one it runs at (`LaneTier::resident`).
+pub type LaneMemo = MemoEntry;
 
 /// A view's lane body state that is not its depth: the depth is the view's `LaneMemo`. What remains is the entries
-/// counted toward the next body (its runs, priced by `LaneMemo::promote`), and the feedback that body plans around.
+/// counted toward the next body (its runs, priced by `LaneMemo::decide`), and the feedback that body plans around.
 pub struct LaneBody {
     /// Entries the body has taken at its current depth.
     pub entries: u64,
@@ -343,6 +355,7 @@ impl Default for LaneTier {
     fn default() -> Self {
         Self {
             memo: std::cell::UnsafeCell::new(LaneMemo::start()),
+            resident: std::cell::UnsafeCell::new(None),
             tier_lane: std::cell::UnsafeCell::new(LaneBody::fresh(0, LaneLeaves::NONE)),
             body_epoch: std::cell::Cell::new(0),
             refused_jumps: std::cell::RefCell::default(),

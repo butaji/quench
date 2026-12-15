@@ -144,7 +144,7 @@ impl Vm {
         match self.heap.get(value) {
             Some(Cell::Date { milliseconds, .. }) => ReceiverKind::Date(*milliseconds),
             Some(Cell::RegExp { meta, .. }) => {
-                ReceiverKind::RegExp(meta.source.clone(), meta.flags.text())
+                ReceiverKind::RegExp(meta.source.clone(), meta.flags.to_source_string())
             }
             // Copy the entries first: serializing them can run guest code.
             _ if let Some(entries) = self.heap.map_entries(value) => ReceiverKind::Map(
