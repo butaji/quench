@@ -20,8 +20,8 @@ use quench_runtime::staged::{Concrete, NumericStage};
 fn parser() -> &'static NumberParser {
     let host = LuaHost::new("numeral.lua", Vec::new());
     host.global_functions()
-        .into_iter()
-        .find_map(|id| match host.function_row(id.0 as usize)? {
+        .iter()
+        .find_map(|binding| match host.function_row(binding.id().0 as usize)? {
             HostRow::ParseNumber(parser) => Some(parser),
             _ => None,
         })

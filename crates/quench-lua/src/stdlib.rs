@@ -112,6 +112,10 @@ impl Host for LuaHost {
         LUA_HOST_FUNCTIONS
     }
 
+    fn global_functions(&self) -> std::borrow::Cow<'static, [quench_runtime::HostBinding<'static>]> {
+        quench_runtime::host_functions!(@globals LUA_HOST_FUNCTIONS)
+    }
+
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
         registry::BESIDE_OPERATIONS.contains(index)
     }

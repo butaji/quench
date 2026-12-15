@@ -56,20 +56,22 @@ impl Vm {
             .ok_or_else(|| JsError("unknown host function index".into()))
     }
 
-    /// A declared member or a global operation. The binding's key is independent
-    /// of the callback's original name.
     pub(crate) fn install_host_function(
         &mut self,
         target: Value,
-        key: Option<&str>,
+        key: &str,
         id: HostFunctionId,
     ) -> Result<(), JsError> {
-        let descriptor = self.host_descriptor(id)?;
-        let Some(key) = key.or(descriptor.global) else {
-            return Ok(());
-        };
-        let function = self.host_callback(id, descriptor, Binding::Function(&[]), None);
-        let atom = self.intern_atom(key);
+        let binding = crate::HostBinding::named(id, key, self.host_descriptor(id)?);
+        self.install_binding(target, binding)
+    }
+
+    /// Install one resolved member. The property's key can alias the operation.
+    fn install_binding(&mut self, target: Value, binding: crate::HostBinding<'_>) -> Result<(), JsError> {
+        let function = self.host_callback(
+            binding.id(), binding.name, binding.length, Binding::Function(&[]), None,
+        );
+        let atom = self.intern_atom(binding.key());
         self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
     }
 
@@ -130,7 +132,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.embedding_program()?;
         let descriptor = self.host_descriptor(id)?;
-        let function = self.host_callback(id, descriptor, binding, name_override);
+        let function = self.host_callback(id, descriptor.name, descriptor.length, binding, name_override);
         if matches!(binding, Binding::Constructor(_)) {
             self.install_constructor_prototype(function)?;
         }
@@ -140,7 +142,8 @@ impl Vm {
     fn host_callback(
         &mut self,
         id: HostFunctionId,
-        descriptor: crate::HostFunctionDescriptor,
+        name: &'static str,
+        length: u16,
         binding: Binding<'_>,
         name_override: Option<&str>,
     ) -> Value {
@@ -154,8 +157,8 @@ impl Vm {
         self.named_native_function(
             Native::HostFunction,
             environment,
-            name_override.unwrap_or(descriptor.name),
-            f64::from(descriptor.length),
+            name_override.unwrap_or(name),
+            f64::from(length),
         )
     }
 
@@ -275,8 +278,8 @@ impl Vm {
     }
 
     pub(super) fn initialize_host(&mut self) -> Result<(), JsError> {
-        for id in self.host.global_functions() {
-            self.install_host_function(self.realm.globals, None, id)?;
+        for global in self.host.global_functions().iter() {
+            self.install_binding(self.realm.globals, *global)?;
         }
         let mut context = NativeContext::new(self);
         (context.host_statics().initialize)(&mut context)
