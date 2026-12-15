@@ -510,7 +510,7 @@ fn direct_arms_share_the_shape_load_with_the_slot_form() {
         rep: Rep::Tagged,
     }];
     let plans = [Arm {
-        shapes: &[1, 2],
+        shapes: &[quench_rows::ShapeId::from_raw(1), quench_rows::ShapeId::from_raw(2)],
         ops: &ops,
         holds: None,
     }];

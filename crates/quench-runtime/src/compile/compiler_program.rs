@@ -314,8 +314,8 @@ impl<'a> Compiler<'a> {
     pub(super) fn emitted_cache_site(
         &mut self,
         op: Op,
-        base: Register,
-        site: Register,
+        base: u16,
+        site: u16,
         imm: u32,
     ) -> Register {
         if site != Register::from_raw(crate::bytecode::SHARED_UNCACHED_SITE) {

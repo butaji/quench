@@ -9,7 +9,9 @@ use super::{ArenaStage, NumericFrame, NumericStage, Operation, Register, Step};
 
 kind_group!(CaptureKinds_ = super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_);
 
-/// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
+kind_group!(CaptureKinds_ = LoadCapture_, StoreCapture_);
+
+/// A capture read or write. Only an admitted operation can access the frame.
 #[inline(always)]
 pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,

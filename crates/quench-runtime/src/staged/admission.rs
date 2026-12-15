@@ -41,7 +41,7 @@ impl<W, P> Operation<W, P> {
             Self::RequireObjectCoercible { register } => [Some(register), None],
             Self::CountedLoop { register, window, .. } => [Some(window), Some(register)],
             Self::LoadConst { .. } |
-            Self::Jump { .. } |
+            Self::Jump { .. } | Self::CountedLoop { .. } |
             Self::JumpIf { .. } |
             Self::LoadCallee { .. } |
             Self::RequireIteratorResult { .. } |

@@ -53,7 +53,7 @@ impl Definer<'_, '_, '_> {
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => {
-                let proof = tickets.stored.push(self.stored(pc, atom)?);
+                let proof = tickets.push(self.stored(pc, atom)?);
                 Ok((None, Some(StoreAt::Sealed(place, proof))))
             }
             (Access::Store(value), None)
@@ -90,7 +90,7 @@ impl Definer<'_, '_, '_> {
         match (access, self.register_access(pc)) {
             (Access::Store(_), Some((site, _, _))) => {
                 let (variable, rep) = self.field_variable(site, atom)?;
-                let proof = tickets.stored.push(self.stored(pc, atom)?);
+                let proof = tickets.push(self.stored(pc, atom)?);
                 Ok(Some((None, Some(StoreAt::Variable { variable, rep, proof }))))
             }
             _ => Ok(None),
@@ -131,7 +131,7 @@ impl Definer<'_, '_, '_> {
             (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
             _ => return Err("an element stored a representation its place does not keep".into()),
         };
-        let store = tickets.stored.push(
+        let store = tickets.push(
             self.proven(|proofs| proofs.element_store_proof(self.index, pc))
                 .ok_or("an element stored where its array's home may not hold its value")?,
         );
@@ -247,7 +247,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
-    /// its `StoredValue` carries, as a sealed store's does (`optic::FieldLens::put`).
+    /// its `StoredValue` carries, as a sealed store's does (`optic::PlaceLens::put`).
     fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
         self.builder.def_var(variable, value.word());
     }

@@ -1,5 +1,6 @@
 //! RegExp builtins: last index access.
 
+use crate::staged::Strict;
 use quench_rows::SlotIndex;
 
 use super::*;
@@ -7,6 +8,11 @@ use quench_edge::ShapeId;
 use crate::staged::Strict;
 
 impl Vm {
+    #[inline(always)]
+    pub(super) fn cached_last_index(&self, shape: ShapeId) -> Option<SlotIndex> {
+        self.regexp.last_index_layouts.iter().find_map(|&(cached, slot)| (cached == shape).then_some(slot))
+    }
+
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
     #[inline(always)]
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<SlotIndex> {

@@ -279,15 +279,19 @@ impl FunctionCompiler<'_, '_> {
                 self.emit_set_field(value, object, site, atom);
             }
             AssignmentReference::Index { object, key } => {
-                let store = self.strict_form(Op::SetIndex, Op::SetIndexStrict);
-                self.emit(store, value, object, key, 0);
+                self.emit_set_index(value, object, key, self.strict);
             }
         }
     }
 
     /// Stores into the binding `atom`: through the resolved `environment` when the name resolves
     /// at run time, otherwise as an ordinary name.
-    fn store_name_reference(&mut self, atom: Atom, environment: Option<Register>, value: Register) {
+    pub(super) fn store_name_reference(
+        &mut self,
+        atom: Atom,
+        environment: Option<Register>,
+        value: Register,
+    ) {
         match environment {
             Some(environment) => {
                 let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);

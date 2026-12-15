@@ -64,6 +64,17 @@ pub(crate) fn admit<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
     if const { admits::<KIND, V>() } { V::fields(op) } else { Err(op) }
 }
 
+/// A routing chain consumes an operation exactly once. Each miss binds it for the next arm.
+macro_rules! route {
+    ($group:ty, $op:ident, $variant:ty, $fields:pat => $answer:expr) => {
+        let $op = match $crate::staged::op_kind::split_admitted::<$group, $variant, _, _>($op) {
+            Ok($fields) => return $answer,
+            Err(rest) => rest,
+        };
+    };
+}
+pub(crate) use route;
+
 /// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
 /// outside `G`.
 pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
@@ -74,3 +85,7 @@ pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
 pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
     KIND::MASK & G::MASK != 0
 }
+
+#[cfg(all(test, not(stencil_build)))]
+#[path = "kind/route_tests.rs"]
+mod route_tests;

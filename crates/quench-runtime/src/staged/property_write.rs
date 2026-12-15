@@ -97,7 +97,7 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
         }
     };
     stage.heap_write();
-    super::sealed::write(stage, record, place, word);
+    place.field_lens().put(stage, record, StoredValue::with(word, proof));
     Some(word)
 }
 

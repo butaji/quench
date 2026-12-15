@@ -1,7 +1,7 @@
 //! Destructuring compilation: binding patterns.
 
 use super::*;
-use crate::bytecode::Operations as _;
+use crate::bytecode::{Emit as _, Operations as _};
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn bind_pattern(

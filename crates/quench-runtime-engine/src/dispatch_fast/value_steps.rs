@@ -65,8 +65,13 @@ pub(super) unsafe fn decided_step(cx: *mut LaneContext, call_pc: u64) -> Option<
             Some(LANE_CALL_COMPLETED)
         }
         ValueStep::CompareJump => {
-            let holds = vm.relation_without_guest(instruction.binary_operator_field(), left, right)?;
-            Some(if holds { LANE_CALL_COMPLETED } else { LANE_CALL_BRANCHED })
+            let holds =
+                vm.relation_without_guest(instruction.binary_operator_field(), left, right)?;
+            Some(if holds {
+                LANE_CALL_COMPLETED
+            } else {
+                LANE_CALL_BRANCHED
+            })
         }
         ValueStep::Unary => None,
     }
@@ -324,7 +329,7 @@ unsafe fn activation_field_write(
     let (value, object, atom, site, _) =
         quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())?;
     let r = unsafe { (*cx).registers };
-    if instruction.op().is_strict_store() {
+    if strict {
         unsafe { set_field_in_lane::<Strict>(cx, call_pc, r, object, value, (atom, site)) }
     } else {
         unsafe { set_field_in_lane::<Sloppy>(cx, call_pc, r, object, value, (atom, site)) }
@@ -345,8 +350,13 @@ pub(super) unsafe fn activation_literal_step(
         ArrayEffect::Make(result, allocation) => unsafe {
             hole_array_in_lane(cx, r, result, allocation)
         },
-        ArrayEffect::Define { array, value, index } => {
-            if unsafe { vm(cx) }.define_literal_element(r.get(array), index as usize, r.get(value)) {
+        ArrayEffect::Define {
+            array,
+            value,
+            index,
+        } => {
+            if unsafe { vm(cx) }.define_literal_element(r.get(array), index as usize, r.get(value))
+            {
                 LANE_CALL_COMPLETED
             } else {
                 LANE_CALL_MISSED
@@ -419,7 +429,9 @@ unsafe fn element_write_in_lane<S: Strictness>(
         return None;
     }
     let (key, value) = (r.get(key), r.get(value));
-    if in_place_in_lane(cx, ip, |vm, code| vm.set_index_mode::<S>(code, object, key, value))
+    if in_place_in_lane(cx, ip, |vm, code| {
+        vm.set_index_mode::<S>(code, object, key, value)
+    })
     .is_none()
     {
         return Some(raised_step_status(cx, r, ip));

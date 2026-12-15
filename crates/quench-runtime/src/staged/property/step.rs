@@ -9,7 +9,7 @@ use super::super::{
 };
 use super::Owner;
 use super::read::get_field;
-use crate::bytecode::Register;
+use crate::bytecode::{Atom, Register};
 use super::ArenaStage;
 use op_kind::{admit, admitted, kind_types::*};
 

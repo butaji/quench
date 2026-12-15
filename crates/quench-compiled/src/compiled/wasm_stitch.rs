@@ -106,7 +106,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
             let value = (world.constant)(instruction.constant_index())?;
             return Some(
                 registers
-                    .map(|register| {
+                    .registers().map(|register| {
                         row(
                             (codes::CONSTANT, 0, codes::W64, codes::IMMEDIATE),
                             [slot(Register::from_raw(register)), 0, value],

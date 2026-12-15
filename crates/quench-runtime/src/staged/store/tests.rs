@@ -5,13 +5,14 @@ use crate::Value;
 use crate::heap::{Heap, Object};
 
 /// An object of `count` int32 properties, in packed inline storage where they fit.
-fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
+fn object_of(heap: &mut Heap, count: usize) -> (Value, ShapeId) {
     for shape in 1..=count as u32 {
+        let shape = ShapeId::from_raw(shape);
         heap.register_property_shape(shape, shape.index(), None);
     }
     let object = heap.alloc_object(Object::new(Value::NULL));
     for shape in 1..=count as u32 {
-        heap.property_add(object, Value::integer(0), shape);
+        heap.property_add(object, Value::integer(0), ShapeId::from_raw(shape));
     }
     let shape = heap.object(object).unwrap().exact_shape();
     (object, shape)
@@ -70,7 +71,7 @@ fn a_packed_store_takes_integers_references_and_constants_and_leaves_the_rest() 
         );
     }
     assert!(
-        !store(&mut heap, object, shape + 1, 1, Value::integer(1)),
+        !store(&mut heap, object, ShapeId::from_raw(shape.raw() + 1), 1, Value::integer(1)),
         "another shape leaves"
     );
 }
@@ -96,8 +97,8 @@ fn the_store_leaves_its_operands_as_holes_not_trace() {
         own_store(&mut stage, record, id, super::StoreTarget::Shape(shape), slot, (value, crate::typed_ir::Type::ANY), ());
         (stage.ops, stage.holes)
     };
-    let (first, holes) = run(3, 1);
-    let (second, other) = run(40, 2);
+    let (first, holes) = run(ShapeId::from_raw(3), 1);
+    let (second, other) = run(ShapeId::from_raw(40), 2);
     assert_eq!(first, second);
     assert_eq!(holes, [3, 4, 8]);
     assert_eq!(other, [40, 8, 16]);

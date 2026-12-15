@@ -18,13 +18,30 @@ use crate::{Value, ValueType};
 #[cfg(not(stencil_build))]
 use crate::typed_ir::SlotType;
 #[cfg(not(stencil_build))]
-use quench_edge::{Proven, SlotClass, class_of, slot_class};
+use quench_edge::{Proven, SlotClass, class_of};
+
+/// Use the recorded encoding only while it includes the class proved for this value.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub(super) fn recorded_fact(
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
+    slot: u16,
+    class: &Proven<SlotClass>,
+) -> Type {
+    let recorded = heap.slot_type(shape, usize::from(slot));
+    if SlotType::from_type(recorded).edge_class().contains(*class.fact()) {
+        recorded
+    } else {
+        Type::ANY
+    }
+}
 
 /// Narrow halves a word of the values run holds: two u32 halves.
 const STORE_NARROW_HALVES: usize = 2;
 
 /// Stores `value` at `slot` of the object record at `record` (id `record_id`) where its exact
-/// shape is `shape`, its values are plain (packed in its payload word or a run in the arena,
+/// shape or layout matches `guard`, its values are plain (packed in its payload word or a run in the arena,
 /// no extras), a packed slot can hold the value's narrow form and the store gate admits the
 /// write; `None` (leaving at `miss`) otherwise, changing nothing. `fact` is the type the value
 /// is proved to have (`recorded_fact`), which selects the narrow encoder.
@@ -54,7 +71,7 @@ pub(crate) fn own_store<S: ArenaStage>(
 }
 
 /// Stores `value` at `slot` of the object part at `record` of a receiver outside the object
-/// records, whose layout id is `shape`: the layout guard (`admitted_word`), then `gate`, the
+/// records, whose layout id is `layout`: the layout guard (`admitted_word`), then `gate`, the
 /// receiver's own barrier, then the store in the form the id names, as `own_store` makes it.
 #[inline(always)]
 pub(crate) fn cell_own_store<S: ArenaStage>(
@@ -228,8 +245,7 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 
 #[cfg(not(stencil_build))]
 /// The interpreter's reading of `own_store`: `value` stored at `slot` of object record
-/// `record_id` of `heap` where its exact shape is `shape` (a lane record's hint, the whole
-/// auxiliary word, where `hinted`: `admitted_payload`); false changes nothing.
+/// `record_id` of `heap` where its shape or layout matches `guard`. A result of false changes nothing.
 ///
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose shape's slot the hint covers.
@@ -254,7 +270,7 @@ pub(crate) unsafe fn concrete_own_store(
     // (`Object::formed_plain_start`). Packed inline values and every miss take the staged
     // store, which changes nothing on a miss.
     // SAFETY: a live record, read before any write.
-    if let Some(start) = unsafe { (*record).formed_plain_start(shape) } {
+    if let Some(start) = unsafe { (*record).formed_plain_start(shape.raw()) } {
         // SAFETY: the shape matched, so its run holds `slot`.
         return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }
@@ -412,7 +428,7 @@ unsafe fn arena_own_store(
 
 #[cfg(not(stencil_build))]
 /// A hinted own-field store into a narrow run (`Object::formed_narrow_start`): `value`'s
-/// narrow form at `slot` of record `record_id` where its layout id is `shape`, a
+/// narrow form at `slot` of record `record_id` where its layout id is `layout`, a
 /// narrow run, and the store gate admits the write; false changes nothing (a value without a
 /// narrow form leaves to the general store, which widens the run).
 ///
@@ -433,7 +449,7 @@ pub(crate) unsafe fn concrete_narrow_store(
         return false;
     };
     let class = class_of(value.to_bits());
-    let Some(narrow) = value.to_narrow_of(&class) else {
+    let Some(narrow) = crate::Value::narrow_of(&class) else {
         return false;
     };
     if !heap.store_unlogged_proven(super::StagedRecordSpace::Object, record_id, &class) {

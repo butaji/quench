@@ -1,6 +1,7 @@
 //! Lane views: a function's compiled lane records, their tiers, hints and retirement.
 
 use super::*;
+use crate::vm::rewrite::{self, Retire, UNCONDITIONAL};
 use crate::vm::tier_machine::{CodeKey, CodeResidual, Codes};
 
 /// A function's lane view: one record per instruction, and the one register
@@ -79,9 +80,9 @@ pub struct LaneView {
     /// The operator records whose proven form reads a register whose int32 fact is Stable (`BindingTime::Stable`), each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
-    /// Each allocating record's forms by pc, the collector's first (`allocation_forms::form_index`), which
+    /// Each allocating record's forms by pc, which
     /// `Vm::retire_placements` re-forms the record from.
-    pub allocations: Box<[(u32, [LaneRow; crate::vm::allocation_forms::ALLOCATION_FORMS])]>,
+    pub allocations: Box<[(u32, crate::vm::allocation_forms::AllocationForms)]>,
     /// The proof each allocating record's placement names, by pc ascending: the view's own minted copy, made at
     /// derivation and re-made at each publication (`reform_allocations`). A pc absent here is the collector's arena.
     pub placements: std::cell::UnsafeCell<Box<[(u32, crate::staged::lifetime::Placed)]>>,
@@ -128,11 +129,11 @@ impl crate::code_dependencies::DependentCode for RecordHint {
         // (`Weak::upgrade`), so the view is live.
         let view = unsafe { &*self.view };
         match self.retired {
-            None => crate::vm::rewrite::field_hint(view, self.pc, crate::vm::rewrite::Rule::Retire),
+            None => rewrite::field_hint::<Retire>(view, self.pc, UNCONDITIONAL),
             // SAFETY: as `field_hint`: the view owns the hint, so its first record is live with the record.
             Some(row) => unsafe {
                 let ip = view.records().add(self.pc as usize);
-                crate::vm::rewrite::live(view.records(), ip, row, crate::vm::rewrite::Rule::Retire);
+                rewrite::live::<Retire>(view.records(), ip, row, UNCONDITIONAL);
             },
         }
     }
@@ -305,7 +306,7 @@ impl LaneView {
             if self.baked_hints.borrow().is_empty() {
                 self.baked_arms.borrow_mut().clear();
             }
-            crate::vm::rewrite::region(&self.records, pc as usize, unheld, crate::vm::rewrite::Rule::Retire);
+            rewrite::region::<Retire>(&self.records, pc as usize, unheld, UNCONDITIONAL);
         }
     }
 
@@ -340,7 +341,6 @@ impl LaneView {
         map: &impl Fn(RowKind) -> Option<LaneRow>,
         rule: crate::vm::rewrite::Rule,
     ) {
-        use crate::vm::rewrite;
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
                 rewrite::region(&self.records, pc, checked, rule);

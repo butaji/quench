@@ -5,7 +5,7 @@ use super::visit::Visit;
 use crate::heap::small_strings;
 use super::*;
 use crate::heap::trace_walk::{self, TraceSpace, VisitParts};
-use crate::heap::ScopeView;
+use crate::heap::{ScopeView, small_strings};
 use crate::heap::environment_scopes::scope_view_in;
 use std::ops::Deref;
 

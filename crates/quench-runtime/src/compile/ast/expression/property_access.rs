@@ -235,12 +235,6 @@ impl FunctionCompiler<'_, '_> {
         self.emit(op, value, object, Register::from_raw(site), atom.raw());
     }
 
-    /// The form of a store, delete or binding store `sloppy` or `strict` by the code it compiles in: the opcode alone
-    /// carries the strictness, so no operand does.
-    pub(in crate::compile::ast) fn strict_form(&self, sloppy: Op, strict: Op) -> Op {
-        if self.strict { strict } else { sloppy }
-    }
-
     pub(in crate::compile::ast) fn emit_set_this_field(
         &mut self,
         value: Register,

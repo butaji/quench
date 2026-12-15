@@ -11,7 +11,7 @@ use super::wasm_memory::Memory;
 use super::wasm_operation::WasmOperation;
 use super::wasm_simd::Simd;
 use super::wasm_table_ops::TableOp;
-use crate::bytecode::{Class, InstructionField, Op, WideInstruction};
+use crate::bytecode::{Class, InstructionField, Op, Register, WideInstruction};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
@@ -82,16 +82,16 @@ impl Step {
     /// The register whose slot the plan records for the step: its first operand, a vector
     /// access's address, or the frame local a load reads (a local is a register past the
     /// `registers` of the frame, `local_register`).
-    pub fn operand(self, instruction: WideInstruction, registers: u16) -> u16 {
+    pub fn operand(self, instruction: WideInstruction, registers: u16) -> Register {
         match self {
             Self::Simd(simd) => simd.operand(instruction),
             Self::Table(table) => table
                 .bindings(instruction)
                 .0
-                .unwrap_or_else(|| instruction.b()),
-            Self::Instance(Instance::LoadLocal) => local_register(registers, instruction.imm()),
-            Self::Instance(Instance::StoreLocal) => instruction.a(),
-            _ => instruction.b(),
+                .unwrap_or_else(|| Register::from_raw(instruction.b())),
+            Self::Instance(Instance::LoadLocal) => Register::from_raw(local_register(registers, instruction.imm())),
+            Self::Instance(Instance::StoreLocal) => instruction.register_a(),
+            _ => Register::from_raw(instruction.b()),
         }
     }
 
@@ -109,7 +109,7 @@ impl Step {
     }
 
     /// The register of the second binding a table copy or segment init names, if any.
-    pub fn second_binding(self, instruction: WideInstruction) -> Option<u16> {
+    pub fn second_binding(self, instruction: WideInstruction) -> Option<Register> {
         match self {
             Self::Table(table) => table.bindings(instruction).1,
             _ => None,

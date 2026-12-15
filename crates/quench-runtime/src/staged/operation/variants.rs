@@ -471,18 +471,8 @@ pub enum Operation<W, P> {
     /// A Wasm SIMD operator or byte shuffle on the lane's vector registers (`wasm_simd`).
     #[cfg(not(stencil_build))]
     WasmVector(wasm_simd::VectorOperation),
-    /// One half of a counted numeric `for` loop (`CountedLoopPrep`, `CountedLoopStep`; `counted_loop`): `Prep` prepares
-    /// the window at `window` and jumps to `target` where the loop runs no iteration; `Step` advances the counter in the
-    /// window, defines the visible control register `register`, and jumps back to the loop head `target` where it continues.
-    /// `Prep` ignores `register`. `static_range`: the front end proved the loop's operands are small integers, so
-    /// `Prep` skips the operand check (`counted_loop`); `Step` never carries it.
-    CountedLoop {
-        phase: crate::staged::counted_loop::LoopPhase,
-        register: Register,
-        window: Register,
-        target: u32,
-        static_range: bool,
-    },
+    /// A numeric loop edge with its window and phase-specific operands.
+    CountedLoop(crate::staged::counted_loop::CountedLoop),
     /// The tier prologue of a frameless activation of `function` with `parameters` parameters (`TierPrologue`, a lane's
     /// synthetic record): the JavaScript tier enters it, and the activation continues where that completes it.
     Prologue { function: u32, parameters: u16 },

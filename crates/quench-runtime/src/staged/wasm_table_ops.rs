@@ -77,13 +77,13 @@ impl TableOp {
     /// The registers of the bindings the operation names, first then second: a table, a
     /// segment or (for `memory.init`) a segment, and the second table or segment of a copy or
     /// an init. A binding register holds a `Slot::Binding`, the environment slot it names.
-    pub fn bindings(self, instruction: WideInstruction) -> (Option<u16>, Option<u16>) {
+    pub fn bindings(self, instruction: WideInstruction) -> (Option<Register>, Option<Register>) {
         match self {
             Self::Size | Self::Get | Self::Set | Self::Grow | Self::MemoryInit => {
-                (Some(instruction.b()), None)
+                (Some(instruction.register_b()), None)
             }
-            Self::Fill => (Some(instruction.a()), None),
-            Self::Copy | Self::Init => (Some(instruction.a()), Some(instruction.b())),
+            Self::Fill => (Some(instruction.register_a()), None),
+            Self::Copy | Self::Init => (Some(instruction.register_a()), Some(instruction.register_b())),
             Self::SegmentDrop => (None, None),
         }
     }
@@ -120,11 +120,11 @@ impl TableOp {
 
     /// The register of the reference the operation stores or initializes with, if any: an `I64`
     /// word holding the reference's bits.
-    pub fn value(self, instruction: WideInstruction) -> Option<u16> {
+    pub fn value(self, instruction: WideInstruction) -> Option<Register> {
         match self {
-            Self::Set => Some(instruction.a()),
-            Self::Fill => Some(instruction.b()),
-            Self::Grow => Some(instruction.c()),
+            Self::Set => Some(instruction.register_a()),
+            Self::Fill => Some(instruction.register_b()),
+            Self::Grow => Some(instruction.register_c()),
             _ => None,
         }
     }

@@ -22,13 +22,7 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
         }
         writer.bool(invalid);
         writer.bool(result_template.is_some());
-        if let Some(RegExpResultTemplate {
-            anchor,
-            index_slot,
-            input_slot,
-            groups_slot,
-        }) = result_template
-        {
+        if let Some(RegExpResultTemplate { anchor, slots }) = result_template {
             writer.value(*anchor);
             writer.len(index_slot.index());
             writer.len(input_slot.index());

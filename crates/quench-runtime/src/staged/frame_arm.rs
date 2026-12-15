@@ -185,7 +185,7 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::NumericAdd | Op::NumericMultiply => FrameArm::NumericArith,
         Op::GetField => FrameArm::GetField,
         Op::GetIndex => FrameArm::GetIndex,
-        Op::SetIndex | Op::SetIndexStrict => FrameArm::SetIndex,
+        Op::SetIndex => FrameArm::SetIndex,
         Op::IncDec => FrameArm::IncDec,
         Op::ToNumeric => FrameArm::ToNumeric,
         Op::Nop { .. } | Op::CloneEnv { .. } | Op::Wide { .. } | Op::LoadConst { .. } |

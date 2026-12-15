@@ -19,7 +19,7 @@ impl Vm {
             .iterator_absence
             .borrow()
             .as_ref()
-            .and_then(|held| held.with(|&(held, held_atom)| held == proto && held_atom == atom))
+            .and_then(|held| held.with(|&(held, held_atom)| held == proto && held_atom == Atom::from_raw(atom)))
             == Some(true)
     }
 

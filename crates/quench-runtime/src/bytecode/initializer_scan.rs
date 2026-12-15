@@ -59,9 +59,12 @@ impl<'a> ScanCursor<'a> {
         let register = self.temporary_load(load, Traits::THIS_LEAF)?;
         if !check.op().checks_private_brand()
             || check.register_in(InstructionField::A) != Some(register)
-            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
+            || !set
+                .op()
+                .field_store()
+                .is_some_and(|store| store.receiver == StoreReceiver::Register)
             || set.register_b() != register
-            || set.imm() != check.imm()
+            || set.atom_index() != check.atom_index()
             || set.register_a() == register
         {
             return None;
@@ -148,7 +151,9 @@ impl InitializerScan {
         let [load] = cursor.window::<1>()?;
         let register = cursor.temporary_load(load, Traits::CAPTURE_LOAD)?;
         let loads = self.home.is_none()
-            && self.receiver_register().is_some_and(|receiver| receiver != register);
+            && self
+                .receiver_register()
+                .is_some_and(|receiver| receiver != register);
         loads.then(|| {
             self.temporaries.forget(register);
             self.home = Some((register, load.imm()));

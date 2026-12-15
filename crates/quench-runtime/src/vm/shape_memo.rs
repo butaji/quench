@@ -201,35 +201,31 @@ pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
     entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
-    fn default() -> Self {
-        Self {
-            entries: Default::default(),
-        }
-    }
+type HeldAssignment = super::cache_dependents::HeldCache<PlainAssignShape>;
+
+/// A chain retirement empties the answer at the write. Only a successful Set can publish one.
+#[derive(Default)]
+pub(super) struct PlainAssignShapeMemo {
+    entries: std::cell::RefCell<Vec<Option<(CopySite, HeldAssignment)>>>,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
-    /// The memoized answer for `key` in `shape`, while its entry stands.
+impl PlainAssignShapeMemo {
     #[inline(always)]
-    pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
+    pub(super) fn get(&self, site: CopySite) -> Option<PlainAssignShape> {
         let entries = self.entries.borrow();
-        let (recorded, recorded_key, held) = entries
-            .get(direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES))?
-            .as_ref()?;
-        if *recorded != shape || *recorded_key != key {
+        let (recorded, held) = entries.get(direct_mapped_index(site, SHAPE_MEMO_ENTRIES))?.as_ref()?;
+        if *recorded != site {
             return None;
         }
         held.with(|value| *value)
     }
 
-    /// Records `held`, the answer for `key` in `shape`, in its direct-mapped entry.
-    pub(super) fn record(&self, shape: ShapeId, key: K, held: crate::vm::cache_dependents::HeldCache<V>) {
+    fn record(&self, site: CopySite, held: HeldAssignment) {
         let mut entries = self.entries.borrow_mut();
         if entries.is_empty() {
             entries.resize_with(SHAPE_MEMO_ENTRIES, || None);
         }
-        entries[direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)] = Some((shape, key, held));
+        entries[direct_mapped_index(site, SHAPE_MEMO_ENTRIES)] = Some((site, held));
     }
 
     pub(super) fn clear(&self) {
@@ -282,7 +278,7 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 /// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
 /// table keyed by a shape and an atom shares this index, so each site chooses only its size.
 #[inline(always)]
-pub(crate) const fn shape_key_index(shape: ShapeId, key: u32, bits: u32) -> usize {
+pub(crate) const fn shape_key_index<F: quench_edge::IdFamily>(shape: quench_edge::Id<F>, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
     (((shape.raw() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
         >> (u64::BITS - bits)) as usize

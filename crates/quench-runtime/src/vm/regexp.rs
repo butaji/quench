@@ -127,7 +127,7 @@ impl Clone for ExecProofs {
 impl ExecProofs {
     pub(super) fn empty() -> Self {
         Self {
-            entries: [const { std::cell::RefCell::new(None) }; EXEC_PROOFS],
+            entries: std::cell::RefCell::new([const { None }; EXEC_PROOFS]),
             next: std::cell::Cell::new(0),
         }
     }
@@ -145,16 +145,15 @@ impl ExecProofs {
         })
     }
 
-    /// Records `proof`, which the caller proved while RegExpExec holds for the prototype, over the entry of its
-    /// shape, else one emptied, else the oldest. `chain` holds the entry on the prototype's layout; `false` where
-    /// it or the reader table is full.
-    pub(super) fn record(
+    /// Publish only after both subscriptions succeed. A failure leaves the previous cache intact.
+    fn record(
         &self,
-        proof: RegExpExecProof,
-        chain: impl FnOnce(&std::rc::Rc<ClearOnRetire>) -> bool,
+        shape: ShapeId,
+        slot: SlotIndex,
+        subscribe: impl FnOnce(&Rc<ClearOnRetire>) -> bool,
     ) -> bool {
-        let Some(cache) = HeldCache::hold(proof, |dependent| {
-            chain(dependent) && hold_fuse(dependent, IntactFuse::RegExpExec)
+        let Some(slot) = HeldCache::hold(slot, |dep| {
+            subscribe(dep) && hold_fuse(dep, IntactFuse::RegExpExec)
         }) else {
             return false;
         };
@@ -169,7 +168,7 @@ impl ExecProofs {
                     .is_none_or(|old| old.shape == proof.shape)
             })
             .unwrap_or_else(|| {
-                let at = usize::from(self.next.get()) % EXEC_PROOFS;
+                let at = usize::from(self.next.get());
                 self.next.set(((at + 1) % EXEC_PROOFS) as u8);
                 at
             });
@@ -189,9 +188,7 @@ pub(super) struct RegExpExecProof {
 #[derive(Clone, Copy)]
 pub(super) struct RegExpResultTemplate {
     pub(super) anchor: Value,
-    index_slot: SlotIndex,
-    input_slot: SlotIndex,
-    groups_slot: SlotIndex,
+    slots: RegExpResultSlots,
 }
 
 /// Where an exec result's `index`, `input` and `groups` sit in its recorded layout.
@@ -245,14 +242,10 @@ enum RegExpConstructorInput {
     },
 }
 
-/// Receiver and `RegExp.prototype` shapes verified by `regexp_builtin_receiver_matcher` to leave
-/// exec, flags and every flag accessor builtin. Shapes are immutable and every key or
-/// attribute change, accessor functions included, moves an object to a new shape, so the proof
-/// holds while both shapes match; only the data property `exec`, at `exec_slot` of the
-/// prototype, is reread.
+/// The realm, prototype and shapes proving a RegExp method lookup. A value change
+/// in place preserves this layout, so readers still check the slot or hold its value.
 #[derive(Clone, Copy)]
-pub(super) struct RegExpBuiltinLayout {
-    /// The realm whose `RegExp.prototype` (`prototype_object`) the proof was made for.
+pub(super) struct RegExpLayout<M = ()> {
     realm: Value,
     prototype_object: Value,
     receiver: ShapeId,
@@ -260,13 +253,15 @@ pub(super) struct RegExpBuiltinLayout {
     exec_slot: SlotIndex,
 }
 
-/// A RegExp receiver shape and `RegExp.prototype` shape that together prove `symbol` absent
-/// from the receiver and an own data property of the prototype at `slot`. Shapes hold
-/// attributes, so the proof holds while both match; the slot's value is reread.
-pub(super) struct RegExpSymbolLayout {
-    /// The realm whose `RegExp.prototype` (`prototype_object`) the proof was made for.
-    realm: Value,
-    prototype_object: Value,
+impl<M> RegExpLayout<M> {
+    #[inline]
+    fn matches(&self, realm: Value, proto: Value, receiver: ShapeId) -> bool {
+        self.realm == realm && self.prototype_object == proto && self.receiver == receiver
+    }
+}
+
+/// A symbol method can additionally hold both the method and exec values.
+pub(super) struct SymbolMethod {
     symbol: Value,
     receiver: ShapeId,
     prototype: ShapeId,

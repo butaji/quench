@@ -6,6 +6,7 @@
 //! A decided promotion is a `Promotion` until it is begun (`Promotion::begin`, with the work its compile is in flight
 //! under) or given up (`Promotion::abandon`). The memo's `Compiling` state holds exactly the begun ones.
 
+use crate::DepthCap;
 use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
 use quench_rows::depth::{Depth, DepthCap};
 use quench_rows::depth_state::{

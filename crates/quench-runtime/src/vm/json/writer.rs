@@ -54,7 +54,7 @@ pub(super) struct JsonWriter {
     pub(super) steps: u64,
     /// That the array (shape, prototype) lacks `toJSON`, held on the chain of its prototype it was
     /// proved over.
-    pub(super) array_lacks_to_json: Option<((u32, Value), HeldCache<()>)>,
+    pub(super) array_lacks_to_json: Option<((quench_edge::ShapeId, Value), HeldCache<()>)>,
     /// The member plan of each ordinary object's shape, indexed by the shape id (a dense index
     /// into the shape table), with the prototype the plan was proved for: an object of the
     /// shape under another prototype is planned afresh, and replaces the entry. The plan, or its
@@ -72,7 +72,7 @@ pub(super) struct JsonWriter {
 #[derive(Clone, Copy)]
 pub(super) struct JsonMember {
     pub(super) atom: Atom,
-    pub(super) slot: u32,
+    pub(super) slot: quench_rows::SlotIndex,
     pub(super) key: (u32, u32),
 }
 

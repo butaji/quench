@@ -38,9 +38,17 @@ impl<E: EffectSet, Pre: Epoch, Post: Epoch> Term<E, Pre, Post> {
         Term::unchecked(Combinator::branch(Test::Pure, taken.term, other.term))
     }
 
-    /// The same term with each row replaced by `row`. The caller vouches that the new rows have the same effects.
-    pub fn relabel(self, row: &impl Fn(RowRef) -> RowRef) -> Self {
-        Self::unchecked(relabel_combinator(self.term, row))
+    /// Rewrite a single proven site before composition. A result proof for
+    /// the site cannot justify rewriting every occurrence in a term.
+    pub(crate) fn replace_leaf(mut self, rule: &Replacement) -> Result<Self, Self> {
+        if let Combinator::Leaf(row) = &mut self.term
+            && *row == rule.from
+        {
+            *row = rule.to;
+            Ok(self)
+        } else {
+            Err(self)
+        }
     }
 
     pub fn into_combinator(self) -> Combinator {
@@ -104,16 +112,14 @@ impl<E: EffectSet, Pre: Epoch, Post: Epoch> Guarded<E, Pre, Post> {
     }
 }
 
-/// `term` with each leaf row mapped through `row`, the composition forms kept.
-fn relabel_combinator(term: Combinator, row: &impl Fn(RowRef) -> RowRef) -> Combinator {
-    match term {
-        Combinator::Leaf(leaf) => Combinator::leaf(row(leaf)),
-        Combinator::Run(rows) => Combinator::sequence(rows.into_iter().map(row)),
-        Combinator::Seq(first, then) => Combinator::seq(relabel_combinator(*first, row), relabel_combinator(*then, row)),
-        Combinator::Branch { test, taken, other } => {
-            Combinator::branch(test, relabel_combinator(*taken, row), relabel_combinator(*other, row))
-        }
-        Combinator::Loop { trip, body } => Combinator::loop_(trip, relabel_combinator(*body, row)),
-        unit_or_call @ (Combinator::Id | Combinator::Leave | Combinator::Call(_)) => unit_or_call,
+/// Evidence that replacing this row preserves the signature and heap epoch.
+pub(crate) struct Replacement {
+    from: RowRef,
+    to: RowRef,
+}
+
+impl Replacement {
+    pub(crate) fn new(from: RowRef, to: RowRef, table: &impl RowTable) -> Option<Self> {
+        (table.effects(from) == table.effects(to)).then_some(Self { from, to })
     }
 }

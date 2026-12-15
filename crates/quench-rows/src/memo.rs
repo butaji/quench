@@ -41,7 +41,7 @@ impl<C> Key<C> {
         &self.combinator
     }
     pub fn evidence(&self) -> &[Stamp] {
-        self.evidence.stamps()
+        self.evidence.as_slice()
     }
 }
 
@@ -115,9 +115,12 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     /// Makes `entry` live under `key`. Only an `Entry<D, _>` (made by `lifecycle`) can be inserted, and the caller
     /// checks that `key` is absent: a memo holds one entry per key.
     pub fn insert(&mut self, key: K, entry: Entry<D, R>) -> &Entry<D, R> {
-        debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
-        self.frames.insert(entry.frame(), key.clone());
-        &self.entries.entry(key).or_insert(Live::new(entry, &self.installed)).entry
+        // A different consumer may have retired this slot without forwarding the change.
+        // Reuse proves the old occupant is dead. Evict it before the slot names its new key.
+        if let Some(previous) = self.frames.insert(entry.frame(), key.clone()) {
+            self.entries.remove(&previous);
+        }
+        &self.entries.entry(key).or_insert_with(|| Live::new(entry, &self.installed)).entry
     }
 
     /// Installs `plan` under `key` with its exit `certificate`, admitted by the cost model (`admitted`), through
@@ -364,6 +367,24 @@ mod tests {
                 .residual()
                 .holds(crate::snapshot::ProvenFact::Site(crate::specialization::SiteFact::Target(4)))
         );
+    }
+
+    #[test]
+    fn a_reused_frame_evicts_its_old_key_after_an_external_change() {
+        let mut registry = Dependencies::new();
+        let mut memo = Memo::<u16, Full, u32>::new();
+        let first = Stamp::at(A, &registry);
+        let old = publish(10, Certificate::exact(), &[first], &mut registry).expect("on A");
+        let frame = old.frame();
+        memo.insert(1, old);
+        lifecycle::invalidate(Change { dependency: A }, &mut registry);
+        let next = Stamp::at(B, &registry);
+        let new = publish(20, Certificate::exact(), &[next], &mut registry).expect("on B");
+        assert_eq!(new.frame(), frame);
+        memo.insert(2, new);
+        assert!(memo.remove(&1).is_none());
+        assert_eq!(memo.residual_of(frame), Some(&20));
+        assert_eq!(memo.retire(&mut registry, &Change { dependency: B }).1, [(2, 20)]);
     }
 
     #[test]

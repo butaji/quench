@@ -12,7 +12,7 @@ use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Frame};
 use quench_edge::Lattice;
 use crate::bytecode::{Operand, Register};
-use crate::typed_ir::{IntRange, Reals, Type};
+use crate::typed_ir::{IntRange, Lattice, Reals, Type};
 use std::rc::Rc;
 
 #[path = "abstract_frame/edges.rs"]

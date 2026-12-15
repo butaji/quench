@@ -90,7 +90,7 @@ pub use rows::step_number_of;
 pub use run::run_op;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
-    step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of, step_property_of,
+    step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of,
     step_value_of,
 };
 

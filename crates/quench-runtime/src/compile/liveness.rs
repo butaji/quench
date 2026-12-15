@@ -23,8 +23,9 @@ pub(super) use roots::live_masks;
 #[cfg(test)]
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
-use solve::LiveMask;
-pub(crate) use solve::Narrow;
+mod mask_width;
+use mask_width::LiveMask;
+pub(crate) use mask_width::Narrow;
 pub(super) use solve::analyze_successors;
 pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 

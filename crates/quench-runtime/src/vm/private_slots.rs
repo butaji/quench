@@ -215,7 +215,7 @@ impl Vm {
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
         let (shape, slot) = self.private.site_homes.field_entry(site, environment)?;
-        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
+        (slot.index() < super::object::FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The private names `object` carries, each once, fields and methods alike.

@@ -49,10 +49,8 @@ impl Vm {
         receiver_shape: ShapeId,
     ) -> Option<Option<Value>> {
         let layout = self.regexp.symbol_layouts.iter().find(|layout| {
-            layout.symbol == symbol
-                && layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
+            layout.method.symbol == symbol
+                && layout.matches(realm, proto, receiver_shape)
         })?;
         let (slot, Some(prototype_data)) = (layout.slot, self.object_data(proto)) else {
             return None;
@@ -65,7 +63,7 @@ impl Vm {
 
     /// `GetMethod(receiver, symbol)` for a RegExp `receiver` whose shape and prototype's
     /// shape prove the method an ordinary data property of `RegExp.prototype`
-    /// (`RegExpSymbolLayout`); `None` leaves the lookup to the general path.
+    /// (`RegExpLayout<SymbolMethod>`); `None` leaves the lookup to the general path.
     pub(in crate::vm) fn regexp_proven_symbol_method(
         &mut self,
         receiver: Value,
@@ -120,10 +118,9 @@ impl Vm {
         remember_shape_proof(
             &mut self.regexp.symbol_layouts,
             REGEXP_SYMBOL_LAYOUTS * REGEXP_RECEIVER_SHAPES,
-            RegExpSymbolLayout {
+            RegExpLayout {
                 realm,
                 prototype_object: prototype,
-                symbol,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
                 slot,
@@ -173,9 +170,7 @@ impl Vm {
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
         let proto_shape = self.object_data(proto).map(|data| data.shape());
         if let Some(layout) = self.regexp.builtin_layouts.iter().find(|layout| {
-            layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
+            layout.matches(realm, proto, receiver_shape)
                 && Some(layout.prototype) == proto_shape
         }) {
             return Some((proto, layout.exec_slot));
@@ -217,7 +212,7 @@ impl Vm {
         remember_shape_proof(
             &mut self.regexp.builtin_layouts,
             REGEXP_RECEIVER_SHAPES,
-            RegExpBuiltinLayout {
+            RegExpLayout {
                 realm,
                 prototype_object: prototype,
                 receiver: receiver_shape,
@@ -310,10 +305,9 @@ impl Vm {
             .intact(IntactFuse::RegExpExec, intrinsics.prototype)
             == Some(true);
         if fuse_holds {
-            intrinsics.exec_proof.record(
-                RegExpExecProof { shape, exec_slot },
-                |dependent| self.watched_hold_chain(intrinsics.prototype, 1, dependent),
-            );
+            intrinsics.exec_proof.record(shape, exec_slot, |dependent| {
+                self.watched_hold_chain(intrinsics.prototype, 1, dependent)
+            });
         }
         Some(exec_slot)
     }
@@ -328,13 +322,6 @@ impl Vm {
             .get(&self.realm.globals)?
             .result_template?;
         let shape = self.object_data(template.anchor)?.shape();
-        Some((
-            shape,
-            RegExpResultSlots {
-                index: template.index_slot,
-                input: template.input_slot,
-                groups: template.groups_slot,
-            },
-        ))
+        Some((shape, template.slots))
     }
 }

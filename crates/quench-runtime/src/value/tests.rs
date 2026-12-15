@@ -293,3 +293,26 @@ fn number_encoding_preserves_arbitrary_float_bits_and_integer_boundaries() {
         check(f64::from(bits as i32));
     }
 }
+
+#[test]
+fn proved_narrowing_agrees_with_tagged_narrowing() {
+    use super::{NARROW_INTEGER_BITS, NARROW_UPPER_WORDS, TAG_INT};
+
+    let check = |bits| {
+        let value = Value::from_bits(bits);
+        let proof = quench_edge::class_of(bits);
+        assert_eq!(Value::narrow_of(&proof), value.to_narrow(), "{bits:#018x}");
+    };
+    let limit = 1i32 << (NARROW_INTEGER_BITS - 1);
+    for integer in [i32::MIN, -limit - 1, -limit, -1, 0, 1, limit - 1, limit, i32::MAX] {
+        check(TAG_INT | u64::from(integer as u32));
+    }
+    for upper in NARROW_UPPER_WORDS {
+        for payload in [0, 1, u32::MAX] {
+            check(upper | u64::from(payload));
+        }
+    }
+    for number in [0.5, -0.0, f64::INFINITY, f64::NAN] {
+        check(number.to_bits());
+    }
+}

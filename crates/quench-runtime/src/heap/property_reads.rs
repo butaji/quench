@@ -1,5 +1,6 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
+use quench_edge::class_of;
 use super::*;
 use quench_edge::{LayoutId, ShapeId, class_of};
 

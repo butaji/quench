@@ -20,6 +20,24 @@ pub struct FieldCache {
 }
 
 impl FieldCache {
+    /// Decode the receiver at the boundary of the packed cache entry.
+    #[inline(always)]
+    pub const fn receiver_shape(self) -> ShapeId {
+        ShapeId::from_raw(self.receiver)
+    }
+
+    /// A formed lane hint stores the layout in place of the receiver shape.
+    #[inline(always)]
+    pub const fn receiver_layout(self) -> LayoutId {
+        LayoutId::from_raw(self.receiver)
+    }
+
+    /// An own read has no prototype holder.
+    #[inline(always)]
+    pub fn holder_shape(self) -> Option<ShapeId> {
+        (self.holder != NO_FIELD_HOLDER).then(|| ShapeId::from_raw(self.holder))
+    }
+
     /// The slot as the staged field reads take it, a `u16` word of the generated code's operand form. Every field
     /// cache slot fits one (`FIELD_CACHE_SLOT_CAPACITY`).
     #[inline(always)]
@@ -201,9 +219,9 @@ impl InheritedFieldCache {
     /// The fact the entry rests on: the chain of `depth` prototypes from `prototype`, and for a data answer the
     /// holder shape's values as well.
     pub(in crate::vm) fn fact(&self) -> FieldKey {
-        match self.answer {
-            InheritedFieldAnswer::Slot(_) => FieldKey::holder(self.constant_shape, self.prototype, self.depth),
-            InheritedFieldAnswer::Absent => FieldKey::chain(self.prototype, self.depth),
+        match self.answer.holder_shape() {
+            Some(shape) => FieldKey::holder(shape, self.prototype, self.depth),
+            None => FieldKey::chain(self.prototype, self.depth),
         }
     }
 
@@ -359,3 +377,31 @@ impl site_table::SiteEntry for FieldCache {
 
 // SAFETY: four `u32` words, with no padding, and every bit pattern valid.
 unsafe impl site_table::StoredWords for FieldCacheWords {}
+
+#[cfg(test)]
+mod encoding_tests {
+    use super::*;
+    use super::site_table::SiteEntry;
+
+    #[test]
+    fn own_and_inherited_shapes_survive_site_storage() {
+        let shape = ShapeId::from_raw(17);
+        let own = FieldCache::own(shape, SlotIndex::from_word(u32::from(u16::MAX)));
+        let loaded = FieldCache::load(own.store());
+        assert_eq!(loaded.receiver_shape(), shape);
+        assert_eq!(loaded.holder_shape(), None);
+        assert_eq!(loaded.staged_slot(), u16::MAX);
+
+        let inherited = FieldCache { holder: 0, holder_id: 23, ..own };
+        let loaded = FieldCache::load(inherited.store());
+        assert_eq!(loaded.holder_shape(), Some(ShapeId::from_raw(0)));
+        assert_eq!(loaded.holder_id, 23);
+    }
+
+    #[test]
+    fn formed_hint_preserves_the_whole_layout_id() {
+        let layout = LayoutId::from_raw(91);
+        let hint = FieldCache { receiver: layout.raw(), ..EMPTY_CACHE };
+        assert_eq!(FieldCache::load(hint.store()).receiver_layout(), layout);
+    }
+}

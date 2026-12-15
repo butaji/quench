@@ -305,13 +305,13 @@ impl Lowering<'_> {
         self.instance_binding(usize::from(slot))?;
         self.depth = input.raw();
         let result = self.push()?;
-        self.emit(
+        self.emit_emission(WideInstruction::new(
             GcStep::ArraySegment { kind, init: false }.op(),
             result,
             input,
             Register::from_raw(ArraySegmentInput::COUNT),
             index,
-        )
+        ))
     }
 
     /// `array.init_data` and `array.init_elem`: the segment is copied into the array below it.

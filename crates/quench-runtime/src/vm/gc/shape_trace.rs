@@ -48,9 +48,7 @@ impl ParallelShapeTrace<'_> {
 
     /// Whether this call first sets `mask` in `bits[word]`; always when verifying.
     fn first_to_set(bits: &[AtomicU64], word: usize, mask: u64, verify: bool) -> bool {
-        verify
-            || (bits[word].load(Ordering::Relaxed) & mask == 0
-                && bits[word].fetch_or(mask, Ordering::Relaxed) & mask == 0)
+        verify || crate::staged::object_encoding::mark_word_if_new(&bits[word], mask)
     }
 
     /// A shape's first-reached edges: symbol and accessor keys, and its base constructor.

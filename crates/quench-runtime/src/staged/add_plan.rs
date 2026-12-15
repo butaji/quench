@@ -173,6 +173,7 @@ mod tests {
     fn heap_of(shapes: u32) -> (Heap, Value) {
         let mut heap = Heap::new();
         for shape in 1..=shapes {
+            let shape = ShapeId::from_raw(shape);
             heap.register_property_shape(shape, shape.index(), None);
         }
         let object = heap.alloc_object(Object::new(Value::NULL));
@@ -183,12 +184,12 @@ mod tests {
     /// shape `len`, is the one the site guards.
     fn transition_of(heap: &Heap, object: Value, len: u32) -> Transition {
         let before =
-            Object::layout_with_shape(heap.object(object).expect("an object").layout_id(), len);
+            Object::layout_with_shape(heap.object(object).expect("an object").layout_id(), ShapeId::from_raw(len));
         Transition {
             before: ShapeId::from_raw(len),
             after: ShapeId::from_raw(len + 1),
             slot: len as u16,
-            layouts: [before, Object::layout_with_shape(before, len + 1)],
+            layouts: [before, Object::layout_with_shape(before, ShapeId::from_raw(len + 1))],
         }
     }
 
@@ -220,7 +221,7 @@ mod tests {
         add_by(heap, direct(object), transition, value)
     }
 
-    fn shape_of(heap: &Heap, object: Value) -> u32 {
+    fn shape_of(heap: &Heap, object: Value) -> ShapeId {
         heap.object(object).expect("an object").exact_shape()
     }
 
@@ -246,8 +247,8 @@ mod tests {
         let link = u64::from(heap.object(object).expect("an object").proto_link().bits());
         let before = heap.object(object).expect("an object").layout_id();
         let edge = Edge {
-            before: u64::from(before),
-            after: u64::from(Object::layout_with_shape(before, 1)),
+            before: u64::from(before.raw()),
+            after: u64::from(Object::layout_with_shape(before, ShapeId::from_raw(1)).raw()),
             slot: 0,
         };
         let run = |heap: &mut Heap, word: Value, link: Option<u64>| {
@@ -267,10 +268,10 @@ mod tests {
             "an int word names no object"
         );
         assert!(!run(&mut heap, object, Some(link ^ 1)), "another prototype");
-        assert_eq!(shape_of(&heap, object), 0, "a leave changes nothing");
+        assert_eq!(shape_of(&heap, object).raw(), 0, "a leave changes nothing");
         assert!(run(&mut heap, object, Some(link)));
         assert_eq!(
-            (shape_of(&heap, object), read(&heap, object, 0)),
+            (shape_of(&heap, object).raw(), read(&heap, object, 0)),
             (1, Some(Value::integer(4)))
         );
     }
@@ -306,7 +307,7 @@ mod tests {
         let (mut heap, object) = heap_of(3);
         assert!(add(&mut heap, object, 0, Value::integer(7)));
         assert!(add(&mut heap, object, 1, Value::NULL));
-        assert_eq!(shape_of(&heap, object), 2);
+        assert_eq!(shape_of(&heap, object).raw(), 2);
         assert_eq!(
             (read(&heap, object, 0), read(&heap, object, 1)),
             (Some(Value::integer(7)), Some(Value::NULL))
@@ -315,25 +316,25 @@ mod tests {
             !add(&mut heap, object, 2, Value::integer(1)),
             "the inline halves are full and the storage is no arena range"
         );
-        assert_eq!(shape_of(&heap, object), 2, "a leave changes nothing");
+        assert_eq!(shape_of(&heap, object).raw(), 2, "a leave changes nothing");
     }
 
     #[test]
     fn a_value_with_no_narrow_form_leaves_a_packed_add() {
         let (mut heap, object) = heap_of(1);
         assert!(!add(&mut heap, object, 0, Value::number(1.5)));
-        assert_eq!(shape_of(&heap, object), 0);
+        assert_eq!(shape_of(&heap, object).raw(), 0);
     }
 
     #[test]
     fn an_arena_add_takes_any_value_while_its_range_has_room() {
         let (mut heap, object) = heap_of(5);
         for shape in 1..=3 {
-            heap.property_add(object, Value::integer(shape as i32), shape);
+            heap.property_add(object, Value::integer(shape as i32), ShapeId::from_raw(shape));
         }
         assert!(add(&mut heap, object, 3, Value::number(1.5)));
         assert_eq!(
-            (shape_of(&heap, object), read(&heap, object, 3)),
+            (shape_of(&heap, object).raw(), read(&heap, object, 3)),
             (4, Some(Value::number(1.5)))
         );
         assert_eq!(
@@ -345,7 +346,7 @@ mod tests {
             !add(&mut heap, object, 4, Value::integer(1)),
             "the range of four is full: the VM grows it"
         );
-        assert_eq!(shape_of(&heap, object), 4);
+        assert_eq!(shape_of(&heap, object).raw(), 4);
     }
 
     #[test]
@@ -376,6 +377,6 @@ mod tests {
             !add_by(&mut heap, direct(object), first, Value::integer(1)),
             "a prototype keeps extras and shape readers"
         );
-        assert_eq!(shape_of(&heap, object), 0);
+        assert_eq!(shape_of(&heap, object).raw(), 0);
     }
 }

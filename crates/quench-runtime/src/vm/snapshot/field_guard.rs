@@ -190,7 +190,6 @@ macro_rules! vm_field_guard {
                 attribute_memo: _,
                 plain_copy: _,
                 plain_assign: _,
-                adopted: _,
                 embedding_record: _,
                 typed_array_geometry: _,
                 array_iteration: _,

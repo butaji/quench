@@ -16,8 +16,9 @@ pub(super) fn writes(
     events: &mut Events,
 ) {
     unfollowed_writes(ctx, instruction, operation, events);
-    slot_stores(ctx, pc, operation, state, events);
-    global_stores(ctx, pc, operation, state, events);
+    if let Some(op) = operation {
+        binding_store(ctx, pc, op, state, events);
+    }
     member_stores(ctx, instruction, operation, state, events);
 }
 
@@ -67,9 +68,8 @@ fn unfollowed_writes(
     }
 }
 
-/// Records the stores into a frame or environment slot, or a capture, that `operation` makes, with the facts
-/// they store.
-fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], events: &mut Events) {
+/// The binding written by a decoded store, including names that can alias a global.
+fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: &[AotSlot], events: &mut Events) {
     match operation {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
@@ -102,6 +102,18 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], 
             ctx.scope.binding(ctx.id, local.raw()),
             AotSlot::UNKNOWN,
         ),
+        Operation::GlobalWrite { source, atom, .. } => write(
+            ctx,
+            pc,
+            true,
+            events,
+            Key::Global(atom),
+            state[source.index()],
+        ),
+        Operation::SetField { atom, .. }
+            | Operation::StoreField { atom, .. }
+            | Operation::FieldStoreMiss { atom, .. }
+            | Operation::FieldAdd { atom, .. } => write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN),
         _ => {}
     }
 }

@@ -1,7 +1,6 @@
 //! The staged heap operations: literal allocation, the host helpers and the dense element
 //! write, each over the frame's proof.
 
-use crate::staged::op_kind::KindGroup;
 use super::*;
 use op_kind::{admit, admitted, kind_types::*};
 
@@ -117,7 +116,7 @@ fn element_define_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
 
 /// `element_define_step_of` for any operation.
 #[inline(always)]
-pub(super) fn element_define_step<S: ArenaStage, F: AllocationFrame<S>>(
+pub(super) fn element_define_step<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

@@ -18,7 +18,7 @@ impl Analysis<'_> {
                 let state = state.as_ref()?;
                 let operand = Step::of(instruction.op(), instruction.imm()).map_or_else(
                     || Register::from_raw(instruction.b()),
-                    |step| Register::from_raw(step.operand(*instruction, function.registers)),
+                    |step| step.operand(*instruction, function.registers),
                 );
                 Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
             })
@@ -37,7 +37,7 @@ impl Analysis<'_> {
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
                 let register =
-                    Register::from_raw(Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?);
+                    Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?;
                 state.get(register, function.registers)
             })
             .collect()

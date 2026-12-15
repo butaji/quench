@@ -1,3 +1,4 @@
+use crate::heap::BufferState;
 use super::*;
 use quench_edge::LayoutId;
 use crate::heap::BufferState;
@@ -33,6 +34,7 @@ struct TypedArrayGeometryProof {
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
     layout: LayoutId,
     atom: Atom,
+    cell: crate::heap::ChainCell,
     /// The intrinsic accessor's native (`Vm::pure_native_getter`), fixed with the getter.
     native: Native,
 }

@@ -1,6 +1,7 @@
 //! Call expression compilation: typeof and delete.
 
 use super::*;
+use crate::bytecode::Emit as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn unary(&mut self, value: &UnaryExpression<'_>) -> Register {
@@ -161,8 +162,7 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         let dst = self.reg();
-        let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
-        self.emit(delete, dst, target, key, 0);
+        self.emit_delete(dst, target, key, self.strict);
         dst
     }
 

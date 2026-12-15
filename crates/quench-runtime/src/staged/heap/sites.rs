@@ -1,7 +1,6 @@
 //! The property-add, naming and `instanceof` operations of a staged frame, each over the frame's
 //! miss edge or its operand words.
 
-use crate::staged::op_kind::KindGroup;
 use super::*;
 use op_kind::{admit, admitted};
 
@@ -41,14 +40,7 @@ fn add_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         form,
         value,
     } = fields;
-    let done = add::site_add(
-        stage,
-        object,
-        (edge, link),
-        form,
-        value,
-        frame.miss(),
-    );
+    let done = add::site_add(stage, object, (edge, link), form, value, frame.miss());
     defined_step(value, done)
 }
 
@@ -59,7 +51,12 @@ fn naming_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame: &mut F,
     fields: NamingSiteFields<S::Word>,
 ) -> Step<S::Word, F::Control> {
-    let NamingSiteFields { function, naming, form, name } = fields;
+    let NamingSiteFields {
+        function,
+        naming,
+        form,
+        name,
+    } = fields;
     let done = naming::site_name(stage, function, naming, form, name, frame.miss());
     defined_step(name, done)
 }

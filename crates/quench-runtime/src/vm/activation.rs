@@ -1,3 +1,4 @@
+use crate::bytecode::Register;
 use super::program_store::ProgramId;
 use crate::Value;
 use quench_edge::LayoutId;

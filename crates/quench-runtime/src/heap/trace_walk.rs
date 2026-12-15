@@ -2,6 +2,8 @@
 //! `MarkVisitor` (what a visit writes to) and a `TraceSpace` (the record marks and readers a
 //! visit uses), and `trace_kind` holds the walk of each kind once.
 
+use crate::heap::box_slab::BoxSlab;
+use crate::vm::activation::GeneratorRecord;
 use super::collection_entries::CollectionReader;
 use super::element_arena::ElementRead;
 use super::extras_arena::ExtrasRead;
@@ -32,7 +34,7 @@ pub(crate) trait MarkVisitor {
 /// The parts of a visitor a child walk writes to, borrowed apart from one another.
 pub(crate) struct VisitParts<'a> {
     pub(crate) work: &'a mut Vec<Value>,
-    pub(crate) object_roots: &'a mut dyn FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    pub(crate) object_roots: &'a mut dyn FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
     pub(crate) trace_kind: GcTraceKind,
     pub(crate) last_proto: &'a mut PushedProtos,
     /// The shape roots a parallel visit checks before it marks an array leaf (`mark_leaf_array_if_new`).
@@ -556,7 +558,7 @@ impl TraceSpace for Heap {
     }
 }
 
-impl<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
+impl<R: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
     fn closure(&mut self, _id: RecordId, function: &FunctionRecord) {
         self.environments.closure(function.env, &function.kind(), self.work);
     }

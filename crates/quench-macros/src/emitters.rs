@@ -72,8 +72,8 @@ fn is(role: &Ident, name: &str) -> bool {
     role == name
 }
 
-/// The field roles that name a register: their emitter parameter is a `Register`. Every other
-/// packed role (flags, cache sites, counts, offsets) is a raw `u16` word the constructor packs.
+/// The field roles that name a register: their emitter parameter is a `Register`. Boolean flags take
+/// a `bool`. Cache sites, counts and offsets take a raw `u16` word.
 const REGISTER_ROLES: [&str; 8] = [
     "Register",
     "ResultRegister",
@@ -116,6 +116,9 @@ fn signature(row: &Row) -> (Vec<TokenStream>, Vec<TokenStream>) {
         if is(role, "Operand") {
             parameters.push(quote!(#field: Operand));
             arguments.push(quote!(Register::from_raw(#field.0)));
+        } else if is(role, "BooleanFlag") {
+            parameters.push(quote!(#field: bool));
+            arguments.push(quote!(Register::from_raw(u16::from(#field))));
         } else if REGISTER_ROLES.iter().any(|name| is(role, name)) {
             parameters.push(quote!(#field: Register));
             arguments.push(quote!(#field));
@@ -131,11 +134,14 @@ fn signature(row: &Row) -> (Vec<TokenStream>, Vec<TokenStream>) {
 }
 
 /// The immediate's parameter (none where the row reads no immediate) and its `emit_op` argument: an
-/// `AtomIndex` immediate is an `Atom`, any other a raw `u32`.
+/// `AtomIndex` immediate is an `Atom`, a `BooleanFlag` a `bool`, any other a raw `u32`.
 fn immediate(row: &Row) -> (Vec<TokenStream>, TokenStream) {
     match &row.meaning {
         Some(meaning) if is(meaning, "Unused") => (Vec::new(), quote!(0)),
         Some(meaning) if is(meaning, "AtomIndex") => (vec![quote!(imm: Atom)], quote!(imm.raw())),
+        Some(meaning) if is(meaning, "BooleanFlag") => {
+            (vec![quote!(imm: bool)], quote!(u32::from(imm)))
+        }
         _ => (vec![quote!(imm: u32)], quote!(imm)),
     }
 }

@@ -1,5 +1,6 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 use quench_rows::SlotIndex;
 
 use super::*;
@@ -343,7 +344,7 @@ impl Vm {
     fn hold_inheriting_chain(&mut self, (holder, depth): (Value, u8), dependent: &std::rc::Rc<ClearOnRetire>) -> bool {
         if depth == 0 {
             let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = dependent.clone();
-            return crate::heap::subscribe_prototype_layouts(&code);
+            return crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_layouts()], &code);
         }
         self.hold_chain(holder, depth, dependent)
     }

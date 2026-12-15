@@ -82,7 +82,7 @@ impl Object {
             "a narrow run widens before its owner takes extras"
         );
         let (inline, arena_start) = self.payload_inline_and_position();
-        let elements = self.payload_backing();
+        let elements = self.payload_backing().run().raw();
         let id = arena.alloc().expect("the object extras arena's range");
         *arena.record_mut(id) = ExtrasRecord {
             inline_properties: inline,

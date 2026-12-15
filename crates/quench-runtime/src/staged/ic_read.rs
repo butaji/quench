@@ -91,9 +91,7 @@ pub(crate) fn own_constant_read<S: Stage>(
     let record = stage.site(record);
     let same = stage.eq_imm(at, record);
     stage.guard(same, miss)?;
-    let zero = stage.constant(0);
-    let value = stage.site(value);
-    Some(stage.add_imm(zero, value))
+    Some(site_word(stage, value))
 }
 
 /// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
@@ -108,9 +106,7 @@ pub(crate) fn string_read<S: Stage>(
 ) -> Option<S::Word> {
     let string = super::value::is_kind(stage, word, super::value::Kind::DirectString);
     stage.guard(string, miss)?;
-    let zero = stage.constant(0);
-    let value = stage.site(value);
-    Some(stage.add_imm(zero, value))
+    Some(site_word(stage, value))
 }
 
 /// The value the number hint `(value)` records for the receiver word `word`: `None` (leaving at
@@ -126,9 +122,7 @@ pub(crate) fn number_read<S: Stage>(
     let (double, integer) = super::value::number_classes(stage, word);
     let number = stage.any(integer, double);
     stage.guard(number, miss)?;
-    let zero = stage.constant(0);
-    let value = stage.site(value);
-    Some(stage.add_imm(zero, value))
+    Some(site_word(stage, value))
 }
 
 /// `IcOp::GuardShape`: continues where the reached record's exact shape is `shape`.

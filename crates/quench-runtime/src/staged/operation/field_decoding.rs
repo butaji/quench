@@ -1,6 +1,7 @@
 //! The named property decodes of `Operation`: a named read and a named store or delete.
 
 use super::*;
+use crate::bytecode::Atom;
 
 impl<W, P> Operation<W, P> {
     /// The property operations of `decode`: a plain named read, a named store and `delete`.
@@ -8,11 +9,11 @@ impl<W, P> Operation<W, P> {
     pub fn decode_property(instruction: WideInstruction) -> Option<Self> {
         match instruction.op() {
             Op::GetField => Self::decode_get_field(instruction),
-            op @ (Op::Delete | Op::DeleteStrict) => Some(Self::Delete {
+            Op::Delete => Some(Self::Delete {
                 destination: instruction.result_register(),
                 base: instruction.register_b(),
                 key: instruction.register_c(),
-                strict: op.is_strict_store(),
+                strict: instruction.boolean_flag()?,
             }),
             op if op.is_field_store() => Some(Self::SetField {
                 value: instruction.register_a(),

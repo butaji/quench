@@ -161,10 +161,10 @@ pub fn instance(
     let [low, high] = words((world.vector_constant)(instruction.constant_index())?);
     Some(
         registers
-            .map(|register| {
+            .registers().map(|register| {
                 vector_row(
                     (codes::SIMD_CONST, 0),
-                    [vector_slot(world.registers, Register::from_raw(register)), low, high],
+                    [vector_slot(world.registers, register), low, high],
                 )
             })
             .collect(),

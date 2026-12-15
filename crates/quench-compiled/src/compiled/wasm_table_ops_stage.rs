@@ -152,7 +152,7 @@ impl Emitter<'_, '_> {
         let a = self.table_word(w0);
         let b = self.table_word(w1);
         let c = self.table_word(w2);
-        let value = match op.value(instruction).map(Register::from_raw) {
+        let value = match op.value(instruction) {
             Some(register) => self.read(register, Kind::Reference),
             None => self.constant(Width::I64, 0),
         };

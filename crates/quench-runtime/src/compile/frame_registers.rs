@@ -11,7 +11,7 @@ use super::rewrite::relocate;
 
 use crate::bytecode::initialization;
 use crate::bytecode::{
-    EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
+    Atom, EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
     REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
     WITH_ENTER_BINDING, WideInstruction, the_op,
 };
@@ -240,7 +240,7 @@ fn exclude_unpromotable_slots(
 /// resolve them.
 fn exclude_resolved_locals(
     function: &Function,
-    by_name: &mut Vec<u32>,
+    by_name: &mut Vec<Atom>,
     eligible: &mut crate::bitset::BitSet,
 ) {
     by_name.sort_unstable();
@@ -287,7 +287,7 @@ fn number_promoted_slots(
     eligible: &crate::bitset::BitSet,
     scratch: &mut CompileScratch,
     registers: &mut Vec<Option<Register>>,
-) -> Register {
+) -> u16 {
     let uncovered = function.registers >= ROOT_MAP_REGISTERS;
     // A slot no instruction or handler names (a local compilation already promoted) needs no
     // register: nothing reads or writes it, and each register costs every activation a fill.

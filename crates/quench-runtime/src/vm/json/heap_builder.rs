@@ -4,7 +4,11 @@
 
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
-use quench_edge::{ShapeId, LayoutId};
+use quench_edge::id::{JsonEdge, JsonPath};
+use quench_edge::{Id, ShapeId};
+
+type PathId = Id<JsonPath>;
+type EdgeId = Id<JsonEdge>;
 
 mod revival;
 pub(super) use revival::JsonRevivalBuilder;
@@ -19,7 +23,7 @@ use super::*;
 /// expected transition, `JsonParser::ScanJsonPropertyKey`).
 struct JsonLayout {
     shape: ShapeId,
-    expected: u32,
+    expected: EdgeId,
 }
 
 /// A key added to a layout: the bytes of the key's text when it is ASCII and needs no
@@ -33,12 +37,12 @@ struct JsonLayoutEdge {
 
 /// Where an object's keys have led so far: its layout, `JSON_UNPLANNED` once a key repeats;
 /// the edge its latest key took; and the context its first key is expected from
-/// (`JsonHeapBuilder::first_keys`).
+/// (`JsonHeapBuilder::prediction`).
 #[derive(Clone, Copy)]
 pub(super) struct JsonObjectLayout {
-    layout: LayoutId,
-    last: u32,
-    context: u32,
+    layout: PathId,
+    last: EdgeId,
+    context: EdgeId,
 }
 
 /// The layout of an object whose keys repeat one, which therefore needs a property store
@@ -149,24 +153,21 @@ impl<'v> JsonHeapBuilder<'v> {
         atom
     }
 
-    /// The edge `object` expects its next key to take.
+    /// The first key of a nested object is predicted by its parent member.
+    /// The empty path predicts the first key at the root. Later keys use their own path.
     #[inline(always)]
-    fn expected_edge(&self, object: &JsonObjectLayout) -> u32 {
-        match object.layout {
-            JSON_EMPTY_LAYOUT => self.cache.first_keys[object.context as usize],
-            layout => self.cache.layouts[layout.index()].expected,
+    fn prediction(&mut self, object: &JsonObjectLayout) -> &mut EdgeId {
+        if object.layout == JSON_EMPTY_LAYOUT && object.context != NO_EDGE {
+            &mut self.cache.edges[object.context.index()].first
+        } else {
+            &mut self.cache.layouts[object.layout.index()].expected
         }
     }
 
-    /// Moves `object` on along `edge`, which its layout now expects next.
-    #[inline(always)]
-    fn take(&mut self, object: &mut JsonObjectLayout, edge: u32) {
-        match object.layout {
-            JSON_EMPTY_LAYOUT => self.cache.first_keys[object.context as usize] = edge,
-            layout => self.cache.layouts[layout.index()].expected = edge,
-        }
-        object.layout = self.cache.edges[edge as usize].to;
-        object.last = edge;
+    #[inline]
+    fn learn(&mut self, object: &mut JsonObjectLayout, edge: EdgeId) {
+        *self.prediction(object) = edge;
+        object.follow(edge, self.cache.edges[edge.index()].to);
     }
 
     /// Moves `object` on by an add of `atom`: along the edge this parse made for it, else
@@ -182,7 +183,7 @@ impl<'v> JsonHeapBuilder<'v> {
             return;
         }
         if let Some(&edge) = self.cache.edge_index.get(&(layout, atom)) {
-            return self.take(object, edge);
+            return self.learn(object, edge);
         }
         let shape = self.cache.layouts[layout.index()].shape;
         if self
@@ -200,11 +201,11 @@ impl<'v> JsonHeapBuilder<'v> {
         self.cache.first_keys.push(JSON_NO_EDGE);
         let edge = (self.cache.edges.len() - 1) as u32;
         self.cache.edge_index.insert((layout, atom), edge);
-        self.take(object, edge);
+        self.learn(object, edge);
     }
 
     /// The layout an add leads to in `shape`: a new one, or `JSON_UNPLANNED` for a dictionary.
-    fn layout_after_add(&mut self, shape: ShapeId) -> LayoutId {
+    fn layout_after_add(&mut self, shape: ShapeId) -> PathId {
         if self.vm.shape_is_dictionary(shape) {
             return JSON_UNPLANNED;
         }
@@ -350,8 +351,8 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         if object.layout == JSON_UNPLANNED {
             return None;
         }
-        let edge = self.expected_edge(object);
-        let entry = self.cache.edges.get(edge as usize)?;
+        let edge = *self.prediction(object);
+        let entry = self.cache.edges.get(edge.index())?;
         let key = self
             .cache
             .key_bytes
@@ -359,9 +360,8 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         if !matches(key) {
             return None;
         }
-        let found = (entry.atom, key.len());
-        self.take(object, edge);
-        Some(found)
+        object.follow(edge, entry.to);
+        Some((entry.atom, key.len()))
     }
     fn key(&mut self, object: &mut JsonObjectLayout, units: Units<'_>) -> Atom {
         let atom = self.atom(units);
@@ -398,5 +398,34 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     fn keep_stacks(&mut self, mut stacks: JsonStacks<Value, Atom, JsonObjectLayout>) {
         stacks.clear();
         self.cache.stacks = stacks;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_keys_belong_to_the_parent_edge_and_misses_do_not_advance() {
+        let mut vm = Vm::new(crate::test_host::TestHost::default());
+        let mut b = JsonHeapBuilder::new(&mut vm);
+        let mut root = b.layout(None);
+        b.key(&mut root, Units::Ascii(b"left"));
+        let mut left = b.layout(Some(&root));
+        let x = b.key(&mut left, Units::Ascii(b"x"));
+        b.key(&mut root, Units::Ascii(b"right"));
+        let mut right = b.layout(Some(&root));
+        let y = b.key(&mut right, Units::Ascii(b"y"));
+
+        let mut root = b.layout(None);
+        assert!(b.expected_key(&mut root, |key| key == b"left").is_some());
+        let mut left = b.layout(Some(&root));
+        assert_eq!(b.expected_key(&mut left, |key| key == b"y"), None);
+        assert_eq!(b.expected_key(&mut left, |key| key == b"x"), Some((x, 1)));
+        assert!(b.expected_key(&mut root, |key| key == b"right").is_some());
+        let mut right = b.layout(Some(&root));
+        assert_eq!(b.expected_key(&mut right, |key| key == b"y"), Some((y, 1)));
+        b.key(&mut right, Units::Ascii(b"y"));
+        assert_eq!(right.layout, JSON_UNPLANNED);
     }
 }

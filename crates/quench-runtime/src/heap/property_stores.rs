@@ -1,5 +1,6 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
+use quench_edge::class_of;
 use super::property_writes::direct_referent;
 use super::*;
 use crate::staged::{Arenas, Concrete};
@@ -79,7 +80,7 @@ pub(super) fn append_property(
             data.set_properties(vector, properties, extras, elements);
         }
     } else if slot < INLINE_PROPERTY_COUNT {
-        if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits()), value) {
+        if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
             widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
         }
     } else {

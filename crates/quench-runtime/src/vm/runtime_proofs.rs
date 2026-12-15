@@ -1,7 +1,7 @@
 //! The VM's proved facts about intrinsics and prototype chains (`RuntimeProofs`).
 
-use quench_rows::SlotIndex;
 
+use crate::vm::cache_dependents::HeldCache;
 use super::*;
 use quench_edge::ShapeId;
 use crate::vm::cache_dependents::HeldCache;
@@ -24,7 +24,7 @@ pub struct RuntimeProofs {
     pub(super) species_slot: std::cell::RefCell<Option<object_get::SpeciesSlotProof>>,
     /// That an iterator prototype's chain lacks a name (`Vm::iterator_lacks_property`): the
     /// prototype and the name (`PropertyKey::key32`), held on the chain it was proved over.
-    pub(super) iterator_absence: std::cell::RefCell<Option<HeldCache<(Value, u32)>>>,
+    pub(super) iterator_absence: std::cell::RefCell<Option<HeldCache<(Value, Atom)>>>,
     /// That a realm's `%Object.prototype%` chain lacks `then` (`Vm::then_absence_proved`): the
     /// prototype, held on the chain it was proved over.
     pub(super) then_absence: Option<HeldCache<Value>>,

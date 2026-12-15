@@ -157,12 +157,9 @@ primitive_traits! {
     pub(crate) const RETURN_VALUE: Self = Self(1 << 42, 0);
     /// An op that suspends its activation (`await`, `yield`). Tagged: `Await`, `Yield`.
     pub const SUSPENDS: Self = Self(1 << 43, 0);
-    /// A store, delete or binding store with sloppy-mode semantics, whose strict form (`STRICT_STORE`) shares its
-    /// encoding. Tagged: `SetField`, `SetThisField`, `SetIndex`, `Delete`, `StoreResolvedName`.
+    /// A sloppy named field store (`SetField` or `SetThisField`).
     pub(crate) const SLOPPY_STORE: Self = Self(1 << 44, 0);
-    /// A store, delete or binding store with strict-mode semantics, the strict form of a `SLOPPY_STORE` row of the
-    /// same encoding. Tagged: `SetFieldStrict`, `SetThisFieldStrict`, `SetIndexStrict`, `DeleteStrict`,
-    /// `StoreResolvedNameStrict`.
+    /// A strict named field store (`SetFieldStrict` or `SetThisFieldStrict`).
     pub(crate) const STRICT_STORE: Self = Self(1 << 45, 0);
     /// The fused form of a comparison and the jump that tests it (`BinaryJumpFalse`'s target). Tagged: `JumpBinaryFalse`.
     pub(crate) const FUSED_BINARY_JUMP: Self = Self(1 << 46, 0);
@@ -230,7 +227,7 @@ primitive_traits! {
     pub(crate) const FUNCTION_NAME_KEY_SET: Self = Self(1 << 95, 0);
     /// The op that calls a callee with a receiver and a contiguous argument window. Tagged: `Call`.
     pub(crate) const CALL_INVOKE: Self = Self(1 << 96, 0);
-    /// The op that stores a value at an element index of an object. Tagged: `SetIndex`, `SetIndexStrict`.
+    /// The op that stores a value at an element index of an object. Tagged: `SetIndex`.
     pub(crate) const ELEMENT_STORE: Self = Self(1 << 97, 0);
     /// The op that stores a value into a named own field with sloppy-mode semantics. Tagged: `SetField`.
     pub(crate) const OBJECT_FIELD_STORE: Self = Self(1 << 98, 0);
@@ -406,8 +403,6 @@ primitive_traits! {
 impl Traits {
     pub(crate) const NONE: Self = Self(0, 0);
 
-    /// The sloppy element store `SetIndex`: the one row of the `SLOPPY_ELEMENT_STORE` role (template objects).
-    pub(crate) const SLOPPY_ELEMENT_STORE: Self = Self(0, 1 << 30);
     /// A named field store (`SetField`, `SetFieldStrict`, `SetThisField`, `SetThisFieldStrict`): its receiver is
     /// field B's register, or the frame's `this` with `FIELD_STORE_THIS`; a rejected write throws with
     /// `FIELD_STORE_STRICT`. Tagged: the four named store rows.

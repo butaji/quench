@@ -33,7 +33,7 @@ impl Vm {
     }
 
     /// Resolve the receiver once for the primary hint and all alternative prototypes.
-    /// Each candidate still requires the staged layout proof and a live hint cell.
+    /// Each candidate still requires the staged layout proof and a live watch.
     #[inline]
     pub fn holder_hint_hit(
         &self,

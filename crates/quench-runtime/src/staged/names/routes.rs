@@ -1,10 +1,9 @@
-//! The routes of the name, environment and iteration rows. `route` is the one exhaustive classification of an
-//! operation: the route its row takes. Each route's function runs its own rows; an operation no route names
-//! (`Route::Other`) is unresolved, unless the spread or capture dispatcher admits it.
+//! Typed admission for the name, environment and iteration rows.
 
-use super::super::{NumericFrame, NumericStage, Operation, Step, op_kind};
+use super::super::{ArenaStage, CallKind, NumericFrame, NumericStage, Operation, Step, op_kind};
 use super::globals::{
-    global_lexical_load, global_lexical_store, global_typeof, global_write, load_name, set_function_name,
+    global_lexical_load, global_lexical_store, global_typeof, global_write, load_name,
+    set_function_name,
 };
 use super::locals::{
     argument_get, arguments_length, by_host, enumerated_get, for_in_next, iterator_cleanup_pop,
@@ -139,20 +138,23 @@ pub(in crate::staged) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, 
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match route(&operation) {
-        Route::Environment => environment_step::<KIND, S, F>(stage, frame, operation),
-        Route::Global => global_step::<KIND, S, F>(stage, frame, operation),
-        Route::Lexical => lexical_step::<KIND, S, F>(stage, frame, operation),
-        Route::Protocol => protocol_step::<KIND, S, F>(stage, frame, operation),
-        Route::Iteration => iteration_step::<KIND, S, F>(stage, frame, operation),
-        Route::Cleanup => cleanup_step::<KIND, S, F>(stage, frame, operation),
-        Route::Spread => spread_step::<KIND, S, F>(stage, frame, operation),
-        Route::Capture => capture_step::<KIND, S, F>(stage, frame, operation),
-        Route::Other => unrouted::<KIND, S, F>(),
-    }
+    route!(KIND, operation, LoadEnvLocal_, LoadEnvLocalFields { destination, slot } => load_environment(stage, frame, destination, slot));
+    route!(KIND, operation, StoreEnvLocal_, StoreEnvLocalFields {
+        source,
+        slot,
+        result,
+        initialize,
+    } => store_environment(stage, frame, (source, slot, initialize), result));
+    route!(KIND, operation, ArgumentsLength_, ArgumentsLengthFields { destination, slot } => arguments_length(stage, frame, destination, slot));
+    route!(KIND, operation, ArgumentGet_, ArgumentGetFields {
+        destination,
+        index,
+        slot,
+    } => argument_get(stage, frame, destination, index, slot));
+    global_step::<KIND, S, F>(stage, frame, operation)
 }
 
-/// The environment-local reads and writes and the arguments reads.
+/// `step_of` for the global-name writes and reads of `typeof`, and of the function naming.
 #[inline(always)]
 fn environment_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -181,7 +183,7 @@ fn environment_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFra
     }
 }
 
-/// The global-name writes and reads of `typeof`, and of the function naming.
+/// `step_of` for the script-top-level lexical accesses and the global-name read.
 #[inline(always)]
 fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -206,7 +208,7 @@ fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     }
 }
 
-/// The script-top-level lexical accesses and the global-name read.
+/// `step_of` for the protocol steps and the callouts that name no register of their own.
 #[inline(always)]
 fn lexical_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -269,7 +271,7 @@ fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
     }
 }
 
-/// The for-in and enumeration steps.
+/// `step_of` for the for-in and enumeration steps; the cleanup stack's route comes next.
 #[inline(always)]
 fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -290,7 +292,8 @@ fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     }
 }
 
-/// The iterator cleanup stack.
+/// `step_of` for the iterator cleanup stack; an operation no route names goes to the delegated
+/// rows.
 #[inline(always)]
 fn cleanup_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -311,8 +314,8 @@ fn cleanup_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
     }
 }
 
-/// The spread and super calls, which have a module of their own. Only a dispatcher that admits them, and
-/// that no name route claims, reaches it.
+/// The spread, super and capture operations, which have modules of their own. Where no route
+/// admits the operation under `KIND`, it is `Unresolved`.
 #[inline(always)]
 fn spread_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -354,4 +357,5 @@ fn unrouted<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
     } else {
         unreachable!()
     }
+    Step::Unresolved
 }

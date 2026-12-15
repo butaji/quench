@@ -64,11 +64,7 @@ impl WasmRelation {
 
 /// The right operand of a comparison: a register, or the 16-bit constant an immediate form carries,
 /// sign-extended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum WasmRight {
-    Register(Register),
-    Constant(i32),
-}
+pub(crate) type WasmRight = super::wasm_operation::Operand<i32>;
 
 /// A Wasm i32 jump: where its edge goes, and what it writes first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

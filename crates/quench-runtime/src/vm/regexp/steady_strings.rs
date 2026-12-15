@@ -131,10 +131,8 @@ impl Vm {
         // steady string method calls meet it at the first compare.
         let layouts = &mut self.regexp.symbol_layouts;
         let found = layouts.iter().rposition(|layout| {
-            layout.symbol == symbol
-                && layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
+            layout.method.symbol == symbol
+                && layout.matches(realm, proto, receiver_shape)
                 && layout.prototype == prototype_shape
         })?;
         // Moving it last keeps the others' order, so the first entry is still the one least
@@ -142,7 +140,7 @@ impl Vm {
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
         let layout = &self.regexp.symbol_layouts[position];
-        if layout.steady.as_ref().is_some_and(HeldCache::is_held) {
+        if layout.method.steady.as_ref().is_some_and(HeldCache::is_held) {
             return Some(true);
         }
         self.steady_layout_values_proven(proto, (receiver_shape, prototype_shape), position, native)
@@ -165,15 +163,13 @@ impl Vm {
             .builtin_layouts
             .iter()
             .find(|layout| {
-                layout.realm == realm
-                    && layout.prototype_object == proto
-                    && layout.receiver == receiver_shape
+                layout.matches(realm, proto, receiver_shape)
                     && layout.prototype == prototype_shape
             })?
             .exec_slot;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
-            self.regexp.symbol_layouts[position].steady =
+            self.regexp.symbol_layouts[position].method.steady =
                 HeldCache::hold((), |dependent| hold_values(dependent, prototype_shape));
         }
         Some(proven)

@@ -116,7 +116,7 @@ impl Vm {
     pub fn form_hint(&self, entry: FieldCache, object: Value) -> FieldCache {
         match self.heap.record_object_value(object) {
             Some(receiver)
-                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape().raw() == entry.receiver =>
+                if entry.holder == NO_FIELD_HOLDER && receiver.exact_shape() == entry.receiver_shape() =>
             {
                 FieldCache {
                     receiver: receiver.hint_layout().raw(),
@@ -188,7 +188,7 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.hint_layout().raw() || holder.hint_layout().raw() != cache.holder {
+        if cache.receiver_layout() != receiver.hint_layout() || holder.hint_layout().raw() != cache.holder {
             return None;
         }
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.

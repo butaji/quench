@@ -1,5 +1,6 @@
 //! Promise species: the constructor a reaction derives, its proof, and `Promise.resolve` for a constructor.
 
+use crate::vm::cache_dependents::hold_values;
 use super::*;
 use quench_edge::LayoutId;
 use crate::vm::cache_dependents::{ClearOnRetire, hold_values};

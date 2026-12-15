@@ -2,6 +2,7 @@
 //! tracks (`HostStepFrame` over `AbstractFrame`): an activation's call, a global name, a protocol step, a
 //! property key, a local step.
 
+use crate::typed_ir::Lattice;
 use super::*;
 use quench_edge::Lattice;
 use crate::staged::abstract_stage::AbstractValue;

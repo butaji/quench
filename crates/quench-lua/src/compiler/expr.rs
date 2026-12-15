@@ -126,7 +126,7 @@ impl Compiler {
             VarStorage::Slot(slot) => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(src, Register::from_raw(0), 0, u32::from(slot));
+                    .emit_store_local(src, Register::from_raw(0), false, u32::from(slot));
             }
         }
     }
@@ -274,24 +274,24 @@ impl Compiler {
                 self.fn_mut().code.emit_unary(
                     dst,
                     src,
-                    LUA_TRUTH_FLAG,
+                    LUA_TRUTH_FLAG != 0,
                     unary_operator::LogicalNot,
                 );
             }
             UnOp::Neg => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_EXACT_NEG);
+                    .emit_unary(dst, src, false, UNARY_OP_EXACT_NEG);
             }
             UnOp::Len => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
+                    .emit_unary(dst, src, false, UNARY_OP_SEQUENCE_LENGTH);
             }
             UnOp::BitNot => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_INT64_NOT);
+                    .emit_unary(dst, src, false, UNARY_OP_INT64_NOT);
             }
         }
         self.fn_mut().next_reg = saved;

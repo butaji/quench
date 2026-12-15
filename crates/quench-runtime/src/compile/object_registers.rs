@@ -85,12 +85,7 @@ fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[Register; 4]>> {
             Register::from_raw(make.c())
         ])
     } else if op.traits().has(Traits::WINDOW_LITERAL_MAKE) {
-        let window = make.register_window();
-        Some(
-            (window.base.raw()..window.base.raw() + window.count)
-                .map(Register::from_raw)
-                .collect(),
-        )
+        Some(make.register_window().registers().collect())
     } else {
         None
     }

@@ -234,7 +234,7 @@ mod operation {
                 WasmOperation::FloatBinary { operator, float } => Self::Binary {
                     destination,
                     left: b,
-                    right: c,
+                    right: instruction.register_c(),
                     operator,
                     float,
                     raw,

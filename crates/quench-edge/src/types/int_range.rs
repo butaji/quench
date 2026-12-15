@@ -122,7 +122,7 @@ impl IntRange {
 
     /// `self` joined with `next`, each bound `next` moved opened a step (int32's, then
     /// `WORD`'s), so a chain of widenings is finite.
-    pub(crate) fn widen(self, next: Self) -> Self {
+    pub fn widen(self, next: Self) -> Self {
         let hull = self.join(next);
         let up = if hull.max > self.max {
             hull.widen_up()
@@ -220,5 +220,35 @@ impl IntRange {
             min: 0,
             max: i64::from(u32::MAX >> shift),
         })
+    }
+}
+
+#[cfg(test)]
+mod widening_tests {
+    use super::IntRange;
+
+    #[test]
+    fn widening_covers_both_inputs_and_stabilizes_at_each_threshold() {
+        let bounds = [
+            IntRange::WORD.min,
+            IntRange::FULL.min - 1,
+            IntRange::FULL.min,
+            -1,
+            0,
+            1,
+            IntRange::FULL.max,
+            IntRange::FULL.max + 1,
+            IntRange::WORD.max,
+        ];
+        for x in bounds {
+            for y in bounds {
+                let old = IntRange::singleton(x);
+                let next = IntRange::singleton(y);
+                let widened = old.widen(next);
+                assert!(widened.contains(old) && widened.contains(next));
+                assert_eq!(widened.widen(next), widened);
+                assert!(IntRange::WORD.contains(widened));
+            }
+        }
     }
 }

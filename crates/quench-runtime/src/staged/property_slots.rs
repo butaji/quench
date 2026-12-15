@@ -20,7 +20,7 @@ use crate::typed_ir::Rep;
 pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, direct, shape): (Owner, bool, u32),
+    (owner, direct, shape): (Owner, bool, ShapeId),
     at: &Reached<S::Word, S::Cond>,
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,

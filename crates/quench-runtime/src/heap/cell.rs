@@ -5,7 +5,15 @@ use super::{
 };
 use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;
-use crate::staged::record_heads::ObjectHead;
+// The stored layout word is a shape-independent identity in the interpreter.
+// Only the byte layout is needed when computing offsets in the stencil build.
+type ObjectHead = crate::staged::record_heads::ObjectHead<quench_edge::LayoutId>;
+const _: () = {
+    type Stored = crate::staged::record_heads::ObjectHead;
+    assert!(size_of::<ObjectHead>() == size_of::<Stored>());
+    assert!(align_of::<ObjectHead>() == align_of::<Stored>());
+    assert!(core::mem::offset_of!(ObjectHead, layout) == core::mem::offset_of!(Stored, layout));
+};
 use crate::value::{HeapReference, Value};
 use crate::value_vec::{
     INLINE_PROPERTY_COUNT, VALUE_VEC_INTEGRITY_BITS, VALUE_VEC_START_BITS, ValueArena, ValueVec,

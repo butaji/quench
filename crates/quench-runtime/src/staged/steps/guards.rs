@@ -1,7 +1,7 @@
 //! The tier guards and the taken back edge of `step`: each proves a fact where it holds, and leaves
 //! the row at its miss edge where it does not.
-use crate::staged::op_kind::KindGroup;
 use super::*;
+use crate::staged::op_kind::{KindGroup, admitted, route, kind_types::*};
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
@@ -29,7 +29,7 @@ pub(super) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
     }
 }
 
-/// The identity and liveness guards, then the rest of `guard_step_of`'s guards.
+/// A declined guard and a kind outside the admitted set both leave the row.
 #[inline(always)]
 fn guard_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,

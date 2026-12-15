@@ -18,7 +18,7 @@ pub const fn reads_element(op: Op) -> bool {
 /// Stores an element by index (`SetIndex`).
 #[inline]
 pub const fn writes_element(op: Op) -> bool {
-    matches!(op, Op::SetIndex | Op::SetIndexStrict)
+    matches!(op, Op::SetIndex)
 }
 /// Accesses an element through its object register as an indexed receiver (`GetIndex`,
 /// `SetIndex`, `RequireObjectCoercible`).

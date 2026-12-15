@@ -144,7 +144,7 @@ unsafe impl Sync for ParallelMarkView<'_> {}
 #[derive(Default)]
 struct ParallelMarkBatch {
     /// Shape roots, as `(owner, shape, prototype)`, without a shareable trace.
-    object_roots: Vec<(Value, u32, bool)>,
+    object_roots: Vec<(Value, quench_edge::ShapeId, bool)>,
     /// Function records whose closure environment edges the trace follows.
     closures: Vec<RecordId>,
     /// Environments reached whole, for the collector's serial visit.
@@ -250,7 +250,7 @@ impl Heap {
         parallel: ParallelMark<'_>,
         work: &mut Vec<Value>,
         left_to_collector: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
@@ -277,7 +277,7 @@ impl Heap {
         &mut self,
         batch: ParallelMarkBatch,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,

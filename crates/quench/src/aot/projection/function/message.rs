@@ -49,7 +49,7 @@ impl Definer<'_, '_, '_> {
             .error_message(site)
             .ok_or_else(|| Missing::Storage("an Error record with no message place".into()))?;
         let store = self.message_proof(source, pc, site)?;
-        Ok(Some(ErrorMessagePlan { place, source, store: tickets.stored.push(store) }))
+        Ok(Some(ErrorMessagePlan { place, source, store: tickets.push(store) }))
     }
 
     /// The first argument register of the call `instruction` decodes, where it passes one.

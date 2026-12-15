@@ -145,7 +145,7 @@ impl Vm {
         }
         match self.proof.symbol_write.site_step(site, data.shape(), key) {
             Some(SymbolWriteStep::Replace(slot)) => {
-                self.heap.property_set(object, slot as usize, value)
+                self.heap.property_set(object, slot.index(), value)
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 let before = self.prototype_mutations_before_add();
@@ -214,7 +214,7 @@ impl Vm {
             return None;
         }
         // An own slot reads no prototype, so the step rests on the shape alone.
-        Some(SymbolWriteStep::Replace(slot.word()))
+        Some(SymbolWriteStep::Replace(slot))
     }
 
     /// Whether `slot` of `data` is an own data property a store may overwrite.

@@ -18,12 +18,12 @@ fn call_instruction(op: Op, constructs: bool) -> WideInstruction {
             4,
             5,
             6,
-            ImmediateLayout::call_immediate(7, 2, false, false),
+            ImmediateLayout::call_immediate(Register::from_raw(7), 2, false, false),
         )
     }
 }
 
-fn instruction(op: Op, result: Register, imm: u32) -> WideInstruction {
+fn instruction(op: Op, result: u16, imm: u32) -> WideInstruction {
     WideInstruction::new(op, result, 5, 6, imm)
 }
 
@@ -40,10 +40,10 @@ const SITES: [MethodSite; 2] = [
         cache_site: 4,
         argument_start: 2,
         argument_count: 1,
-        receiver_path: ReceiverPath::at(11, 6),
+        receiver_path: ReceiverPath::at(Atom::from_raw(11), 6),
     },
 ];
-const RECORDS: [Register; 3] = [4, 2, 7];
+const RECORDS: [Register; 3] = [Register::from_raw(4), Register::from_raw(2), Register::from_raw(7)];
 
 fn methods() -> DecodeContext<'static> {
     DecodeContext {
@@ -59,10 +59,10 @@ fn the_operands_of_a_call_and_a_construction_decode_once() {
     assert_eq!(
         call,
         Invocation {
-            callee: Callee::Register(5),
-            receiver: Receiver::Register(6),
-            arguments: Arguments::Window { first: 7, count: 2 },
-            result: 4,
+            callee: Callee::Register(Register::from_raw(5)),
+            receiver: Receiver::Register(Register::from_raw(6)),
+            arguments: Arguments::Window { first: Register::from_raw(7), count: 2 },
+            result: Register::from_raw(4),
             returns: false,
             forwards: false
         }
@@ -76,7 +76,7 @@ fn the_operands_of_a_call_and_a_construction_decode_once() {
             construct.arguments.count(),
             construct.result
         ),
-        (Callee::Register(5), Receiver::Allocated, 2, 4)
+        (Callee::Register(Register::from_raw(5)), Receiver::Allocated, 2, Register::from_raw(4))
     );
     assert_eq!(
         Invocation::of(call_instruction(Op::Move, false), DecodeContext::EMPTY),
@@ -93,8 +93,8 @@ fn the_operands_of_a_call_and_a_construction_decode_once() {
 
 #[test]
 fn the_forms_with_no_row_have_no_invocation() {
-    let eval = ImmediateLayout::call_immediate(7, 2, true, false);
-    let parameter_eval = ImmediateLayout::call_immediate(7, 2, false, true);
+    let eval = ImmediateLayout::call_immediate(Register::from_raw(7), 2, true, false);
+    let parameter_eval = ImmediateLayout::call_immediate(Register::from_raw(7), 2, false, true);
     let sup = ImmediateLayout::construct_immediate(2, true, false);
     let array = ImmediateLayout::construct_immediate(2, false, true);
     for (op, imm) in [
@@ -112,14 +112,14 @@ fn the_forms_with_no_row_have_no_invocation() {
     let flagged = instruction(
         Op::Call,
         4 | SET_THIS_REGISTER,
-        ImmediateLayout::call_immediate(7, 2, false, false),
+        ImmediateLayout::call_immediate(Register::from_raw(7), 2, false, false),
     );
     assert_eq!(Invocation::of(flagged, DecodeContext::EMPTY), None);
 }
 
 #[test]
 fn a_forwarding_call_decodes_with_its_flag_and_a_returning_one_with_its_own() {
-    let imm = ImmediateLayout::call_immediate(7, 2, false, false);
+    let imm = ImmediateLayout::call_immediate(Register::from_raw(7), 2, false, false);
     let forwarding = Invocation::of(
         instruction(Op::CallForwardingArguments, 4, imm),
         DecodeContext::EMPTY,
@@ -131,12 +131,12 @@ fn a_forwarding_call_decodes_with_its_flag_and_a_returning_one_with_its_own() {
         DecodeContext::EMPTY,
     )
     .expect("a returning call decodes");
-    assert!(returning.returns && !returning.forwards && returning.result == 4);
+    assert!(returning.returns && !returning.forwards && returning.result == Register::from_raw(4));
 }
 
 #[test]
 fn a_known_call_names_its_function_and_has_no_receiver_register() {
-    let imm = ImmediateLayout::call_immediate(7, 2, false, false);
+    let imm = ImmediateLayout::call_immediate(Register::from_raw(7), 2, false, false);
     let known = Invocation::of(instruction(Op::CallKnown, 4, imm), DecodeContext::EMPTY)
         .expect("a known call decodes");
     assert_eq!(
@@ -144,7 +144,7 @@ fn a_known_call_names_its_function_and_has_no_receiver_register() {
         (
             Callee::Known(5),
             Receiver::Undefined,
-            Arguments::Window { first: 7, count: 2 }
+            Arguments::Window { first: Register::from_raw(7), count: 2 }
         )
     );
     assert!(
@@ -184,14 +184,14 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
         .expect("a method call decodes");
     assert_eq!(
         (method.callee, method.receiver),
-        (Callee::Method { atom: Atom::from_raw(8), site: 0 }, Receiver::Register(5))
+        (Callee::Method { atom: Atom::from_raw(8), site: 0 }, Receiver::Register(Register::from_raw(5)))
     );
     let Arguments::List(list) = method.arguments else {
         panic!("a method call passes a list")
     };
     assert_eq!(
         list.registers(&RECORDS),
-        [4, 2],
+        [Register::from_raw(4), Register::from_raw(2)],
         "the registers need not be consecutive"
     );
     assert_this_method_call_decodes();
@@ -201,10 +201,10 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
 #[test]
 fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
     let call = Invocation {
-        callee: Callee::Register(1),
-        receiver: Receiver::Register(2),
-        arguments: Arguments::Window { first: 7, count: 3 },
-        result: 0,
+        callee: Callee::Register(Register::from_raw(1)),
+        receiver: Receiver::Register(Register::from_raw(2)),
+        arguments: Arguments::Window { first: Register::from_raw(7), count: 3 },
+        result: Register::from_raw(0),
         returns: false,
         forwards: false,
     };
@@ -237,7 +237,7 @@ fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
 fn assert_window_past_registers_is_refused(call: Invocation) {
     assert!(
         !Invocation {
-            arguments: Arguments::Window { first: 7, count: 4 },
+            arguments: Arguments::Window { first: Register::from_raw(7), count: 4 },
             ..call
         }
         .admits(FACTS),
@@ -248,7 +248,7 @@ fn assert_window_past_registers_is_refused(call: Invocation) {
 fn assert_callee_not_held(call: Invocation) {
     assert!(
         !Invocation {
-            callee: Callee::Register(10),
+            callee: Callee::Register(Register::from_raw(10)),
             ..call
         }
         .admits(FACTS),
@@ -265,8 +265,22 @@ fn assert_this_method_call_decodes() {
         (
             Callee::Method { atom: Atom::from_raw(9), site: 1 },
             Receiver::This {
-                path: Some((11, 6))
+                path: Some((Atom::from_raw(11), 6))
             }
         )
     );
+}
+
+#[test]
+fn register_window_membership_agrees_with_call_arguments() {
+    for (base, count) in [(0, 0), (7, 4), (u16::MAX - 2, 2)] {
+        let first = Register::from_raw(base);
+        let window = RegisterWindow { base: first, count };
+        let args = Arguments::Window { first, count };
+        assert_eq!(window.end(), args.window_end());
+        for raw in [base.saturating_sub(1), base, base + count, u16::MAX] {
+            let register = Register::from_raw(raw);
+            assert_eq!(window.contains(register), args.registers(&[]).any(|r| r == register));
+        }
+    }
 }

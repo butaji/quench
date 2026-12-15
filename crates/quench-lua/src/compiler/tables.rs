@@ -8,7 +8,7 @@ use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use rustc_hash::FxHashSet;
 
-const ONE_BASED_FLAG: u16 = 1;
+const ONE_BASED_FLAG: bool = true;
 const APPEND_HELPER_ARG_COUNT: u16 = 3;
 
 /// Reserve holes only for an unobserved fresh table followed by a total dense
@@ -78,7 +78,7 @@ impl Compiler {
     pub(super) fn emit_table_storage(&mut self, dst: Register, length: u32) {
         self.fn_mut()
             .code
-            .emit_make_array(dst, 0, ONE_BASED_FLAG, length);
+            .emit_make_array(dst, false, ONE_BASED_FLAG, length);
     }
 
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {
@@ -184,7 +184,7 @@ impl Compiler {
         let kc = self.prog.const_exact_int(idx);
         self.fn_mut().code.emit_load_const(key_reg, kc);
         self.compile_expr_single(expr, val_reg);
-        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, false);
         self.fn_mut().next_reg = saved;
     }
 
@@ -194,7 +194,7 @@ impl Compiler {
         let val_reg = self.fn_mut().alloc_reg();
         self.compile_expr_single(key_expr, key_reg);
         self.compile_expr_single(val_expr, val_reg);
-        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, false);
         self.fn_mut().next_reg = saved;
     }
 

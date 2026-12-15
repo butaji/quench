@@ -1,6 +1,7 @@
 //! The element rows' store side: `base[key] = value` through a kept typed view, a present dense
 //! element replaced in place, or an added element, else the VM's store.
 
+use crate::staged::AllocKind;
 use super::*;
 use crate::staged::AllocKind;
 

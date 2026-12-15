@@ -97,6 +97,7 @@ pub struct SlotIndex(u32);
 
 impl SlotIndex {
     /// The slot a stored word names (a record's word, a staged word).
+    #[inline]
     pub const fn from_word(word: u32) -> Self {
         Self(word)
     }
@@ -105,10 +106,12 @@ impl SlotIndex {
         Self(u32::try_from(index).expect("property slot exceeds u32"))
     }
     /// This slot as an index into a property storage.
+    #[inline]
     pub const fn index(self) -> usize {
         self.0 as usize
     }
     /// The word a record stores for this slot.
+    #[inline]
     pub const fn word(self) -> u32 {
         self.0
     }
@@ -209,12 +212,12 @@ impl Stamp {
     }
 }
 
-/// Keys and live entries keep one dependency inline. Group storage preserves the
+/// Keys, entries and snapshots keep one stamp or proof inline. Group storage preserves the
 /// producer's order, since only key construction requests canonical set order.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Evidence {
-    One(Stamp),
-    Group(Box<[Stamp]>),
+pub(crate) enum Evidence<T = Stamp> {
+    One(T),
+    Group(Box<[T]>),
 }
 
 impl Evidence {
@@ -224,11 +227,13 @@ impl Evidence {
             _ => Self::Group(stamps.into_owned().into_boxed_slice()),
         }
     }
+}
 
-    pub(crate) fn stamps(&self) -> &[Stamp] {
+impl<T> Evidence<T> {
+    pub(crate) fn as_slice(&self) -> &[T] {
         match self {
-            Self::One(stamp) => std::slice::from_ref(stamp),
-            Self::Group(stamps) => stamps,
+            Self::One(item) => std::slice::from_ref(item),
+            Self::Group(items) => items,
         }
     }
 }

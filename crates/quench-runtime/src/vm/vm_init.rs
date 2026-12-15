@@ -80,7 +80,7 @@ impl Vm {
             job: JobState::new(),
             call: CallState::new(),
             execution: ExecutionState::new(interrupt, statics),
-            profile,
+            profile: host.profile(),
             host: Box::new(host),
             builtins: &BuiltinTable::ALL,
             specialized: true,

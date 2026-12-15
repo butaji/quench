@@ -90,7 +90,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn keep_layout(
         &mut self,
         owner: Owner,
-        proof: (u32, Shaped<GuidedWord<S>>),
+        proof: (ShapeId, Shaped<GuidedWord<S>>),
         layout: Layout<GuidedWord<S>, GuidedCond<S>>,
     ) {
         let (shape, shaped) = proof;

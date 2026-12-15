@@ -122,8 +122,7 @@ impl Vm {
         }
         frame.prepare_registers_for(function);
         frame.place_plain_parameters(function, args);
-        self.frames.push(frame);
-        Ok(FrameHandle::pushed(self.frames.len() - 1))
+        Ok(self.push_frame(frame))
     }
 
     #[inline(never)]
@@ -162,12 +161,11 @@ impl Vm {
             captured_this,
             observable,
         );
-        self.frames.push(frame);
-        let frame_index = self.frames.len() - 1;
+        let live = self.push_frame(frame);
         if id == super::super::ROOT_FUNCTION_ID {
-            self.promote_module_frame(frame_index);
+            self.promote_module_frame(live.index());
         }
-        Ok(FrameHandle::pushed(frame_index))
+        Ok(live)
     }
 
     /// The receiver a general activation of `function` binds, with the `this` an arrow captures from its

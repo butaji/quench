@@ -60,7 +60,7 @@ impl Vm {
         let headers = self.template_headers(this);
         // Marked a prototype, the constructor's writes and layout changes empty the edges on its
         // exact shape, which the mark may have changed (as `Vm::prove_instanceof` holds it).
-        if headers.is_some() {
+        let edge = headers.and_then(|(template, header)| {
             self.heap.mark_prototype(constructor);
         }
         let edge = headers.and_then(|_| self.hold_receiver_edge(constructor));

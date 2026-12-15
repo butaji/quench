@@ -7,8 +7,8 @@ use quench_edge::{Proven, SiteFact};
 use crate::effects::EffectSet;
 use crate::epoch::Epoch;
 use crate::guard::{Assumes, Cons, Discharge, Int32, Nil, Shape};
-use crate::row::RowRef;
-use crate::typed::{Guarded, Term};
+use crate::row::{RowRef, RowTable};
+use crate::typed::{Guarded, Replacement, Term};
 
 /// A rewrite of a term's input into a term of the same signature and epochs.
 pub trait Rewrite {
@@ -17,13 +17,14 @@ pub trait Rewrite {
     /// What it rewrites, at effect signature `E` and epochs `S`.
     type Input<E: EffectSet, S: Epoch>;
 
-    /// Whether the proofs cover this input's own subject, beyond the set's discharge. A rewrite whose facts name no
-    /// subject (an int32 range) is covered by any discharge.
-    fn covers<E: EffectSet, S: Epoch>(&self, _input: &Self::Input<E, S>, _proofs: &[Proven<SiteFact>]) -> bool {
-        true
-    }
-
-    fn apply<E: EffectSet, S: Epoch>(&self, input: Self::Input<E, S>, proof: Assumes<Self::Needs>) -> Term<E, S, S>;
+    /// The token proves the required kinds. The rule matches the subject
+    /// and returns the original input when the proofs do not cover it.
+    fn apply<E: EffectSet, S: Epoch>(
+        &self,
+        input: Self::Input<E, S>,
+        proof: Assumes<Self::Needs>,
+        proofs: &[Proven<SiteFact>],
+    ) -> Result<Term<E, S, S>, Self::Input<E, S>>;
 }
 
 /// Applies `rule` to `input` where `proofs` discharge its needs and cover its subject. Otherwise the input comes back
@@ -34,23 +35,32 @@ pub fn run<R: Rewrite, E: EffectSet, S: Epoch>(
     proofs: &[Proven<SiteFact>],
 ) -> Result<Term<E, S, S>, R::Input<E, S>> {
     match <R::Needs as Discharge>::discharge(proofs) {
-        Some(proof) if rule.covers(&input, proofs) => Ok(rule.apply(input, proof)),
-        _ => Err(input),
+        Some(proof) => rule.apply(input, proof, proofs),
+        None => Err(input),
     }
 }
 
-/// An int32 add whose result the site proved int32: the wrapping add (`wrapping`, the same row's wrapping form) computes
-/// the same word and skips the overflow check. Its rows keep their effects, which the caller vouches for.
-pub struct WrapInt32Add {
-    pub wrapping: fn(RowRef) -> RowRef,
+/// Two forms of an int32 add with the same effects. Only a proven int32 result
+/// permits the wrapping form to skip the overflow check.
+pub struct WrapInt32Add(Replacement);
+
+impl WrapInt32Add {
+    pub fn new(checked: RowRef, wrapping: RowRef, table: &impl RowTable) -> Option<Self> {
+        Replacement::new(checked, wrapping, table).map(Self)
+    }
 }
 
 impl Rewrite for WrapInt32Add {
     type Needs = Cons<Int32, Nil>;
     type Input<E: EffectSet, S: Epoch> = Term<E, S, S>;
 
-    fn apply<E: EffectSet, S: Epoch>(&self, input: Term<E, S, S>, _proof: Assumes<Cons<Int32, Nil>>) -> Term<E, S, S> {
-        input.relabel(&self.wrapping)
+    fn apply<E: EffectSet, S: Epoch>(
+        &self,
+        input: Term<E, S, S>,
+        _: Assumes<Self::Needs>,
+        _: &[Proven<SiteFact>],
+    ) -> Result<Term<E, S, S>, Term<E, S, S>> {
+        input.replace_leaf(&self.0)
     }
 }
 
@@ -61,15 +71,17 @@ impl Rewrite for ElideShapeCheck {
     type Needs = Cons<Shape, Nil>;
     type Input<E: EffectSet, S: Epoch> = Guarded<E, S, S>;
 
-    /// The guard tests the shape a proof holds of: its fact is the proven shape.
-    fn covers<E: EffectSet, S: Epoch>(&self, input: &Guarded<E, S, S>, proofs: &[Proven<SiteFact>]) -> bool {
-        proofs
-            .iter()
-            .any(|proof| matches!(*proof.fact(), SiteFact::Shape(shape) if shape == input.fact()))
-    }
-
-    fn apply<E: EffectSet, S: Epoch>(&self, input: Guarded<E, S, S>, _proof: Assumes<Cons<Shape, Nil>>) -> Term<E, S, S> {
-        input.into_body()
+    fn apply<E: EffectSet, S: Epoch>(
+        &self,
+        input: Guarded<E, S, S>,
+        _: Assumes<Self::Needs>,
+        proofs: &[Proven<SiteFact>],
+    ) -> Result<Term<E, S, S>, Guarded<E, S, S>> {
+        if proofs.iter().any(|proof| matches!(*proof.fact(), SiteFact::Shape(shape) if shape.raw() == input.fact())) {
+            Ok(input.into_body())
+        } else {
+            Err(input)
+        }
     }
 }
 
@@ -88,7 +100,19 @@ mod tests {
     }
 
     fn shape_proof() -> Proven<SiteFact> {
-        prove_site(SiteFact::Shape(7), Observed::Shape(7)).expect("the shape seen")
+        let shape = quench_edge::ShapeId::from_raw(7);
+        prove_site(SiteFact::Shape(shape), Observed::Shape(shape)).expect("the shape seen")
+    }
+
+    fn wrap() -> WrapInt32Add {
+        WrapInt32Add::new(RowRef::new(1, 0), RowRef::new(11, 0), &Table).expect("pure forms")
+    }
+
+    #[test]
+    fn replacing_a_row_cannot_change_effects() {
+        for op in [3, 4] {
+            assert!(WrapInt32Add::new(RowRef::new(1, 0), RowRef::new(op, 0), &Table).is_none());
+        }
     }
 
     fn add() -> Term<Pure, Start, Start> {
@@ -97,7 +121,7 @@ mod tests {
 
     #[test]
     fn a_rewrite_without_its_facts_has_no_token_and_does_not_apply() {
-        let rule = WrapInt32Add { wrapping: |row| RowRef::new(row.op + 10, row.form) };
+        let rule = wrap();
         assert!(run(&rule, add(), &[]).is_err());
         assert!(run(&rule, add(), &[shape_proof()]).is_err());
         assert!(run(&rule, add(), &[int32_proof()]).is_ok());
@@ -115,11 +139,21 @@ mod tests {
     }
 
     #[test]
+    fn one_site_proof_does_not_rewrite_a_whole_run() {
+        let Err(term) = run(&wrap(), add().seq(add()), &[int32_proof()]) else {
+            panic!("expected the original run");
+        };
+        assert_eq!(term.into_combinator(), add().seq(add()).into_combinator());
+    }
+
+    #[test]
     fn a_wrapping_rewrite_keeps_the_pure_signature() {
-        let rule = WrapInt32Add { wrapping: |row| RowRef::new(row.op + 10, row.form) };
+        let rule = wrap();
         let Ok(rewritten) = run(&rule, add(), &[int32_proof()]) else {
             panic!("expected an int32 proof");
         };
-        assert_eq!(rewritten.into_combinator().effects(&Table), Effects::PURE);
+        let result = rewritten.into_combinator();
+        assert_eq!(result, crate::Combinator::leaf(RowRef::new(11, 0)));
+        assert_eq!(result.effects(&Table), Effects::PURE);
     }
 }

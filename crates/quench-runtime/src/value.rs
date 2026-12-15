@@ -12,6 +12,7 @@ mod heap_handles;
 #[path = "value/numbers.rs"]
 mod numbers;
 mod rep_words;
+pub use rep_words::WordEncoding;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;
@@ -57,11 +58,12 @@ impl Value {
     /// `to_narrow` where the value's exact class `class` is proved (`class_of`): an int32 narrows
     /// from its payload word alone, with no tag test.
     #[inline(always)]
-    pub(crate) fn to_narrow_of(self, class: &Proven<SlotClass>) -> Option<u32> {
+    pub(crate) fn narrow_of(class: &Proven<SlotClass>) -> Option<u32> {
+        let value = Self::from_bits(*class.subject());
         if class.fact().0 == slot_class::INT32 {
-            return Self::narrow_integer(self.0 as u32 as i32);
+            return Self::narrow_integer(value.0 as u32 as i32);
         }
-        self.to_narrow()
+        value.to_narrow()
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).

@@ -4,7 +4,8 @@
 //! raises makes no record and counts for nothing.
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
-    Atom, Dataflow, FieldBase, Successors, FieldLookup, Op, ResidualProgram, WideInstruction, arrow_chain_reads_implicit_bindings, solve,
+    Atom, Dataflow, FieldBase, FieldLookup, Op, ResidualProgram, Successors, WideInstruction,
+    arrow_chain_reads_implicit_bindings, solve,
 };
 
 /// What an instruction does to the prefix.
@@ -21,7 +22,11 @@ enum Effect {
 
 impl Effect {
     fn field_read(base: FieldBase, atom: Atom) -> Self {
-        if base == FieldBase::THIS { Self::Read(atom) } else { Self::Quiet }
+        if base == FieldBase::THIS {
+            Self::Read(atom)
+        } else {
+            Self::Quiet
+        }
     }
 
     /// Whether this effect observes `this` while the atoms `own` are stored on it: an escape always
@@ -39,14 +44,20 @@ impl Effect {
 // Direct eval and arrows with implicit captures can, even without a LoadThis.
 fn detached(program: &ResidualProgram, instruction: WideInstruction) -> bool {
     match instruction.op() {
-        Op::MakeClosure => !arrow_chain_reads_implicit_bindings(program, instruction.closure_function_index()),
+        Op::MakeClosure => {
+            !arrow_chain_reads_implicit_bindings(program, instruction.closure_function_index())
+        }
         Op::Call => !instruction.resolves_dynamic_scope(),
-        Op::Construct | Op::SetIndex | Op::SetIndexStrict | Op::LoadName => true,
+        Op::Construct | Op::SetIndex | Op::LoadName => true,
         _ => false,
     }
 }
 
-fn effect(program: &ResidualProgram, instruction: WideInstruction, context: DecodeContext<'_>) -> Effect {
+fn effect(
+    program: &ResidualProgram,
+    instruction: WideInstruction,
+    context: DecodeContext<'_>,
+) -> Effect {
     if instruction.split_return().1 {
         return Effect::Observes;
     }
@@ -58,7 +69,9 @@ fn effect(program: &ResidualProgram, instruction: WideInstruction, context: Deco
             lookup: FieldLookup::Atom { base, atom, .. },
             ..
         } => Effect::field_read(base, atom),
-        Operation::SetField { base: None, atom, .. } => Effect::Store(atom),
+        Operation::SetField {
+            base: None, atom, ..
+        } => Effect::Store(atom),
         Operation::Move { .. }
         | Operation::LoadConst { .. }
         | Operation::LoadLocalPlain { .. }
@@ -87,8 +100,8 @@ fn undecoded_effect(program: &ResidualProgram, instruction: WideInstruction) -> 
 
 /// The atoms function `index` stores on `this` on every path before `this` can be observed.
 #[cold]
-pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<Atom> {
-    let function = program.function(index);
+pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<Atom> {
+    let function = set.record(index);
     // Exceptional edges can bypass stores along the ordinary successors.
     if !function.handlers.is_empty() {
         return Vec::new();
@@ -111,37 +124,96 @@ pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: 
     atoms
 }
 
-/// The atoms stored on `this` on every path into each pc, as a must-analysis. `None` where no
-/// store fact flows: a path that observed `this` ends there, so its successors get nothing from it.
+/// Reachability belongs to the solver. A reached path either still builds the
+/// receiver or already contributed its prefix at its first observation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Prefix {
+    Building(Vec<Atom>),
+    Observed,
+}
+
+impl Effect {
+    fn observes(&self, own: &[Atom]) -> bool {
+        match self {
+            Self::Read(atom) => !own.contains(atom),
+            Self::Observes => true,
+            Self::Quiet | Self::Store(_) => false,
+        }
+    }
+}
+
+impl Prefix {
+    fn advance(&self, effect: &Effect) -> Self {
+        let Self::Building(own) = self else {
+            return Self::Observed;
+        };
+        if effect.observes(own) {
+            return Self::Observed;
+        }
+        let mut after = own.clone();
+        if let Effect::Store(atom) = effect
+            && !own.contains(atom)
+        {
+            after.push(*atom);
+        }
+        Self::Building(after)
+    }
+
+    fn intersect(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Building(a), Self::Building(b)) => {
+                Self::Building(a.iter().copied().filter(|atom| b.contains(atom)).collect())
+            }
+            (Self::Observed, live) | (live, Self::Observed) => live.clone(),
+        }
+    }
+}
+
 struct MustStore<'a> {
     effects: &'a [Effect],
 }
 
 impl Dataflow for MustStore<'_> {
-    type Fact = Option<Vec<Atom>>;
+    type Fact = Prefix;
 
-    fn entry(&self) -> Self::Fact {
-        Some(Vec::new())
+    fn entry(&self) -> Prefix {
+        Prefix::Building(Vec::new())
     }
 
-    fn transfer(&mut self, pc: usize, _instruction: &WideInstruction, before: &Self::Fact) -> Self::Fact {
-        let after = before.as_ref()?;
-        match &self.effects[pc] {
-            effect if effect.observes(after) => None,
-            Effect::Store(atom) if !after.contains(atom) => {
-                let mut stored = after.clone();
-                stored.push(*atom);
-                Some(stored)
-            }
-            _ => before.clone(),
-        }
+    fn transfer(&mut self, pc: usize, _: &WideInstruction, before: &Prefix) -> Prefix {
+        before.advance(&self.effects[pc])
     }
 
-    fn join(&self, a: &Self::Fact, b: &Self::Fact) -> Self::Fact {
-        match (a, b) {
-            (Some(a), Some(b)) => Some(a.iter().copied().filter(|atom| b.contains(atom)).collect()),
-            (Some(only), None) | (None, Some(only)) => Some(only.clone()),
-            (None, None) => None,
-        }
+    fn join(&self, a: &Prefix, b: &Prefix) -> Prefix {
+        a.intersect(b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const X: Atom = Atom::from_raw(0);
+    const Y: Atom = Atom::from_raw(1);
+
+    #[test]
+    fn a_read_can_continue_only_after_all_incoming_paths_store_the_field() {
+        let start = Prefix::Building(Vec::new());
+        let left = start.advance(&Effect::Store(X)).advance(&Effect::Store(Y));
+        let right = start.advance(&Effect::Store(Y));
+        let both = left.intersect(&right);
+        assert_eq!(both.advance(&Effect::Read(X)), Prefix::Observed);
+        assert_eq!(both.advance(&Effect::Read(Y)), right);
+        assert_eq!(both.advance(&Effect::Store(Y)), right);
+    }
+
+    #[test]
+    fn no_store_after_observation_adds_a_guarantee() {
+        let building = Prefix::Building(vec![X]);
+        let observed = building.advance(&Effect::Observes);
+        assert_eq!(observed.advance(&Effect::Store(Y)), Prefix::Observed);
+        assert_eq!(observed.intersect(&building), building);
+        assert_eq!(building.intersect(&observed), building);
+        assert_eq!(building.advance(&Effect::Quiet), building);
     }
 }

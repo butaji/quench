@@ -1,5 +1,4 @@
-//! The complements of the element rows: the opcodes and the operations no element row names, each written once.
-//! `decode_element` and `step_of` name their rows explicitly and take these for the rest.
+//! Bytecodes outside the element decoder.
 
 /// Every bytecode opcode but `GetIndex` and `SetIndex`, the element rows `decode_element` reads.
 #[cfg(not(stencil_build))]
@@ -17,7 +16,7 @@ macro_rules! non_element_ops {
          Op::GetAsyncIterator { .. } | Op::GetEnumerated { .. } | Op::GetField { .. } | Op::GetIterator { .. } |
          Op::IncDec { .. } | Op::InitializeTdz { .. } | Op::InitializeThis { .. } | Op::IntCaseIndex { .. } |
          Op::IteratorCleanupPop { .. } | Op::IteratorCleanupPush { .. } | Op::IteratorClose { .. } |
-         Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
+         Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
          Op::LoadCachedTemplateObject { .. } | Op::LoadCallee { .. } | Op::LoadCapture { .. } |
          Op::LoadConst { .. } | Op::LoadEnvLocal { .. } | Op::LoadGlobalLexical { .. } |
          Op::LoadImportMeta { .. } | Op::LoadLocal { .. } | Op::LoadLocalPlain { .. } | Op::LoadName { .. } |

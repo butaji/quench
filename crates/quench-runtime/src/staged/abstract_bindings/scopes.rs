@@ -73,7 +73,11 @@ fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
             let file = set.file(global);
             (0..set.record(global).local_atoms.len())
                 .map(|slot| RootSlot {
-                    rule: program.root_slot_rule(slot),
+                    rule: match program.root_slot_rule(slot) {
+                        RootSlotRule::GlobalVar(atom) => RootSlotRule::GlobalVar(set.atom(file, atom)),
+                        RootSlotRule::GlobalLexical(atom) => RootSlotRule::GlobalLexical(set.atom(file, atom)),
+                        rule @ (RootSlotRule::Import | RootSlotRule::Binding) => rule,
+                    },
                     cell: import_cell(set, file, local, slot),
                 })
                 .collect()

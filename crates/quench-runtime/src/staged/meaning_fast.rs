@@ -94,6 +94,10 @@ pub fn direct_feedback<W, P>(
             lookup: FieldLookup::Atom { cache_site, .. },
             ..
         } => Some(DirectFeedback::FieldSite(*cache_site)),
+        Operation::GetField {
+            lookup: FieldLookup::Site(_),
+            ..
+        } => None,
         Operation::SetField { .. } => {
             Some(DirectFeedback::FieldSite(instruction.cache_site_index()))
         }
@@ -182,6 +186,10 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
                 },
             ..
         } => arms.get_field(*atom, *base, *cache_site),
+        Operation::GetField {
+            lookup: FieldLookup::Site(_),
+            ..
+        } => false,
         Operation::LogicalNot {
             destination,
             source,

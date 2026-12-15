@@ -1,4 +1,5 @@
 //! The contexts a function's compilation reads beyond its own syntax, and the call that replays each.
+use crate::bytecode::Enclosure;
 use super::*;
 use crate::bytecode::Enclosure;
 

@@ -140,7 +140,7 @@ pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
     operation.is_some_and(|op| matches!(op, Operation::IncDecLocal { .. }))
 }
 
-/// Whether the decoded `operation` branches: an unconditional jump, a truthiness jump or a comparison jump.
+/// Whether the decoded `operation` branches: an unconditional jump, a truthiness jump, a comparison jump or a counted loop.
 pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| {
         matches!(
@@ -216,6 +216,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
         | Operation::LoadCapture { .. }
         | Operation::StoreCapture { .. }
         | Operation::Number(_)
+        | Operation::CountedLoop { .. }
         | Operation::CompareJump { .. }
         | Operation::ElementRead { .. }
         | Operation::ElementWrite { .. }
@@ -337,3 +338,6 @@ pub fn needs_plain_locals<W, P>(operation: Option<&Operation<W, P>>) -> bool {
         )
     })
 }
+
+#[cfg(test)]
+mod borrowed_tests;

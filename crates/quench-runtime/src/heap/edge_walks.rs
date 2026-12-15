@@ -16,7 +16,7 @@ impl Heap {
         extras: &impl ExtrasRead,
         elements: &impl ElementRead,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
@@ -168,7 +168,7 @@ impl Heap {
         elements: &impl ElementRead,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {

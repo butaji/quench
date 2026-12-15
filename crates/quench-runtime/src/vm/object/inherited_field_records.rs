@@ -58,7 +58,7 @@ impl Vm {
             return None;
         }
         let (index, cache) = self.inherited_entry_for(site, receiver)?;
-        (!function_receiver || cache.function_links).then_some((cache.constant, index))
+        (!function_receiver || cache.function_links).then_some((cache.answer.value(), index))
     }
 
     /// The live entry of the inherited field cache site `site` recorded for `receiver`'s shape and prototype, with its
@@ -116,16 +116,20 @@ impl Vm {
     /// an accessor or an out-of-range slot is not a data field a cache entry names.
     fn inherited_slot_answer(
         &self,
-        cache: &mut InheritedFieldCache,
+        holder: Value,
         depth: usize,
         data: &Object,
         slot: SlotIndex,
-    ) -> Option<Value> {
+    ) -> Option<InheritedFieldAnswer> {
         if depth == 0 || slot.index() >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
             return None;
         }
-        cache.answer = InheritedFieldAnswer::Slot(slot.word() as u16);
-        self.heap.property_get(data, slot.index())
+        Some(InheritedFieldAnswer::Slot {
+            slot: u16::try_from(slot.word()).ok()?,
+            holder,
+            shape: data.exact_shape(),
+            value: self.heap.property_get(data, slot.index())?,
+        })
     }
 
     /// Whether an absence of `atom` down the chain of `object` may be cached: shapes alone prove a
@@ -213,8 +217,8 @@ impl Vm {
             }
             cache.depth = (depth + 1) as u8;
             if let Some(slot) = self.shape_slot(shape, atom) {
-                let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
-                (cache.holder, cache.constant, cache.constant_shape) = (prototype, value, shape);
+                cache.answer = self.inherited_slot_answer(prototype, depth, data, slot)?;
+                let value = cache.answer.value();
                 return Some((cache, value));
             }
             if self.needs_meta_index_fallback(data) {
@@ -244,7 +248,7 @@ impl Vm {
             return None;
         }
         let slot = self.shape_slot(shape, atom)?;
-        (!self.slot_holds_accessor(record, slot)).then_some((shape, slot))
+        (!self.slot_holds_accessor(record, slot)).then_some((shape, slot.index()))
     }
 
     pub(super) fn immediate_prototype_data_field(
@@ -268,8 +272,8 @@ impl Vm {
         }
         let holder_id = holder_layout_id(holder, holder_shape);
         Some((
-            holder_shape,
-            holder_id,
+            holder_shape.raw(),
+            holder_id.raw(),
             slot,
             self.heap.property_get(holder, slot.index())?,
         ))

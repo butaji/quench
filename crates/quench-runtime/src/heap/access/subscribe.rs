@@ -8,6 +8,8 @@ use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
 use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
 use std::rc::Rc;
+#[cfg(test)]
+use crate::code_dependencies::DependentCode;
 
 /// The subjects of one chain's prototypes, nearest first (`Heap::chain_subjects`).
 pub(crate) type ChainSubjects = smallvec::SmallVec<[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]>;

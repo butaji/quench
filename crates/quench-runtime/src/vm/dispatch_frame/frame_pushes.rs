@@ -252,17 +252,18 @@ impl Vm {
         let callee = self.activate_user_frame(p, id, parent, this, args, context)?;
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget rather than a native transition.
-        crate::stack::GuestCallGuard::enter()
-            .map(|call_guard| (callee, call_guard))
-            .map_err(|crate::stack::StackExhausted| self.unwind_exhausted_push(p))
+        match crate::stack::GuestCallGuard::enter() {
+            Ok(call_guard) => Ok((callee, call_guard)),
+            Err(crate::stack::StackExhausted) => Err(self.unwind_exhausted_push(p, callee)),
+        }
     }
 
     /// Pops an in-loop activation the guest-call budget refused and yields the error.
     #[cold]
     #[inline(never)]
-    pub(super) fn unwind_exhausted_push(&mut self, p: &ResidualProgram) -> JsError {
+    fn unwind_exhausted_push(&mut self, p: &ResidualProgram, callee: FrameHandle<Live>) -> JsError {
         let outcome = Err(self.guest_exhaustion_error(p.kind));
-        let mut frame = self.frames.pop().unwrap();
+        let mut frame = callee.retire(&mut self.frames);
         self.deactivate_frame(&mut frame, &outcome);
         self.pool_frame(frame);
         match outcome {
@@ -428,8 +429,8 @@ impl Vm {
         args: &[Value],
         context: CallOrigin,
     ) -> Result<Box<Frame>, JsError> {
-        self.activate_user_frame(p, id, parent, this, args, context)?;
-        let mut frame = self.frames.pop().expect("the activation pushed a frame");
+        let live = self.activate_user_frame(p, id, parent, this, args, context)?;
+        let mut frame = live.retire(&mut self.frames);
         frame.with_objects = self.with_stack.split_off(frame.with_base);
         Ok(frame)
     }

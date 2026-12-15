@@ -37,7 +37,7 @@ macro_rules! inert_rows {
     () => {
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
-        Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
         Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } | Operation::IndexWrite { .. } |

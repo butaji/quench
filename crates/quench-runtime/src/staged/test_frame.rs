@@ -6,6 +6,7 @@
 //! The callout traits are implemented in the submodules: `callouts` (property, element and call
 //! callouts) and `scope` (names, environment, globals, host steps, Number operands, allocation).
 
+use quench_rows::ShapeId;
 use super::elements::DenseView;
 use super::plan::{CallEntry, NativeId};
 use super::Domain;
@@ -148,7 +149,7 @@ pub(crate) struct Hooks<F: Copy> {
     pub span: Option<DenseView<u64>>,
     pub typed_view: Option<TypedView<u64>>,
     /// The shape the frame claims it proved of every owner (`proven_shape`).
-    pub proven: Option<u32>,
+    pub proven: Option<ShapeId>,
     /// Whether the call callouts exist at all (the invoke frame's).
     pub calls: bool,
     /// The direct entry every call site takes (`call_entry`), the VM's helper where none is named.
@@ -193,7 +194,7 @@ pub(crate) struct Record {
     pub observations: Vec<OperandObservation>,
     /// The operand pairs each observation was made over.
     pub observed_pairs: Vec<[Operand; 2]>,
-    pub proved: Vec<u32>,
+    pub proved: Vec<ShapeId>,
     pub environment_writes: Vec<(u16, u64)>,
     pub global_writes: Vec<(u16, u64, bool)>,
     pub protocols: Vec<(Protocol, [Option<Register>; 2])>,
@@ -423,6 +424,7 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
         depth: u16,
         slot: u16,
         value: u64,
+        _fact: Self::Fact,
     ) -> Option<()> {
         let at = self.bound_slot(depth, slot)?;
         self.hooks.slots[at] = value;

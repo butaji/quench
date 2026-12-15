@@ -7,7 +7,7 @@ pub use super::wasm_simd_rules::{Lanes, Native, NativeOp, WasmSimd, native_of, s
 
 // The vector steps' classes and operands read bytecode and the Wasm kernels: runtime only.
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Class, InstructionField, Op, WideInstruction};
+use crate::bytecode::{Class, InstructionField, Op, Register, WideInstruction};
 #[cfg(not(stencil_build))]
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
 #[cfg(not(stencil_build))]
@@ -57,20 +57,20 @@ impl Simd {
     }
 
     /// The register naming the memory the step reads, where it reads one.
-    pub fn memory(self, instruction: WideInstruction) -> Option<u16> {
+    pub fn memory(self, instruction: WideInstruction) -> Option<Register> {
         match self {
-            Self::Address => Some(instruction.c()),
-            Self::Load | Self::Store => Some(instruction.b()),
+            Self::Address => Some(instruction.register_c()),
+            Self::Load | Self::Store => Some(instruction.register_b()),
             Self::Operator { .. } | Self::Shuffle => None,
         }
     }
 
     /// The register whose slot the plan records for the step: the address of an access, else
     /// the first operand.
-    pub(crate) fn operand(self, instruction: WideInstruction) -> u16 {
+    pub(crate) fn operand(self, instruction: WideInstruction) -> Register {
         match self {
-            Self::Load | Self::Store => instruction.c(),
-            _ => instruction.b(),
+            Self::Load | Self::Store => instruction.register_c(),
+            _ => instruction.register_b(),
         }
     }
 

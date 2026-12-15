@@ -53,10 +53,10 @@ impl DependentCode for ClearOnRetire {
 }
 
 /// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a
-/// value (`heap::subscribe_prototype_values`). `false` where the reader table is full.
+/// value (`heap::record_prototype_values`). `false` where the reader table is full.
 pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: ShapeId) -> bool {
     let code: Rc<dyn DependentCode> = dependent.clone();
-    crate::heap::subscribe_prototype_values(shape, &code)
+    subscribe_values(shape, &code)
 }
 
 /// Holds `dependent` on `fuse`'s proof: it retires when the proof breaks (`code_dependencies::retire_fuse`). `false`
@@ -140,14 +140,15 @@ impl Vm {
             link: ProtoLink::of(prototype).bits(),
             depth,
         };
-        self.heap.subscribe_prototype_chain(chain, code)
+        let stamps = self.heap.record_prototype_chain(chain);
+        crate::code_dependencies::subscribe_stamps(stamps.as_slice(), code)
     }
 
     /// Holds `code` on the subjects `rests` names: the values of its holder shape, for a data answer
-    /// (`subscribe_prototype_values`), and the chain of its depth from its link. `false` where a reader table is full.
+    /// (`subscribe_values`), and the chain of its depth from its link. `false` where a reader table is full.
     pub fn hold_rests(&mut self, rests: Rests, code: &Rc<dyn DependentCode>) -> bool {
         let key = rests.0;
-        if let Some(shape) = key.holder_shape() && !crate::heap::subscribe_prototype_values(shape, code) {
+        if let Some(shape) = key.holder_shape() && !subscribe_values(shape, code) {
             return false;
         }
         key.depth() == 0 || self.hold_chain_code(key.link().prototype(), key.depth(), code)

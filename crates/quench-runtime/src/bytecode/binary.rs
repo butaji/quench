@@ -13,6 +13,7 @@ mod kind_flags;
 mod header;
 mod module;
 mod reader;
+mod registers;
 mod record;
 mod writer;
 

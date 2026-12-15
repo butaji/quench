@@ -113,13 +113,13 @@ impl Emitter<'_, '_> {
     }
 
     /// Defines each of `registers` as the instruction's constant: a vector's bits, else a scalar.
-    fn define_constants(&mut self, registers: std::ops::Range<u16>, instruction: WideInstruction) {
+    fn define_constants(&mut self, registers: quench_runtime::bytecode::RegisterWindow, instruction: WideInstruction) {
         let constant = self
             .analysis
             .constant(instruction.constant_index())
             .expect("planned");
         if let Some(bits) = self.analysis.constant_vector(constant) {
-            for register in registers.map(Register::from_raw) {
+            for register in registers.registers() {
                 let value = rules::vector_constant(self.machine(), bits);
                 self.write_vector(register, value);
             }
@@ -127,7 +127,7 @@ impl Emitter<'_, '_> {
         }
         let kind = self.analysis.constant_kind(constant);
         let bits = self.analysis.constant_bits(constant);
-        for register in registers.map(Register::from_raw) {
+        for register in registers.registers() {
             self.write_constant(register, kind, bits);
         }
     }

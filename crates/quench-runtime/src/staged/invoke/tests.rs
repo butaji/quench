@@ -1,10 +1,12 @@
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, Register};
 use super::*;
 use crate::Value;
 use crate::staged::{Bound, Callee, Concrete, Edge, Identity, Receiver};
 use crate::staged::test_frame::RETURNED;
 mod direct_calls;
 mod native_and_bound_calls;
+
+const RECEIVER: Receiver = Receiver::Register(Register::from_raw(1));
 
 pub(super) const IDENTITY: u64 = 0x1000;
 pub(super) const GLOBAL: u64 = 0x2000;
@@ -216,10 +218,10 @@ pub(super) fn plan(kind: CalleeKind, sloppy: Option<u64>) -> CallEntry {
 
 pub(super) fn site(receiver: Receiver) -> Invocation {
     Invocation {
-        callee: Callee::Register(0),
+        callee: Callee::Register(Register::from_raw(0)),
         receiver,
-        arguments: Arguments::Window { first: 2, count: 2 },
-        result: 7,
+        arguments: Arguments::Window { first: Register::from_raw(2), count: 2 },
+        result: Register::from_raw(7),
         returns: false,
         forwards: false,
     }

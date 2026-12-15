@@ -1,7 +1,6 @@
 use super::promise::PromiseState;
 use super::property_key::PropertyKey;
 use super::*;
-use crate::code_dependencies::IntactFuse;
 use crate::vm::collections::method_calls::IteratorNative;
 use crate::heap::{HelperPhase, IteratorZipMode};
 

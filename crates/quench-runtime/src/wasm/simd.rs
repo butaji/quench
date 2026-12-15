@@ -81,7 +81,7 @@ impl super::Lowering<'_> {
         lane: u8,
         result: Register,
         left: Register,
-        right: Register,
+        right: Option<Register>,
     ) -> Result<(), crate::Diagnostic> {
         self.emit_emission(wasm_emit::simd(result, left, right, op.selector(lane)))
     }
@@ -190,8 +190,8 @@ impl super::Lowering<'_> {
                 } else {
                     left
                 };
-                self.emit_simd(multiply, 0, first, input, right)?;
-                self.emit_simd(add, 0, left, first, third)?;
+                self.emit_simd(multiply, 0, first, input, Some(right))?;
+                self.emit_simd(add, 0, left, first, Some(third))?;
             }
             TernaryComposition::DotAdd => {
                 self.emit_simd(
@@ -199,7 +199,7 @@ impl super::Lowering<'_> {
                     0,
                     first,
                     left,
-                    right,
+                    Some(right),
                 )?;
                 self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, Register::from_raw(0))?;
                 self.emit_simd(SimdOperator::I32x4Add, 0, left, first, third)?;
@@ -213,8 +213,8 @@ impl super::Lowering<'_> {
         [left, right, third, first]: [Register; 4],
     ) -> Result<(), crate::Diagnostic> {
         let second = self.push()?;
-        self.emit_simd(SimdOperator::V128And, 0, first, left, third)?;
-        self.emit_simd(SimdOperator::V128AndNot, 0, second, right, third)?;
-        self.emit_simd(SimdOperator::V128Or, 0, left, first, second)
+        self.emit_simd(SimdOperator::V128And, 0, first, left, Some(third))?;
+        self.emit_simd(SimdOperator::V128AndNot, 0, second, right, Some(third))?;
+        self.emit_simd(SimdOperator::V128Or, 0, left, first, Some(second))
     }
 }

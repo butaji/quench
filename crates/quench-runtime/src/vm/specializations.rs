@@ -4,6 +4,8 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
+use quench_edge::ArgFactBits;
+use std::ops::RangeInclusive;
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
@@ -111,7 +113,7 @@ impl Specializations {
         registry(|registry| {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
-                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().share()]);
+                    let snapshot = Snapshot::single((*specialization).into());
                     build(&request, &snapshot)
                 })
                 .ok()
@@ -132,7 +134,7 @@ impl Specializations {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
-                registry.release(old.frame());
+                old.release(registry);
             }
             self.facts.insert(site, entry);
             true
@@ -149,18 +151,6 @@ impl Specializations {
         registry(|registry| self.stubs.retire(registry, &affected));
         let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
         Retired { affected, sites }
-    }
-
-    /// Evicts the entries a prototype change retired without this memo following it: the readers table retires a
-    /// prototype's readers alone (`prototype_values::retire`). Each key carries its stamps, so no lookup reads a
-    /// retired entry; this frees them, at the next miss.
-    fn sweep_retired(&mut self) {
-        registry(|registry| {
-            let live = |frame| registry.live(frame);
-            self.installed.sweep(live);
-            self.regions.sweep(live);
-            self.facts.sweep(live);
-        });
     }
 
     /// The argument observation of the call site `site`, if it has one: the kinds its calls were seen to hold, widened
@@ -208,7 +198,7 @@ impl Specializations {
         let fact = SiteFact::Target(function);
         let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
         let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
-        Some(Key::single(combinator, observation.specialization().stamp()))
+        Some(Key::single(combinator, observation.stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.
@@ -225,7 +215,6 @@ impl Specializations {
     /// Publishes `region` as the entry of `key`, resting on the key's stamps: the one place a loop region enters the
     /// memo. `false` where the key already holds a region or its stamps are stale.
     pub fn publish_region(&mut self, key: Key, region: Rc<LoopRegion>) -> bool {
-        self.sweep_retired();
         if self.regions.contains(&key) {
             return false;
         }
@@ -241,9 +230,9 @@ impl Specializations {
 
 /// The stamps a site's fact rests on: the shape its specialization stamped, then each meta assumption at its current
 /// generation.
-fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec<Stamp> {
-    let meta = META_ASSUMPTIONS.map(|dependency| Stamp { dependency, generation: registry.generation(dependency) });
-    std::iter::once(specialization.stamp()).chain(meta).collect()
+fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> [Stamp; 1 + META_ASSUMPTIONS.len()] {
+    let [hooks, prototype] = META_ASSUMPTIONS.map(|dependency| Stamp::at(dependency, registry));
+    [specialization.stamp(), hooks, prototype]
 }
 
 /// The argument kinds a specialization of a call site holds, if it is one.

@@ -84,12 +84,12 @@ impl Vm {
         imports: &[(u16, crate::vm::program_store::ModuleImport)],
         import: &crate::bytecode::ModuleImportBinding,
     ) -> Result<Value, JsError> {
-        let atom = residual
+        let atom = crate::bytecode::Atom::from_raw(residual
             .atoms
             .iter()
             .position(|name| name == import.local)
             .ok_or_else(|| self.expected_error(p, Expected::SourceImportBindingIsUnavailable))?
-            as u32;
+            as u32);
         let slot = residual
             .function(0)
             .local_atoms
@@ -171,12 +171,12 @@ impl Vm {
         source_import_values: &FxHashMap<String, Value>,
         local: String,
     ) -> Result<StaticModuleValue, JsError> {
-        let atom = residual
+        let atom = crate::bytecode::Atom::from_raw(residual
             .atoms
             .iter()
             .position(|name| name == local)
             .ok_or_else(|| self.expected_error(p, Expected::ModuleExportBindingIsUnavailable))?
-            as u32;
+            as u32);
         let hoisted_function = self.hoisted_export_function(program_id, residual, &local);
         let slot = residual
             .function(0)

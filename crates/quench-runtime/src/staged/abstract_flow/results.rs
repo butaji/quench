@@ -1,7 +1,7 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
 mod rows;
-use rows::{blocking_rows, plain_effects};
+use rows::plain_effects;
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
@@ -166,6 +166,10 @@ impl Flow<'_> {
                 } => return slot == opened,
                 Operation::CountedLoop { .. } | blocking_rows!() => return false,
             }
+            return matches!(
+                operation,
+                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) if slot == opened
+            );
         }
         false
     }
@@ -466,3 +470,6 @@ impl Flow<'_> {
             .is_some_and(|m| !m.is_live(pc, temp))
     }
 }
+
+#[cfg(test)]
+mod count_tests;

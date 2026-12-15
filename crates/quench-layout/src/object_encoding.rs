@@ -1,9 +1,9 @@
 // The object, array and record words generated code reads: the storage forms and integrity bits of an
 // object's auxiliary word, the extras and narrow-run tags of its payload word, the prototype index ranges,
-// the array header's capacity bits and the record block's mark words. Bit encodings and sizes only, so the
-// file compiles with `core` alone. ONE source: `value_vec`, `heap::cell`, `heap::records` and
+// the array header's capacity bits and the record block's mark words. The encoding and its atomic access use
+// `core` alone. ONE source: `value_vec`, `heap::cell`, `heap::records` and
 // `heap::array_elements` re-export these, and `staged/layout_offsets.rs` derives the stencil's layouts from them.
-#![allow(dead_code)]
+use core::sync::atomic::{AtomicU64, Ordering};
 
 /// The auxiliary word's storage position (`value_vec::START_MASK`): the bits below the flags.
 pub const START_MASK: u32 = 0x3fff_ffff;

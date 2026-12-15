@@ -55,7 +55,7 @@ pub(crate) struct CompileScratch {
     /// The alias facts of each pc, which object promotion solves (`object_registers::replacement`).
     pub(in crate::compile) incoming: Vec<Option<Aliases>>,
     /// The atoms a function's by-name accesses resolve (`frame_registers::promote`).
-    pub(in crate::compile) by_name: Vec<u32>,
+    pub(in crate::compile) by_name: Vec<crate::bytecode::Atom>,
     /// The local slots a function's code accesses (`frame_registers::promote`).
     pub(in crate::compile) accessed: BitSet,
     /// The register each promoted local slot takes (`frame_registers::promote`).

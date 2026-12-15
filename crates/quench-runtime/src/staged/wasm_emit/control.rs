@@ -25,7 +25,7 @@ pub(crate) fn compare_and_jump(
     comparison: I32BinaryOperator,
     left: Register,
     right: Register,
-) -> Emission {
+) -> WideInstruction {
     let op = comparison.jump_op().expect("fusable comparison has a jump");
     Emission::new(op, left, right, Register::from_raw(0), 0)
 }
@@ -35,8 +35,8 @@ pub(crate) fn compare_and_jump(
 pub(crate) fn compare_immediate_and_jump(
     comparison: I32BinaryOperator,
     left: Register,
-    constant: Register,
-) -> Emission {
+    constant: u16,
+) -> WideInstruction {
     let op = comparison
         .immediate_jump_op()
         .expect("fusable comparison has a constant jump");
@@ -47,9 +47,9 @@ pub(crate) fn compare_immediate_and_jump(
 pub(crate) fn add_immediate_jump_if_nonzero(
     value: Register,
     source: Register,
-    addend: Register,
-) -> Emission {
-    Emission::new(Op::WasmI32AddImmediateJumpNonZero, value, source, addend, 0)
+    addend: u16,
+) -> WideInstruction {
+    WideInstruction::new(Op::WasmI32AddImmediateJumpNonZero, value.raw(), source.raw(), addend, 0)
 }
 
 /// A jump table over `cases` entries, followed by one jump per entry and the default.
@@ -68,8 +68,8 @@ pub(crate) fn unreachable() -> Emission {
 }
 
 /// `result = condition ? left : right`.
-pub fn select(result: Register, left: Register, right: Register, condition: Register) -> Emission {
-    Emission::new(
+pub fn select(result: Register, left: Register, right: Register, condition: Register) -> WideInstruction {
+    super::three_registers(
         Op::WasmSelect,
         result,
         left,
@@ -118,8 +118,8 @@ pub(crate) fn exception_new(base: Register, count: u16) -> Emission {
 }
 
 /// `condition = exception matches tag`.
-pub(crate) fn exception_match(condition: Register, exception: Register, tag: Register) -> Emission {
-    Emission::new(Op::WasmExceptionMatch, condition, exception, tag, 0)
+pub(crate) fn exception_match(condition: Register, exception: Register, tag: Register) -> WideInstruction {
+    super::three_registers(Op::WasmExceptionMatch, condition, exception, tag, 0)
 }
 
 /// `destination = payload[offset]` of `exception`, whose value has type `ty` (field c), so a
@@ -129,8 +129,8 @@ pub(crate) fn exception_payload(
     exception: Register,
     offset: u16,
     ty: crate::staged::wasm_exception::PayloadType,
-) -> Emission {
-    Emission::new(
+) -> WideInstruction {
+    WideInstruction::new(
         Op::WasmExceptionPayload,
         destination,
         exception,
@@ -154,8 +154,8 @@ pub(crate) fn call_through(
     reference: Register,
     receiver: Register,
     immediate: u32,
-) -> Emission {
-    Emission::new(Op::Call, destination, reference, receiver, immediate)
+) -> WideInstruction {
+    super::three_registers(Op::Call, destination, reference, receiver, immediate)
 }
 
 /// `destination = array[index]`, the element of the bundle `array` at the index register `index`.

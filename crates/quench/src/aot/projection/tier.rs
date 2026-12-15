@@ -38,7 +38,7 @@ pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapsho
     match quench_edge::prove_closed_world(open_because) {
         Some(proven) => {
             let proof = Proof::new(&proven, stamp);
-            Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
+            Ok(Snapshot::single(proof))
         }
     }
 }

@@ -155,7 +155,17 @@ mod tests {
     use crate::staged::{HeldShapes, HeldViews, Linked, Shaped};
 
     const SAMPLE_WORD: u64 = 42;
-    const SAMPLE_SHAPE: u32 = 9;
+    const SAMPLE_SHAPE: quench_edge::ShapeId = quench_edge::ShapeId::from_raw(9);
+
+    #[test]
+    fn proof_mapping_preserves_identity_composition_and_weakening() {
+        let linked = Linked::new_proved(SAMPLE_WORD);
+        assert_eq!(linked.map(core::convert::identity), linked);
+        let pair = |word| (word, word);
+        let project = |(_, right)| right;
+        assert_eq!(linked.map(pair).map(project), linked.map(|word| project(pair(word))));
+        assert_eq!(linked.map(pair).shaped(), linked.shaped().map(pair));
+    }
 
     #[test]
     fn linked_proof_weakens_to_shaped_without_rechecking() {
@@ -171,7 +181,7 @@ mod tests {
         let shape_fact = shapes.hold(SAMPLE_SHAPE);
         let shaped = Shaped::by_token(SAMPLE_WORD, shape_fact);
         assert_eq!(shaped.record(), SAMPLE_WORD);
-        assert!(shapes.take().contains(SAMPLE_SHAPE as usize));
+        assert!(shapes.take().contains(SAMPLE_SHAPE.index()));
         assert!(shapes.take().is_empty());
 
         let mut names = Held::<std::collections::BTreeSet<&'static str>, tag::Shaped>::default();
@@ -181,7 +191,7 @@ mod tests {
         assert!(names.take().is_empty());
 
         let mut views = HeldViews::default();
-        let _ = views.hold();
+        let _ = views.record(());
         assert!(views.take());
         assert!(!views.take());
     }

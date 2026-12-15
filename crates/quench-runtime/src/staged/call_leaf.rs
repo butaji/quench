@@ -140,6 +140,7 @@ pub fn fixed_leaf_form<W, P>(operation: &super::Operation<W, P>) -> Option<LeafF
         Operation::ElementRead { .. } |
         Operation::ElementReadOperand { .. } |
         Operation::ElementWrite { .. } |
+        Operation::CountedLoop { .. } |
         Operation::CompareJump { .. } |
         Operation::WasmFloat { .. } |
         Operation::WasmInt { .. } |

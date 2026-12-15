@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::Emit as _;
 use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
@@ -246,8 +247,7 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         if let Some((receiver, key)) = reference {
-            let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
-            self.emit(delete, result, receiver, key, 0);
+            self.emit_delete(result, receiver, key, self.strict);
         }
         self.close_optional_chain(parent_chain);
         result

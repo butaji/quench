@@ -41,16 +41,10 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
             super::op_kind::kind_types::Jump_,
             Step::Control(frame.jump(stage))
         ),
-        Operation::CountedLoop {
-            phase,
-            register,
-            window,
-            static_range,
-            ..
-        } => admitted_arm!(
+        Operation::CountedLoop(edge) => admitted_arm!(
             KIND,
             super::op_kind::kind_types::CountedLoop_,
-            super::counted_loop::step(stage, frame, phase, register, window, static_range)
+            super::counted_loop::step(stage, frame, edge)
         ),
         Operation::JumpIf {
             register,

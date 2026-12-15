@@ -210,7 +210,7 @@ impl Vm {
         let accessors = self.shape_may_have_accessors(shape);
         let words: Vec<Value> = slots
             .iter()
-            .map(|&(atom, slot)| match u16::try_from(slot) {
+            .map(|&(atom, slot)| match u16::try_from(slot.index()) {
                 Ok(slot) if !accessors && self.plain_named_key(atom) => {
                     Value::integer(i32::from(slot))
                 }

@@ -9,7 +9,7 @@ impl Heap {
     #[inline]
     pub(super) fn mark_value<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
     {
         let Some(reference) = value.heap_reference() else {
             return;
@@ -43,7 +43,7 @@ impl Heap {
         reference: HeapReference,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>),
     {
         match reference {
             HeapReference::IteratorRecord(_)

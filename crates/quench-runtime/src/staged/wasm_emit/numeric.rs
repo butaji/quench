@@ -1,8 +1,7 @@
 //! Emit functions for the i32, i64 and scalar-conversion operators, and the families the
 //! lowering emits by selector.
 
-use super::Emission;
-use crate::bytecode::{Op, Register};
+use crate::bytecode::{Op, Register, WideInstruction};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator};
 
@@ -21,8 +20,8 @@ pub(crate) fn i64_binary(
     destination: Register,
     left: Register,
     right: Register,
-) -> Emission {
-    Emission::new(Op::WasmI64Binary, destination, left, right, operator as u32)
+) -> WideInstruction {
+    super::three_registers(Op::WasmI64Binary, destination, left, right, operator as u32)
 }
 
 /// `destination = convert(source)` for a scalar conversion.
@@ -30,8 +29,8 @@ pub(crate) fn scalar_convert(
     destination: Register,
     source: Register,
     operator: ScalarConversionOperator,
-) -> Emission {
-    Emission::new(
+) -> WideInstruction {
+    super::two_registers(
         Op::WasmScalarConvert,
         destination,
         source,
@@ -46,8 +45,8 @@ pub(crate) fn i32_binary(
     destination: Register,
     left: Register,
     right: Register,
-) -> Emission {
-    Emission::new(operator.register_op(), destination, left, right, 0)
+) -> WideInstruction {
+    super::three_registers(operator.register_op(), destination, left, right, 0)
 }
 
 /// `destination = left operator constant` for an i32 operator in its immediate form.
@@ -66,13 +65,13 @@ pub(crate) fn i32_binary_immediate(
 pub(crate) fn bit_field_extract(
     destination: Register,
     source: Register,
-    amount: Register,
+    amount: u16,
     mask: u32,
-) -> Emission {
-    Emission::new(
+) -> WideInstruction {
+    WideInstruction::new(
         Op::WasmI32ShiftRightUnsignedAndImmediate,
-        destination,
-        source,
+        destination.raw(),
+        source.raw(),
         amount,
         mask)
 }
@@ -84,8 +83,8 @@ pub(crate) fn i64_binary_immediate(
     left: Register,
     constant: i16,
     selector: u32,
-) -> Emission {
-    Emission::new(
+) -> WideInstruction {
+    WideInstruction::new(
         Op::WasmI64BinaryImmediate,
         destination,
         left,
@@ -118,9 +117,9 @@ impl SelectorFamily {
         self,
         destination: Register,
         left: Register,
-        right: Register,
+        right: Option<Register>,
         selector: u32,
-    ) -> Emission {
+    ) -> WideInstruction {
         let op = match self {
             Self::I32Unary => Op::WasmI32Unary,
             Self::I64Binary => Op::WasmI64Binary,
@@ -131,6 +130,6 @@ impl SelectorFamily {
             Self::F64Binary => Op::WasmF64Binary,
             Self::F64Unary => Op::WasmF64Unary,
         };
-        Emission::new(op, destination, left, right, selector)
+        super::with_right(op, destination, left, right, selector)
     }
 }

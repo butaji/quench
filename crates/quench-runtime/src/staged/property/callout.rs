@@ -39,7 +39,7 @@ pub(super) fn callout_read<S: Stage + ArenaStage, F: PropertyFrame<S>>(
             stage.heap_read();
             frame.private_field(stage, object, atom, miss)
         }
-        FieldPlan::Sealed(place) => Some(sealed::read(stage, object, place)),
+        FieldPlan::Sealed(place) => Some(place.field_lens().get(stage, object)),
         _ => unreachable!(),
     }
 }

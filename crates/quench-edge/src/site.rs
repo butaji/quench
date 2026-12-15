@@ -57,7 +57,7 @@ impl ArgFactBits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SiteFact {
     /// The receiver's shape (a layout id): its field offsets are constants under this fact.
-    Shape(u32),
+    Shape(ShapeId),
     /// The operands' kinds, one class bit each: a site that saw only these classes.
     Operands(u16),
     /// The one callee the site calls.
@@ -79,7 +79,7 @@ pub enum SiteFact {
 /// What an edge observed at a site, for a fact to be checked against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed {
-    Shape(u32),
+    Shape(ShapeId),
     Operands(u16),
     Target(u32),
     Int(i32),
@@ -146,11 +146,11 @@ const fn args_payload(bits: ArgFactBits) -> u32 {
 }
 
 impl SiteFact {
-    /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
+    /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top three bits, payload below.
     /// Exact: two facts share an id only if they are equal; a payload that does not fit has none.
     pub const fn id(self) -> Option<u32> {
         let (kind, payload) = match self {
-            SiteFact::Shape(shape) => (SHAPE, shape),
+            SiteFact::Shape(shape) => (SHAPE, shape.raw()),
             SiteFact::Operands(kinds) => (OPERANDS, kinds as u32),
             SiteFact::Target(target) => (TARGET, target),
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
@@ -167,7 +167,7 @@ impl SiteFact {
     pub fn from_id(id: u32) -> Option<Self> {
         let (kind, payload) = (id >> PAYLOAD, id & ((1 << PAYLOAD) - 1));
         Some(match kind {
-            SHAPE => SiteFact::Shape(payload),
+            SHAPE => SiteFact::Shape(ShapeId::from_raw(payload)),
             OPERANDS => SiteFact::Operands(u16::try_from(payload).ok()?),
             TARGET => SiteFact::Target(payload),
             RANGE if payload >> (u8::BITS + 1) == 0 => {

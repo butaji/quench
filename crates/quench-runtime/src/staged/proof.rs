@@ -36,6 +36,14 @@ pub type Int32<W> = Proved<W, tag::Int32>;
 /// The IEEE bits of a binary64, proved.
 pub type Float64<W> = Proved<W, tag::Float64>;
 
+impl<W: Copy, T: ProofTag> Proved<W, T> {
+    /// Re-express the same proved word in another stage while preserving its proof tag.
+    #[inline]
+    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Proved<U, T> {
+        Proved::new_proved(f(self.word()))
+    }
+}
+
 impl<W: Copy> Int32<W> {
     /// The int32 a held token proved: its word, no test runs.
     #[inline]
@@ -298,7 +306,7 @@ impl<W: Copy> Shaped<W> {
     /// The proved record.
     #[inline]
     pub fn record(self) -> W {
-        self.0
+        self.word()
     }
 }
 

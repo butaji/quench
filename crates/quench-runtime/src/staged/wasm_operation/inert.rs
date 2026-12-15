@@ -14,6 +14,7 @@ macro_rules! inert_classes {
          Class::DefinePropertyRecord { .. } | Class::Delete { .. } | Class::ForInNext { .. } |
          Class::ForInStart { .. } | Class::GetField { .. } | Class::GetIndex { .. } |
          Class::GetIterator { .. } | Class::IncDec { .. } | Class::InitializeTdz { .. } |
+         Class::IteratorCall | Class::CloseScope | Class::CountedLoop |
          Class::IteratorCleanupPop { .. } | Class::IteratorCleanupPush { .. } | Class::IteratorClose { .. } |
          Class::Jump { .. } | Class::JumpBinaryFalse { .. } | Class::JumpFalse { .. } | Class::JumpTrue { .. } |
          Class::LoadCallee { .. } | Class::LoadCapture { .. } | Class::LoadConst { .. } |

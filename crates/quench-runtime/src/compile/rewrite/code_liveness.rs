@@ -188,20 +188,8 @@ pub(super) fn invert_branches_over_jumps(function: &mut BcFunction) {
             continue;
         }
         let target = skipped.jump_target();
-        function.code[pc] = Instr::new(
-            inverted,
-            branch.register_a().raw(),
-            0,
-            0,
-            target,
-        );
-        function.code[skipped_pc] = Instr::new(
-            NOP,
-            0,
-            0,
-            0,
-            0,
-        );
+        function.code[pc] = Instr::new(inverted, branch.register_a().raw(), 0, 0, target);
+        function.code[skipped_pc] = Instr::new(NOP, 0, 0, 0, 0);
     }
 }
 
@@ -251,7 +239,7 @@ pub(super) fn substitute_register_read(
     to: Register,
 ) -> Option<Instr> {
     let op = instruction.op();
-    let fields = InstructionField::ALL.iter().map(|&field| {
+    let [a, b, c] = InstructionField::ALL.map(|field| {
         let value = instruction.field_value(field);
         match op.field_layout(field) {
             FieldLayout::Register if Register::from_raw(value) == from => to.raw(),

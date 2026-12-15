@@ -1,7 +1,8 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
 use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
-use crate::vm::cache_dependents::HeldCache;
+use super::shape_memo::CopySite;
+use super::enumerable_key_memo::EnumerableSlots;
 use super::*;
 use quench_edge::ShapeId;
 
@@ -199,66 +200,31 @@ impl Vm {
         else {
             return false;
         };
-        let target_proto = target_data.proto();
-        let target_shape = target_data.shape();
-        let source_shape = source_data.shape();
-        if self.assign_shape_proved(target_shape, source_shape, target_proto) {
-            return self.adopt_source_shape(target, source, Value::UNDEFINED);
-        }
-        if !self.set_copies_clear_of_chain(target_proto, source)
-            || !self.adopt_source_shape(target, source, Value::UNDEFINED)
-        {
-            return false;
-        }
-        self.record_assign_shape_proof(target_shape, source_shape, target_proto);
-        true
-    }
-
-    /// Records the proof of `adopt_source_shape_for_set` for a receiver of `target_shape` under
-    /// `target_proto`, held on the chain, once the copy has taken effect, so a refused copy
-    /// records nothing. The target is no prototype, so its adds changed no layout of the chain the
-    /// walk read.
-    fn record_assign_shape_proof(
-        &mut self,
-        target_shape: ShapeId,
-        source_shape: ShapeId,
-        target_proto: Value,
-    ) {
-        let entry = super::shape_memo::PlainAssignShape {
-            shape: source_shape,
-            words: None,
+        let site = CopySite {
+            target: target_data.shape(),
+            source: source_data.shape(),
+            prototype: target_data.proto(),
         };
-        if let Some(held) = HeldCache::hold(entry, |dependent| {
-            self.hold_chain_to_end(target_proto, dependent)
-        }) {
-            self.shape
-                .plain_assign
-                .record(target_shape, (source_shape, target_proto), held);
-        }
-    }
-
-    /// Whether the chain of `target_proto` is still proved clear of the keys of `source_shape` for a
-    /// receiver of `target_shape` (`plain_assign_shapes`): its recorded entry still stands.
-    fn assign_shape_proved(
-        &self,
-        target_shape: ShapeId,
-        source_shape: ShapeId,
-        target_proto: Value,
-    ) -> bool {
-        self.shape
-            .plain_assign
-            .get(target_shape, (source_shape, target_proto))
-            .is_some()
-    }
-
-    /// Whether no key of `source`'s shape meets `__proto__`, or an accessor or a read-only data
-    /// property on the chain from `prototype`: the walk of `adopt_source_shape_for_set`. Reads
-    /// only. `false` where a link is a Proxy, exotic or frozen object, or the source's keys are
-    /// not its shape's enumerable slots.
-    fn set_copies_clear_of_chain(&self, prototype: Value, source: Value) -> bool {
+        let previous = self.shape.plain_assign.get(site);
         let Some(slots) = self.shape_enumerable_slots(source) else {
             return false;
         };
+        if previous.is_none() && !self.set_copies_clear_of_chain(site.prototype, &slots) {
+            return false;
+        }
+        if !self.adopt_source_shape(target, source, Value::UNDEFINED) {
+            return false;
+        }
+        // An empty copy leaves the target's root untouched. All other adoptions install the source shape.
+        let shape = if slots.is_empty() { site.target } else { site.source };
+        if previous.is_none_or(|entry| entry.shape != shape || entry.words != Some(self.heap.slot_encoding_epoch())) {
+            self.record_assign_shape_proof(site, shape, &slots);
+        }
+        true
+    }
+
+    /// Check each enumerable key for an interception by the target's prototype chain.
+    fn set_copies_clear_of_chain(&self, prototype: Value, slots: &EnumerableSlots) -> bool {
         for &(atom, _) in slots.iter() {
             if self.atom_units_equal_str(atom, "__proto__") {
                 return false;

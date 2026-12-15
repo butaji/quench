@@ -199,12 +199,13 @@ fn join_membership_is_the_conjunction_of_its_inputs() {
 
 /// Every type the join laws are checked over: each value class and each nullable family.
 fn semantic_join_inputs() -> [Type; 20] {
+    const TYPEOF_INDEX: Type = Type::languages(1 << (u16::BITS - 1));
     [
         Type::NEVER,
         Type::INT32,
         Type::NUMBER,
         Type::ANY,
-        Type::TYPEOF_INDEX,
+        TYPEOF_INDEX,
         Type::DIRECT_OBJECT_FAMILY,
         Type::direct_object(ShapeId::from_raw(3)),
         Type::direct_object(ShapeId::from_raw(4)),

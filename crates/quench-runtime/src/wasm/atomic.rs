@@ -1,5 +1,6 @@
 //! Atomic access layouts derive from one table; byte rules remain in memory.rs.
 
+use crate::bytecode::Register;
 use super::memory::{MemoryLoad, MemoryStorage, MemoryStore};
 use super::{WasmTrap, WasmType, WasmValue};
 use crate::bytecode::Register;

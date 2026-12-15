@@ -206,7 +206,7 @@ impl NumberOperation {
         };
         match self {
             Self::Arithmetic(op) if op.operation.integral() => {
-                let wrap = proof.filter(|proof| proof.wraps() && op.operation.is_additive());
+                let wrap = proof.filter(|_| op.operation.is_additive());
                 if wrap.is_none() && !fits(op.destination, op.left, op.right) {
                     return self;
                 }
@@ -229,7 +229,7 @@ impl IncDecOperation {
     /// increment row checks the source representation when it reads it.
     #[inline]
     fn by_result(mut self, int32: impl Fn(Operand) -> bool, proof: Option<WrapProof>) -> Self {
-        if proof.is_some_and(|proof| proof.wraps()) {
+        if proof.is_some() {
             self.overflow = Overflow::Wrap;
         } else if !int32(Operand::register(self.destination)) {
             self.overflow = Overflow::Widen;

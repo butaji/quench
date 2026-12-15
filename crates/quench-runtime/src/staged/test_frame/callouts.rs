@@ -18,7 +18,7 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
         self.hooks.value_type.unwrap_or(Type::ANY)
     }
 
-    fn proven_shape(&mut self, _stage: &mut Concrete, _owner: Owner) -> Option<u32> {
+    fn proven_shape(&mut self, _stage: &mut Concrete, _owner: Owner) -> Option<ShapeId> {
         self.hooks.proven
     }
 
@@ -26,7 +26,7 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
         &mut self,
         _stage: &mut Concrete,
         _owner: Owner,
-        (shape, _): (u32, Shaped<u64>),
+        (shape, _): (ShapeId, Shaped<u64>),
         _direct: bool,
     ) {
         self.proved.push(shape);

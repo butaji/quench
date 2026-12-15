@@ -6,6 +6,7 @@ use super::{Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use quench_facts::host_edges::HostEdge;
 use crate::staged::Strictness;
+use quench_facts::host_edges::HostEdge;
 
 /// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
 /// instruction to the interpreter.

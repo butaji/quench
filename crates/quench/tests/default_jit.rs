@@ -370,3 +370,12 @@ fn trailing_arguments_preserve_count_order_and_identity() {
         assert_eq!(actual, b"513500\t1000\n", "{flag:?}");
     }
 }
+
+#[test]
+fn property_plans_follow_receiver_and_descriptor_changes() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (ok, output) = run_fixture(flag, "property_plans.js");
+        assert!(ok, "{flag:?}");
+        assert_eq!(output, "380000 11 16 2 1\n", "{flag:?}");
+    }
+}

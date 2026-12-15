@@ -35,7 +35,7 @@ impl Vm {
         first: Option<Value>,
         second: Option<Value>,
     ) -> Result<Option<Value>, JsError> {
-        let i = step.fields().instruction();
+        let i = step.instruction();
         let frame = self.own_frame();
         let (program, env) = (self.frames[frame].program, self.frames[frame].env);
         let read = operand_reader(frame, operands(i), [first, second]);

@@ -2,6 +2,7 @@
 //! register's fact at each point, and what the function does that the closed-world facts read.
 
 use super::blocks::Blocks;
+use crate::bytecode::Atom;
 use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{AotSlot, Key, PrototypeBase};

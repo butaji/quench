@@ -58,8 +58,8 @@ pub fn subscribe_prototype_layouts(code: &Rc<dyn crate::code_dependencies::Depen
 /// interpreter record whose hint read through `Dep::prototype(holder)` (`subscribe_prototype_hint`).
 pub(super) fn retire(holder: u32) {
     // Retiring drops code, which never writes a prototype, so the table is not reentered.
-    deps::retire(space::PROTOTYPE_VALUE, holder);
-    deps::retire(space::PROTOTYPE, holder);
+    deps::retire(space::PROTOTYPE_VALUE, holder.raw());
+    deps::retire(space::PROTOTYPE, holder.raw());
 }
 
 /// A layout change of a prototype of exact shape `holder`, before it takes effect: the
@@ -102,13 +102,13 @@ mod tests {
             !holder_flag.is_set() && !other_flag.is_set(),
             "another VM thread retires none of this thread's code"
         );
-        retire(5);
+        retire(ShapeId::from_raw(5));
         assert!(holder_flag.is_set() && !holder_code.is_published());
         assert!(
             !other_flag.is_set(),
             "a write to another holder shape retires nothing else"
         );
-        note_layout_change(5);
+        note_layout_change(ShapeId::from_raw(5));
         assert!(
             !other_flag.is_set(),
             "another holder's layout change retires no other reader"
@@ -138,7 +138,7 @@ mod tests {
             !unnamed.is_published(),
             "code whose chain names no subject retires at any prototype's layout change"
         );
-        note_layout_change(9);
+        note_layout_change(ShapeId::from_raw(9));
         assert!(
             !code.is_published(),
             "the holder's own layout change retires its readers"

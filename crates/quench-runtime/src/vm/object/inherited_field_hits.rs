@@ -212,8 +212,8 @@ impl Vm {
         // The layout the entry proved reads its constant through the staged holder row's guard.
         let proved = crate::staged::holder::concrete_holder_read(
             receiver,
-            u64::from(cache.layout),
-            cache.constant,
+            u64::from(cache.layout.raw()),
+            cache.answer.value(),
         );
         if let Some(value) = proved {
             return Some(value);

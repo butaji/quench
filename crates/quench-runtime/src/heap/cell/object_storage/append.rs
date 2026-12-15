@@ -21,7 +21,7 @@ impl Object {
         }
     }
 
-    /// Stores `value` at inline `slot` unless the payload word holds the inline values and
+    /// Stores the value proved by `class` at inline `slot` unless the payload word holds the inline values and
     /// cannot hold `value`; `false` leaves the object unchanged for the caller to move its
     /// values to the arena.
     #[inline(always)]
@@ -42,7 +42,7 @@ impl Object {
             }
             (false, None) => false,
             (true, _) => {
-                self.set_inline_property_wide(extras, elements, slot, value);
+                self.set_inline_property_wide(extras, elements, slot, Value::from_bits(*class.subject()));
                 true
             }
         }

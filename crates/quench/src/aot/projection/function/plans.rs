@@ -21,7 +21,7 @@ impl Definer<'_, '_, '_> {
         let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
-        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
+        let truncated_sum = self.signature.wraps.proof_at(pc);
         let error_message = self.error_message_plan(pc, instruction, &target, &mut tickets)?;
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),

@@ -67,6 +67,14 @@ pub struct Entry<D: DepthLevel, R> {
 }
 
 impl<D: DepthLevel, R> Entry<D, R> {
+    /// A displaced entry can outlive its registry slot after another consumer invalidates it.
+    /// Release only while its original stamps still hold, since the slot may have been reused.
+    pub fn release(self, registry: &mut crate::Dependencies) {
+        if self.stamps().iter().all(|stamp| changed(stamp, registry).is_none()) {
+            registry.release(self.frame);
+        }
+    }
+
     pub fn frame(&self) -> FrameId {
         self.frame
     }
@@ -74,7 +82,7 @@ impl<D: DepthLevel, R> Entry<D, R> {
         &self.residual
     }
     pub fn stamps(&self) -> &[Stamp] {
-        self.evidence.stamps()
+        self.evidence.as_slice()
     }
     pub fn certificate(&self) -> Certificate {
         self.certificate

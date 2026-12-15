@@ -341,7 +341,7 @@ pub fn add_suspended_exception_roots<M: LiveMask>(function: &Function, live: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::{Instr, Register, Successors};
+    use crate::bytecode::{Instr, Successors};
 
     #[test]
     fn a_word_solve_equals_the_wide_solve_it_stands_for() {

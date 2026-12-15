@@ -347,7 +347,7 @@ pub use strictness::{Sloppy, Strict, Strictness};
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
-    step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property,
+    step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property, step_property_of,
     step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
@@ -360,6 +360,7 @@ pub mod wasm_float;
 pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
+pub use counted_loop::{CountedLoop, LoopPhase, LoopWindow};
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;

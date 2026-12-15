@@ -3,7 +3,6 @@
 use quench_edge::ShapeId;
 
 use super::*;
-use crate::Value;
 use crate::heap::ProtoLink;
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain
@@ -13,7 +12,7 @@ use crate::heap::ProtoLink;
 /// stay uncached.
 pub const INHERITED_FIELD_CACHE_MAX_DEPTH: usize = 16;
 /// A field load answered `depth` prototypes above a receiver of shape `receiver` and prototype link `prototype`.
-/// `answer` says what the chain holds: a data slot of `holder`, whose value `constant` is read at the fill, or an
+/// `answer` says what the chain holds: a data slot with its holder, shape and value as read at the fill, or an
 /// absent name answered `undefined`. The entry rests on its fact (`FieldKey`): the chain's layouts, and for a data
 /// answer the holder shape's values. Its clear sets `receiver` to `NO_FIELD_RECEIVER`, and it then answers nothing.
 #[derive(Clone)]

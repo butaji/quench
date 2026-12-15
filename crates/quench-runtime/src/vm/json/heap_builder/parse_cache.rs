@@ -17,11 +17,6 @@ pub(in crate::vm::json) struct JsonParseState {
     /// The layouts parses met, `JSON_EMPTY_LAYOUT` first, and the keys added to them.
     pub(super) layouts: Vec<JsonLayout>,
     pub(super) edges: Vec<JsonLayoutEdge>,
-    /// The first edge the latest object of each context took: objects that are the value
-    /// of one member, directly or within arrays, mostly share a layout, as V8's parse expects
-    /// of an array's elements. The context of an object under a member is one past the
-    /// edge of that member's key; `JSON_ROOT_CONTEXT` precedes them.
-    pub(super) first_keys: Vec<u32>,
     /// The edge of each (layout, key) add, for a key other than the one expected.
     pub(super) edge_index: rustc_hash::FxHashMap<(LayoutId, Atom), u32>,
     /// The ASCII text of each edge's key.

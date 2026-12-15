@@ -290,7 +290,7 @@ impl Lowering<'_> {
             .ok_or_else(|| Diagnostic::unsupported(self.name, "missing Wasm struct fields"))?;
         self.depth = base.raw();
         let result = self.push()?;
-        self.emit(
+        self.emit_emission(WideInstruction::new(
             GcStep::StructNew {
                 default: mode.defaulted(),
                 descriptor: mode.described(),
@@ -304,7 +304,7 @@ impl Lowering<'_> {
             },
             Register::from_raw(inputs),
             index,
-        )
+        ))
     }
 
     /// The `c` operand of a struct read of field `field` of the struct type `index`: the field's
@@ -376,13 +376,13 @@ impl Lowering<'_> {
         let offset = self.static_field_offset(index, field);
         let field = GcField::new(field, element_type)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
-        self.emit(
+        self.emit_emission(WideInstruction::new(
             GcStep::field_step(Aggregate::Struct, access).op(),
             a,
             b,
             Register::from_raw(offset),
             field.tag(),
-        )?;
+        ))?;
         Ok(())
     }
 }

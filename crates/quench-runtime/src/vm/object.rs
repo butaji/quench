@@ -225,6 +225,11 @@ impl FieldCacheSet {
             overflow: None,
         }
     }
+    #[inline(always)]
+    pub(in crate::vm) fn lookup(&self, receiver: ShapeId, holder: Option<ShapeId>) -> Option<FieldCache> {
+        self.get(receiver.raw(), holder.map_or(NO_FIELD_HOLDER, ShapeId::raw))
+    }
+
     /// The inline entries recorded so far. A walk of `len` entries without a slice bound,
     /// which would add a panic call to every lane read that inlines it.
     #[inline(always)]
@@ -362,7 +367,7 @@ impl Vm {
             .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
         for cache in own_entries {
             reps[classes
-                .get(&(cache.receiver, cache.slot))
+                .get(&(ShapeId::from_raw(cache.receiver), cache.slot))
                 .copied()
                 .unwrap_or(SlotType::None) as usize] += 1;
         }
@@ -381,9 +386,10 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(ShapeId, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
+        use quench_rows::Lattice;
+        let mut classes: std::collections::HashMap<(ShapeId, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();

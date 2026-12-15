@@ -20,8 +20,8 @@ impl ClosedRep {
     pub fn encode(self, bits: u64) -> Option<u64> {
         let value = Value::from_bits(bits);
         match self {
-            Self::Int32 => encode_int32(value),
-            Self::Float64 => encode_binary64(value),
+            Self::Int32 => Rep::Int32.encode(bits),
+            Self::Float64 => Rep::Float64.encode(bits),
             Self::Optional => encode_optional(value),
             Self::MaybeNumber => encode_maybe_number(value),
             Self::Word => encode_word(value),
@@ -33,8 +33,8 @@ impl ClosedRep {
     /// The runtime value's bits of the word `word` in this closed representation, `None` where no runtime value has it.
     pub fn decode(self, word: u64) -> Option<u64> {
         match self {
-            Self::Int32 => decode_int32(word as i64),
-            Self::Float64 => Some(Value::number(f64::from_bits(word)).to_bits()),
+            Self::Int32 => Rep::Int32.decode(word),
+            Self::Float64 => Rep::Float64.decode(word),
             Self::Optional => decode_optional(word),
             Self::MaybeNumber => decode_maybe_number(word),
             Self::Word => decode_word(word),
@@ -66,7 +66,7 @@ fn encode_optional(value: Value) -> Option<u64> {
     } else if value.is_null() {
         Some(ValueLayout::NULL_INT32 as u64)
     } else {
-        encode_int32(value)
+        Rep::Int32.encode(value.to_bits())
     }
 }
 
@@ -74,7 +74,7 @@ fn decode_optional(word: u64) -> Option<u64> {
     match word as i64 {
         ValueLayout::ABSENT_INT32 => Some(Value::UNDEFINED.to_bits()),
         ValueLayout::NULL_INT32 => Some(Value::NULL.to_bits()),
-        int => decode_int32(int),
+        _ => Rep::Int32.decode(word),
     }
 }
 
@@ -86,7 +86,7 @@ fn encode_maybe_number(value: Value) -> Option<u64> {
     } else if value.is_null() {
         Some(ValueLayout::NULL_NUMBER)
     } else {
-        encode_binary64(value)
+        Rep::Float64.encode(value.to_bits())
     }
 }
 
@@ -94,7 +94,7 @@ fn decode_maybe_number(word: u64) -> Option<u64> {
     match word {
         ValueLayout::UNDEFINED_NUMBER => Some(Value::UNDEFINED.to_bits()),
         ValueLayout::NULL_NUMBER => Some(Value::NULL.to_bits()),
-        _ => Some(Value::number(f64::from_bits(word)).to_bits()),
+        _ => Rep::Float64.decode(word),
     }
 }
 
@@ -138,6 +138,26 @@ mod tests {
     /// The samples a representation holds, in sample order, given its encoder.
     fn held(encode: impl Fn(u64) -> Option<u64>) -> Vec<Value> {
         samples().into_iter().filter(|value| encode(value.to_bits()).is_some()).collect()
+    }
+
+    #[test]
+    fn shared_representations_have_identical_words_at_both_depths() {
+        for closed in [ClosedRep::Int32, ClosedRep::Float64] {
+            let open = closed.open().expect("shared representation");
+            for value in samples().into_iter().chain([
+                Value::integer(i32::MIN),
+                Value::integer(i32::MAX),
+                Value::number(-0.0),
+                Value::number(f64::INFINITY),
+            ]) {
+                let bits = value.to_bits();
+                assert_eq!(closed.encode(bits), open.encode(bits));
+                if let Some(word) = open.encode(bits) {
+                    assert_eq!(closed.decode(word), Some(bits));
+                    assert_eq!(open.decode(word), Some(bits));
+                }
+            }
+        }
     }
 
     #[test]

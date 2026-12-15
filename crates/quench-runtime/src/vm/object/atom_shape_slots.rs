@@ -5,11 +5,6 @@ use quench_rows::SlotIndex;
 use super::*;
 use quench_edge::ShapeId;
 
-/// The property slot a lookup index or memo word names (a record's `u32` slot).
-fn slot_of_word(word: u32) -> SlotIndex {
-    SlotIndex::from_usize(word as usize)
-}
-
 impl Vm {
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
@@ -77,22 +72,19 @@ impl Vm {
         // memo stands in only for index-less shapes, so a wide object's keys never evict them.
         let entry = &self.shapes[shape.index()];
         if let Some(index) = entry.lookup_index.get() {
-            return index.slot(key).map(slot_of_word);
+            return index.slot(key).map(SlotIndex::from_word);
         }
         if entry.is_dictionary() {
             return self
                 .shape_lookup_index(shape)
                 .slot(key)
-                .map(slot_of_word);
+                .map(SlotIndex::from_word);
         }
         if let Some(slot) = self.shape.slot_memo.get(shape, key) {
-            return slot.map(slot_of_word);
+            return slot.map(SlotIndex::from_word);
         }
         let slot = self.walked_property_shape_slot(shape, key);
-        // A slot past u32 is never memoized; it is walked again.
-        if let Ok(recorded) = slot.map(|slot| u32::try_from(slot.index())).transpose() {
-            self.shape.slot_memo.record(shape, key, recorded);
-        }
+        self.shape.slot_memo.record(shape, key, slot.map(SlotIndex::word));
         slot
     }
     /// `property_shape_slot` of a non-dictionary shape, from its lookup index or its chain.
@@ -149,7 +141,7 @@ impl Vm {
                     key: candidate,
                     slot,
                     ..
-                } if candidate == key => break Some(slot_of_word(slot)),
+                } if candidate == key => break Some(SlotIndex::from_word(slot)),
                 ShapeTransition::Delete { key: candidate, .. } if candidate == key => break None,
                 ShapeTransition::FunctionName { .. }
                 | ShapeTransition::FunctionNameReconfigured

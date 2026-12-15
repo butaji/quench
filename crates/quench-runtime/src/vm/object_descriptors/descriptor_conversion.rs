@@ -103,7 +103,7 @@ impl Vm {
         let mut fields = [None; DESCRIPTOR_FIELDS];
         for (field, slot) in fields.iter_mut().zip(layout.slots) {
             if let Some(slot) = slot {
-                *field = Some(self.heap.property_get(data, slot as usize)?);
+                *field = Some(self.heap.property_get(data, slot.index())?);
             }
         }
         Some(fields)

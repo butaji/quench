@@ -16,22 +16,20 @@ pub struct ShapeLayouts {
     pub(super) attribute_memo: shape_memo::ShapeAttributeMemo,
     pub(super) plain_copy: shape_memo::PlainCopyShapeMemo,
     pub(super) plain_assign: shape_memo::PlainAssignShapeMemo,
-    /// The shapes an empty target takes when it adopts a plain source (`adopt_source_shape`).
-    pub(super) adopted: shape_memo::AdoptedShapeMemo,
     /// The final shapes of host records, by their names list (`create_embedding_record`).
-    pub(super) embedding_record: FxHashMap<usize, u32>,
+    pub(super) embedding_record: FxHashMap<usize, quench_edge::ShapeId>,
     /// The geometry accessors typed array reads resolve to (`typed_array_geometry_read`).
     pub(super) typed_array_geometry: typed_array::TypedArrayGeometryProofs,
     pub(super) function_name: provenance::FunctionNameShapes,
-    /// An array shape with no own `@@iterator` while the array iteration fuses hold
+    /// An array shape with no own `@@iterator`, independent of the prototype fuses
     /// (`Vm::array_iteration_intact`).
-    pub(super) array_iteration: Option<crate::vm::cache_dependents::HeldCache<u32>>,
+    pub(super) array_iteration: Option<quench_edge::ShapeId>,
     /// A Set or Map shape with no own `@@iterator` (`Vm::intact_iteration_kind`).
-    pub(super) collection_iteration: Option<u32>,
+    pub(super) collection_iteration: Option<quench_edge::ShapeId>,
     /// Per iteration kind, the holders of its fuses it was proved at, held on the fuses
     /// (`Vm::iteration_fuses_intact`).
     pub(super) iteration_fuses: [Option<crate::vm::cache_dependents::HeldCache<(Value, Value)>>;
-        crate::vm::intact_fuses::ITERATION_MEMOS],
+        iterators::IterationSource::COUNT],
     pub(super) for_in: object_static::ForInMemo,
     /// What `JSON.stringify`'s plain writer keeps between calls: its text buffer, which a
     /// payload's text would otherwise regrow from empty on each call, and its member plans
@@ -46,7 +44,7 @@ pub struct ShapeLayouts {
     /// The slots of a bound function's target, receiver and arguments in the shape its
     /// environment object has (`Vm::bound_function_parts`): every `bind` gives its environment
     /// the three in one order, so they share it. Shape compaction renumbers shapes and empties it.
-    pub(super) bound_parts_layout: std::cell::Cell<Option<(u32, [SlotIndex; 3])>>,
+    pub(super) bound_parts_layout: std::cell::Cell<Option<(quench_edge::ShapeId, [SlotIndex; 3])>>,
     /// The layouts and strings JSON parses share within a collection epoch.
     pub(super) json_parse_cache: json::JsonParseCache,
     /// The shapes an ordinary closure's own properties step through, without and with a
@@ -56,14 +54,14 @@ pub struct ShapeLayouts {
     /// The shapes a bound function's own `length` and `name` and its environment's target,
     /// receiver and bound values reach (`Vm::bind_function`), the first one's adds recorded;
     /// derived from shapes, so field-cache invalidation clears it.
-    pub(super) bound_function: Option<(u32, u32)>,
+    pub(super) bound_function: Option<(quench_edge::ShapeId, quench_edge::ShapeId)>,
     /// The header of an iterator result `{ value, done }` (`Vm::iterator_result`) and the
     /// prototype it was derived for; derived from shapes, so field-cache invalidation clears it.
     pub(super) iterator_result_header: Option<(Value, crate::heap::InlineObjectHeader)>,
     /// The shapes of a complete data and accessor property descriptor object
     /// (`Vm::property_descriptor_object`), indexed by `accessor`; derived from shapes, so
     /// field-cache invalidation clears them.
-    pub(super) descriptor: [Option<u32>; 2],
+    pub(super) descriptor: [Option<quench_edge::ShapeId>; 2],
     /// The field slots of the descriptor shape `ToPropertyDescriptor` last read
     /// (`object_descriptors::DescriptorLayout`); derived from shapes.
     pub(super) descriptor_layout: Option<object_descriptors::DescriptorLayout>,
@@ -82,7 +80,6 @@ impl ShapeLayouts {
             attribute_memo: Default::default(),
             plain_copy: Default::default(),
             plain_assign: Default::default(),
-            adopted: Default::default(),
             embedding_record: Default::default(),
             typed_array_geometry: Default::default(),
             function_name: Default::default(),

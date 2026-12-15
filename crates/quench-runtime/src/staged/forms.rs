@@ -20,11 +20,6 @@ use crate::bytecode::{
     ConstructArguments, ImmediateLayout, MethodReceiver, Op, RETURN_REGISTER, WideInstruction,
 };
 
-/// The row of a plain call: a call through a callee register, a receiver register and a window
-/// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
-/// `Invocation::operands` reads the same record's callee and receiver.
-#[cfg(not(stencil_build))]
-
 /// A function of the running program, by its index (`CallKnown`).
 pub type FunctionId = u16;
 
@@ -67,8 +62,8 @@ impl Arguments {
     /// The registers the arguments name: a window's consecutive ones, or the list's in `records`.
     pub fn registers(self, records: &[Register]) -> impl DoubleEndedIterator<Item = Register> + Clone + '_ {
         let (window, listed) = match self {
-            Self::Window { first, count } => ((first.raw()..first.raw() + count).map(Register::from_raw), &[][..]),
-            Self::List(list) => ((0..0).map(Register::from_raw), list.registers(records)),
+            Self::Window { first, count } => (RegisterWindow { base: first, count }.registers(), &[][..]),
+            Self::List(list) => (RegisterWindow { base: Register::from_raw(0), count: 0 }.registers(), list.registers(records)),
         };
         window.chain(listed.iter().copied())
     }

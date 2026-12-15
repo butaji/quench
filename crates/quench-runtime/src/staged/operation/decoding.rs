@@ -21,7 +21,9 @@ impl<W, P> Operation<W, P> {
             Decoder::Element => Self::decode_element(instruction),
             Decoder::Call => Self::decode_call(instruction, context),
             Decoder::Names => names::decode(instruction),
-            Decoder::CountedLoop => Self::decode_counted_loop(instruction),
+            Decoder::CountedLoop => {
+                crate::staged::CountedLoop::decode(instruction).map(Self::CountedLoop)
+            }
             // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
             // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
             Decoder::Proved | Decoder::Literal | Decoder::Lane => None,
@@ -47,7 +49,7 @@ impl<W, P> Operation<W, P> {
             Decoder::Literal => Self::decode_literal(instruction, allocation),
             Decoder::Proved => Self::decode_load_name(instruction, name),
             Decoder::Flow if unobserved_count => Self::flow(instruction, context),
-            Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
+            Decoder::CountedLoop | Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
             Decoder::Value { .. } | Decoder::Property { .. } | Decoder::Element { .. } |
             Decoder::Call { .. } | Decoder::Names { .. } | Decoder::CountedLoop { .. } | Decoder::WasmInt { .. } |
             Decoder::WasmFloat { .. } | Decoder::WasmJump { .. } | Decoder::WasmState { .. } |

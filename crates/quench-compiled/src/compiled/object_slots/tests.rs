@@ -144,7 +144,7 @@ use quench_runtime::vm::specializations::Specializations;
 fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
     // The test names its shapes by their raw ids, as an image's table does.
     let shape = ShapeId::from_raw(shape);
-    let specialization = *Specializations::default()
+    let specialization = Specializations::default()
         .observe(
             Site::cache(0, 0),
             Dep::shape(shape),
@@ -181,7 +181,7 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
             assert!(!load.valid());
         }
     }
-    let target = *Specializations::default()
+    let target = Specializations::default()
         .observe(
             Site::cache(0, 0),
             Dep::shape(ShapeId::from_raw(0)),

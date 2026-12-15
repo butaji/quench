@@ -85,15 +85,15 @@ impl Analysis<'_> {
             }
             TableOp::Set => {
                 word_operand(state, words[0], registers)?;
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)
+                reference_operand(state, op.value(instruction), registers)
             }
             TableOp::Grow => {
                 word_operand(state, words[0], registers)?;
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)?;
+                reference_operand(state, op.value(instruction), registers)?;
                 state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             TableOp::Fill => {
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)?;
+                reference_operand(state, op.value(instruction), registers)?;
                 word_operand(state, words[0], registers)?;
                 word_operand(state, words[1], registers)
             }

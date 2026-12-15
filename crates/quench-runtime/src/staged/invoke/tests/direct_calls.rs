@@ -18,7 +18,7 @@ fn a_direct_call_admits_binds_fills_enters_and_settles_in_order() {
     let receiver = Value::UNDEFINED.to_bits();
     probe.file[..5].copy_from_slice(&[IDENTITY, receiver, 10, 20, 0]);
     assert_eq!(
-        call(&mut probe, site(Receiver::Register(1))),
+        call(&mut probe, site(RECEIVER)),
         Some(GLOBAL),
         "a sloppy callee binds the global for undefined"
     );
@@ -68,11 +68,11 @@ fn a_forwarding_or_returning_call_runs_the_rows_of_a_call() {
     for form in [
         Invocation {
             forwards: true,
-            ..site(Receiver::Register(1))
+            ..site(RECEIVER)
         },
         Invocation {
             returns: true,
-            ..site(Receiver::Register(1))
+            ..site(RECEIVER)
         },
     ] {
         let mut probe = Probe::new(plan(CalleeKind::Script, None));
@@ -119,7 +119,7 @@ fn a_callee_folded_under_a_dependency_is_not_read_per_call() {
     let mut probe = Probe::new(folded(None));
     probe.file[..4].copy_from_slice(&[IDENTITY + 1, Value::integer(1).to_bits(), 10, 20]);
     assert_eq!(
-        call(&mut probe, site(Receiver::Register(1))),
+        call(&mut probe, site(RECEIVER)),
         Some(Value::integer(1).to_bits())
     );
     assert_eq!(
@@ -136,7 +136,7 @@ fn a_method_call_loads_its_method_from_the_receiver_and_passes_its_listed_regist
     probe.file[..7].copy_from_slice(&[0, Value::integer(1).to_bits(), 0, 0, 0, 0, 30]);
     probe.file[3] = 20;
     assert_eq!(
-        call(&mut probe, listed(Receiver::Register(1))),
+        call(&mut probe, listed(RECEIVER)),
         Some(Value::integer(1).to_bits()),
         "the receiver is this"
     );
@@ -158,7 +158,7 @@ fn a_method_that_is_not_the_planned_one_or_a_list_the_frame_lacks_takes_the_vm_c
     let mut bare = Probe::new(plan(CalleeKind::Script, None));
     bare.method = Some(IDENTITY);
     assert_eq!(
-        call(&mut bare, listed(Receiver::Register(1))),
+        call(&mut bare, listed(RECEIVER)),
         Some(0),
         "no call records"
     );
@@ -180,7 +180,7 @@ fn a_this_method_call_binds_this_or_the_field_its_path_reads() {
         call(
             &mut probe,
             listed(Receiver::This {
-                path: Some((11, 6))
+                path: Some((Atom::from_raw(11), 6))
             })
         ),
         Some(77),
@@ -231,7 +231,7 @@ fn a_call_planned_inline_keeps_its_direct_entry_where_the_unit_did_not_splice_it
     let mut declined = Probe::new(CallEntry::Inline(plan));
     declined.file[..4].copy_from_slice(&[0, Value::integer(1).to_bits(), 10, 20]);
     assert_eq!(
-        call(&mut declined, site(Receiver::Register(1))),
+        call(&mut declined, site(RECEIVER)),
         Some(Value::integer(1).to_bits())
     );
     assert_eq!(declined.entered[..2], [10, 20]);

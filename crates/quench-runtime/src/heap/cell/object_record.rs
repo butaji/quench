@@ -209,7 +209,7 @@ impl Object {
     /// extras and owns nothing, for a copy to `duplicate` (`Heap::object_copy`).
     pub(crate) fn from_stored_words(payload: u64, layout: u32) -> Self {
         Self {
-            head: ObjectHead { payload, layout },
+            head: ObjectHead { payload, layout: LayoutId::from_raw(layout) },
         }
     }
 

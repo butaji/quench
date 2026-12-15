@@ -151,7 +151,7 @@ pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
 /// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
 /// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
 pub(crate) const FLAG_ORDINARY: u8 = 152;
-/// `FLAG` keying the placed row form of an object allocation record (`allocation_forms::form_index` 1). The placement's
+/// `FLAG` keying the placed row form of an object allocation record. The placement's
 /// action is not a flag: the row reads the record's proof from its view (`LaneView::placed_at`) and applies it through
 /// `Vm::place_allocated`. Past every own-site value (at most 120) and below the comparison flags (200).
 pub(crate) const FLAG_PLACED: u8 = 150;
@@ -333,7 +333,12 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
         R::Number => staged::step_number(stage, frame, operation),
         R::Value => staged::step_value(stage, frame, operation),
         R::Names => staged::step_names(stage, frame, operation),
-        R::Property => staged::step_property(stage, frame, operation),
+        // The property decoder sends deletes to Keyed. Its remaining
+        // bytecodes produce exactly one of SetField or GetField.
+        R::Property if LaneFields::<OP>::OPCODE.is_field_store() =>
+            staged::step_property_of::<staged::op_kind::kind_types::SetField_, _, _>(stage, frame, operation),
+        R::Property =>
+            staged::step_property_of::<staged::op_kind::kind_types::GetField_, _, _>(stage, frame, operation),
         R::Keyed => staged::step_keyed(stage, frame, operation),
         R::Generic => staged::step_generic(stage, frame, operation),
         R::Literal => staged::step_literal(stage, frame, operation),

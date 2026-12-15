@@ -1,6 +1,8 @@
 //! Destructuring compilation: binding iterators.
 
 use super::*;
+use crate::bytecode::Emit as _;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(super) fn binding_iterator(&mut self, source: Register) -> BindingIterator {
@@ -155,7 +157,7 @@ impl FunctionCompiler<'_, '_> {
             0,
         );
         self.patch(append);
-        self.emit(Op::SetIndex, value, rest, index, 0);
+        self.emit_set_index(value, rest, index, false);
         let next_index = self.reg();
         self.emit(Op::IncDec, next_index, index, Register::from_raw(0), 0);
         self.emit(Op::Move, index, next_index, Register::from_raw(0), 0);
@@ -386,7 +388,7 @@ impl FunctionCompiler<'_, '_> {
         );
         for (position, excluded_key) in excluded.iter().copied().enumerate() {
             let index = self.literal(Constant::Number(position as f64));
-            self.emit(Op::SetIndex, excluded_key, exclusions, index, 0);
+            self.emit_set_index(excluded_key, exclusions, index, false);
         }
         self.emit(Op::CopyDataProperties, target, source, exclusions, 0);
         target

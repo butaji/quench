@@ -47,13 +47,13 @@ pub(super) unsafe fn typeof_string_in_lane(cx: *mut LaneContext, name: u64) -> O
 pub(super) unsafe fn set_function_name_in_lane(
     cx: *mut LaneContext,
     function: Value,
-    name: u32,
+    name: Atom,
     site: u16,
 ) -> Option<()> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    vm.set_function_name(code, function, (Atom::from_raw(name), site)).ok()
+    vm.set_function_name(code, function, (name, site)).ok()
 }
 
 /// Whether `value` is an object of any kind the VM admits as an iterator result (`Vm::is_object_like`),

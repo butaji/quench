@@ -292,6 +292,8 @@ impl Abstract {
                 closure
             }
             Position::Allocation { .. } |
+            Position::View { .. } |
+            Position::Backing { .. } |
             Position::Construction { .. } |
             Position::View(..) |
             Position::Backing(_) |

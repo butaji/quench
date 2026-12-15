@@ -125,7 +125,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     fn keep_layout(
         &mut self,
         _owner: Owner,
-        _proof: (u32, Shaped<S::Word>),
+        _proof: (ShapeId, Shaped<S::Word>),
         _layout: Layout<S::Word, S::Cond>,
     ) {
     }
@@ -185,7 +185,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         owner: Owner,
         object: S::Word,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         miss: S::Miss,
         fast: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
     ) -> Option<S::Word> {

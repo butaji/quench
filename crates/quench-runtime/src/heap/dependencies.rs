@@ -32,7 +32,7 @@ pub(crate) use inherited::InternedChains;
 pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 
 /// An `InheritedFieldCache::layout` no layout id reaches.
-pub(crate) const NO_INHERITED_LAYOUT: u32 = u32::MAX;
+pub(crate) const NO_INHERITED_LAYOUT: quench_edge::LayoutId = quench_edge::LayoutId::from_raw(u32::MAX);
 
 /// What a table reader (`TableReader`) clears when a subject it rests on changes: a proof or a
 /// fact-table entry.
@@ -84,10 +84,53 @@ fn reader_at(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InheritedFieldAnswer {
     /// The last recorded prototype holds the data property at this slot.
-    Slot(u16),
+    Slot {
+        slot: u16,
+        holder: Value,
+        shape: quench_edge::ShapeId,
+        value: Value,
+    },
     /// No recorded shape has the name and the last prototype's prototype is null: the load
     /// is `undefined`.
     Absent,
+}
+
+impl InheritedFieldAnswer {
+    /// A present property holding undefined still depends on its holder's values.
+    pub(crate) fn holder_shape(self) -> Option<quench_edge::ShapeId> {
+        match self {
+            Self::Slot { shape, .. } => Some(shape),
+            Self::Absent => None,
+        }
+    }
+
+    pub(crate) fn value(self) -> Value {
+        match self {
+            Self::Slot { value, .. } => value,
+            Self::Absent => Value::UNDEFINED,
+        }
+    }
+}
+
+#[cfg(test)]
+mod inherited_answer_tests {
+    use super::{InheritedFieldAnswer, Value};
+    use quench_edge::ShapeId;
+
+    #[test]
+    fn undefined_slot_and_absence_differ_in_what_can_invalidate_them() {
+        let shape = ShapeId::from_raw(7);
+        let present = InheritedFieldAnswer::Slot {
+            slot: 0,
+            shape,
+            holder: Value::NULL,
+            value: Value::UNDEFINED,
+        };
+        let missing = InheritedFieldAnswer::Absent;
+        assert_eq!(missing.value().to_bits(), present.value().to_bits());
+        assert_eq!(missing.holder_shape(), None);
+        assert_eq!(present.holder_shape(), Some(shape));
+    }
 }
 
 /// A kind of cached proof. The table holds one reader per kind (`Holds::Proof`), which each subject it read names.
@@ -292,11 +335,11 @@ impl Dependencies {
     }
 
     #[quench_macros::test_visible]
-    /// Retires every layout holder (`Table::retire_layouts`), for an event no subject names: a
+    /// Retires every layout holder (`Table::retire_cells`), for an event no subject names: a
     /// collection that may let a dead prototype's record be reused, or a shape compaction,
     /// which renumbers the shapes proofs name.
     pub(crate) fn retire_layouts(&mut self) {
-        self.table_mut().retire_layouts().retire();
+        self.table_mut().retire_cells().retire();
     }
 
     /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of them clears it

@@ -201,7 +201,7 @@ impl Vm {
         if self
             .heap
             .object_record_by_id(record_id)
-            .admits_plain_append(&self.heap.extras_arena, slot, value)
+            .admits_plain_append(slot, value)
             && self
                 .heap
                 .record_property_append_plain(record_id, slot, value, shape)

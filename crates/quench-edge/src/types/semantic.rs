@@ -115,6 +115,7 @@ impl Type {
             .union(Languages::of(ValueType::Undefined))
             .bits(),
     ));
+    pub const UNDEFINED: Self = Self::language(ValueType::Undefined);
     pub const NUMBER: Self = Self::language(ValueType::Number);
     /// The integers of the whole int32 span, the widest range an int32-represented value holds.
     pub const INT32: Self = Self(TypeKind::Int(IntRange::FULL));
@@ -126,9 +127,6 @@ impl Type {
     pub const NULLABLE_DIRECT_OBJECT: Self = Self(TypeKind::NullableDirectObjectFamily(
         language_bit(ValueType::Null),
     ));
-    /// Internal control discriminant emitted by the typeof-test rewrite.
-    #[cfg(test)]
-    pub(crate) const TYPEOF_INDEX: Self = Self(TypeKind::Language(1 << (u16::BITS - 1)));
 
     /// The values of this type whose language type is among `bits`: what a test that excluded the
     /// other language types (a `!= null` that went the other way) leaves of it.

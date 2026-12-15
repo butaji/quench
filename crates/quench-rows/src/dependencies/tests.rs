@@ -33,19 +33,14 @@ fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Observation {
         registry,
         AT,
         dependency,
-        SiteFact::Shape(id),
-        &Observed::Shape(id),
+        SiteFact::Shape(ShapeId::from_raw(id)),
+        &Observed::Shape(ShapeId::from_raw(id)),
     )
     .expect("holds")
 }
 
 fn snapshot(facts: &[Observation]) -> Snapshot {
-    Snapshot::new(
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        facts.iter().map(|fact| fact.specialization().proof().share()).collect(),
-    )
+    Snapshot::new(vec![], vec![], vec![], facts.iter().map(|fact| fact.specialization().into()).collect())
 }
 
 #[test]
@@ -55,8 +50,8 @@ fn an_edge_stamps_only_a_fact_that_holds() {
         &registry,
         AT,
         LAYOUT,
-        SiteFact::Shape(1),
-        &Observed::Shape(2),
+        SiteFact::Shape(ShapeId::from_raw(1)),
+        &Observed::Shape(ShapeId::from_raw(2)),
     );
     assert!(wrong.is_none());
     let byte = SiteFact::Range {
@@ -67,7 +62,7 @@ fn an_edge_stamps_only_a_fact_that_holds() {
     let seen =
         observe(&registry, AT, LAYOUT, byte, &Observed::Int(255)).expect("fits a byte");
     assert_eq!(
-        seen.specialization().stamp(),
+        seen.stamp(),
         Stamp {
             dependency: LAYOUT,
             generation: Generation::INITIAL
@@ -78,8 +73,8 @@ fn an_edge_stamps_only_a_fact_that_holds() {
             &registry,
             AT,
             LAYOUT,
-            SiteFact::Shape(1 << 30),
-            &Observed::Shape(1 << 30)
+            SiteFact::Shape(ShapeId::from_raw(1 << 30)),
+            &Observed::Shape(ShapeId::from_raw(1 << 30))
         )
         .is_none()
     );
@@ -137,7 +132,7 @@ fn a_compile_that_unwinds_leaves_the_registry_unchanged() {
     let fact = shape(&registry, LAYOUT, 9);
     let unwound = std::panic::catch_unwind(|| -> () { panic!("compile threw") });
     assert!(unwound.is_err());
-    assert_eq!(registry.generation(LAYOUT), fact.specialization().stamp().generation);
+    assert_eq!(registry.generation(LAYOUT), fact.stamp().generation);
     assert!(
         invalidate(Change { dependency: LAYOUT }, &mut registry)
             .frames
@@ -151,7 +146,7 @@ fn restore_after_invalidation_takes_a_fresh_stamp() {
     let old = shape(&registry, LAYOUT, 3);
     invalidate(Change { dependency: LAYOUT }, &mut registry);
     let fresh = shape(&registry, LAYOUT, 3);
-    assert_ne!(old.specialization().stamp(), fresh.specialization().stamp());
+    assert_ne!(old.stamp(), fresh.stamp());
     let plan =
         specialize::<Full, _, _>(&program(leaf(1)), &snapshot(&[fresh]), &mut Relabel).expect("specializes");
     let entry = install(plan, Certificate::exact(), admitted(), &mut registry).expect("fresh");
@@ -218,4 +213,82 @@ fn replacing_one_reader_does_not_rescan_the_stable_readers_each_time() {
     );
     assert_eq!(registry.capacity(), READERS);
     assert_eq!(registry.retire(LAYOUT), live);
+}
+
+#[test]
+fn retiring_an_intrinsic_fuse_preserves_the_same_owner_in_other_spaces() {
+    use crate::binding::spaces;
+
+    let mut registry = Dependencies::new();
+    let owner = 1;
+    let [fuse, chain, flags, arguments] =
+        [spaces::FUSE, spaces::CHAIN_CELL, spaces::FOR_IN_GC, spaces::CALL_ARGUMENTS]
+            .map(|space| Dep::owner(space, owner));
+    let frames = [fuse, chain, flags, arguments].map(|dependency| {
+        let facts = snapshot(&[shape(&registry, dependency, 1)]);
+        let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel)
+            .expect("specializes");
+        install(plan, Certificate::exact(), admitted(), &mut registry)
+            .expect("current")
+            .frame()
+    });
+    for (index, dependency) in [fuse, chain, flags, arguments].into_iter().enumerate() {
+        assert_eq!(registry.generation(dependency), Generation::INITIAL);
+        let retired = invalidate(Change { dependency }, &mut registry);
+        assert_eq!(retired.frames, vec![frames[index]]);
+        assert!(!registry.live(frames[index]));
+        assert!(frames[index + 1..].iter().all(|&frame| registry.live(frame)));
+    }
+}
+
+#[test]
+fn projecting_a_site_keeps_its_original_generation_and_fact() {
+    let mut registry = Dependencies::new();
+    let seen = shape(&registry, LAYOUT, 2);
+    let cached = seen.specialization();
+    let _ = invalidate(Change { dependency: LAYOUT }, &mut registry);
+    let snapshot = Snapshot::single(cached.into());
+    let proof = &snapshot.proofs()[0];
+    assert_eq!(cached.site(), AT.into());
+    assert_eq!(proof.fact(), crate::snapshot::ProvenFact::Site(SiteFact::Shape(ShapeId::from_raw(2))));
+    assert_eq!(proof.stamp(), seen.stamp());
+    assert_ne!(proof.stamp().generation, registry.generation(LAYOUT));
+}
+
+#[test]
+fn displacing_a_stale_entry_cannot_release_the_reused_frame() {
+    let mut registry = Dependencies::new();
+    let enroll = |dependency, registry: &mut Dependencies| {
+        let stamp = Stamp::at(dependency, registry);
+        crate::lifecycle::publish::<Full, _>((), Certificate::exact(), &[stamp], registry).expect("current")
+    };
+    let old = enroll(LAYOUT, &mut registry);
+    invalidate(Change { dependency: LAYOUT }, &mut registry);
+    let new = enroll(CALLEE, &mut registry);
+    let frame = new.frame();
+    assert_eq!(frame, old.frame());
+    old.release(&mut registry);
+    assert!(registry.live(frame));
+    new.release(&mut registry);
+    assert!(!registry.live(frame));
+}
+
+#[test]
+fn site_projection_preserves_empty_single_and_grouped_evidence() {
+    let registry = Dependencies::new();
+    let sites = [shape(&registry, LAYOUT, 4).specialization(), shape(&registry, CALLEE, 8).specialization()];
+    for len in 0..=sites.len() {
+        let input = &sites[..len];
+        let snapshot = Snapshot::new(vec![], vec![], vec![], input.iter().copied().map(Into::into).collect());
+        if let [one] = input {
+            assert_eq!(snapshot, Snapshot::single((*one).into()));
+        }
+        assert_eq!(snapshot.proofs().len(), len);
+        for (proof, site) in snapshot.proofs().iter().zip(input) {
+            assert_eq!(proof.fact(), crate::snapshot::ProvenFact::Site(site.fact()));
+            assert_eq!(proof.stamp(), site.stamp());
+        }
+        let rebuilt = Snapshot::new(vec![], vec![], vec![], snapshot.proofs().iter().map(crate::snapshot::Proof::share).collect());
+        assert_eq!(snapshot, rebuilt);
+    }
 }

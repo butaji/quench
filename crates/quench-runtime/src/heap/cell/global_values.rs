@@ -20,6 +20,7 @@
 //! integrity or prototype use changes (`Object::note_global_layout_change`) or a lexical
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
+use crate::heap::ExtrasRead;
 use crate::code_dependencies::{self as deps, space};
 use quench_rows::{Dep, Stamp};
 use crate::heap::element_arena::ElementArena;

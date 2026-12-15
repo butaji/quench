@@ -43,7 +43,7 @@ impl LaneRecord {
     }
 }
 
-impl<A: Copy> Requicken for Concrete<A> {
+impl<Bases: Copy> Requicken for Concrete<Bases> {
     type Record = LaneRecord;
     type Row = LaneRow;
 

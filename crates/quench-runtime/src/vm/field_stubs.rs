@@ -14,6 +14,7 @@
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
+use quench_rows::binding::spaces;
 use quench_rows::depth_state::Zero;
 use quench_rows::lifecycle::{self, AffectedFrames, Entry};
 use quench_rows::memo::Memo;

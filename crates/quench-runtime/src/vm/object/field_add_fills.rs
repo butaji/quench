@@ -32,7 +32,7 @@ impl Vm {
         }
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
-            let (target_shape, slot) = (cache.target_shape, SlotIndex::from_word(u32::from(cache.slot)));
+            let (target_shape, slot) = (cache.target_shape, cache.slot_index());
             debug_assert!(self.class_field_is_plain_add(object, key));
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
@@ -63,15 +63,11 @@ impl Vm {
         let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
-            self.record_class_field_add(
-                p,
-                function,
-                site,
-                atom,
-                value,
-                (shape, layout, target_shape, slot),
-            );
+        if plain
+            && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom)
+            && let Some(transition) = Transition::append(shape, layout, target_shape, slot)
+        {
+            self.record_class_field_add(p, function, site, atom, value, transition);
         }
         Ok(())
     }
@@ -86,7 +82,7 @@ impl Vm {
         if slot.index() != self.shapes[shape.index()].storage_len() {
             return None;
         }
-        (slot.index() <= usize::from(u16::MAX)).then_some(slot)
+        Some(slot)
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry
@@ -127,7 +123,7 @@ impl Vm {
             let Some(data) = self.heap.object(prototype) else {
                 return false;
             };
-            if data.shape().raw() != *expected_shape
+            if data.shape() != ShapeId::from_raw(*expected_shape)
                 || data.has_exotic_access()
                 || self.shape_is_dictionary(data.shape())
             {

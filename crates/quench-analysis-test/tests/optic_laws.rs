@@ -1,14 +1,14 @@
 //! The laws of the optics of state (`staged::optic`) on the interpreter's stage: a record's words are live memory, so each law
 //! is checked against the bytes `Concrete` reads and writes. get-put, put-get and put-put (the laws `optic` documents) hold
-//! for `FieldLens` and `CellLens`.
+//! for `PlaceLens` and `CellLens`.
 
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::optic::{CellLens, FieldLens, Lens};
+use quench_runtime::staged::optic::{CellLens, Lens};
 use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::Concrete;
 
 fn stage() -> Concrete {
-    Concrete::new(core::ptr::null())
+    Concrete::new()
 }
 
 /// A word under the proof a constant store carries: a scalar, which no record's lifetime bounds.
@@ -51,17 +51,22 @@ fn check_laws<L: Lens<Concrete, Whole = u64, Part = u64>>(lens: &L, initial: &[u
 }
 
 #[test]
-fn field_lens_laws_on_a_record_field() {
+fn addressed_lens_laws_on_fields_and_elements() {
     // The field is word 2: the words before and after it must survive every law.
     let initial = [11, 22, 33, 44];
-    check_laws(&FieldLens(Place::word(2, Held::Word)), &initial, 7, 9);
+    for held in [Held::Word, Held::Optional, Held::Byte, Held::Int32, Held::Float64] {
+        let place = Place::word(2, held);
+        let (a, b) = if held == Held::Byte { (0, 1) } else { (7, 9) };
+        check_laws(&place.field_lens(), &initial, a, b);
+        check_laws(&place.element_lens(), &initial, a, b);
+    }
 }
 
 #[test]
 fn field_lens_reads_the_field_word_at_its_place() {
     let mut record = [5u64, 6, 7];
     let whole = at(&mut record, 0);
-    assert_eq!(FieldLens(Place::word(1, Held::Word)).get(&mut stage(), whole), 6);
+    assert_eq!(Place::word(1, Held::Word).field_lens().get(&mut stage(), whole), 6);
 }
 
 #[test]

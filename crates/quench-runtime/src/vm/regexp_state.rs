@@ -20,7 +20,7 @@ pub struct RegExpState {
     /// slot; derived from shapes, so field-cache invalidation clears it.
     pub(super) last_index_layouts: Vec<(ShapeId, SlotIndex)>,
     /// Derived from shapes, so field-cache invalidation clears it.
-    pub(super) builtin_layouts: Vec<regexp::RegExpBuiltinLayout>,
+    pub(super) builtin_layouts: Vec<regexp::RegExpLayout>,
     /// Derived from shapes, so field-cache invalidation clears it.
-    pub(super) symbol_layouts: Vec<regexp::RegExpSymbolLayout>,
+    pub(super) symbol_layouts: Vec<regexp::RegExpLayout<regexp::SymbolMethod>>,
 }
