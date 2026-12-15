@@ -343,8 +343,8 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         frame: usize,
-        awaited: u16,
-        destination: u16,
+        awaited: Register,
+        destination: Register,
         pc: usize,
     ) -> Option<Value> {
         let _ = destination;

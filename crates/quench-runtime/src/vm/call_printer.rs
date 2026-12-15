@@ -9,7 +9,7 @@ use oxc_parser::{ParseOptions, Parser, config::TokensParserConfig};
 use oxc_span::SourceType;
 
 use super::Vm;
-use crate::bytecode::{ResidualProgram, WideInstruction};
+use crate::bytecode::{Register, ResidualProgram, WideInstruction};
 use crate::heap::Cell;
 use crate::value::Value;
 use expression_spans::freeze_expressions;
@@ -131,11 +131,11 @@ impl Vm {
         instruction: WideInstruction,
         construct: bool,
     ) -> Option<Callee> {
-        let register = |index: u16| {
+        let register = |index: Register| {
             self.frames
                 .get(frame)?
                 .registers
-                .get(usize::from(index))
+                .get(index.index())
                 .copied()
         };
         if call_kind(instruction)? != construct {

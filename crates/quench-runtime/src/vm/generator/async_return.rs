@@ -22,7 +22,10 @@ impl Vm {
                         return Ok(());
                     }
                 };
-                let environment = vm.heap.alloc_array_of(vm.proto.array, &[generator, iterator, Value::number(f64::from(destination))]);
+                let environment = vm.heap.alloc_array_of(
+                    vm.proto.array,
+                    &[generator, iterator, Value::number(f64::from(destination.raw()))],
+                );
                 let start =
                     vm.native_with_env(Native::AsyncGeneratorDelegateReturnStart, environment);
                 let completion = vm.promise_then(p, awaited, start, Value::UNDEFINED)?;
@@ -194,7 +197,7 @@ impl Vm {
                 *generator,
                 *iterator,
                 *source,
-                destination.as_number().unwrap_or(0.0) as u16,
+                Register::from_raw(destination.as_number().unwrap_or(0.0) as u16),
                 value,
             );
         }
@@ -202,7 +205,7 @@ impl Vm {
             p,
             *generator,
             *iterator,
-            destination.as_number().unwrap_or(0.0) as u16,
+            Register::from_raw(destination.as_number().unwrap_or(0.0) as u16),
             value,
             false,
         )

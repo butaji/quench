@@ -17,7 +17,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let vm = self.vm();
-        let operand = vm.owner_register(owner, source);
+        let operand = vm.owner_register(owner, source.raw());
         let result = vm.unary(program, operator, operand);
         crate::vm::call_out::stash_raise(&mut self.raised, result)
             .map(|value| (value.to_bits(), InterpreterFact::Value))
@@ -60,7 +60,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let vm = self.vm();
-        let operand = vm.owner_register(owner, source);
+        let operand = vm.owner_register(owner, source.raw());
         let result = vm.numeric_update_of(program, update, operand);
         crate::vm::call_out::stash_raise(&mut self.raised, result)
             .map(|value| (value.to_bits(), InterpreterFact::Value))

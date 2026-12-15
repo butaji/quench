@@ -67,7 +67,7 @@ impl Vm {
             }
             // A promoted binding is a plain local, which no environment captures.
             ThrownValueSlot::Register(register) => {
-                self.frames[frame].registers[usize::from(register)] = value;
+                self.frames[frame].registers[register.index()] = value;
                 Ok(())
             }
         }
@@ -85,7 +85,7 @@ impl Vm {
             // SAFETY: the window holds the function's registers, which nothing else writes while
             // the handler enters.
             ThrownValueSlot::Register(register) => unsafe {
-                window.window.add(usize::from(register)).write(value)
+                window.window.add(register.index()).write(value)
             },
             ThrownValueSlot::Local(local) => {
                 return self.bind_window_local(program, window, local, value);

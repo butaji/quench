@@ -31,7 +31,7 @@ impl Vm {
         function: Value,
         (name, site): (Atom, u16),
     ) -> Result<(), JsError> {
-        if (name as usize) >= p.atoms.len() {
+        if name.index() >= p.atoms.len() {
             return Err(JsError("function name atom is invalid".into()));
         }
         if self.named_by_transition(function, name, site) {
@@ -63,7 +63,7 @@ impl Vm {
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = (atom as usize) < self.atom.text.len() || atom == self.atom.runtime.empty;
+        let keep = atom.index() < self.atom.text.len() || atom == self.atom.runtime.empty;
         self.atom_string_kept(atom, keep)
     }
 

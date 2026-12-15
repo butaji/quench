@@ -393,13 +393,13 @@ impl Vm {
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
-            usize::from(window.base) + usize::from(window.count) <= self.frames[f].registers.len()
+            window.base.index() + usize::from(window.count) <= self.frames[f].registers.len()
         );
         // SAFETY: as for `read`: the window lies in frame `f`'s register file, which
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.active.registers.add(usize::from(window.base)),
+                self.active.registers.add(window.base.index()),
                 usize::from(window.count),
             )
         }
@@ -425,27 +425,27 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn read(&self, f: usize, r: u16) -> Value {
+    pub fn read(&self, f: usize, r: Register) -> Value {
         debug_assert!(std::ptr::eq(
             self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.frames[f].registers.len());
+        debug_assert!(r.index() < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.active.registers.add(usize::from(r)) }
+        unsafe { *self.active.registers.add(r.index()) }
     }
 
     #[inline(always)]
-    pub fn write(&mut self, f: usize, r: u16, v: Value) {
+    pub fn write(&mut self, f: usize, r: Register, v: Value) {
         debug_assert!(std::ptr::eq(
             self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.frames[f].registers.len());
+        debug_assert!(r.index() < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.active.registers.add(usize::from(r)) = v };
+        unsafe { *self.active.registers.add(r.index()) = v };
     }
 
     #[inline(always)]

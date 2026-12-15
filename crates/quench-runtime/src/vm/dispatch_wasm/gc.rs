@@ -55,7 +55,7 @@ impl Vm {
     pub fn wasm_array_bulk_operands(
         &self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
         copy: bool,
     ) -> Result<ArrayBulkOperands, JsError> {
         let (destination, source) = (read(self, i.register_a()), read(self, i.register_b()));
@@ -93,7 +93,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let Some(step) = GcStep::of(i.op()) else {
             return self.wasm_call_target_step(program, env, i, read).map(Some);
@@ -134,7 +134,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         self.wasm_gc_value_step(program, env, i, read)
     }
@@ -146,7 +146,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Value, JsError> {
         if matches!(Call::of(i.op()), Some(Call::IndirectTarget)) {
             return self.wasm_indirect_target_of_operand(
@@ -182,7 +182,7 @@ impl Vm {
         &mut self,
         step: GcStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         match step {
             GcStep::ArrayLen => {
@@ -221,7 +221,7 @@ impl Vm {
         program: ProgramId,
         construction: ArrayConstruction,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         let declarations = self.wasm_module_declarations(program)?;
         let initialization = match construction {
@@ -253,14 +253,15 @@ impl Vm {
         kind: ArraySegmentKind,
         init: bool,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         if !init {
             let base = i.register_b();
             let input =
-                Self::wasm_u32_operand(read(self, base + ArraySegmentInput::Offset as u16))?;
-            let count = Self::wasm_u32_operand(read(self, base + ArraySegmentInput::Count as u16))?;
-            let source = read(self, base + ArraySegmentInput::Segment as u16);
+                Self::wasm_u32_operand(read(self, base.offset(ArraySegmentInput::Offset as u16)))?;
+            let count =
+                Self::wasm_u32_operand(read(self, base.offset(ArraySegmentInput::Count as u16)))?;
+            let source = read(self, base.offset(ArraySegmentInput::Segment as u16));
             let declarations = self.wasm_module_declarations(program)?;
             return self
                 .wasm_array_segment_new(&declarations, i.imm(), kind, source, input, count)
@@ -281,7 +282,7 @@ impl Vm {
         default: bool,
         descriptor: bool,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         let declarations = self.wasm_module_declarations(program)?;
         // A defaulted struct without a descriptor names no register window.
@@ -289,9 +290,10 @@ impl Vm {
         let fields = window.map_or(0, |window| window.count - u16::from(descriptor));
         let descriptor_value = window
             .filter(|_| descriptor)
-            .map(|window| read(self, window.base + fields));
+            .map(|window| read(self, window.base.offset(fields)));
         let operands = window.filter(|_| !default).map(|window| window.base);
-        let field = |vm: &Self, index: usize| read(vm, operands.unwrap_or_default() + index as u16);
+        let field =
+            |vm: &Self, index: usize| read(vm, operands.unwrap_or_default().offset(index as u16));
         let values = operands.map(|_| {
             (
                 usize::from(fields),
@@ -307,7 +309,7 @@ impl Vm {
         &mut self,
         program: ProgramId,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         let declarations = self.wasm_module_declarations(program)?;
         self.wasm_ref_get_desc(&declarations, i.imm(), read(self, i.register_b()))
@@ -321,7 +323,7 @@ impl Vm {
         program: ProgramId,
         step: GcStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let GcStep::Test { cast, descriptor } = step else {
             unreachable!("{step:?} is no cast step")
@@ -349,7 +351,7 @@ impl Vm {
         i: WideInstruction,
         target: ReferenceTarget,
         reference: Value,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         let declarations = self.wasm_module_declarations(program)?;
         let valid = self.wasm_descriptor_matches(
@@ -376,7 +378,7 @@ impl Vm {
         &mut self,
         step: GcStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Option<Value>, JsError> {
         let value = read(self, i.register_b());
         Ok(Some(match step {

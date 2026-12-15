@@ -151,7 +151,7 @@ impl Vm {
         arguments: crate::bytecode::RegisterWindow,
     ) -> Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError> {
         let caller = &self.frames[caller];
-        let arguments_base = usize::from(arguments.base);
+        let arguments_base = arguments.base.index();
         let arguments: *const [Value] =
             &caller.registers[arguments_base..arguments_base + usize::from(arguments.count)];
         let env = caller.env;

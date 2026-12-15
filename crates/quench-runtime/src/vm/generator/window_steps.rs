@@ -71,7 +71,7 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn enter_windowed(
         &mut self,
-        (frame, resume_register): (*mut FrameRecord, Option<u16>),
+        (frame, resume_register): (*mut FrameRecord, Option<Register>),
         sent: Value,
     ) -> *mut FrameRecord {
         let epoch = self.heap.collection_epoch();

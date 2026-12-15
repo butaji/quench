@@ -65,8 +65,9 @@ impl Vm {
         let (bytes, atoms) = program.encode_compact();
         atoms
             .iter()
-            .all(|&atom| {
-                let name = &program.atoms[atom as usize];
+            .all(|&raw| {
+                let atom = Atom::from_raw(raw);
+                let name = &program.atoms[atom.index()];
                 let hash = Self::atom_hash_str(name);
                 self.find_atom(hash, |found| self.atom_units_equal_str(found, name)) == Some(atom)
             })

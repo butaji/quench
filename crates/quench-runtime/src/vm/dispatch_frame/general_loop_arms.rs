@@ -268,7 +268,7 @@ impl Vm {
         self.cached_field_write_hit(
             p,
             receiver,
-            ins.atom_index(),
+            Atom::from_raw(ins.atom_index()),
             self.read(frame, ins.register_a()),
             ins.cache_site_index(),
         )

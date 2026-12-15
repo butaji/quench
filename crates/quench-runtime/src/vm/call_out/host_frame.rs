@@ -42,16 +42,16 @@ pub(in crate::vm) struct OwnerRegisters;
 
 impl HostRegisters for OwnerRegisters {
     fn read(&mut self, vm: &mut Vm, owner: VarOwner, register: Register) -> Value {
-        vm.owner_register(owner, register)
+        vm.owner_register(owner, register.raw())
     }
 
     fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value) {
-        vm.set_owner_register(owner, register, value);
+        vm.set_owner_register(owner, register.raw(), value);
     }
 
     fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value {
         match operand.register_index() {
-            Some(register) => vm.owner_register(owner, register),
+            Some(register) => vm.owner_register(owner, register.raw()),
             None => vm
                 .active_constant(usize::from(operand.payload()))
                 .expect("a call-out's constant is in its program"),
@@ -173,7 +173,11 @@ impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
     ) -> Option<()> {
         let result =
             self.vm
-                .set_function_name(self.program, Value::from_bits(function), (name, site));
+                .set_function_name(
+                    self.program,
+                    Value::from_bits(function),
+                    (Atom::from_raw(name), site),
+                );
         stash_raise(&mut self.raised, result)
     }
 }

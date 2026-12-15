@@ -167,7 +167,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         CallSite { owner, resume, .. }: CallSite,
-        (atom, cache): (u32, u16),
+        (atom, cache): (Atom, u16),
     ) -> Result<(Value, Value), JsError> {
         self.at_binding_site(owner, resume, |vm| {
             vm.load_name_call(p, owner, atom, Some(cache), false)

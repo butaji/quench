@@ -192,7 +192,7 @@ impl Vm {
                 .iter()
                 .find(|entry| entry.local == parameter)
             {
-                Some(entry) => frame.registers[usize::from(entry.register)],
+                Some(entry) => frame.registers[entry.register.index()],
                 None => frame.locals[usize::from(parameter)],
             }
         });

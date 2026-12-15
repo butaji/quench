@@ -2,6 +2,7 @@
 //! written by one generic `put`.
 
 use super::*;
+use crate::bytecode::Register;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,7 +43,7 @@ impl Resume {
 /// other register.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FrameMap {
-    pub live: Box<[(u16, Home)]>,
+    pub live: Box<[(Register, Home)]>,
 }
 
 /// The frame header a leave rebuilds with its register file: the receiver and environment the
@@ -58,7 +59,7 @@ pub struct FrameHead {
 pub fn put(map: &FrameMap, read: impl Fn(Home) -> Option<Value>, registers: &mut [Value]) {
     for &(register, home) in map.live.iter() {
         if let Some(value) = read(home) {
-            registers[usize::from(register)] = value;
+            registers[register.index()] = value;
         }
     }
 }

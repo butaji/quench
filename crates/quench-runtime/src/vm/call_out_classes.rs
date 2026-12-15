@@ -62,7 +62,7 @@ impl Vm {
                 let target = second.expect("a private field definition names its target");
                 let value = first.expect("a private field definition names its value");
                 let frame = self.own_frame();
-                let home = self.owner_register(VarOwner::Frame(frame), home);
+                let home = self.owner_register(VarOwner::Frame(frame), home.raw());
                 self.initialize_private_field(p, target, home, atom, value)?;
                 Ok(None)
             }
@@ -79,7 +79,7 @@ impl Vm {
         key: Register,
     ) -> Result<(), JsError> {
         let frame = self.own_frame();
-        let key = self.owner_register(VarOwner::Frame(frame), key);
+        let key = self.owner_register(VarOwner::Frame(frame), key.raw());
         let key = self.to_property_key(p, key)?;
         let key = match self.heap.get(key) {
             _ if let Some(atom) = self.string_key_atom(key) => PropertyKey::string(atom),
@@ -127,7 +127,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: u32,
+        atom: Atom,
     ) -> Result<(), JsError> {
         if self.private_field_value(p, object, atom).is_some() {
             return Ok(());

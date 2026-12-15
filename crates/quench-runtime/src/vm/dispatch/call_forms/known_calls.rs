@@ -120,7 +120,7 @@ impl Vm {
             return None;
         }
         let window = i.call_window();
-        let argument_start = usize::from(window.base);
+        let argument_start = window.base.index();
         let argument_end = argument_start + usize::from(window.count);
         let call_arguments: *const [Value] =
             &self.frames[f].registers[argument_start..argument_end];

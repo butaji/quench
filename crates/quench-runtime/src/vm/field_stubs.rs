@@ -36,7 +36,7 @@ struct FieldStub {
 impl FieldStub {
     /// No object's exact shape is `NO_FIELD_RECEIVER` (`EMPTY_CACHE`), so no read matches it.
     const EMPTY: Self = Self {
-        atom: 0,
+        atom: Atom::from_raw(0),
         entry: EMPTY_CACHE,
     };
 }
@@ -68,7 +68,7 @@ impl FieldStubs {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -81,7 +81,7 @@ impl FieldStubs {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
         let receiver = ShapeId::from_word(entry.receiver);
-        let slot = shape_key_index(receiver, atom, FIELD_STUB_BITS) as u32;
+        let slot = shape_key_index(receiver, atom.raw(), FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
         let dependency = Dep::shape(receiver);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };

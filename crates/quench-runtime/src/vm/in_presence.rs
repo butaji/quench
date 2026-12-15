@@ -35,7 +35,7 @@ pub struct InPresence {
 
 /// The `Vm::in_presences` entry a receiver of `shape` asked about `atom` takes.
 fn presence_index(shape: ShapeId, atom: Atom) -> usize {
-    (shape ^ atom) as usize % IN_PRESENCES
+    (shape ^ atom.raw()) as usize % IN_PRESENCES
 }
 
 impl Vm {

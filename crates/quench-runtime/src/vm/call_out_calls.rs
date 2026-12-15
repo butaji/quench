@@ -163,7 +163,7 @@ impl Vm {
                 return Ok(*value);
             }
             held = self.rest_parameter_array(&passed);
-            self.set_owner_register(site.owner, rest, held);
+            self.set_owner_register(site.owner, rest.raw(), held);
         }
         if get {
             self.get_index(p, held, key)

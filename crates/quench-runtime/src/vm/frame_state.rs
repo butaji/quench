@@ -290,7 +290,7 @@ impl Frame {
             }
             if let Some(register) = function.undefined_register {
                 // Validation bounds the register by the function's register count.
-                self.registers[usize::from(register)] = Value::UNDEFINED;
+                self.registers[register.index()] = Value::UNDEFINED;
             }
         }
     }
@@ -338,7 +338,7 @@ impl Frame {
                 .local_registers
                 .iter()
                 .enumerate()
-                .all(|(index, entry)| usize::from(entry.register) == index)
+                .all(|(index, entry)| entry.register.index() == index)
         );
         let promoted = function.local_registers.len();
         let supplied = usize::from(function.params).min(args.len());
@@ -368,7 +368,7 @@ impl Frame {
         debug_assert_eq!(self.locals.len(), usize::from(function.locals));
         debug_assert_eq!(self.registers.len(), usize::from(function.registers));
         if let Some(base) = function.parameter_registers {
-            self.place_parameter_registers(function, base, args);
+            self.place_parameter_registers(function, Register::from_raw(base), args);
         }
         let rest = function.rest.then(|| function.params - 1);
         for entry in &function.local_registers {
@@ -390,7 +390,7 @@ impl Frame {
                 *self.locals.get_unchecked_mut(usize::from(entry.local)) = Value::UNDEFINED;
                 *self
                     .registers
-                    .get_unchecked_mut(usize::from(entry.register)) = initial;
+                    .get_unchecked_mut(entry.register.index()) = initial;
             }
         }
     }
@@ -400,12 +400,12 @@ impl Frame {
     pub(in crate::vm) fn place_parameter_registers(
         &mut self,
         function: &crate::bytecode::Function,
-        base: u16,
+        base: Register,
         args: &[Value],
     ) {
         for offset in 0..function.params {
             if function.promoted_register(offset).is_none() {
-                self.registers[usize::from(base + offset)] = args
+                self.registers[base.offset(offset).index()] = args
                     .get(usize::from(offset))
                     .copied()
                     .unwrap_or(Value::UNDEFINED);

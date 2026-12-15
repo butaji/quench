@@ -15,7 +15,7 @@ pub struct Block {
 #[derive(Clone, Copy)]
 pub enum Step {
     Unbox {
-        register: u16,
+        register: Register,
         at: u32,
         leave: Leave,
     },
