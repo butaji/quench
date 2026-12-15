@@ -52,7 +52,7 @@ impl LaneView {
         self.settle_retired_body();
         self.count_entry();
         // A hot loop's backward jump asks at once: its runs price the compile as paid, and the work prices it again.
-        self.promote(if looped { u64::MAX } else { self.priced_runs() });
+        self.promote(if looped { quench_rows::cost::Runs::MAX } else { self.priced_runs() });
         if !self.compiling() {
             return true;
         }
@@ -190,7 +190,7 @@ impl LaneView {
         if self.installed().is_some() || self.declined_in_lane() {
             return !self.declined_in_lane();
         }
-        self.promote(u64::MAX);
+        self.promote(quench_rows::cost::Runs::MAX);
         if !self.compiling() {
             return false;
         }

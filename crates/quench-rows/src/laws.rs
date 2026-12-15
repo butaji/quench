@@ -8,7 +8,8 @@ use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
 use crate::typed::Term;
-use crate::{Combinator, Cost, Effects, Test, Trip};
+use crate::{Combinator, Effects, Ir, Lattice, Test, Trip};
+use crate::lattice::assert_laws;
 
 fn samples() -> Vec<Combinator> {
     vec![
@@ -192,7 +193,7 @@ fn allocation_throw_control_and_exit_never_commute() {
 fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     let body = Combinator::seq(leaf(3), leaf(4));
     let kernel = Combinator::kernel(0, 10, body).trace(&Table);
-    let loop_effects = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
+    let loop_effects = Effects::WRITES_HEAP.join(Effects::READS_HEAP).join(Effects::CONTROL);
     assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
     let call = Combinator::call(FunctionId(1)).trace(&Table);
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
@@ -214,7 +215,7 @@ fn a_pure_branch_of_equal_arms_is_its_arm() {
 fn a_guard_is_a_branch_whose_other_arm_leaves() {
     assert_eq!(Combinator::guard(9, leaf(3)), Combinator::branch(Test::Fact(9), leaf(3), Combinator::Leave));
     let pure = Combinator::branch(Test::Pure, leaf(1), leaf(3));
-    assert_eq!(pure.cost(&Table), Cost::ir(3));
+    assert_eq!(pure.cost(&Table), Ir::measured(3));
     assert_eq!(pure.effects(&Table), Effects::WRITES_HEAP);
     assert_eq!(pure.trace(&Table).steps(), &[Step::Branch(Effects::WRITES_HEAP)]);
 }
@@ -228,7 +229,7 @@ fn a_fixed_loop_is_its_body_in_sequence() {
         assert_eq!(map(&mut Run, &looped)(word), map(&mut Run, &unrolled)(word));
     }
     assert_eq!(looped.cost(&Table), unrolled.cost(&Table));
-    assert_eq!(looped.effects(&Table), unrolled.effects(&Table).union(Effects::CONTROL));
+    assert_eq!(looped.effects(&Table), unrolled.effects(&Table).join(Effects::CONTROL));
 }
 
 #[test]
@@ -258,4 +259,9 @@ fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
     assert!(certify(Counted(kept)).is_ok());
     let open = Exits { guards: 1, statuses: 0, misses: 0 };
     assert_eq!(certify(Counted(open)).err(), Some(open));
+}
+
+#[test]
+fn effects_are_a_bounded_lattice() {
+    assert_laws(&[Effects::PURE, Effects::READS_HEAP, Effects::WRITES_HEAP, Effects::MAY_THROW, Effects::CONTROL]);
 }

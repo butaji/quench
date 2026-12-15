@@ -163,8 +163,9 @@ fn planned_body_outcome(
 #[cfg(feature = "jit")]
 fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
     let due = body_due(vm, site);
-    if site.body_iterations() < due {
-        site.body_wait.set(due - site.body_iterations());
+    let iterations = quench_rows::cost::Runs::measured(site.body_iterations());
+    if iterations < due {
+        site.body_wait.set(due - iterations);
         return true;
     }
     false
@@ -172,7 +173,7 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
 
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.
 #[cfg(feature = "jit")]
-fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
+fn body_due(vm: &Vm, site: &LoopSite) -> quench_rows::cost::Runs {
     let ir = vm
         .programs
         .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))

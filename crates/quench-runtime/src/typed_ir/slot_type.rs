@@ -1,6 +1,7 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
 use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
+use quench_rows::Lattice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -153,14 +154,37 @@ impl SlotType {
         }
     }
 
-    /// The join of `ty()`s, as a union of value classes (`CLASSES`). Strings, booleans and numbers
-    /// each mix with nothing else; null, undefined and direct objects mix with one another.
-    #[inline(always)]
-    pub(crate) fn join(self, other: Self) -> Self {
+    pub(crate) fn label(self) -> &'static str {
+        LABELS[self as usize]
+    }
+}
+
+/// The slot types are the lattice of value classes: `join` is the class union, `meet` the classes both hold. `Tagged`
+/// (any other value) is the top, `None` (no value) the bottom.
+impl Lattice for SlotType {
+    const TOP: Self = Self::Tagged;
+    const BOTTOM: Self = Self::None;
+
+    fn join(self, other: Self) -> Self {
         if self == other {
             return self;
         }
-        let classes = CLASSES[self as usize] | CLASSES[other as usize];
+        Self::of_classes(CLASSES[self as usize] | CLASSES[other as usize])
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Tagged, other) | (other, Self::Tagged) => other,
+            _ => Self::of_classes(CLASSES[self as usize] & CLASSES[other as usize]),
+        }
+    }
+}
+
+impl SlotType {
+    /// The slot type whose value classes are `classes`: the one that names every class of the set and no other. A set
+    /// that mixes with nothing (strings, booleans, other values) names its own type.
+    #[inline(always)]
+    fn of_classes(classes: u8) -> Self {
         match classes {
             STRING => Self::String,
             BOOLEAN => Self::Boolean,
@@ -173,9 +197,58 @@ impl SlotType {
             },
         }
     }
+}
 
-    pub(crate) fn label(self) -> &'static str {
-        LABELS[self as usize]
+/// The referents form a lattice: `Unseen` is the bottom and `Mixed` the top. `join` widens a referent to the layouts both
+/// hold, or to their shape past `LayoutSet::CAPACITY`; `meet` keeps the layouts both hold of one shape.
+impl Lattice for Referent {
+    const TOP: Self = Self::Mixed;
+    const BOTTOM: Self = Self::Unseen;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, other) | (other, Self::Unseen) => other,
+            (left, right) if left == right => left,
+            (
+                Self::Layouts { layouts, shape },
+                Self::Layouts {
+                    layouts: other,
+                    shape: other_shape,
+                },
+            ) if shape == other_shape => {
+                layouts.union(other).map_or(Self::Shape(shape), |layouts| Self::Layouts { layouts, shape })
+            }
+            (
+                Self::Layouts { shape, .. } | Self::Shape(shape),
+                Self::Layouts { shape: other, .. } | Self::Shape(other),
+            ) if shape == other => Self::Shape(shape),
+            _ => Self::Mixed,
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, _) | (_, Self::Unseen) => Self::Unseen,
+            (Self::Mixed, other) | (other, Self::Mixed) => other,
+            (left, right) if left == right => left,
+            (
+                Self::Layouts { layouts, shape },
+                Self::Layouts {
+                    layouts: other,
+                    shape: other_shape,
+                },
+            ) if shape == other_shape => {
+                let layouts = layouts.intersection(other);
+                if layouts.is_empty() { Self::Unseen } else { Self::Layouts { layouts, shape } }
+            }
+            (Self::Layouts { layouts, shape }, Self::Shape(other))
+            | (Self::Shape(other), Self::Layouts { layouts, shape })
+                if shape == other =>
+            {
+                Self::Layouts { layouts, shape }
+            }
+            _ => Self::Unseen,
+        }
     }
 }
 
@@ -198,30 +271,6 @@ pub enum Referent {
 }
 
 impl Referent {
-    /// The least referent holding both: `Unseen` is its identity. The layouts of one shape join to
-    /// their union, or to that shape past `LayoutSet::CAPACITY`; distinct shapes mix.
-    #[inline]
-    pub(crate) fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unseen, other) | (other, Self::Unseen) => other,
-            (left, right) if left == right => left,
-            (
-                Self::Layouts { layouts, shape },
-                Self::Layouts {
-                    layouts: other,
-                    shape: other_shape,
-                },
-            ) if shape == other_shape => {
-                layouts.union(other).map_or(Self::Shape(shape), |layouts| Self::Layouts { layouts, shape })
-            }
-            (
-                Self::Layouts { shape, .. } | Self::Shape(shape),
-                Self::Layouts { shape: other, .. } | Self::Shape(other),
-            ) if shape == other => Self::Shape(shape),
-            _ => Self::Mixed,
-        }
-    }
-
     /// The referent a store of a value of `class` joins without reading the heap: `Mixed` where the
     /// class holds direct objects, whose shapes the arena cannot read, and `Unseen` otherwise.
     #[inline(always)]
@@ -264,7 +313,9 @@ impl SlotObservation {
             {
                 Type::direct_object(shape)
             }
-            _ => self.class.ty(),
+            Referent::Unseen | Referent::Layouts { .. } | Referent::Shape(_) | Referent::Mixed => {
+                self.class.ty()
+            }
         }
     }
 
@@ -272,7 +323,7 @@ impl SlotObservation {
     pub fn layout(self) -> Option<LayoutSet> {
         match self.referent {
             Referent::Layouts { layouts, .. } if self.class == SlotType::DirectObject => Some(layouts),
-            _ => None,
+            Referent::Unseen | Referent::Layouts { .. } | Referent::Shape(_) | Referent::Mixed => None,
         }
     }
 }

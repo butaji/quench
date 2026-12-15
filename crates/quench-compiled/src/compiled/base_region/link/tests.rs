@@ -10,7 +10,7 @@ use quench_bjit::{HOLES, call, padded_holes};
 use crate::compiled::base_region::link::entry::guard_mask;
 use crate::compiled::base_region::link::entry::{EntryRow, INT32_BIT, entry_rows};
 use crate::compiled::base_region::link::exits::Target;
-use crate::compiled::base_region::link::exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
+use crate::compiled::base_region::link::exits::{Leaves, append_routines, exit_addresses, exit_targets};
 use crate::compiled::base_region::link::place::SymbolSite;
 use crate::compiled::base_region::link::place::place_rows;
 use crate::compiled::base_region::link::place::placed_rows;

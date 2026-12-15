@@ -37,13 +37,14 @@ impl Fact for SiteFact {
 
 impl Holds for SiteFact {
     fn holds(self, seen: &Observed) -> bool {
-        match (self, *seen) {
-            (SiteFact::Shape(fact), Observed::Shape(seen))
-            | (SiteFact::Target(fact), Observed::Target(seen)) => fact == seen,
-            (SiteFact::Form(fact), Observed::Form(seen)) => fact == seen,
-            (SiteFact::Operands(fact), Observed::Operands(seen)) => fact & seen == seen,
-            (SiteFact::Range { signed, bits }, Observed::Int(seen)) => fits(i64::from(seen), signed, bits),
-            _ => false,
+        match self {
+            SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
+            SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
+            SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
+            SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
+            SiteFact::Range { signed, bits } => {
+                matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
+            }
         }
     }
 }

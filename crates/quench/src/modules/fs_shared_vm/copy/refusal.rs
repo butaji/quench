@@ -98,7 +98,13 @@ pub(super) fn library_error<'a>(
 ) -> (Coded, String, &'a str) {
     let path = match refusal {
         Refusal::Directory => source,
-        _ => destination,
+        Refusal::Same
+        | Refusal::DirectoryToNonDirectory
+        | Refusal::NonDirectoryToDirectory
+        | Refusal::Subdirectory
+        | Refusal::Socket
+        | Refusal::Fifo
+        | Refusal::Unknown => destination,
     };
     (
         row(refusal).library_kind,

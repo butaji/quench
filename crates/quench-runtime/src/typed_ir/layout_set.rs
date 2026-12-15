@@ -12,6 +12,17 @@ impl LayoutSet {
     /// The most layouts a set holds; a join past it keeps the shape alone (`Referent::join`).
     pub const CAPACITY: usize = 4;
 
+    /// The set of no layout.
+    pub const EMPTY: Self = Self {
+        ids: [0; LayoutSet::CAPACITY],
+        len: 0,
+    };
+
+    /// Whether the set holds no layout.
+    pub fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
     /// The set of the one layout `layout`.
     pub fn one(layout: u32) -> Self {
         Self {
@@ -28,6 +39,13 @@ impl LayoutSet {
     /// The layouts of `self` and `other` together, or `None` where they hold more than `CAPACITY`.
     pub fn union(self, other: Self) -> Option<Self> {
         other.iter().try_fold(self, |set, layout| set.with(layout))
+    }
+
+    /// The layouts both sets hold, ascending: empty where they share none (`Referent::meet`).
+    pub fn intersection(self, other: Self) -> Self {
+        self.iter()
+            .filter(|&layout| other.contains(layout))
+            .fold(Self::EMPTY, |set, layout| set.with(layout).unwrap_or(set))
     }
 
     /// Every layout of the set, ascending.

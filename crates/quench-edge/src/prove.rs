@@ -7,12 +7,14 @@ use crate::site::{Observed, SiteFact};
 use crate::world::ClosedWorld;
 
 /// What a site saw (`seen`) satisfies `fact`.
+#[must_use]
 #[inline(always)]
 pub fn prove_site(fact: SiteFact, seen: Observed) -> Option<Proven<SiteFact>> {
     check(fact, seen)
 }
 
 /// The program is closed: `open_because` is `None` (its dynamic code's reason is absent).
+#[must_use]
 #[inline(always)]
 pub fn prove_closed_world(open_because: Option<&'static str>) -> Option<Proven<ClosedWorld>> {
     check(ClosedWorld, open_because)

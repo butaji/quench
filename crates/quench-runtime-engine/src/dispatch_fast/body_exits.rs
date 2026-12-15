@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
-use quench_runtime::vm::engine_types::frame_lens::transfer;
+use quench_runtime::vm::engine_types::frame_handle::{Frame, Live, Retired};
 
 /// Whether a body's run that ended at `exit` counts toward its feedback: a leave into a callee that only lacked a body while warming toward one
 /// (`LaneContext::callee_warming`) does not, as the next run may find the callee's body. Only
@@ -142,7 +142,8 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::At(pc) => {
             // The leaving body's sig at `pc` names the facts the frame holds there (`ExitTable::facts_of`).
             let held = method.map_or_else(Default::default, |body| body.exits.facts_of(crate::compiled::LaneExit::At(pc)));
-            body_resume_at_in_lane(cx, r, own, loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc), &held)
+            let at = loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc);
+            body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, at, &held).1
         }
         crate::compiled::LaneExit::Inlined { frame, pc } => {
             let method = method.expect("a leave inside an inlined callee is a lane body's");
@@ -246,34 +247,48 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
 /// the callee's `value` is written to the register the call names, and the activation resumes at the record after the
 /// call on registers `r`, through the lens of its view (`body_resume_at_in_lane`): the residual for the current facts,
 /// else the interpreter at that record (spec(p, ∅)). The running activation is the retired caller, the lane's innermost.
-pub(super) fn retired_left_in_lane(cx: *mut LaneContext, r: Registers, pc: usize, value: Value) -> LaneBodyLeft {
-    // SAFETY: the running activation's records start at the context's base, and `pc` is a call record of its function.
-    let call = unsafe { (*cx).base.add(pc) };
-    let register = usize::from(unsafe { (*call).a } & quench_runtime::bytecode::REGISTER_MASK);
-    // SAFETY: the call names a register of its activation's window.
-    unsafe { r.0.add(register).write(value) };
+pub(super) fn retired_left_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    retired: quench_rows::session::Session<quench_rows::session::Retired<Value>>,
+) -> LaneBodyLeft {
+    // The retired caller resumes only through its session: the value lands at its call record first.
+    let running = retired.resume(|call, value| {
+        // SAFETY: the running activation's records start at the context's base, and `call` is a call record of its function.
+        let record = unsafe { (*cx).base.add(call) };
+        let register = usize::from(unsafe { (*record).a } & quench_runtime::bytecode::REGISTER_MASK);
+        // SAFETY: the call names a register of its activation's window.
+        unsafe { r.0.add(register).write(value) };
+    });
     // SAFETY: the context's views outlive the lane run, and the running function's view is derived.
     let own = unsafe { own_view_in_lane(cx, running_function_in_lane(cx)) }
         .expect("a retired caller's activation runs in its own view");
     // A retired call's leave is a loop residual's, whose sig is not carried here: the frame enters the checked entry.
-    body_resume_at_in_lane(cx, r, own, pc + 1, &Default::default())
+    body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, running.at(), &Default::default()).1
+}
+
+/// The lane's innermost activation as a live handle: the frame a body's leave retires before it transfers.
+pub(super) fn innermost_frame_in_lane(cx: *mut LaneContext) -> Frame<Live> {
+    Frame::innermost(unsafe { vm(cx) }.lane_stack.activation_count())
 }
 
 /// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the
 /// target of the leave (`loop_resume::target`), its published BaseJIT code where that code
 /// re-enters at `pc` and reads no accumulator, else the interpreter at the record, with the
 /// accumulator that record reads. `held` are the facts of the leaving frame, which pick the entry
-/// the residual is entered at (`resume_residual`).
+/// the residual is entered at (`resume_residual`). The retired `frame` is consumed by the transfer;
+/// the live handle it returns is the frame resuming at `pc`.
 pub(super) fn body_resume_at_in_lane(
     cx: *mut LaneContext,
+    frame: Frame<Retired>,
     r: Registers,
     own: &LaneView,
     pc: usize,
     held: &quench_runtime::vm::engine_types::FrameFacts,
-) -> LaneBodyLeft {
+) -> (Frame<Live>, LaneBodyLeft) {
     let memo = unsafe { vm(cx) }.specializations();
     let target = loop_resume::target(cx, r, own, memo, pc as u32);
-    transfer(
+    frame.transfer(
         target,
         pc,
         |entered, at| loop_resume::resume_residual(cx, r, entered, at as u32, held),

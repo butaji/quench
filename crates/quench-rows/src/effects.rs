@@ -4,6 +4,8 @@
 use core::marker::PhantomData;
 use core::ops::BitOr;
 
+use crate::lattice::Lattice;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects(u16);
 
@@ -58,9 +60,6 @@ impl Effects {
     pub const fn bits(self) -> u16 {
         self.0
     }
-    pub const fn union(self, other: Effects) -> Effects {
-        Effects(self.0 | other.0)
-    }
     pub const fn contains(self, other: Effects) -> bool {
         self.0 & other.0 == other.0
     }
@@ -78,10 +77,25 @@ impl Effects {
     }
 }
 
+/// The effect lattice is the bitset order: `join` is the union of the effects, `meet` what both may do.
+impl Lattice for Effects {
+    /// Every effect bit (`MAY_EXIT` is the highest).
+    const TOP: Self = Effects(Self::MAY_EXIT.0 | (Self::MAY_EXIT.0 - 1));
+    const BOTTOM: Self = Effects::PURE;
+
+    fn join(self, other: Self) -> Self {
+        Effects(self.0 | other.0)
+    }
+
+    fn meet(self, other: Self) -> Self {
+        Effects(self.0 & other.0)
+    }
+}
+
 impl BitOr for Effects {
     type Output = Effects;
     fn bitor(self, other: Effects) -> Effects {
-        self.union(other)
+        self.join(other)
     }
 }
 
@@ -106,32 +120,55 @@ impl CallEffects {
         writes_slots: false,
     };
 
-    pub const fn union(self, other: Self) -> Self {
-        Self {
-            reshapes: self.reshapes | other.reshapes,
-            writes_slots: self.writes_slots | other.writes_slots,
-        }
-    }
-
     /// Whether the call changes nothing the proofs hold, so a fact held across it stays held.
     pub const fn is_none(self) -> bool {
         !self.reshapes && !self.writes_slots
     }
 }
 
+/// Each effect is a flag: `join` keeps the wider of two calls, `meet` the effects both may have.
+impl Lattice for CallEffects {
+    const TOP: Self = Self::UNKNOWN;
+    const BOTTOM: Self = Self::NONE;
+
+    fn join(self, other: Self) -> Self {
+        Self {
+            reshapes: self.reshapes | other.reshapes,
+            writes_slots: self.writes_slots | other.writes_slots,
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        Self {
+            reshapes: self.reshapes & other.reshapes,
+            writes_slots: self.writes_slots & other.writes_slots,
+        }
+    }
+}
+
 #[cfg(test)]
 mod call_effects_tests {
     use super::CallEffects;
+    use crate::lattice::{Lattice, assert_laws};
 
     #[test]
-    fn unions_keep_the_wider_effect() {
+    fn joins_keep_the_wider_effect() {
         let slots = CallEffects {
             reshapes: false,
             writes_slots: true,
         };
         assert!(CallEffects::NONE.is_none());
         assert!(!slots.is_none());
-        assert_eq!(slots.union(CallEffects::NONE), slots);
-        assert_eq!(slots.union(CallEffects::UNKNOWN), CallEffects::UNKNOWN);
+        assert_eq!(slots.join(CallEffects::NONE), slots);
+        assert_eq!(slots.join(CallEffects::UNKNOWN), CallEffects::UNKNOWN);
+    }
+
+    #[test]
+    fn call_effects_are_a_lattice() {
+        let reshapes = CallEffects {
+            reshapes: true,
+            writes_slots: false,
+        };
+        assert_laws(&[CallEffects::NONE, CallEffects::UNKNOWN, reshapes]);
     }
 }

@@ -19,7 +19,7 @@ pub fn compile_wall_permille(priors: &Priors) -> u64 {
         std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
     });
     if second_core {
-        priors.costs.get(CostKind::CompileWallShare)
+        priors.costs.per_mille(CostKind::CompileWallShare)
     } else {
         PER_MILLE
     }

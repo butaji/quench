@@ -12,14 +12,14 @@ use crate::projection::{Facts, Projection};
 use crate::combinator::{Test, Trip};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
-use crate::{Combinator, Cost, Effects, RowRef, RowTable, Tier};
+use crate::{Combinator, Ir, Effects, RowRef, RowTable, Tier};
 
 /// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
 pub struct Table;
 
 impl RowTable for Table {
-    fn cost(&self, row: RowRef) -> Cost {
-        Cost::ir(u64::from(row.op))
+    fn cost(&self, row: RowRef) -> Ir {
+        Ir::measured(u64::from(row.op))
     }
     fn effects(&self, row: RowRef) -> Effects {
         match row.op {
@@ -28,11 +28,11 @@ impl RowTable for Table {
             _ => Effects::PURE,
         }
     }
-    fn guard_cost(&self, _: u32) -> Cost {
-        Cost::ir(2)
+    fn guard_cost(&self, _: u32) -> Ir {
+        Ir::measured(2)
     }
-    fn call_cost(&self) -> Cost {
-        Cost::ir(10)
+    fn call_cost(&self) -> Ir {
+        Ir::measured(10)
     }
 }
 
@@ -135,12 +135,12 @@ pub fn admitted() -> crate::admission::Admitted {
 pub fn profitable() -> crate::admission::Admission {
     crate::admission::Admission {
         remaining: 1_000,
-        saving: Cost::ir(100),
-        compile: Cost::ir(1_000),
-        publish: Cost::ir(100),
-        entry: Cost::ir(1),
-        exit: Cost::ir(1),
-        invalidation: Cost::ir(100),
+        saving: Ir::measured(100),
+        compile: Ir::measured(1_000),
+        publish: Ir::measured(100),
+        entry: Ir::measured(1),
+        exit: Ir::measured(1),
+        invalidation: Ir::measured(100),
         code: 64,
     }
 }

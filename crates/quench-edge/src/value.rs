@@ -4,7 +4,8 @@
 
 use std::marker::PhantomData;
 
-use crate::fact::{Any, Function, Implies, Int32, Number, Object, Str, Word};
+use crate::family::record_index;
+use crate::fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
 use crate::read::is_double;
 
 /// A raw value word with the fact `F` about it. `repr(transparent)`: it is the word at runtime.
@@ -37,9 +38,18 @@ impl<F: Word> Value<F> {
     }
 
     /// The word as the fact `F`, when `F` holds of it. `None` is "not proven": the caller takes its slow path.
+    #[must_use]
     #[inline(always)]
     pub fn prove(value: Value<Any>) -> Option<Self> {
         F::holds(value.word).then(|| Self::new(value.word))
+    }
+}
+
+impl Value<DirectObject> {
+    /// The record index of the proven object reference (`family::direct_index` for `Family::Object`).
+    #[inline(always)]
+    pub fn record(self) -> u32 {
+        record_index(self.word)
     }
 }
 
@@ -65,6 +75,7 @@ const NARROWING: [(fn(u64) -> bool, fn(u64) -> Narrowed); 5] = [
 ];
 
 /// The most specific fact of `value`, as the variant that carries its proof.
+#[must_use]
 #[inline(always)]
 pub fn narrow(value: Value<Any>) -> Narrowed {
     let word = value.word;
@@ -74,8 +85,9 @@ pub fn narrow(value: Value<Any>) -> Narrowed {
         .map_or(Narrowed::Other(value), |(_, lift)| lift(word))
 }
 
-/// Widening is free and total: a word with fact `F` has every fact `F` implies (`fact::Implies`).
-impl<F: Implies<G>, G: Word> From<Value<F>> for Value<G> {
+/// Widening is free and total: a word with fact `F` has every fact `G` with `F: Weaker<G>` (`fact::Weaker`). Narrowing has
+/// no `From`: it goes only through `prove` and `narrow`.
+impl<F: Weaker<G>, G: Word> From<Value<F>> for Value<G> {
     #[inline(always)]
     fn from(value: Value<F>) -> Self {
         Self::new(value.word)

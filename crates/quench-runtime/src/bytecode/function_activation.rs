@@ -1,6 +1,7 @@
 //! Instructions, loops, suspension, and the window a function’s activation rides.
 
 use super::*;
+use quench_rows::Lattice;
 
 impl Function {
     /// This function with `instructions` as its code and `registers` registers: the code of an
@@ -33,7 +34,7 @@ impl Function {
     /// (`staged::effects::Effects::call_effects`).
     pub fn call_effects(&self) -> quench_rows::effects::CallEffects {
         self.instructions().fold(quench_rows::effects::CallEffects::NONE, |summary, instruction| {
-            summary.union(instruction.effect().call_effects())
+            summary.join(instruction.effect().call_effects())
         })
     }
 

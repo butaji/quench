@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::code_dependencies::retire_field_cache;
+use quench_rows::Lattice;
 
 /// A rung of a site's shape set, in the order the set grows.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -14,6 +15,20 @@ pub(in crate::vm) enum Rung {
     Mono,
     Poly,
     Mega,
+}
+
+/// The rungs form a chain: `join` is the higher rung, `meet` the lower.
+impl Lattice for Rung {
+    const TOP: Self = Rung::Mega;
+    const BOTTOM: Self = Rung::Empty;
+
+    fn join(self, other: Self) -> Self {
+        self.max(other)
+    }
+
+    fn meet(self, other: Self) -> Self {
+        self.min(other)
+    }
 }
 
 impl Vm {
@@ -53,5 +68,15 @@ impl Vm {
 pub(in crate::vm) fn retire_field_step(site: usize, before: Rung, after: Rung) {
     if after > before {
         retire_field_cache(site as u32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rungs_are_a_chain_lattice() {
+        quench_rows::lattice::assert_laws(&[Rung::Empty, Rung::Mono, Rung::Poly, Rung::Mega]);
     }
 }

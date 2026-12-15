@@ -5,6 +5,8 @@ use super::*;
 
 use super::raw::{jump_targets, raw_out_link};
 use crate::dispatch_fast::rewrite;
+use quench_rows::algebra::{Algebra, map};
+use quench_rows::{Combinator, FunctionId, RowRef, Test, Trip};
 use quench_runtime::staged::{family_count, family_indices, fusion_family, table_family};
 
 // Pair entries' rows for their table family, expanded from `staged::with_fused_rows!`. The family is derived
@@ -129,8 +131,95 @@ pub(crate) fn fuse_rows(
     fused_records
 }
 
-/// The fused record and its `mode` word of the pair at `pc`: a window pair's (`window_pair_record`), else a table
-/// pair's settings (`pair_settings`); `None` where the pair stays unfused.
+/// A run of adjacent records in the lane algebra: its first record, its length, and the fused record a
+/// two-record run is (`LaneRecords::pair`).
+#[derive(Clone, Copy)]
+struct PairRun {
+    head: usize,
+    len: usize,
+    fused: Option<(LaneRow, u64)>,
+}
+
+/// The lane records of a function as a row algebra: a row is the record at its index, and `seq` of two adjacent
+/// records is the fused record their pair names. A run of three or more records takes none.
+struct LaneRecords<'a> {
+    records: &'a [RecordDraft],
+    install: &'a PairInstall<'a>,
+    window_pairs: &'a [WindowPair],
+    pairs: &'a [FusedPair],
+}
+
+impl LaneRecords<'_> {
+    /// The fused record and its `mode` word of the pair at `pc`, `pc + 1`: a window pair's (`window_pair_record`),
+    /// else a table pair's settings (`pair_settings`); `None` where the pair stays unfused.
+    fn pair(&self, pc: usize) -> Option<(LaneRow, u64)> {
+        let candidates = quench_runtime::staged::pair_candidates(
+            self.install.decoded[pc].op(),
+            self.install.decoded[pc + 1].op(),
+        );
+        if candidates == 0 {
+            return None;
+        }
+        let (first, second) = (self.records[pc].kind(), self.records[pc + 1].kind());
+        let window = candidates & WINDOW_PAIR_BITS != 0;
+        let window = window.then(|| window_pair_record(self.window_pairs, first, second));
+        window.flatten().or_else(|| {
+            let pair = table_bits(candidates)
+                .map(|index| &self.pairs[index])
+                .find(|(_, _, _, fused)| pair_holds(fused[0], first, second, plain_row))?;
+            pair_settings(self.records, self.install, pc, pair)
+        })
+    }
+}
+
+impl Algebra for LaneRecords<'_> {
+    type Code = PairRun;
+    fn row(&mut self, row: RowRef) -> PairRun {
+        PairRun {
+            head: usize::from(row.op),
+            len: 1,
+            fused: None,
+        }
+    }
+    fn id(&mut self) -> PairRun {
+        PairRun {
+            head: 0,
+            len: 0,
+            fused: None,
+        }
+    }
+    fn seq(&mut self, first: PairRun, then: PairRun) -> PairRun {
+        match (first.len, then.len) {
+            (0, _) => then,
+            (_, 0) => first,
+            (1, 1) => PairRun {
+                head: first.head,
+                len: 2,
+                fused: self.pair(first.head),
+            },
+            (a, b) => PairRun {
+                head: first.head,
+                len: a + b,
+                fused: None,
+            },
+        }
+    }
+    fn leave(&mut self) -> PairRun {
+        unreachable!("a record run is a sequence of rows: it has no leave")
+    }
+    fn branch(&mut self, _test: Test, _taken: PairRun, _other: PairRun) -> PairRun {
+        unreachable!("a record run is a sequence of rows: it has no branch")
+    }
+    fn loop_(&mut self, _trip: Trip, _body: PairRun) -> PairRun {
+        unreachable!("a record run is a sequence of rows: it has no loop")
+    }
+    fn call(&mut self, _function: FunctionId) -> PairRun {
+        unreachable!("a record run is a sequence of rows: it has no call")
+    }
+}
+
+/// The fused record and its `mode` word of the pair at `pc`: `Combinator::seq` of its two records mapped through
+/// `LaneRecords`. `None` where the pair stays unfused, or where its index has no `RowRef` (`u16`).
 fn fused_pair_record(
     records: &[RecordDraft],
     install: &PairInstall<'_>,
@@ -138,22 +227,15 @@ fn fused_pair_record(
     pairs: &[FusedPair],
     pc: usize,
 ) -> Option<(LaneRow, u64)> {
-    let candidates = quench_runtime::staged::pair_candidates(
-        install.decoded[pc].op(),
-        install.decoded[pc + 1].op(),
-    );
-    if candidates == 0 {
-        return None;
-    }
-    let (first, second) = (records[pc].kind(), records[pc + 1].kind());
-    let window = candidates & WINDOW_PAIR_BITS != 0;
-    let window = window.then(|| window_pair_record(window_pairs, first, second));
-    window.flatten().or_else(|| {
-        let pair = table_bits(candidates)
-            .map(|index| &pairs[index])
-            .find(|(_, _, _, fused)| pair_holds(fused[0], first, second, plain_row))?;
-        pair_settings(records, install, pc, pair)
-    })
+    let leaf = |at: usize| u16::try_from(at).ok().map(|op| Combinator::leaf(RowRef::new(op, 0)));
+    let term = Combinator::seq(leaf(pc)?, leaf(pc + 1)?);
+    let lanes = &mut LaneRecords {
+        records,
+        install,
+        window_pairs,
+        pairs,
+    };
+    map(lanes, &term).fused
 }
 
 /// Whether the records `first`, `second` run the two rows the pair record `fused` composes (its image,

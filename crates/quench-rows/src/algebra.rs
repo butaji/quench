@@ -8,7 +8,7 @@ use crate::effects::{CallSig, EffectSet};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::trace::{Step, Trace};
-use crate::{Cost, Effects};
+use crate::{Effects, Ir, Lattice, Runs};
 
 /// The images of the row algebra's generators and composition forms.
 pub trait Algebra {
@@ -65,35 +65,35 @@ const CALL_EFFECTS: Effects = CallSig::EFFECTS;
 pub struct CostOf<'a, T: RowTable>(pub &'a T);
 
 impl<T: RowTable> CostOf<'_, T> {
-    fn test(&self, test: Test) -> Cost {
+    fn test(&self, test: Test) -> Ir {
         match test {
-            Test::Pure => Cost::ZERO,
+            Test::Pure => Ir::ZERO,
             Test::Fact(fact) => self.0.guard_cost(fact),
         }
     }
 }
 
 impl<T: RowTable> Algebra for CostOf<'_, T> {
-    type Code = Cost;
-    fn row(&mut self, row: RowRef) -> Cost {
+    type Code = Ir;
+    fn row(&mut self, row: RowRef) -> Ir {
         self.0.cost(row)
     }
-    fn id(&mut self) -> Cost {
-        Cost::ZERO
+    fn id(&mut self) -> Ir {
+        Ir::ZERO
     }
-    fn seq(&mut self, first: Cost, then: Cost) -> Cost {
+    fn seq(&mut self, first: Ir, then: Ir) -> Ir {
         first + then
     }
-    fn leave(&mut self) -> Cost {
-        Cost::ZERO
+    fn leave(&mut self) -> Ir {
+        Ir::ZERO
     }
-    fn branch(&mut self, test: Test, taken: Cost, other: Cost) -> Cost {
+    fn branch(&mut self, test: Test, taken: Ir, other: Ir) -> Ir {
         self.test(test) + taken.max(other)
     }
-    fn loop_(&mut self, trip: Trip, body: Cost) -> Cost {
-        body.times(trip.estimate())
+    fn loop_(&mut self, trip: Trip, body: Ir) -> Ir {
+        body * Runs::measured(trip.estimate())
     }
-    fn call(&mut self, _function: FunctionId) -> Cost {
+    fn call(&mut self, _function: FunctionId) -> Ir {
         self.0.call_cost()
     }
 }
@@ -130,7 +130,7 @@ impl<T: RowTable> Algebra for TraceOf<'_, T> {
         head.then(arms)
     }
     fn loop_(&mut self, _trip: Trip, body: Trace) -> Trace {
-        Trace::of(Step::Loop(body.summary().union(Effects::CONTROL)))
+        Trace::of(Step::Loop(body.summary().join(Effects::CONTROL)))
     }
     fn call(&mut self, _function: FunctionId) -> Trace {
         Trace::of(Step::Opaque(CALL_EFFECTS))

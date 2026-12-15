@@ -24,6 +24,10 @@ pub struct Object;
 /// The word is a direct function record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Function;
+/// The word is a direct record of the object family (`Family::Object`): a plain object, whose record index
+/// `Value::record` reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectObject;
 
 /// A fact over the raw word. Sealed to this crate: the `holds` below is the only decision of each word fact.
 pub trait Word: Sealed + Copy {
@@ -44,7 +48,14 @@ macro_rules! word_fact {
     )*};
 }
 
-word_fact!(Int32 => int32, Number => number, Str => string, Object => object, Function => function);
+word_fact!(
+    Int32 => int32,
+    Number => number,
+    Str => string,
+    Object => object,
+    Function => function,
+    DirectObject => direct_object,
+);
 
 impl Sealed for Any {}
 impl Word for Any {
@@ -54,18 +65,20 @@ impl Word for Any {
     }
 }
 
-/// The widening relation: every word with fact `F` has fact `G`. Sealed, and listed here as data: the table is the
-/// whole set of widenings, and `Value`'s `From` impl is the one function that uses it.
-pub trait Implies<G: Word>: Word {}
+/// The one type-level ordering of facts: `F: Weaker<G>` means every word with fact `F` has fact `G` (widening). Sealed,
+/// and listed here as data: the table is the whole set of widenings, and `Value`'s `From` impl is the one function that
+/// uses it. Re-exported by `quench_rows::lattice`, where the value-level `Lattice` order is defined.
+pub trait Weaker<G: Word>: Word {}
 
-macro_rules! implies {
-    ($($from:ident => [$($to:ident),*]);* $(;)?) => {$($(impl Implies<$to> for $from {})*)*};
+macro_rules! weaker {
+    ($($from:ident => [$($to:ident),*]);* $(;)?) => {$($(impl Weaker<$to> for $from {})*)*};
 }
 
-implies! {
+weaker! {
     Int32 => [Number, Any];
     Number => [Any];
     Str => [Any];
     Object => [Any];
     Function => [Any];
+    DirectObject => [Object, Any];
 }

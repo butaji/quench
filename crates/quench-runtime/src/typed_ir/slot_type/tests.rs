@@ -99,3 +99,20 @@ fn admits_is_the_join_of_the_values_class() {
         }
     }
 }
+
+#[test]
+fn slot_types_and_referents_are_bounded_lattices() {
+    quench_rows::lattice::assert_laws(SlotType::ALL);
+    let one = LayoutSet::one(10);
+    let both = one.union(LayoutSet::one(11)).expect("two layouts fit");
+    quench_rows::lattice::assert_laws(&[
+        Referent::Unseen,
+        Referent::Mixed,
+        Referent::Shape(1),
+        Referent::Shape(2),
+        Referent::Layouts { layouts: one, shape: 1 },
+        Referent::Layouts { layouts: LayoutSet::one(11), shape: 1 },
+        Referent::Layouts { layouts: both, shape: 1 },
+        Referent::Layouts { layouts: one, shape: 2 },
+    ]);
+}

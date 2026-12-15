@@ -134,7 +134,15 @@ fn exit_left(cx: *mut LaneContext, r: Registers, exit: crate::compiled::LaneExit
         LaneExit::At(next) => script_left(r, cx, at(next)),
         LaneExit::Returned { pc, value } => LaneBodyLeft::Completed(at(pc), value),
         LaneExit::Threw { pc } => LaneBodyLeft::Raised(at(pc)),
-        LaneExit::Retired { pc, value } => retired_left_in_lane(cx, r, pc, value),
+        LaneExit::Retired { pc, value } => retired_left_in_lane(
+            cx,
+            r,
+            quench_rows::session::Session::<quench_rows::session::Retired<Value>>::retired(
+                cx as usize as u64,
+                pc,
+                value,
+            ),
+        ),
         LaneExit::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the region left.

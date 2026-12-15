@@ -2,7 +2,7 @@
 //! run decides.
 
 use super::*;
-use quench_rows::cost::{CostKind, executed_ir};
+use quench_rows::cost::{CostKind, Runs, executed_ir};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
@@ -33,7 +33,13 @@ fn leave_place(
                 .get(frame)
                 .map(|call| (Some(call.target.function), pc as usize))
         }),
-        _ => None,
+        LaneExit::Terminated
+        | LaneExit::Callee
+        | LaneExit::Returned { .. }
+        | LaneExit::Threw { .. }
+        | LaneExit::Retired { .. }
+        | LaneExit::Entry
+        | LaneExit::Stub => None,
     }
 }
 
@@ -74,7 +80,7 @@ impl LaneView {
         // A native run executes the body's ops at the stencil depth, and pays its entry.
         let costs = &self.tiers.priors.costs;
         let ops = self.records.len() as u64;
-        note_executed(executed_ir(costs, Depth::Stencil, ops, 1).saturating_add(costs.get(CostKind::BodyEntry)));
+        note_executed(executed_ir(costs, Depth::Stencil, ops, Runs::ONE) + costs.ir(CostKind::BodyEntry));
         let completions = self.entry.note_completions(1);
         if completions.is_multiple_of(NATIVE_CREDIT_RUNS) {
             credit_native_callees(method);
@@ -82,7 +88,7 @@ impl LaneView {
         // A body installed at stencils weighs the optimizing compile at each doubling of its completions: the cost
         // layer decides its full promotion on them (`promote`), which starts it compiling.
         if completions.is_power_of_two() {
-            self.promote(completions);
+            self.promote(Runs::measured(completions));
             return self.compiling();
         }
         false

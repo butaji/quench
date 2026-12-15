@@ -16,14 +16,14 @@
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
 use super::memo_entry::{DepthState, Residual};
 use crate::trace::Channel;
-use quench_rows::cost::{CostTable, Prices, Unit, entry_saving, threshold};
+use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::CapFor;
 
 /// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
 /// (`MemoEntry::decide`). The memo is taken out of its slot for the move. A decision that newly compiles the body at
 /// full depth is reported (`report_install`).
-pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: u64, cap: CapFor) {
+pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: Runs, cap: CapFor) {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let was_optimizing = optimizing(&memo);
     let decided = match cap {
@@ -43,16 +43,16 @@ pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Uni
 /// promotion must repay: the entries `cost::threshold` names, at the saving an entry makes (`cost::entry_saving`).
 #[cold]
 #[inline(never)]
-fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
+fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
     if !Channel::Laws.on() {
         return;
     }
-    let saving = u64::try_from(entry_saving(table, unit, Depth::Stencil, Depth::Full)).unwrap_or(0);
+    let saving = entry_saving(table, unit, Depth::Stencil, Depth::Full).unwrap_or(Ir::ZERO);
     let repaid = match threshold(table, prices, unit, Depth::Stencil, Depth::Full) {
-        u64::MAX => "never".to_owned(),
-        entries => entries.saturating_mul(saving).to_string(),
+        Runs::MAX => "never".to_owned(),
+        entries => (saving * entries).get().to_string(),
     };
-    eprintln!("QUENCH_INSTALL unit={} runs={runs} saving={saving} threshold={repaid}", unit.ops);
+    eprintln!("QUENCH_INSTALL unit={} runs={} saving={} threshold={repaid}", unit.ops, runs.get(), saving.get());
 }
 
 /// Installs `residual` as the depth the memo's compile decided (`MemoEntry::install_stencil`, `install_full`), where
@@ -61,7 +61,7 @@ pub fn install(slot: &mut LaneMemo, residual: LaneResidual, cap: CapFor) -> Resu
     let memo = std::mem::replace(slot, LaneMemo::start());
     let compiling = match memo.state() {
         DepthState::Compiling(compiling) => Some(compiling.is_full()),
-        _ => None,
+        DepthState::Zero(_) | DepthState::Stencil(_) | DepthState::Full(_) => None,
     };
     let installed = match (cap, compiling) {
         (CapFor::BJit(cap), Some(false)) => memo.install_stencil(residual, cap),

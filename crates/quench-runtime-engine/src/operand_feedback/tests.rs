@@ -145,3 +145,14 @@ fn a_double_comparison_records_its_operands() {
         "{kinds:?}"
     );
 }
+
+#[test]
+fn operand_kinds_are_a_bounded_lattice() {
+    quench_rows::lattice::assert_laws(&[
+        OperandKinds::NONE,
+        OperandKinds::INT32,
+        OperandKinds::DOUBLE,
+        OperandKinds::STRING,
+        OperandKinds::DENSE,
+    ]);
+}

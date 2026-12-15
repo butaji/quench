@@ -1,6 +1,7 @@
 //! Lane methods the compiled tiers call that use only the runtime's types and the compiled tiers' own plain data, so they
 //! sit below the lane: the lane re-exports each trait at its old path, and the compiled tiers name it here
 //! (`compiled_ext_traits`).
+use quench_rows::Lattice;
 use quench_runtime::Value;
 use quench_runtime::staged::call_leaf::{CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF};
 use quench_runtime::vm::Vm;
@@ -69,11 +70,6 @@ impl OperandKinds {
     const BEYOND_NUMBER: Self = Self(Self::STRING.0 | Self::BIGINT.0 | Self::OTHER.0);
     /// The kinds that make a Number site's int32 step fail.
     const WIDER_NUMBER: Self = Self(Self::DOUBLE.0 | Self::WIDENED.0);
-
-    #[inline]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 
     #[inline]
     pub const fn contains(self, other: Self) -> bool {
@@ -166,9 +162,9 @@ impl OperandKinds {
         left: Value,
         right: Value,
     ) -> Self {
-        let kinds = Self::of(heap, left).union(Self::of(heap, right));
+        let kinds = Self::of(heap, left).join(Self::of(heap, right));
         if kinds == Self::INT32 {
-            kinds.union(Self::WIDENED)
+            kinds.join(Self::WIDENED)
         } else {
             kinds
         }

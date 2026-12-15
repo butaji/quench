@@ -100,7 +100,12 @@ impl LaneBodyStats {
                 ),
                 None => format!("{compile} {frame}:{pc}"),
             },
-            _ => return None,
+            crate::compiled::LaneExit::Terminated
+            | crate::compiled::LaneExit::Callee
+            | crate::compiled::LaneExit::Returned { .. }
+            | crate::compiled::LaneExit::Threw { .. }
+            | crate::compiled::LaneExit::Retired { .. }
+            | crate::compiled::LaneExit::Stub => return None,
         })
     }
 }

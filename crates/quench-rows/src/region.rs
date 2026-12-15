@@ -3,7 +3,7 @@
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
 use crate::row::RowTable;
-use crate::{Combinator, Cost, Effects};
+use crate::{Combinator, Ir, Effects};
 
 /// A block of a region: its index in `Region::blocks`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -82,10 +82,10 @@ impl Region {
     }
 
     /// The cost of running every block once (a static bound for picking among plans; a profile weights it).
-    pub fn cost(&self, table: &impl RowTable) -> Cost {
+    pub fn cost(&self, table: &impl RowTable) -> Ir {
         self.blocks
             .iter()
-            .fold(Cost::ZERO, |sum, block| sum + block.cost(table))
+            .fold(Ir::ZERO, |sum, block| sum + block.cost(table))
     }
 }
 
@@ -119,18 +119,18 @@ pub struct Instr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cost, RowRef};
+    use crate::{Ir, RowRef};
 
     struct Table;
     impl RowTable for Table {
-        fn cost(&self, row: RowRef) -> Cost {
-            Cost::ir(u64::from(row.op))
+        fn cost(&self, row: RowRef) -> Ir {
+            Ir::measured(u64::from(row.op))
         }
         fn effects(&self, _: RowRef) -> Effects {
             Effects::PURE
         }
-        fn guard_cost(&self, _: u32) -> Cost {
-            Cost::ZERO
+        fn guard_cost(&self, _: u32) -> Ir {
+            Ir::ZERO
         }
     }
 
@@ -154,7 +154,7 @@ mod tests {
         );
         let exit = region.push(Combinator::id(), Edge::Return);
         assert_eq!(region.successors(head), vec![body, exit]);
-        assert_eq!(region.cost(&Table), Cost::ir(3));
+        assert_eq!(region.cost(&Table), Ir::measured(3));
         assert!(region.effects(&Table).contains(Effects::CONTROL));
         let program = Program {
             regions: vec![region, Region::straight(leaf(4))],

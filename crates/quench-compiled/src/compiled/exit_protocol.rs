@@ -131,7 +131,7 @@ impl LaneExit {
             Self::Returned { .. } | Self::Threw { .. } | Self::Retired { .. } | Self::Terminated => {
                 false
             }
-            _ => true,
+            Self::Inlined { .. } | Self::Callee | Self::Entry | Self::Stub => true,
         }
     }
 
@@ -152,7 +152,13 @@ impl LaneExit {
         match self {
             Self::At(_) => !self.is_guard_of(region),
             Self::Returned { .. } => true,
-            _ => false,
+            Self::Inlined { .. }
+            | Self::Callee
+            | Self::Terminated
+            | Self::Threw { .. }
+            | Self::Retired { .. }
+            | Self::Entry
+            | Self::Stub => false,
         }
     }
 }

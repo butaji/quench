@@ -214,10 +214,9 @@ impl<T, D: Dependency> Stable<T, D> {
         self.generation
     }
     /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
-    /// `Dyn` becomes `Stable` only with the proof that it holds.
-    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> (Self, Proven<F>) {
-        let value = proof.subject().clone();
-        (Self { value, dependency, generation }, proof)
+    /// `Dyn` becomes `Stable` only with the proof that it holds. The proof is consumed.
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> Self {
+        Self { value: proof.into_subject(), dependency, generation }
     }
 }
 
@@ -247,9 +246,8 @@ mod tests {
     fn a_stable_value_is_the_subject_its_proof_holds_of() {
         let dep = Dep::owner(Space(9), 7);
         let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
-        let (stable, kept) = Stable::proved(proof, dep, Generation::INITIAL);
+        let stable = Stable::proved(proof, dep, Generation::INITIAL);
         assert_eq!(*stable.get(), Observed::Target(7));
-        assert_eq!(*kept.subject(), Observed::Target(7));
         assert!(prove_site(SiteFact::Target(7), Observed::Target(8)).is_none());
     }
 }

@@ -245,7 +245,11 @@ pub(super) fn loop_diagnose_in_lane(
             bump(&site.counters.native_region_runs);
             bump(&site.counters.native_exits);
         }
-        _ => bump(&site.counters.native_region_runs),
+        LaneExit::At(_)
+        | LaneExit::Callee
+        | LaneExit::Returned { .. }
+        | LaneExit::Threw { .. }
+        | LaneExit::Retired { .. } => bump(&site.counters.native_region_runs),
     }
 }
 

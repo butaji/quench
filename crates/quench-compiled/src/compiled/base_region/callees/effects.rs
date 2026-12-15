@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::compiled::base_region::arg_facts::{ArgFact, Forget, ReturnFact};
+use quench_rows::Lattice;
 use quench_runtime::tier_surface::Native;
 
 impl Callees {
@@ -13,7 +14,7 @@ impl Callees {
         match self.at.get(pc).and_then(Option::as_ref) {
             Some(range) => self.effects[range.clone()]
                 .iter()
-                .fold(CallEffects::NONE, |summary, effects| summary.union(*effects)),
+                .fold(CallEffects::NONE, |summary, effects| summary.join(*effects)),
             None => self.native_at(pc).map_or(CallEffects::UNKNOWN, native_effects),
         }
     }

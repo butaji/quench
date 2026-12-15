@@ -187,9 +187,20 @@ mod tests {
         }
     }
 
+    /// `object` as the edge's proof of a direct object record.
+    fn direct(object: Value) -> quench_edge::Value<quench_edge::DirectObject> {
+        quench_edge::Value::<quench_edge::DirectObject>::prove(object.edge())
+            .expect("a direct object")
+    }
+
     /// The row's add of `value` to `object` by `transition`.
-    fn add_by(heap: &mut Heap, object: Value, transition: Transition, value: Value) -> bool {
-        let id = object.direct_object_index().expect("a direct object");
+    fn add_by(
+        heap: &mut Heap,
+        object: quench_edge::Value<quench_edge::DirectObject>,
+        transition: Transition,
+        value: Value,
+    ) -> bool {
+        let id = object.record();
         let Some(form) = transition.form() else {
             return false;
         };
@@ -201,7 +212,7 @@ mod tests {
     /// recorded from `object` itself.
     fn add(heap: &mut Heap, object: Value, len: u32, value: Value) -> bool {
         let transition = transition_of(heap, object, len);
-        add_by(heap, object, transition, value)
+        add_by(heap, direct(object), transition, value)
     }
 
     fn shape_of(heap: &Heap, object: Value) -> u32 {
@@ -342,14 +353,14 @@ mod tests {
             transition_of(&heap, object, 1),
         );
         assert!(
-            !add_by(&mut heap, object, other, Value::integer(1)),
+            !add_by(&mut heap, direct(object), other, Value::integer(1)),
             "the object is of another shape"
         );
         heap.object_mutation(object)
             .expect("an object")
             .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         assert!(
-            !add_by(&mut heap, object, first, Value::integer(1)),
+            !add_by(&mut heap, direct(object), first, Value::integer(1)),
             "a non-extensible object takes no property"
         );
         heap.object_mutation(object)
@@ -359,7 +370,7 @@ mod tests {
             .expect("an object")
             .mark_as_prototype();
         assert!(
-            !add_by(&mut heap, object, first, Value::integer(1)),
+            !add_by(&mut heap, direct(object), first, Value::integer(1)),
             "a prototype keeps extras and shape readers"
         );
         assert_eq!(shape_of(&heap, object), 0);

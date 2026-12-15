@@ -20,12 +20,16 @@ pub(crate) trait Holds: Fact {
 }
 
 /// The one check every prover runs: the proof exists only where the fact holds.
+#[must_use]
 pub(crate) fn check<F: Holds>(fact: F, subject: F::Subject) -> Option<Proven<F>> {
     fact.holds(&subject).then(|| Proven { fact, subject })
 }
 
 /// A fact an edge proved of a subject. No public constructor: holding one is the proof.
-#[derive(Clone)]
+///
+/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that consumes it (`Proof::new`,
+/// `specialization::observe`, `Stable::proved`), so it backs at most one specialization or stable value.
+#[must_use = "a proof backs one specialization or stable value; move it into `Proof::new`, `observe` or `Stable::proved`"]
 pub struct Proven<F: Fact> {
     fact: F,
     subject: F::Subject,
@@ -39,6 +43,10 @@ impl<F: Fact> Proven<F> {
     /// The subject the proof holds of (for a value fact, the raw word).
     pub fn subject(&self) -> &F::Subject {
         &self.subject
+    }
+    /// The subject, moved out of the proof: the proof is consumed.
+    pub fn into_subject(self) -> F::Subject {
+        self.subject
     }
 }
 

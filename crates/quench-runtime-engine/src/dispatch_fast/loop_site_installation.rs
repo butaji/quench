@@ -281,7 +281,7 @@ fn new_loop_site(
         tier: std::cell::RefCell::new(quench_runtime::vm::engine_types::LoopTier::start()),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
-        body_wait: std::cell::Cell::new(0),
+        body_wait: std::cell::Cell::new(quench_rows::cost::Runs::ZERO),
         body_offered: std::cell::Cell::new(false),
         enclosed: std::cell::Cell::new(true),
     }

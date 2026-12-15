@@ -6,7 +6,7 @@ use crate::algebra::{CostOf, TraceOf, map};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::trace::Trace;
-use crate::{Cost, Effects};
+use crate::{Ir, Effects};
 
 /// What a branch tests. `Pure` has no effect and no cost; `Fact` is a proven fact checked at its edge, and its
 /// failure leaves the straight line (a guard).
@@ -144,7 +144,7 @@ impl Combinator {
     }
 
     /// The cost of running this combinator once, from the one row table: the cost algebra's image, additive along `seq`.
-    pub fn cost(&self, table: &impl RowTable) -> Cost {
+    pub fn cost(&self, table: &impl RowTable) -> Ir {
         map(&mut CostOf(table), self)
     }
 
@@ -224,7 +224,7 @@ mod tests {
         let right = parts.into_iter().rfold(Combinator::id(), |tail, row| Combinator::seq(row, tail));
         assert_eq!(left, right);
         assert!(left.linear_rows().is_none());
-        assert_eq!(left.cost(&Table), Cost::ir(40));
+        assert_eq!(left.cost(&Table), Ir::measured(40));
         assert!(left.effects(&Table).contains(Effects::MAY_EXIT | Effects::CONTROL));
         let mut rows = Vec::new();
         left.rows(&mut rows);
@@ -235,7 +235,7 @@ mod tests {
     fn long_blocks_have_bounded_traversal_depth() {
         let rows = (0..=u16::MAX).map(|form| RowRef::new(3, form));
         let block = Combinator::sequence(rows.clone());
-        assert_eq!(block.cost(&Table), Cost::ir(3 * 65536));
+        assert_eq!(block.cost(&Table), Ir::measured(3 * 65536));
         assert_eq!(block.effects(&Table), Effects::WRITES_HEAP);
         let mut out = Vec::new();
         block.rows(&mut out);
@@ -245,13 +245,13 @@ mod tests {
     #[test]
     fn cost_and_effects_add_along_composition() {
         let fused = Combinator::seq(leaf(1), leaf(3));
-        assert_eq!(fused.cost(&Table), Cost::ir(4));
+        assert_eq!(fused.cost(&Table), Ir::measured(4));
         assert_eq!(fused.effects(&Table), Effects::WRITES_HEAP);
         let quick = Combinator::guard(9, fused.clone());
-        assert_eq!(quick.cost(&Table), Cost::ir(6));
+        assert_eq!(quick.cost(&Table), Ir::measured(6));
         assert!(quick.effects(&Table).contains(Effects::MAY_EXIT));
         let loop_ = Combinator::kernel(0, 10, fused);
-        assert_eq!(loop_.cost(&Table), Cost::ir(40));
+        assert_eq!(loop_.cost(&Table), Ir::measured(40));
         let mut rows = Vec::new();
         loop_.rows(&mut rows);
         assert_eq!(rows, vec![RowRef::new(1, 0), RowRef::new(3, 0)]);

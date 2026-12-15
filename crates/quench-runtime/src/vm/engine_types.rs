@@ -65,6 +65,7 @@ mod direct_calls;
 pub use direct_calls::*;
 mod execution;
 pub use execution::*;
+pub mod frame_handle;
 pub mod frame_lens;
 pub use frame_lens::{FrameFacts, FrameMap, Home};
 mod inlining;

@@ -2,6 +2,7 @@
 //! written by one generic `put`.
 
 use super::*;
+use super::frame_handle::{Frame, Live, Retired};
 use quench_rows::call_facts::ArgFact;
 
 /// Where a live value is when its leave happens.
@@ -127,18 +128,23 @@ pub enum Target<Code> {
     Unspecialized,
 }
 
-/// Transfers a leave at `pc` to `target` (lens recovery, law 1). A residual enters at `pc` through
-/// `enter`, which is total: `target` names a residual only where its entry is valid for the facts
-/// it was built over. The interpreter runs `pc` through `interpret`.
-pub fn transfer<Code, Left>(
-    target: Target<Code>,
-    pc: usize,
-    enter: impl FnOnce(Code, usize) -> Left,
-    interpret: impl FnOnce(usize) -> Left,
-) -> Left {
-    match target {
-        Target::Residual(code) => enter(code, pc),
-        Target::Unspecialized => interpret(pc),
+impl Frame<Retired> {
+    /// Transfers the retired frame's leave at `pc` to `target` (lens recovery, law 1), consuming the retired handle
+    /// and returning the live one that resumes there with the leave's `Left`. A residual enters at `pc` through
+    /// `enter`, which is total: `target` names a residual only where its entry is valid for the facts it was built
+    /// over. The interpreter runs `pc` through `interpret`.
+    pub fn transfer<Code, Left>(
+        self,
+        target: Target<Code>,
+        pc: usize,
+        enter: impl FnOnce(Code, usize) -> Left,
+        interpret: impl FnOnce(usize) -> Left,
+    ) -> (Frame<Live>, Left) {
+        let left = match target {
+            Target::Residual(code) => enter(code, pc),
+            Target::Unspecialized => interpret(pc),
+        };
+        (Frame::live(self.index()), left)
     }
 }
 

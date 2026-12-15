@@ -25,7 +25,7 @@ mod float_layout;
 mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
-pub use fact::{Any, Function, Implies, Int32, Number, Object, Str, Word};
+pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use proof::{Fact, Proven};
