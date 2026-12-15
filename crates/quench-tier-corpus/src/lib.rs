@@ -8,7 +8,6 @@
 
 mod features;
 pub mod ladder;
-pub mod paths;
 mod rng;
 
 use features::{FEATURES, Feature};

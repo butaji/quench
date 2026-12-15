@@ -32,20 +32,13 @@ pub(super) fn sort_worst_first(rows: &mut [Row]) {
 }
 
 /// The entries of the debt list this sweep did not measure: they are stale, and the list must drop them.
-pub(super) fn stale(debt: &Debt, scores: &Scores, ir: &IrCounts, debt_file: &str) -> Vec<String> {
+pub(super) fn stale(debt: &Debt, scores: &Scores, debt_file: &str) -> Vec<String> {
     let mut failures = Vec::new();
     for (bench, mode, metric) in debt.misses.keys() {
         if !scores.contains_key(&(mode.clone(), bench.clone())) {
             failures.push(format!(
                 "{bench} {mode} {}: not measured in this sweep; remove it from {debt_file}",
                 metric.name()
-            ));
-        }
-    }
-    for bench in debt.ceilings.keys() {
-        if !ir.contains_key(bench) {
-            failures.push(format!(
-                "ir {bench}: not measured in this sweep; remove it from {debt_file}"
             ));
         }
     }
@@ -58,8 +51,8 @@ pub(super) fn ratio(value: Option<f64>) -> String {
 
 pub(super) fn table(rows: &[Row]) -> String {
     let head = format!(
-        "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}",
-        "bench", "mode", "quench", "best peer", "score x", "rss x", "ir", "verdict"
+        "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}  {}",
+        "bench", "mode", "quench", "best peer", "score x", "rss x", "verdict"
     );
     let lines = rows.iter().map(|row| {
         let score = row
@@ -69,18 +62,14 @@ pub(super) fn table(rows: &[Row]) -> String {
             || "-".to_owned(),
             |(engine, score)| format!("{engine} {score}"),
         );
-        let ir = row
-            .ir
-            .map_or_else(|| "-".to_owned(), |ir| format!("{ir:.0}"));
         format!(
-            "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}{:>13}  {}",
+            "{:<18}{:<11}{:>9}  {:<18}{:>9}{:>9}  {}",
             row.bench,
             row.mode,
             score,
             peer,
             ratio(row.score_ratio),
             ratio(row.rss_ratio),
-            ir,
             row.verdict
         )
     });

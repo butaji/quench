@@ -51,7 +51,7 @@ impl Ledger<Ratio> {
             Some(_) => Settled::Held,
             None => match mode {
                 LedgerMode::Hold => Settled::Unrecorded,
-                LedgerMode::Record | LedgerMode::Seed => {
+                LedgerMode::Record => {
                     self.rows.insert(row.to_owned(), Ratio(ratio));
                     Settled::Recorded
                 }

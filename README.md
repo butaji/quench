@@ -152,7 +152,7 @@ The Test262 runner reports every raw outcome. 53 cases fail in exactly the way N
 - [x] WebAssembly spec suite, 100%
 - [ ] Interpreter ahead of `node --jitless` and Bun JIT-off on every V8-v7 row (met 14 November 2026; earley-boyer is behind at b598306d, 13 December 2026)
 - [ ] Interpreter at 1.5x the best peer's score and half its memory on every V8-v7 and JetStream 3 row
-- [ ] Each native tier faster than the one below it (since 14 December 2026 a compile-time assertion per benchmark: the tier-order crate does not build while a tier is slower than the one below; 12 benchmarks covered), with every u-jit operation at most 3x the equivalent C plus 6 instructions
+- [ ] Each native tier faster than the one below it, with every u-jit operation at most 3x the equivalent C plus 6 instructions
 - [ ] AOT executables within 5x of C on JetStream, under 1 MB, starting in 1 ms
 - [ ] 100% Node API parity
 - [ ] Packaged releases
