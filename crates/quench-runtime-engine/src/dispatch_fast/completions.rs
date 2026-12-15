@@ -59,8 +59,15 @@ fn complete_by_kind_in_lane(
         }
         // A construction whose result its caller returns (`return new C(…)`) completes the
         // chain as any activation does, its receiver substituted (`setters::completed_value`).
-        Some(Completion::Constructs) => return_from_in_lane::<false, false, true, false>(cx, value)
-            .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
+        Some(Completion::Constructs) => {
+            return_from_in_lane::<false, false, true, false>(cx, value)
+                .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
+                .or_else(|| complete_activation_in_lane(cx, ip, value))
+        }
+        // An instance initializer a `super(...)` ran returns to the derived activation that bound `this`.
+        Some(Completion::InitializesThis) => super::derived_frames::initializer_returned_in_lane(cx),
+        // A parent a `super(...)` runs binds `this` in its caller (`derived_frames::super_constructed_in_lane`).
+        Some(Completion::SuperConstructs) => super::derived_frames::super_constructed_in_lane(cx, value)
             .or_else(|| complete_activation_in_lane(cx, ip, value)),
         // Only a plain or crossing innermost can start a returning chain (`call_return::returning_chain`): any other
         // completion, read once above, skips its walk.

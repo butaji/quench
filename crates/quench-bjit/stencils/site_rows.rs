@@ -83,7 +83,7 @@ fn leaves_ungated_store<const A: u8, const GATED: bool>(value: u64) -> bool {
     let words = &mut stage();
     !GATED
         && A == MEM
-        && !staged::value::is_int(words, value)
+        && !staged::value::is_kind(words, value, staged::value::Kind::Int32)
         && !staged::value::past_tag_fields(words, value, admitted)
 }
 

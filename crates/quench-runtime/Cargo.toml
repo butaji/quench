@@ -40,6 +40,8 @@ serde_json = "1"
 quench-macros = { path = "../quench-macros" }
 quench-stack = { path = "../quench-stack" }
 quench-rows = { path = "../quench-rows" }
+# The edge: the raw value checks (`immediate_kind`) and the tokens the rows take. Core rows never name it.
+quench-edge = { path = "../quench-edge" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = { version = "0.10", optional = true }
 oxc_allocator = { workspace = true }

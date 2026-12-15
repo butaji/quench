@@ -110,7 +110,7 @@ pub(crate) fn string_read<S: Stage>(
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let string = super::value::is_direct_string(stage, word);
+    let string = super::value::is_kind(stage, word, super::value::Kind::DirectString);
     stage.guard(string, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);

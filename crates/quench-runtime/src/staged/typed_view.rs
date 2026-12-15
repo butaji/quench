@@ -54,7 +54,7 @@ pub(crate) fn view_record<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let legacy = value::is_legacy_slot(stage, base);
+    let legacy = value::is_kind(stage, base, value::Kind::LegacySlot);
     stage.guard(legacy, miss)?;
     let slot = stage.and_imm(base, u64::from(u32::MAX));
     let page = stage.shr_imm(slot, VIEW.page_shift);

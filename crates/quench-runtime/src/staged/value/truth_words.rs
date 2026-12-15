@@ -1,6 +1,6 @@
 //! The truth states `tagged_truthiness` sorts a word into, and the selectors that build each from its tests.
 use super::super::Stage;
-use super::{FALSY, TRUTHY, is_double};
+use super::{FALSY, Kind, TRUTHY, is_kind};
 
 /// The truth state `TRUTHY` where `cond` holds, else `otherwise` (`UNDECIDED` or `FALSY`).
 #[inline(always)]
@@ -49,7 +49,7 @@ pub(super) fn immediate_absence<S: Stage>(
 /// Number test where the word carries no tag.
 #[inline(always)]
 pub(super) fn immediate_truth<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
-    let past = is_double(stage, bits);
+    let past = is_kind(stage, bits, Kind::Double);
     let tagged = stage.not(past);
     let (null, undefined, deleted, false_word) = immediate_absence(stage, bits);
     let nullish = stage.any(null, undefined);

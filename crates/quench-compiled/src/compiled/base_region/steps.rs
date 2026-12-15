@@ -55,7 +55,9 @@
 
 use super::super::{LaneHelper, LaneHelpers};
 use super::call_plan::{self, CallChain, CallForm, CallPart, CallPlan, CallShape, Choice};
+use super::arg_facts::ArgFacts;
 use super::callees::name_records;
+use super::keyed_calls;
 use super::*;
 use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
@@ -207,7 +209,7 @@ pub fn plan_step(
         ),
         Step::Guard(fast) => plan_guarded(decoded, fast, layout, pc, None, helpers),
         Step::Return => plan_return(decoded, layout, pc),
-        Step::Call(shape) => plan_call(layout, shape, pc, helpers),
+        Step::Call(shape) => plan_call(layout, shape, pc, decoded.arg_facts, helpers),
     }
 }
 
@@ -411,6 +413,7 @@ fn plan_call(
     layout: &Layout,
     shape: CallShape,
     pc: u32,
+    key: ArgFacts,
     helpers: LaneHelpers,
 ) -> Result<Planned, Refusal> {
     let helper = call_helper_address(layout, shape, helpers)?;
@@ -423,9 +426,10 @@ fn plan_call(
         },
     );
     let (read, chain) = method_reads(layout, shape)?;
+    let direct = keyed_calls::choose(layout.keyed, layout.callees(shape.call_pc), key);
     let plan = CallPlan {
         shape,
-        direct: layout.callees(shape.call_pc),
+        direct: &direct,
         helper,
         spills: &spills,
         reloads: &reloads,

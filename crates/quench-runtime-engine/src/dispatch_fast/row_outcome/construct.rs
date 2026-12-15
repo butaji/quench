@@ -61,6 +61,10 @@ fn construct_of(
         }
     }
     let target = *target;
+    // A derived class constructor's `this` starts uninitialized, so it takes no receiver of the miss's own.
+    if target.derives() {
+        return RowOutcome::Sibling(lane_row!(derived_construct_miss));
+    }
     if let Some(proof) = proof::calls::forwarding_target(&target) {
         return keeping_construction(proof);
     }

@@ -84,6 +84,14 @@ pub struct LaneView {
     /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
     /// view owns them, so each lives as long as the records it resets.
     pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
+    pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
+    /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
+    pub keyed_retired: std::cell::RefCell<Vec<Box<KeyedBody>>>,
+    /// The callers' demands for keyed bodies of this view (`demand_keyed`), served at its next specialization.
+    pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
+    /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
+    pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
 }
 
 /// A field record's target hint, as a dependent of the prototype it reads through (`Dep::prototype`): the registry

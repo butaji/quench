@@ -111,8 +111,10 @@ pub(super) fn local_object_frame<const ACC: u8>(
     }
 }
 
-/// The frame of the rows that read the activation's locals, which a local access holds only in an activation
-/// without its own environment, and not a root body's frame. Other local accesses take the bare frame.
+/// The frame of the rows that read the activation's locals (`LaneFrame::local_slot`). A window record
+/// (`FLAG_WINDOW`) in an activation that holds an environment reads the window's locals. An env-free
+/// activation reads a Wasm activation's window locals, else its frame's, which a root body's frame does not
+/// hold. Other local accesses take the bare frame.
 #[inline(always)]
 pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
@@ -123,23 +125,54 @@ pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
     if const { FLAG == FLAG_KEPT_MARKER || FLAG == FLAG_KEPT_OBJECT } {
         return kept_arguments_frame::<ACC, FLAG>(cx, r, view);
     }
-    // A window record (`FLAG_WINDOW`) in an activation that holds an environment reads the window's locals
-    // instead. Any other leaves to its miss (`row_miss`).
-    let environment_free = unsafe { (*cx).registers }.env().is_deleted();
-    if FLAG == FLAG_WINDOW && !environment_free {
-        return LaneFrame::<ACC> {
-            window: Some(
-                r.0.wrapping_add(usize::from(quench_runtime::staged::window_base(i.imm()))),
-            ),
-            ..LaneFrame::<ACC>::new(r, view)
+    if !unsafe { (*cx).registers }.env().is_deleted() {
+        return if FLAG == FLAG_WINDOW {
+            LaneFrame::<ACC>::with_window_locals(r, view, window_locals(r, i))
+        } else {
+            LaneFrame::<ACC>::new(r, view)
         };
     }
-    // A Wasm activation's locals live in its window, which this row does not address: the miss
-    // materializes them into the frame, so the enclosing frame's locals are never read for them.
-    let wasm = unsafe { (*(*cx).code).kind } == quench_runtime::bytecode::ProgramKind::Wasm;
+    match wasm_window_locals(cx, r) {
+        Some(first) => LaneFrame::<ACC>::with_window_locals(r, view, first),
+        None => frame_local_slots(cx, r, view),
+    }
+}
+
+/// The first local of an environment window's run: the window record's base, past its environment and slot
+/// words (`WINDOW_LOCALS`).
+#[inline(always)]
+fn window_locals(r: Registers, i: &LaneInstruction) -> *mut Value {
+    let base = usize::from(quench_runtime::staged::window_base(i.imm()))
+        + usize::from(crate::dispatch_fast::WINDOW_LOCALS);
+    r.0.wrapping_add(base)
+}
+
+/// The first local of a Wasm activation the lane runs in its window, which holds its locals after its
+/// registers (`fill_callee_window`). `None` in any other program, or where no lane activation runs.
+#[inline(always)]
+fn wasm_window_locals(cx: *mut LaneContext, r: Registers) -> Option<*mut Value> {
+    // SAFETY: the context's program outlives the lane run.
+    if unsafe { (*(*cx).code).kind } != quench_runtime::bytecode::ProgramKind::Wasm {
+        return None;
+    }
+    let vm = unsafe { vm(cx) };
+    let activation = vm.lane_stack.top_frame()?;
+    // SAFETY: the activation's function is the program's.
+    let code = unsafe { &*(*cx).code };
+    let registers = code.function_get(activation.function() as usize)?.registers;
+    Some(r.0.wrapping_add(usize::from(registers)))
+}
+
+/// The frame's live locals of an env-free activation, which a root body's frame does not hold.
+#[inline(always)]
+fn frame_local_slots<const ACC: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+) -> LaneFrame<ACC> {
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
-    if !environment_free || wasm || frame.function == crate::dispatch_fast::ROOT_FUNCTION_ID {
+    if frame.function == crate::dispatch_fast::ROOT_FUNCTION_ID {
         return LaneFrame::<ACC>::new(r, view);
     }
     let (slots, len) = (frame.locals.as_mut_ptr(), frame.locals.len());

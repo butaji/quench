@@ -97,7 +97,7 @@ impl<W: Copy> Int32<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        let int = super::value::is_int(stage, tagged);
+        let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);
         stage.guard(int, miss)?;
         Some(Int32(stage.narrow(tagged)))
     }
@@ -184,7 +184,7 @@ impl<W: Copy> Int32<W> {
     where
         S::Miss: Copy,
     {
-        let int = super::value::is_int(stage, tagged);
+        let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);
         stage
             .choose_leaving(
                 int,
@@ -192,7 +192,7 @@ impl<W: Copy> Int32<W> {
                 |stage| Some(stage.narrow(tagged)),
                 #[inline(always)]
                 |stage| {
-                    let boolean = super::value::is_boolean(stage, tagged);
+                    let boolean = super::value::is_kind(stage, tagged, super::value::Kind::Boolean);
                     stage.choose_leaving(
                         boolean,
                         #[inline(always)]
@@ -200,8 +200,8 @@ impl<W: Copy> Int32<W> {
                         #[inline(always)]
                         |stage| {
                             let (undefined, null) = (
-                                super::value::is_undefined(stage, tagged),
-                                super::value::is_null(stage, tagged),
+                                super::value::is_kind(stage, tagged, super::value::Kind::Undefined),
+                                super::value::is_kind(stage, tagged, super::value::Kind::Null),
                             );
                             let nullish = stage.any(undefined, null);
                             Self::truncating_nullish(stage, tagged, nullish, miss, edge)
@@ -223,7 +223,7 @@ impl<W: Copy> Float64<W> {
         tagged: W,
         _fact: NumberFact,
     ) -> Self {
-        let int = super::value::is_int(stage, tagged);
+        let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);
         let low = stage.narrow(tagged);
         let widened = stage.i32_to_f64(low);
         let double = stage.f64_from_bits(tagged);

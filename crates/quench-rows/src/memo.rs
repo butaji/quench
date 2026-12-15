@@ -179,7 +179,7 @@ impl<C: Clone + Eq + Hash, R> Memo<Key<C>, R> {
 mod tests {
     use super::*;
     use crate::abstraction::{FactSet, Proofs};
-    use crate::binding::{Dep, Edge, Generation, Space};
+    use crate::binding::{Dep, Generation, Space};
     use crate::lifecycle::{abstraction_plan, publish, specialize};
     use crate::projection::Facts;
     use crate::region::Program;
@@ -195,84 +195,76 @@ mod tests {
     }
 
     /// The stamps of a snapshot on `dep` at `generation`, as the key of `leaf(op)` under it.
-    fn key_on(op: u16, dep: Dep, generation: Generation, edge: &Edge<'_>) -> (Key, Snapshot) {
-        let snapshot = observed(edge, dep, generation);
+    fn key_on(op: u16, dep: Dep, generation: Generation) -> (Key, Snapshot) {
+        let snapshot = observed(dep, generation);
         (Key::new(leaf(op), snapshot.stamps()), snapshot)
     }
 
     #[test]
     fn stamps_are_a_set_across_keys_snapshots_and_plans() {
-        Edge::scope(|edge| {
-            let a = observed(edge, A, Generation::INITIAL);
-            let b = observed(edge, B, Generation::INITIAL);
-            let snapshot = Snapshot::new(
-                vec![],
-                vec![b.stable()[0], a.stable()[0]],
-                vec![],
-                vec![a.proofs()[0], b.proofs()[0]],
-            );
-            let first = a.proofs()[0].stamp();
-            let second = b.proofs()[0].stamp();
-            assert_eq!(Key::single(leaf(1), first), Key::new(leaf(1), vec![first, first]));
-            let key = Key::new(leaf(1), vec![second, first, second]);
-            assert_eq!(key.evidence(), &[first, second]);
-            let plan = abstraction_plan(&Proofs, &snapshot);
-            assert_eq!(plan.stamps(), key.evidence());
-            let newer = Stamp { generation: Generation(2), ..first };
-            assert_eq!(Stamp::canonical(vec![newer, first, newer]), [first, newer]);
-        });
+        let a = observed(A, Generation::INITIAL);
+        let b = observed(B, Generation::INITIAL);
+        let snapshot = Snapshot::new(
+            vec![],
+            vec![b.stable()[0], a.stable()[0]],
+            vec![],
+            vec![a.proofs()[0], b.proofs()[0]],
+        );
+        let first = a.proofs()[0].stamp();
+        let second = b.proofs()[0].stamp();
+        assert_eq!(Key::single(leaf(1), first), Key::new(leaf(1), vec![first, first]));
+        let key = Key::new(leaf(1), vec![second, first, second]);
+        assert_eq!(key.evidence(), &[first, second]);
+        let plan = abstraction_plan(&Proofs, &snapshot);
+        assert_eq!(plan.stamps(), key.evidence());
+        let newer = Stamp { generation: Generation(2), ..first };
+        assert_eq!(Stamp::canonical(vec![newer, first, newer]), [first, newer]);
     }
 
     #[test]
     fn a_memo_hit_returns_the_entry_without_specializing() {
-        Edge::scope(|edge| {
-            let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
-            let mut registry = Dependencies::new();
-            let mut memo = Memo::<Key, Program>::new();
-            let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
-            let first = memo
-                .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build)
-                .expect("installs")
-                .frame();
-            let hit = memo
-                .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, no_build)
-                .expect("a hit");
-            assert_eq!(hit.frame(), first);
-        });
+        let (key, snapshot) = key_on(1, A, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let mut memo = Memo::<Key, Program>::new();
+        let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
+        let first = memo
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build)
+            .expect("installs")
+            .frame();
+        let hit = memo
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, no_build)
+            .expect("a hit");
+        assert_eq!(hit.frame(), first);
     }
 
     #[test]
     fn a_stale_plan_is_refused_and_nothing_is_memoized() {
-        Edge::scope(|edge| {
-            let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
-            let mut registry = Dependencies::new();
-            lifecycle::invalidate(Change { dependency: A }, &mut registry);
-            let mut memo = Memo::<Key, Program>::new();
-            let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
-            let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build);
-            assert!(matches!(refused, Err(MemoError::Stale(_))));
-            let declined = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || Err(Decline::<()>::NothingToSpecialize));
-            assert_eq!(declined.err(), Some(MemoError::Declined(Decline::NothingToSpecialize)));
-        });
+        let (key, snapshot) = key_on(1, A, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        lifecycle::invalidate(Change { dependency: A }, &mut registry);
+        let mut memo = Memo::<Key, Program>::new();
+        let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
+        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build);
+        assert!(matches!(refused, Err(MemoError::Stale(_))));
+        let declined = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || Err(Decline::<()>::NothingToSpecialize));
+        assert_eq!(declined.err(), Some(MemoError::Declined(Decline::NothingToSpecialize)));
     }
 
     #[test]
     fn a_plan_must_rest_on_the_evidence_its_key_names() {
-        Edge::scope(|edge| {
-            let (_, snapshot) = key_on(1, A, Generation::INITIAL, edge);
-            let mut registry = Dependencies::new();
-            let mut memo = Memo::<Key, Program>::new();
-            let wrong = Key::new(
-                leaf(1),
-                vec![Stamp {
-                    dependency: B,
-                    generation: Generation::INITIAL,
-                }],
-            );
-            let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
-            let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), wrong, build);
-            assert_eq!(refused.err(), Some(MemoError::EvidenceMismatch));
-        });
+        let (_, snapshot) = key_on(1, A, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let mut memo = Memo::<Key, Program>::new();
+        let wrong = Key::new(
+            leaf(1),
+            vec![Stamp {
+                dependency: B,
+                generation: Generation::INITIAL,
+            }],
+        );
+        let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
+        let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), wrong, build);
+        assert_eq!(refused.err(), Some(MemoError::EvidenceMismatch));
     }
 
     fn seed_chain(
@@ -296,51 +288,47 @@ mod tests {
 
     #[test]
     fn retire_evicts_exactly_the_dependents_across_the_chain() {
-        Edge::scope(|edge| {
-            let mut registry = Dependencies::new();
-            let mut facts = Memo::new();
-            let mut ir = Memo::new();
-            let a = key_on(1, A, Generation::INITIAL, edge);
-            let b = key_on(2, B, Generation::INITIAL, edge);
-            for input in [&a, &b] {
-                seed_chain(&mut registry, &mut facts, &mut ir, input);
-            }
-            let (affected, _) = ir.retire(&mut registry, &Change { dependency: A });
-            assert_eq!(affected.frames.len(), 2, "both A frames");
-            facts.follow(&affected);
-            assert_eq!(registry.generation(A), Generation(2), "one change bumps once");
-            assert_hit(&mut facts, &mut registry, b.0.clone());
-            assert_hit(&mut ir, &mut registry, b.0);
-            let rebuild = || specialize(&program(leaf(1)), &a.1, &mut Relabel);
-            let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, rebuild);
-            assert!(matches!(stale, Err(MemoError::Stale(_))));
-        });
+        let mut registry = Dependencies::new();
+        let mut facts = Memo::new();
+        let mut ir = Memo::new();
+        let a = key_on(1, A, Generation::INITIAL);
+        let b = key_on(2, B, Generation::INITIAL);
+        for input in [&a, &b] {
+            seed_chain(&mut registry, &mut facts, &mut ir, input);
+        }
+        let (affected, _) = ir.retire(&mut registry, &Change { dependency: A });
+        assert_eq!(affected.frames.len(), 2, "both A frames");
+        facts.follow(&affected);
+        assert_eq!(registry.generation(A), Generation(2), "one change bumps once");
+        assert_hit(&mut facts, &mut registry, b.0.clone());
+        assert_hit(&mut ir, &mut registry, b.0);
+        let rebuild = || specialize(&program(leaf(1)), &a.1, &mut Relabel);
+        let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, rebuild);
+        assert!(matches!(stale, Err(MemoError::Stale(_))));
     }
 
     #[test]
     fn a_renewed_generation_installs_after_eviction() {
-        Edge::scope(|edge| {
-            let mut registry = Dependencies::new();
-            let mut facts = Memo::<Key, FactSet>::new();
-            let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
-            facts
-                .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || {
-                    Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snapshot))
-                })
-                .expect("installs");
-            facts.retire(&mut registry, &Change { dependency: A });
-            let renewed = observed(edge, A, Generation(2));
-            let fresh = Key::new(leaf(1), renewed.stamps());
-            let entry = facts.get_or_specialize::<()>(&mut registry, &profitable(), &mut CodeBudget(1 << 16), fresh, || {
-                Ok(abstraction_plan(&Proofs, &renewed))
-            });
-            assert!(
-                entry
-                    .expect("the new generation installs")
-                    .residual()
-                    .holds(1)
-            );
+        let mut registry = Dependencies::new();
+        let mut facts = Memo::<Key, FactSet>::new();
+        let (key, snapshot) = key_on(1, A, Generation::INITIAL);
+        facts
+            .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || {
+                Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snapshot))
+            })
+            .expect("installs");
+        facts.retire(&mut registry, &Change { dependency: A });
+        let renewed = observed(A, Generation(2));
+        let fresh = Key::new(leaf(1), renewed.stamps());
+        let entry = facts.get_or_specialize::<()>(&mut registry, &profitable(), &mut CodeBudget(1 << 16), fresh, || {
+            Ok(abstraction_plan(&Proofs, &renewed))
         });
+        assert!(
+            entry
+                .expect("the new generation installs")
+                .residual()
+                .holds(1)
+        );
     }
 
     #[test]

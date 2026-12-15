@@ -5,6 +5,7 @@ use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::narrow::UPPER_WORD;
 use super::region::Region;
+pub use crate::value::Kind;
 use crate::value::ValueLayout;
 
 #[path = "value/truth_words.rs"]
@@ -22,36 +23,21 @@ use truth_words::{immediate_truth, int32_truth, truth_state};
 pub use truth_words::{TruthRule, nullish_or_false_truthy};
 pub use typeof_kind::{TypeofKind, language_typeof_index};
 
-/// The family field is the word's top bits, so a family test is one shift and a compare with
-/// a small immediate, with no 64-bit mask or tag to load.
-const FAMILY_SHIFT: u32 = ValueLayout::HEAP_FAMILY_MASK.trailing_zeros();
-const _: () = assert!(ValueLayout::HEAP_FAMILY_MASK == u64::MAX << FAMILY_SHIFT);
-
+/// Whether `word` is of `kind`: the kind's row of `KINDS` shifts the word, subtracts `lo` and
+/// compares the result with `span`, negated where the row is `outside`. One emitter for every kind test.
 #[inline(always)]
-fn family_is<S: Stage>(stage: &mut S, bits: S::Word, tag: u64) -> S::Cond {
-    let family = stage.shr_imm(bits, FAMILY_SHIFT);
-    stage.eq_imm(family, tag >> FAMILY_SHIFT)
-}
-
-/// Whether `bits` is a direct object reference, whose low half names its record
-/// (`Value::as_direct_object`).
-#[inline(always)]
-pub fn is_direct_object<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::DIRECT_OBJECT_TAG)
+pub fn is_kind<S: Stage>(stage: &mut S, word: S::Word, kind: Kind) -> S::Cond {
+    let row = kind.test();
+    let field = stage.shr_imm(word, u64::from(row.shift));
+    let offset = stage.add_imm(field, row.lo.wrapping_neg());
+    let past = stage.ugt_imm(offset, row.span);
+    if row.outside { past } else { stage.not(past) }
 }
 
 /// The id of the object record a direct object reference names, its low half (`Value::direct_object_index`).
 #[inline(always)]
 pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     stage.and_imm(bits, u64::from(u32::MAX))
-}
-
-/// Whether `bits` is an int32 (`Value::as_int`); an int32 has one tagged form, so two
-/// distinct int-tagged words are two distinct values.
-#[inline(always)]
-pub fn is_int<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    stage.eq_imm(tag, ValueLayout::INT_TAG)
 }
 
 /// The upper dword of the value word `value`: its bits 32..63, which hold the tag field and the family
@@ -68,20 +54,6 @@ pub fn upper_word<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
 #[inline(always)]
 pub fn upper_is_int<S: Stage>(stage: &mut S, upper: S::Word) -> S::Cond {
     stage.eq_imm(upper, ValueLayout::INT_TAG)
-}
-
-/// Whether `bits` is a heap reference (`Value::is_heap`).
-#[inline(always)]
-pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    stage.eq_imm(tag, ValueLayout::HEAP_TAG)
-}
-
-/// Whether `bits` is an ordinary value, not an internal marker (`ValueLayout::INTERNAL_TAG`).
-#[inline(always)]
-pub(crate) fn is_ordinary<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    stage.ne_imm(tag, ValueLayout::INTERNAL_TAG)
 }
 
 /// The language bits of a declared parameter's mask (the
@@ -102,25 +74,22 @@ pub mod language {
 /// The language bits (`language`) a word's tag alone sets: a Number (an int32 or a double), a Boolean,
 /// `null`, `undefined`, a direct object family record (`OBJECT`, and `OBJECT_PLAIN` for a plain one), a
 /// direct array (`ARRAY`, with the `OBJECT` bit, as the family test the object family makes), a direct
-/// function (`FUNCTION`), a direct string (`STRING`, the exact family test `is_direct_string` makes). A heap value
+/// function (`FUNCTION`), a direct string (`STRING`, the exact family test `Kind::DirectString` makes). A heap value
 /// no tag decides (a rope or heap string, a symbol, a BigInt) sets none.
 #[inline(always)]
 pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
-    let plain = family_is(stage, bits, ValueLayout::DIRECT_OBJECT_TAG);
-    let array = family_is(stage, bits, ValueLayout::DIRECT_ARRAY_TAG);
-    let function = family_is(stage, bits, ValueLayout::DIRECT_FUNCTION_TAG);
-    let string = is_direct_string(stage, bits);
+    let plain = is_kind(stage, bits, Kind::DirectObject);
+    let array = is_kind(stage, bits, Kind::DirectArray);
+    let function = is_kind(stage, bits, Kind::DirectFunction);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let mut object = stage.any(plain, array);
     object = stage.any(object, function);
-    for tag in [
-        ValueLayout::DIRECT_PROMISE_TAG,
-        ValueLayout::DIRECT_ITERATOR_TAG,
-    ] {
-        let family = family_is(stage, bits, tag);
+    for kind in [Kind::DirectPromise, Kind::DirectIterator] {
+        let family = is_kind(stage, bits, kind);
         object = stage.any(object, family);
     }
-    let int = is_int(stage, bits);
-    let double = is_double(stage, bits);
+    let int = is_kind(stage, bits, Kind::Int32);
+    let double = is_kind(stage, bits, Kind::Double);
     let number = stage.any(int, double);
     let (boolean, null, undefined) = immediate_classes(stage, bits);
     let classes = [
@@ -140,9 +109,9 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// The Boolean, `null` and `undefined` tests of `bits`: the immediates whose tag alone names their language.
 #[inline(always)]
 fn immediate_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
-    let boolean = is_boolean(stage, bits);
-    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+    let boolean = is_kind(stage, bits, Kind::Boolean);
+    let null = is_kind(stage, bits, Kind::Null);
+    let undefined = is_kind(stage, bits, Kind::Undefined);
     (boolean, null, undefined)
 }
 
@@ -161,28 +130,6 @@ fn class_language_bits<S: Stage, const N: usize>(
         languages = stage.or(languages, added);
     }
     languages
-}
-
-/// Whether `bits` is `true` or `false` (`Value::as_bool`).
-#[inline(always)]
-pub fn is_boolean<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let (truthy, falsy) = (
-        stage.eq_imm(bits, crate::Value::TRUE.to_bits()),
-        stage.eq_imm(bits, crate::Value::FALSE.to_bits()),
-    );
-    stage.any(truthy, falsy)
-}
-
-/// Whether `bits` is `undefined`.
-#[inline(always)]
-pub fn is_undefined<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits())
-}
-
-/// Whether `bits` is `null`.
-#[inline(always)]
-pub fn is_null<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    stage.eq_imm(bits, crate::Value::NULL.to_bits())
 }
 
 /// The value word of an int32 whose 64-bit `payload` is its zero-extended bits (`Value::int`).
@@ -209,12 +156,6 @@ pub(crate) fn int_cursor_index<S: Stage>(stage: &mut S, cursor: S::Word) -> S::W
 /// The int32 tag as a plain word, for a frame that holds `u64`s rather than a `Stage`.
 pub(crate) const INT_TAG_WORD: u64 = ValueLayout::INT_TAG;
 
-/// Whether `bits` is a direct string reference (`Value::as_direct_string`).
-#[inline(always)]
-pub fn is_direct_string<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::DIRECT_STRING_TAG)
-}
-
 /// The int32 value word of a `length`: `None` (leaving at `miss`) past int32, which
 /// `Value::length` holds as a double.
 #[inline(always)]
@@ -223,43 +164,6 @@ pub fn length_value<S: Stage>(stage: &mut S, length: S::Word, miss: S::Miss) -> 
     let within = stage.not(beyond);
     stage.guard(within, miss)?;
     Some(stage.or_imm(length, ValueLayout::INT_TAG))
-}
-
-/// Whether `bits` is a direct array reference (`Value::as_direct_array`).
-#[inline(always)]
-pub fn is_direct_array<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::DIRECT_ARRAY_TAG)
-}
-
-/// Whether `bits` is a direct Map or Set reference (`Value::direct_collection`).
-#[inline(always)]
-pub fn is_direct_collection<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::DIRECT_COLLECTION_TAG)
-}
-
-/// Whether `bits` is a legacy slot reference (`Value::legacy_heap_index`): a heap value of no
-/// record family, whose low half is its slot.
-#[inline(always)]
-pub(crate) fn is_legacy_slot<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::HEAP_TAG)
-}
-
-/// Whether `masked`, a heap word with only its family or upper bits kept, is the legacy cell tag.
-#[inline(always)]
-pub(crate) fn is_legacy_tag<S: Stage>(stage: &mut S, masked: S::Word) -> S::Cond {
-    stage.eq_imm(masked, ValueLayout::HEAP_TAG)
-}
-
-/// Whether `bits` is a direct function reference (`Value::as_direct_function`).
-#[inline(always)]
-pub fn is_direct_function<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    family_is(stage, bits, ValueLayout::DIRECT_FUNCTION_TAG)
-}
-
-/// Whether `bits` is a binary64 Number: past the span of the tag fields the immediates use.
-#[inline(always)]
-pub fn is_double<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    past_tag_fields(stage, bits, ValueLayout::TAG_FIELD_SPAN + 1)
 }
 
 /// Whether `bits` lies past the first `fields` tag fields (from `FIRST_TAG_FIELD`): past all of
@@ -272,16 +176,10 @@ pub fn past_tag_fields<S: Stage>(stage: &mut S, bits: S::Word, fields: u64) -> S
     stage.ugt_imm(offset, fields - 1)
 }
 
-/// Both Number classes of `bits` from one shifted tag field, as `Value::as_number` reads them:
-/// `(double, int)`. The int test compares the same field the double test offsets, so a stage
-/// shifts the word once for both.
+/// Both Number classes of `bits`, as `Value::as_number` reads them: `(double, int)`.
 #[inline(always)]
 pub fn number_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
-    let field = stage.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
-    let offset = stage.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
-    let double = stage.ugt_imm(offset, ValueLayout::TAG_FIELD_SPAN);
-    let int = stage.eq_imm(field, ValueLayout::INT_TAG >> ValueLayout::TAG_SHIFT);
-    (double, int)
+    (is_kind(stage, bits, Kind::Double), is_kind(stage, bits, Kind::Int32))
 }
 
 /// The states `tagged_truthiness` sorts a word into: undecided by the word, falsy, or truthy.
@@ -303,7 +201,10 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
         heap,
         #[inline(always)]
         |stage| {
-            let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
+            let (object, array) = (
+                is_kind(stage, bits, Kind::DirectObject),
+                is_kind(stage, bits, Kind::DirectArray),
+            );
             let record = stage.any(object, array);
             truth_state(stage, record, UNDECIDED)
         },
@@ -354,8 +255,8 @@ pub(crate) fn typeof_classes<S: Stage>(
     bits: S::Word,
 ) -> (S::Cond, S::Cond, S::Cond) {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
-    let double = is_double(stage, bits);
+    let integer = is_kind(stage, bits, Kind::Int32);
+    let double = is_kind(stage, bits, Kind::Double);
     let number = stage.any(integer, double);
     let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
     let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
@@ -375,8 +276,8 @@ pub(crate) fn immediate_typeof_index<S: Stage>(
     // A Number is the first test: its arm runs no boolean, `null`, `undefined` or deleted compare. The
     // other arm is the same ladder as before, its guard left at `miss` where no class decides the word.
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
-    let double = is_double(stage, bits);
+    let integer = is_kind(stage, bits, Kind::Int32);
+    let double = is_kind(stage, bits, Kind::Double);
     let number = stage.any(integer, double);
     stage.choose_leaving(
         number,

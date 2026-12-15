@@ -39,7 +39,7 @@ const INT32_MAX: u64 = i32::MAX as u64;
 /// against a length rejects it.
 #[inline(always)]
 fn int32_payload<S: Stage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let is_int = super::value::is_int(stage, bits);
+    let is_int = super::value::is_kind(stage, bits, super::value::Kind::Int32);
     stage.guard(is_int, miss)?;
     Some(stage.and_imm(bits, u64::from(u32::MAX)))
 }
@@ -182,7 +182,7 @@ pub fn array_push_one<S: Stage>(
 /// heap logs (`Heap::record_array_store_mut`).
 #[inline(always)]
 pub fn unreferenced<S: Stage>(stage: &mut S, value: S::Word, miss: S::Miss) -> Option<()> {
-    let reference = super::value::is_heap(stage, value);
+    let reference = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let plain = stage.not(reference);
     stage.guard(plain, miss)
 }

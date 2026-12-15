@@ -86,9 +86,10 @@ impl DeclaredFact {
 }
 
 /// Each parameter of `function` with a checkable declared fact, by the register it enters in.
-fn declared(function: &Function) -> impl Iterator<Item = (Register, DeclaredFact)> + '_ {
+fn declared(function: &Function) -> impl Iterator<Item = (usize, Register, DeclaredFact)> + '_ {
     entry_checks(function).filter_map(|(index, check)| {
         Some((
+            index,
             parameter_register(function, index)?,
             DeclaredFact::of(check)?,
         ))
@@ -113,7 +114,7 @@ fn written(function: &Function) -> Bits {
 pub fn seen(function: &Function, ending: Ending, seen: &[Type]) -> Vec<Type> {
     let written = (ending == Ending::Region).then(|| written(function));
     let mut types = seen.to_vec();
-    for (register, _) in declared(function).filter(|(_, fact)| *fact == DeclaredFact::Number) {
+    for (_, register, _) in declared(function).filter(|(_, _, fact)| *fact == DeclaredFact::Number) {
         let kept = written
             .as_ref()
             .is_none_or(|written| !written.contains(usize::from(register)));
@@ -140,6 +141,8 @@ pub fn seen(function: &Function, ending: Ending, seen: &[Type]) -> Vec<Type> {
 pub struct EntryGuard {
     pub register: Register,
     pub languages: u16,
+    /// The parameter the guard tests, which an argument of a keyed call (`ArgFacts`) names by position.
+    pub param: usize,
 }
 
 /// The entry tests of `function`'s declared parameters that are no Number and that the function
@@ -148,12 +151,13 @@ pub struct EntryGuard {
 pub fn entry_guards(function: &Function) -> Vec<EntryGuard> {
     let written = written(function);
     declared(function)
-        .filter(|(register, _)| !written.contains(usize::from(*register)))
-        .filter_map(|(register, fact)| match fact {
+        .filter(|(_, register, _)| !written.contains(usize::from(*register)))
+        .filter_map(|(param, register, fact)| match fact {
             DeclaredFact::Number => None,
             DeclaredFact::Languages(languages) => Some(EntryGuard {
                 register,
                 languages,
+                param,
             }),
         })
         .collect()
@@ -164,10 +168,10 @@ pub fn entry_guards(function: &Function) -> Vec<EntryGuard> {
 pub fn entry_numbers(function: &Function) -> Vec<Register> {
     let written = written(function);
     declared(function)
-        .filter(|(register, fact)| {
+        .filter(|(_, register, fact)| {
             *fact == DeclaredFact::Number && !written.contains(usize::from(*register))
         })
-        .map(|(register, _)| register)
+        .map(|(_, register, _)| register)
         .collect()
 }
 

@@ -8,11 +8,12 @@ use super::string_layout::{
     KIND_PARTS, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LEN_OFFSET, STRING_RECORD_SIZE,
     STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
 };
-use super::value::{is_direct_string, length_value};
+use super::value::{Kind, is_kind, length_value};
 #[cfg(not(stencil_build))]
 mod concrete;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{concrete_length_of, concrete_string_length};
+use crate::Value;
 
 /// The truth `flat_truth` reports where no count is available: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
@@ -26,7 +27,7 @@ fn string_record<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let is_string = is_direct_string(stage, value);
+    let is_string = is_kind(stage, value, Kind::DirectString);
     stage.guard(is_string, miss)?;
     // The small-id mask lies in the low word, so it reads `value` as it is.
     let small_bits = stage.and_imm(value, u64::from(crate::heap::SMALL_STRING_ID_MASK));
@@ -112,7 +113,7 @@ pub(crate) fn string_length<S: Stage>(
 /// Read only after proving the record exists.
 #[inline(always)]
 pub fn flat_truth<S: Stage>(stage: &mut S, bases: StringBases<S::Word>, value: S::Word) -> S::Word {
-    let is_string = is_direct_string(stage, value);
+    let is_string = is_kind(stage, value, Kind::DirectString);
     let present = stage.ne_imm(bases.records, 0u32);
     let index = stage.and_imm(value, u64::from(u32::MAX));
     let small_bits = stage.and_imm(index, u64::from(crate::heap::SMALL_STRING_ID_MASK));
@@ -159,7 +160,7 @@ pub(crate) fn length_of<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let array = super::value::is_direct_array(stage, value);
+    let array = super::value::is_kind(stage, value, super::value::Kind::DirectArray);
     stage.choose_leaving(
         array,
         #[inline(always)]

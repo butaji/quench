@@ -21,7 +21,7 @@ impl<W: Copy> ArrayRecord<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        let is_array = super::super::value::is_direct_array(stage, base);
+        let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
         stage.guard(is_array, miss)?;
         let present = stage.ne_imm(record_base, 0u32);
         stage.guard(present, miss)?;

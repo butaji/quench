@@ -22,8 +22,8 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     _miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, register);
-    let object = value::is_direct_object(stage, word);
-    let array = value::is_direct_array(stage, word);
+    let object = value::is_kind(stage, word, value::Kind::DirectObject);
+    let array = value::is_kind(stage, word, value::Kind::DirectArray);
     let record = stage.any(object, array);
     match stage.choose_leaving(
         record,

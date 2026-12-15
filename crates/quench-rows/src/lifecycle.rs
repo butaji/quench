@@ -216,7 +216,7 @@ mod tests {
     use crate::Combinator;
     use crate::abstraction::Proofs;
     use crate::projection::Facts;
-    use crate::binding::{Dyn, Edge, Space};
+    use crate::binding::{Dyn, Space};
     use crate::testing::{Relabel, leaf, observed, program};
     use crate::dependencies::Dependencies;
 
@@ -224,31 +224,27 @@ mod tests {
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let mut registry = Dependencies::new();
-            let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
-            let affected = invalidate(Change { dependency: DEP }, &mut registry);
-            assert_eq!(affected.generation, Generation(2));
-            let stale = install(plan, crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
-            assert_eq!(
-                stale.changed,
-                vec![Changed { dependency: DEP, recorded: Generation(1), current: Generation(2) }]
-            );
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let affected = invalidate(Change { dependency: DEP }, &mut registry);
+        assert_eq!(affected.generation, Generation(2));
+        let stale = install(plan, crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
+        assert_eq!(
+            stale.changed,
+            vec![Changed { dependency: DEP, recorded: Generation(1), current: Generation(2) }]
+        );
     }
 
     #[test]
     fn an_installed_entry_is_affected_by_a_change_to_its_dependency() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let mut registry = Dependencies::new();
-            let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
-            let entry = install(plan, crate::testing::admitted(), &mut registry).expect("generation one still holds");
-            assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
-            let affected = invalidate(Change { dependency: DEP }, &mut registry);
-            assert_eq!(affected.frames, vec![entry.frame()]);
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let entry = install(plan, crate::testing::admitted(), &mut registry).expect("generation one still holds");
+        assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
+        let affected = invalidate(Change { dependency: DEP }, &mut registry);
+        assert_eq!(affected.frames, vec![entry.frame()]);
     }
 
     #[test]
@@ -286,11 +282,9 @@ mod tests {
 
     #[test]
     fn an_abstraction_plans_its_facts_on_the_snapshots_stamps() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let plan = abstraction_plan(&Proofs, &snapshot);
-            assert!(Facts::holds(plan.residual(), 1));
-            assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let plan = abstraction_plan(&Proofs, &snapshot);
+        assert!(Facts::holds(plan.residual(), 1));
+        assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
     }
 }

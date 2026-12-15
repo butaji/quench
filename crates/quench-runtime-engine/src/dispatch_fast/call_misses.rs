@@ -43,7 +43,7 @@ fn user_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
         r.set(i.a, this);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
-    Resumed::Exit(frame_construct_in_lane(cx, r, ip, i))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }
 
 /// `native_construct_miss` past the user function case: the native construction in the lane, or the

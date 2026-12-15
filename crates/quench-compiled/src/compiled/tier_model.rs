@@ -5,8 +5,10 @@
 
 use super::admission::Tier;
 use super::tier_policy::{Priors, Tiers};
-use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, next_depth};
-use quench_rows::depth::{Depth, DepthCap};
+use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, entry_saving, threshold};
+use quench_rows::depth::Depth;
+use quench_rows::depth_state::{At, FromStencil, Capped, Stencil, UJit};
+use quench_runtime::trace::Channel;
 use quench_runtime::vm::cost_facts;
 
 /// The part per thousand of a compile's time that waits on the running program: the table's
@@ -51,5 +53,26 @@ pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
     let (table, prices) = pricing(&tiers.priors);
     let runs = future_count(&tiers.priors, u64::from(entries));
     let unit = Unit::body(ops, DependencyClass::Shape);
-    next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap(Depth::Full)) == Depth::Full
+    let decided = At::<Stencil>::quick(unit).promote(&table, &prices, runs, Capped::<UJit>::new());
+    let installs = matches!(decided, FromStencil::Full(_));
+    if installs {
+        report_install(&table, &prices, unit, runs);
+    }
+    installs
+}
+
+/// `QUENCH_TRACE=laws`: an optimizing install the decision admitted, on `runs` future uses. Its threshold is the Ir the
+/// promotion must repay: the entries `cost::threshold` names, at the saving an entry makes (`cost::entry_saving`).
+#[cold]
+#[inline(never)]
+fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
+    if !Channel::Laws.on() {
+        return;
+    }
+    let saving = u64::try_from(entry_saving(table, unit, Depth::Stencil, Depth::Full)).unwrap_or(0);
+    let repaid = match threshold(table, prices, unit, Depth::Stencil, Depth::Full) {
+        u64::MAX => "never".to_owned(),
+        entries => entries.saturating_mul(saving).to_string(),
+    };
+    eprintln!("QUENCH_INSTALL unit={} runs={runs} saving={saving} threshold={repaid}", unit.ops);
 }

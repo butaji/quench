@@ -238,7 +238,8 @@ impl Vm {
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
         let locals = activation_locals(code, &activation, count);
-        let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
+        let completion =
+            self.activation_completion(code, &mut run.steps, &activation, payload, state);
         let frame = ActivationFrame {
             depth,
             code,

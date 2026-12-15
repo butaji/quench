@@ -203,7 +203,7 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
         held = stage.any(held, integer);
     }
     if Type::DIRECT_OBJECT_FAMILY.is_subtype(holds) {
-        let object = super::value::is_direct_object(stage, bits);
+        let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
         held = stage.any(held, object);
     }
     for (class, constant) in [

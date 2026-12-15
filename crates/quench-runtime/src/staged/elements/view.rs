@@ -82,7 +82,7 @@ fn writable_indexed_header<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let is_array = super::super::value::is_direct_array(stage, base);
+    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
         #[inline(always)]

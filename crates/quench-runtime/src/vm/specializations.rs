@@ -14,7 +14,7 @@ use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
+use quench_rows::{Combinator, Cost, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -84,7 +84,8 @@ impl Specializations {
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
     ) -> Option<Specialization> {
-        registry(|registry| Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen)))
+        let proven = quench_edge::prove_site(fact, seen)?;
+        registry(|registry| observe(registry, site, dependency, proven))
     }
 
     /// The row `specialization` quickens `combinator` to: the memo's live entry, or the one `build` specializes from

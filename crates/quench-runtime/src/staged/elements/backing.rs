@@ -69,7 +69,7 @@ pub(crate) fn any_backing_element<S: ArenaStage>(
     let Some(object_records) = object_records else {
         return array_element(stage, record_base, base, index, miss);
     };
-    let is_array = super::super::value::is_direct_array(stage, base);
+    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
         #[inline(always)]
@@ -170,7 +170,7 @@ pub(crate) fn indexed_header<S: ArenaStage>(
     let Some(object_records) = object_records else {
         return Some(flagged_backing(stage, array_records, base, miss)?.header);
     };
-    let is_array = super::super::value::is_direct_array(stage, base);
+    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
         #[inline(always)]
@@ -273,7 +273,7 @@ pub fn collection_of<S: Stage>(
     (shape, link): (u32, u32),
     miss: S::Miss,
 ) -> Option<()> {
-    let is_collection = super::super::value::is_direct_collection(stage, base);
+    let is_collection = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectCollection);
     stage.guard(is_collection, miss)?;
     let present = stage.ne_imm(record_base, 0u32);
     stage.guard(present, miss)?;

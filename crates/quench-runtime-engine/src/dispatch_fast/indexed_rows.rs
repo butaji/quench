@@ -51,10 +51,10 @@ fn index_read<const TYPED: bool>(
         return Some(value);
     }
     let key = vm.canonical_index_key(key);
-    if quench_runtime::staged::value::is_direct_array(
+    if quench_runtime::staged::value::is_kind(
         &mut read_stage(cx),
         base.to_bits(),
-    ) {
+    , quench_runtime::staged::value::Kind::DirectArray) {
         direct_array_element(vm, ip, base, key)
     } else {
         ordinary_element(cx, vm, ip, base, key, typed)
