@@ -4,7 +4,6 @@
 
 use quench_rows::ShapeId;
 
-use super::super::Stage;
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};

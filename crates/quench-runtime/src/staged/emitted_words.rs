@@ -338,7 +338,7 @@ const SHAPE_SET_WORD_BITS: u32 = u64::BITS;
 /// shapes cover, else a compare per shape. Flag bits above the shape id put a header outside
 /// every span.
 pub fn shape_in_set<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[ShapeId]) -> M::Word {
-    let (low, high) = (shapes[0].word(), shapes[shapes.len() - 1].word());
+    let (low, high) = (shapes[0].raw(), shapes[shapes.len() - 1].raw());
     let span = u64::from(high - low) + 1;
     if shapes.len() == 1 || span > SHAPE_SET_WORDS as u64 * u64::from(SHAPE_SET_WORD_BITS) {
         return any_shape_compare(m, shape, shapes);
@@ -350,7 +350,7 @@ pub fn shape_in_set<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[Shape
 fn any_shape_compare<M: MachineScalar>(m: &mut M, shape: M::Word, shapes: &[ShapeId]) -> M::Word {
     let mut any: Option<M::Word> = None;
     for &known in shapes {
-        let test = compare_imm(m, Relation::Equal, shape, i64::from(known.word()));
+        let test = compare_imm(m, Relation::Equal, shape, i64::from(known.raw()));
         any = Some(match any {
             None => test,
             Some(any) => binary(m, Binary::Or, any, test),
@@ -370,7 +370,7 @@ fn bitset_membership<M: MachineScalar>(
 ) -> M::Word {
     let mut words = [0_u64; SHAPE_SET_WORDS];
     for &known in shapes {
-        let offset = known.word() - low;
+        let offset = known.raw() - low;
         words[(offset / SHAPE_SET_WORD_BITS) as usize] |= 1 << (offset % SHAPE_SET_WORD_BITS);
     }
     let used = span.div_ceil(u64::from(SHAPE_SET_WORD_BITS)) as usize;

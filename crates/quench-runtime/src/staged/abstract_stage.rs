@@ -389,8 +389,8 @@ impl Stage for Abstract {
             // `shapes` is sorted: none lies in the word's interval where the first at or above its low
             // end is past its high end.
             None if shapes
-                .get(shapes.partition_point(|&s| u64::from(s.word()) < shape.word.low()))
-                .is_none_or(|&s| u64::from(s.word()) > shape.word.high()) =>
+                .get(shapes.partition_point(|&s| u64::from(s.raw()) < shape.word.low()))
+                .is_none_or(|&s| u64::from(s.raw()) > shape.word.high()) =>
             {
                 AbstractCond::False
             }

@@ -292,19 +292,22 @@ impl Decoded {
         }
     }
 
-    /// How the store row writes its operand in `place` to its slot (`StoreArm::of`): straight, where
+    /// How the store row writes its operand in `place` to its slot (`StoreAdmission::of`): straight, where
     /// the place's type is the slot's observed type; once its frame word is an int32, for a field
-    /// store of a frame slot whose type holds int32 (`StoreArm::holds`); else not at all, as a wider
+    /// store of a frame slot whose type holds int32 (`StoreAdmission::Int32`); else not at all, as a wider
     /// value would widen the observation, which the VM must notice.
-    fn store_arm(&self, place: Place) -> Option<StoreArm> {
-        let arm = StoreArm::of((0, 0), self.stored_slot_type()?, value_fact(place))?;
+    fn store_admission(&self, place: Place) -> Option<StoreAdmission> {
+        let admission = StoreAdmission::of(self.stored_slot_type()?, value_fact(place))?;
         let tested =
             place == Place::Mem && matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore));
-        (arm.holds.is_none() || tested && arm.holds == Some(quench_runtime::typed_ir::Type::INT32))
-            .then_some(arm)
+        match admission {
+            StoreAdmission::Proven => Some(admission),
+            StoreAdmission::Int32 if tested => Some(admission),
+            _ => None,
+        }
     }
 
-    /// What a tested store (`store_arm` of a frame word) admits besides an int32: a double, where
+    /// What a tested store (`store_admission` of a frame word) admits besides an int32: a double, where
     /// the slot's observed type holds Number, so the store widens no observation and logs nothing.
     pub fn admitted_tags(&self) -> u64 {
         if self
@@ -317,18 +320,18 @@ impl Decoded {
         }
     }
 
-    /// The step a store row runs as where it cannot write its operand in `place` (`store_arm`): the
+    /// The step a store row runs as where it cannot write its operand in `place` (`store_admission`): the
     /// instruction's own.
     pub fn declines(&self, place: Place) -> Option<Step> {
         self.stored_slot_type()
-            .filter(|_| self.store_arm(place).is_none())
+            .filter(|_| self.store_admission(place).is_none())
             .and(self.declined)
     }
 
     /// Whether the store row writes its operand in `place` through the store gate.
     ///
     /// Invariant: an ungated row writes with no slot-type join, so it is chosen only where the plan
-    /// proved the slot's observed type admits every value the row can write (`store_arm`: the place's
+    /// proved the slot's observed type admits every value the row can write (`store_admission`: the place's
     /// type is the slot's, or the slot's int32 type holds the frame word once tested), and the value
     /// needs no barrier log (immediate, or the tested int32). Every other store, including an
     /// immediate (`Place::Const`, `Place::PinF`, a pinned int32) into a slot whose type the site does
@@ -336,10 +339,10 @@ impl Decoded {
     /// refuses every store while slot types are tracked, so the interpreter's store joins the type.
     /// Slot types only widen, so an admission proved here stays true while the code runs.
     pub fn gated(&self, place: Place) -> bool {
-        match self.store_arm(place) {
+        match self.store_admission(place) {
             None => true,
-            Some(arm) => {
-                arm.holds.is_none()
+            Some(admission) => {
+                admission == StoreAdmission::Proven
                     && !value_fact(place).is_subtype(quench_runtime::typed_ir::Type::IMMEDIATE)
             }
         }

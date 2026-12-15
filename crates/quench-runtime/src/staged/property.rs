@@ -61,13 +61,12 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
             hold_arms(stage, frame, list, miss)?;
             stage.heap_read();
-            let records = frame.object_records(stage);
             let hit = frame
                 .proven_shape(stage, owner)
                 .and_then(|shape| list.iter().find(|arm| arm.shapes.contains(&shape)));
             match hit {
-                Some(arm) => proven_arm(stage, arm, at, records, miss),
-                None => arms_at(stage, list, at, records, miss),
+                Some(arm) => proven_arm(stage, arm, at, miss),
+                None => arms_at(stage, list, at, !readable, miss),
             }
         }
         FieldPlan::Ops(_)

@@ -20,7 +20,8 @@ use crate::staged::object::direct_object_record;
 use crate::staged::property::{self, Owner, PlanSource, PrototypeProof, ReadPlan, StorePlan};
 use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
-use crate::staged::{Concrete, Stage, entry};
+use crate::staged::{ArenaStage, Concrete, PropertyFrame, Stage, entry};
+use quench_edge::id::ShapeId;
 use crate::typed_ir::Representation;
 use crate::words::{
     HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
@@ -48,7 +49,7 @@ pub(crate) enum Callout {
 /// word, the exact shape and prototype link hole 1 packs (low and high half), and the held value (hole 2).
 #[derive(Clone, Copy)]
 pub(crate) struct HeldRead {
-    shape: u32,
+    shape: ShapeId,
     /// The prototype link paired with its held value.
     constant: [(u32, u64); 1],
 }
@@ -68,7 +69,7 @@ impl HeldRead {
         (
             object,
             Self {
-                shape: receiver as u32,
+                shape: ShapeId::from_raw(receiver as u32),
                 constant: [(link, hole64::<HOLE_B>())],
             },
         )

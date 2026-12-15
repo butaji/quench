@@ -4,7 +4,7 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{CallKind, Shaped, Stage, entry, value};
+use super::super::{CallKind, Shaped, entry, value};
 use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
@@ -14,6 +14,7 @@ use super::{
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
+use quench_rows::ShapeId;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -64,7 +65,6 @@ pub(super) fn proven_arm<S: ArenaStage>(
     stage: &mut S,
     arm: &Arm<'_>,
     at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = Reached {
@@ -249,8 +249,7 @@ pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
     stage.heap_read();
-    let records = frame.object_records(stage);
-    run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
+    run_owned(stage, frame, (owner, !readable), ops, at, miss)
 }
 
 /// The own slot of `layout` and `slot` in the receiver's record.
@@ -305,7 +304,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (shape, constants, proof): (u32, &[(u32, u64)], PrototypeProof),
+    (shape, constants, proof): (ShapeId, &[(u32, u64)], PrototypeProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();
@@ -332,7 +331,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
 fn linked_constant<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    (shape, expected_link): (u32, u32),
+    (shape, expected_link): (ShapeId, u32),
     constants: &[(u32, u64)],
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -342,7 +341,7 @@ fn linked_constant<S: ArenaStage>(
     entry::shape_link_matches(
         stage,
         at.record,
-        (u64::from(shape), u64::from(expected_link)),
+        (u64::from(shape.raw()), u64::from(expected_link)),
         miss,
     )
     .map(|linked| entry::held_constant(stage, linked, value))

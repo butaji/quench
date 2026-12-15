@@ -3,6 +3,7 @@
 
 use crate::bytecode::Atom;
 use quench_rows::ShapeId;
+use quench_edge::types::StoreAdmission;
 
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
@@ -40,7 +41,7 @@ pub struct Arm<'a> {
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).
-    pub holds: Option<u32>,
+    pub holds: Option<ShapeId>,
 }
 
 /// Which of the VM's entry lookups a read takes where its plan has no op for the receiver: the
@@ -63,7 +64,7 @@ pub enum EntryLookup {
 pub enum PrototypeProof {
     /// The holder is subscribed (`PropertyFrame::hold_prototype`): a change of its values retires the
     /// constant, and the read checks the link only through `IcOp::PrototypeConstants`.
-    Watched { holder: u32 },
+    Watched { holder: ShapeId },
     /// The receiver's prototype link is `expected_link`, checked on each read (`entry::held_constant`)
     /// for a Stable fact a code's live check holds rather than a holder subscription.
     Linked { expected_link: u32 },
@@ -137,10 +138,7 @@ pub enum FieldPlan<'a> {
 }
 
 /// One own data slot a store site proved: objects of exact `shape` keep the field at `slot`.
-/// `holds` is `None` where the value stored is of a type the slot's type holds. Otherwise it
-/// is the type the row tests the value for before it stores in place, so the slot's
-/// representation never widens under the raw write; a value of any other type stores through
-/// the VM, which joins the slot's type.
+/// The admission determines the value check independently of the receiver guard.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
     pub(crate) shape: ShapeId,
@@ -152,28 +150,12 @@ pub struct StoreArm {
 }
 
 impl StoreArm {
-    /// The arm for the slot `slot` of objects of `shape`, whose type is `slot_ty`, under a
-    /// value of type `fact`. A slot that holds the value's type stores it as is. Otherwise
-    /// the arm admits an int32, or for a slot that holds any direct object, that type; `None`
-    /// where the slot's type holds no such value, so every store of it goes through the VM.
-    pub fn of((shape, slot): (u32, u16), slot_ty: Type, fact: Type) -> Option<Self> {
-        if fact.is_subtype(slot_ty) {
-            return Some(Self {
-                shape,
-                slot,
-                holds: None,
-                layout: false,
-            });
-        }
-        let holds = if slot_ty.direct_object_part() == Some(Type::DIRECT_OBJECT_FAMILY) {
-            slot_ty
-        } else {
-            Type::INT32
-        };
-        holds.is_subtype(slot_ty).then_some(Self {
+    /// Specialize a store of `fact` into a slot of observed type `slot_ty`.
+    pub fn of((shape, slot): (ShapeId, u16), slot_ty: Type, fact: Type) -> Option<Self> {
+        Some(Self {
             shape,
             slot,
-            holds: Some(holds),
+            holds: StoreAdmission::of(slot_ty, fact)?.check(slot_ty),
             layout: false,
         })
     }
