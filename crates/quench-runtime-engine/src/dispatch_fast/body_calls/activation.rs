@@ -83,7 +83,7 @@ fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
         specialize_in_lane(cx, own, target.function, &[], false);
     } else if own.body_view_in_lane().is_none() {
         serve_keyed_demands(cx, own, target.function);
-        if !own.counted_warming_entry() {
+        if !own.counted_warming_entry(quench_rows::cost::BodyEdge::Root) {
             specialize_in_lane(cx, own, target.function, &[], false);
         }
     }
