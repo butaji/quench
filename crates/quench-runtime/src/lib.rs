@@ -186,7 +186,7 @@ const _: fn() = || {
 #[doc(hidden)]
 pub mod api;
 pub use api::{
-    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
+    ArrayPrimordial, BoxedBrand, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
     CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
     DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback,
     HostClosure, HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,

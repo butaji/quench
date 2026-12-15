@@ -4,7 +4,7 @@
 use super::entries::array_index;
 use super::options::Stylize;
 use super::*;
-use quench_runtime::{BuiltinBrand, BuiltinData};
+use quench_runtime::{BoxedBrand, BuiltinBrand, BuiltinData};
 
 /// The typed array constructors `Symbol.toStringTag` names, by brand. Other brands are
 /// `Uint8Array`.
@@ -168,14 +168,14 @@ impl Inspector {
         tag: &str,
     ) -> Result<String, RootedError> {
         let Some(BuiltinData::Primitive {
-            brand,
+            brand: BuiltinBrand::Boxed(brand),
             value: primitive,
         }) = c.builtin_data_rooted(value)?
         else {
             return Ok(String::new());
         };
-        let kind = boxed_kind(&brand);
-        if brand == BuiltinBrand::StringObject {
+        let kind = brand.class_name();
+        if brand == BoxedBrand::String {
             drop_string_indices(c, primitive, keys)?;
         }
         let mut base = format!("[{kind}");
@@ -194,53 +194,6 @@ impl Inspector {
             return Ok(base);
         }
         self.stylize(c, &base, &kind.to_lowercase())
-    }
-}
-
-/// The name of a boxed primitive's constructor.
-fn boxed_kind(brand: &BuiltinBrand) -> &'static str {
-    match brand {
-        BuiltinBrand::NumberObject => "Number",
-        BuiltinBrand::StringObject => "String",
-        BuiltinBrand::BooleanObject => "Boolean",
-        BuiltinBrand::BigIntObject => "BigInt",
-        BuiltinBrand::External
-        | BuiltinBrand::Date
-        | BuiltinBrand::RegExp
-        | BuiltinBrand::NativeError
-        | BuiltinBrand::Promise
-        | BuiltinBrand::Map
-        | BuiltinBrand::Set
-        | BuiltinBrand::WeakMap
-        | BuiltinBrand::WeakSet
-        | BuiltinBrand::Proxy
-        | BuiltinBrand::ArrayBuffer
-        | BuiltinBrand::SharedArrayBuffer
-        | BuiltinBrand::AnyArrayBuffer
-        | BuiltinBrand::DataView
-        | BuiltinBrand::TypedArray
-        | BuiltinBrand::ArrayBufferView
-        | BuiltinBrand::Uint8Array
-        | BuiltinBrand::Uint8ClampedArray
-        | BuiltinBrand::Uint16Array
-        | BuiltinBrand::Uint32Array
-        | BuiltinBrand::Int8Array
-        | BuiltinBrand::Int16Array
-        | BuiltinBrand::Int32Array
-        | BuiltinBrand::BigInt64Array
-        | BuiltinBrand::BigUint64Array
-        | BuiltinBrand::Float16Array
-        | BuiltinBrand::Float32Array
-        | BuiltinBrand::Float64Array
-        | BuiltinBrand::ArgumentsObject
-        | BuiltinBrand::AsyncFunction
-        | BuiltinBrand::GeneratorFunction
-        | BuiltinBrand::GeneratorObject
-        | BuiltinBrand::MapIterator
-        | BuiltinBrand::SetIterator
-        | BuiltinBrand::ModuleNamespaceObject
-        | BuiltinBrand::SymbolObject
-        | BuiltinBrand::BoxedPrimitive => "Symbol",
     }
 }
 

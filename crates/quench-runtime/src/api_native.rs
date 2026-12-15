@@ -38,8 +38,8 @@ pub use values::Detach;
 #[path = "api_native/vocabulary.rs"]
 mod vocabulary;
 pub use vocabulary::{
-    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionPreview, DescriptorFields,
-    ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
+    ArrayPrimordial, BoxedBrand, BufferStorage, BuiltinBrand, BuiltinData, CollectionPreview,
+    DescriptorFields, ErrorSourcePosition, HostCallback, HostFunction, HostFunctionDescriptor, HostFunctionId,
     HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
     PromiseSnapshot, RootedIterator, SourceStackFrame, SynchronousModule, ValueType,
 };

@@ -150,12 +150,31 @@ pub enum BuiltinBrand {
     MapIterator,
     SetIterator,
     ModuleNamespaceObject,
-    BooleanObject,
-    NumberObject,
-    StringObject,
-    SymbolObject,
-    BigIntObject,
+    Boxed(BoxedBrand),
     BoxedPrimitive,
+}
+
+/// The brands of boxed primitives: the wrappers whose payload is a primitive value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxedBrand {
+    Boolean,
+    Number,
+    String,
+    BigInt,
+    Symbol,
+}
+
+impl BoxedBrand {
+    /// The constructor name a wrapper of this brand reports.
+    pub fn class_name(self) -> &'static str {
+        match self {
+            Self::Boolean => "Boolean",
+            Self::Number => "Number",
+            Self::String => "String",
+            Self::BigInt => "BigInt",
+            Self::Symbol => "Symbol",
+        }
+    }
 }
 
 /// A property descriptor's fields, as [[GetOwnProperty]] reports them or [[DefineOwnProperty]]

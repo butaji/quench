@@ -4,7 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::functions;
-use quench_runtime::BuiltinBrand;
+use quench_runtime::{BoxedBrand, BuiltinBrand};
 
 /// Cache the genuine internal key binding in Core-owned private formatter data.
 pub(crate) fn key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -262,8 +262,8 @@ const NATIVE_BRANDS: &[BuiltinBrand] = &[
     BuiltinBrand::ArgumentsObject,
     BuiltinBrand::ArrayBuffer,
     BuiltinBrand::AsyncFunction,
-    BuiltinBrand::BigIntObject,
-    BuiltinBrand::BooleanObject,
+    BuiltinBrand::Boxed(BoxedBrand::BigInt),
+    BuiltinBrand::Boxed(BoxedBrand::Boolean),
     BuiltinBrand::Date,
     BuiltinBrand::External,
     BuiltinBrand::GeneratorFunction,
@@ -272,15 +272,15 @@ const NATIVE_BRANDS: &[BuiltinBrand] = &[
     BuiltinBrand::MapIterator,
     BuiltinBrand::ModuleNamespaceObject,
     BuiltinBrand::NativeError,
-    BuiltinBrand::NumberObject,
+    BuiltinBrand::Boxed(BoxedBrand::Number),
     BuiltinBrand::Promise,
     BuiltinBrand::Proxy,
     BuiltinBrand::RegExp,
     BuiltinBrand::Set,
     BuiltinBrand::SetIterator,
     BuiltinBrand::SharedArrayBuffer,
-    BuiltinBrand::StringObject,
-    BuiltinBrand::SymbolObject,
+    BuiltinBrand::Boxed(BoxedBrand::String),
+    BuiltinBrand::Boxed(BoxedBrand::Symbol),
     BuiltinBrand::WeakMap,
     BuiltinBrand::WeakSet,
     BuiltinBrand::AnyArrayBuffer,

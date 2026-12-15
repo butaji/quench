@@ -199,15 +199,7 @@ impl Vm {
     /// The class name of a boxed primitive object, or `None` for any other value.
     fn boxed_primitive_class_name(&self, value: Value) -> Option<&'static str> {
         let (brand, _) = self.boxed_primitive_data(value)?;
-        use crate::BuiltinBrand as B;
-        Some(match brand {
-            B::BooleanObject => "Boolean",
-            B::NumberObject => "Number",
-            B::StringObject => "String",
-            B::SymbolObject => "Symbol",
-            B::BigIntObject => "BigInt",
-            _ => unreachable!("boxed primitive brand"),
-        })
+        Some(brand.class_name())
     }
 
     /// The class name of the heap cell that holds `value`, `Object` when it has none.

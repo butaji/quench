@@ -26,18 +26,6 @@ fn native_function_is(vm: &Vm, function: Option<Value>, native: Native) -> bool 
     })
 }
 
-/// The name of a boxed primitive's class, as `class_name` reports it.
-fn boxed_class_name(brand: crate::BuiltinBrand) -> &'static str {
-    match brand {
-        crate::BuiltinBrand::BooleanObject => "Boolean",
-        crate::BuiltinBrand::NumberObject => "Number",
-        crate::BuiltinBrand::StringObject => "String",
-        crate::BuiltinBrand::BigIntObject => "BigInt",
-        crate::BuiltinBrand::SymbolObject => "Symbol",
-        _ => "Object",
-    }
-}
-
 impl Vm {
     #[quench_macros::test_visible]
     pub(crate) fn embedding_structured_clone(
@@ -159,7 +147,7 @@ impl Vm {
             return "Arguments";
         }
         if let Some((brand, _)) = self.boxed_primitive_data(value) {
-            return boxed_class_name(brand);
+            return brand.class_name();
         }
         if self.object_data(value).is_some_and(|object| object.has_error_data(self.heap.extras_arena())) {
             return "Error";

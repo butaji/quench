@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
-use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
+use quench_runtime::{BoxedBrand, BuiltinBrand, RootId, RootedError, ValueType};
 
 #[path = "util_module_shared_vm/abort.rs"]
 mod abort;

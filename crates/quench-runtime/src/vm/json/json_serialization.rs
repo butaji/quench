@@ -81,7 +81,7 @@ impl Vm {
             .and_then(|(brand, payload)| {
                 matches!(
                     brand,
-                    crate::BuiltinBrand::StringObject | crate::BuiltinBrand::NumberObject
+                    crate::BoxedBrand::String | crate::BoxedBrand::Number
                 )
                 .then_some(payload)
             })
@@ -93,8 +93,8 @@ impl Vm {
         value: Value,
     ) -> Result<String, JsError> {
         let brand = self.boxed_primitive_data(value).map(|(brand, _)| brand);
-        let number_box = brand == Some(crate::BuiltinBrand::NumberObject);
-        let string_box = brand == Some(crate::BuiltinBrand::StringObject);
+        let number_box = brand == Some(crate::BoxedBrand::Number);
+        let string_box = brand == Some(crate::BoxedBrand::String);
         let value = if number_box {
             Value::number(self.to_number(p, value)?)
         } else if string_box {
@@ -320,15 +320,15 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<Value, JsError> {
-        use crate::BuiltinBrand as B;
+        use crate::BoxedBrand as B;
         match self.boxed_primitive_data(value) {
-            Some((B::StringObject, _)) => {
+            Some((B::String, _)) => {
                 let text = self.coerce_js_string(p, value)?;
                 Ok(self.heap.alloc_string(text))
             }
-            Some((B::NumberObject, _)) => Ok(Value::number(self.to_number(p, value)?)),
-            Some((B::BooleanObject | B::BigIntObject, payload)) => Ok(payload),
-            _ => Ok(value),
+            Some((B::Number, _)) => Ok(Value::number(self.to_number(p, value)?)),
+            Some((B::Boolean | B::BigInt, payload)) => Ok(payload),
+            None | Some((B::Symbol, _)) => Ok(value),
         }
     }
 

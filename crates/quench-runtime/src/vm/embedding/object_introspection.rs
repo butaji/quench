@@ -49,15 +49,15 @@ impl Vm {
     pub(in crate::vm) fn boxed_primitive_data(
         &self,
         value: Value,
-    ) -> Option<(crate::BuiltinBrand, Value)> {
+    ) -> Option<(crate::BoxedBrand, Value)> {
         let payload = self.boxed_primitive_value(value)?;
-        use crate::BuiltinBrand as B;
+        use crate::BoxedBrand as B;
         let brand = match self.heap.get(payload) {
-            _ if self.heap.is_string(payload) => B::StringObject,
-            _ if self.heap.is_symbol(payload) => B::SymbolObject,
-            Some(Cell::BigInt(_)) => B::BigIntObject,
-            _ if payload.as_bool().is_some() => B::BooleanObject,
-            _ if payload.as_number().is_some() => B::NumberObject,
+            _ if self.heap.is_string(payload) => B::String,
+            _ if self.heap.is_symbol(payload) => B::Symbol,
+            Some(Cell::BigInt(_)) => B::BigInt,
+            _ if payload.as_bool().is_some() => B::Boolean,
+            _ if payload.as_number().is_some() => B::Number,
             _ => unreachable!("primitive wrapper contains primitive data"),
         };
         Some((brand, payload))
@@ -120,14 +120,9 @@ impl Vm {
             | B::SharedArrayBuffer
             | B::AnyArrayBuffer => weak_or_buffer_brand_matches(cell, brand),
             B::DataView | B::TypedArray | B::ArrayBufferView => view_brand_matches(cell, brand),
-            B::ArgumentsObject
-            | B::ModuleNamespaceObject
-            | B::BooleanObject
-            | B::NumberObject
-            | B::StringObject
-            | B::SymbolObject
-            | B::BigIntObject
-            | B::BoxedPrimitive => self.value_brand_matches(value, brand),
+            B::ArgumentsObject | B::ModuleNamespaceObject | B::Boxed(_) | B::BoxedPrimitive => {
+                self.value_brand_matches(value, brand)
+            }
             B::AsyncFunction | B::GeneratorFunction => self.function_brand_matches(value, brand),
             B::GeneratorObject | B::MapIterator | B::SetIterator => {
                 self.iterator_brand_matches(value, brand)
@@ -176,7 +171,7 @@ impl Vm {
             }
             _ => self
                 .boxed_primitive_data(value)
-                .is_some_and(|(actual, _)| brand == B::BoxedPrimitive || brand == actual),
+                .is_some_and(|(actual, _)| brand == B::BoxedPrimitive || brand == B::Boxed(actual)),
         }
     }
 
@@ -382,7 +377,10 @@ impl Vm {
         if value.direct_object_index().is_some() {
             return Ok(self
                 .boxed_primitive_data(value)
-                .map(|(brand, value)| D::Primitive { brand, value }));
+                .map(|(brand, value)| D::Primitive {
+                    brand: crate::BuiltinBrand::Boxed(brand),
+                    value,
+                }));
         }
         if let Some(entries) = self.heap.map_entries(value) {
             return Ok(Some(D::Map(entries.to_vec())));
