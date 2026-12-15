@@ -91,11 +91,8 @@ fn stack_locations_use_module_urls_and_commonjs_paths() {
     )
     .unwrap();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                 .unwrap();

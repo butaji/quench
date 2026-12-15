@@ -16,11 +16,8 @@ fn builtin_esm_exports_keep_node_snapshots_of_lazy_members() {
         let entry = directory.path().join(format!("{name}.mjs"));
         std::fs::write(&entry, source).unwrap();
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
+            let mut command = runner_command(executable);
             command.arg(&entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
             let result =
                 quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                     .unwrap();
@@ -110,11 +107,8 @@ fn imported_strict_terminal_calls_preserve_local_exception_handlers() {
     )
     .unwrap();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                 .unwrap();
@@ -142,11 +136,8 @@ fn cyclic_esm_instantiates_live_bindings_before_running_dependencies() {
             "../../tests/npm-top300/regressions/{fixture}/entry.mjs"
         ));
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
+            let mut command = runner_command(executable);
             command.arg(&entry);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
             let result =
                 quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                     .unwrap();
@@ -179,11 +170,8 @@ console.log(null,undefined);
     )
     .unwrap();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.arg(&entry);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                 .unwrap();
@@ -331,11 +319,8 @@ fn check_wasm_entry(
     warning: &str,
 ) {
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.arg(directory.path().join(entry));
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();

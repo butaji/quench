@@ -8,10 +8,7 @@ type CompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
 
 /// The values of the named globals of `vm`, in the order given.
 fn global_values<const N: usize>(vm: &mut Vm, names: [&str; N]) -> [Value; N] {
-    names.map(|name| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    })
+    names.map(|name| global_binding(vm, name))
 }
 
 fn legacy_accessor_source(phase: &str) -> String {

@@ -89,11 +89,8 @@ child.stdin.end(()=>finished=true);
 child.on('close',(code)=>{assert.strictEqual(code,0);assert.strictEqual(callbacks,11);assert(finished);assert.strictEqual(output,'1048586\n');console.log('complete');});
 "#;
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();

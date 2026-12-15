@@ -66,11 +66,8 @@ fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
         let port = listener.local_addr().unwrap().port();
         let peer = spawn_linger_reset_peer(listener);
         let source = peer_reset_source(port);
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["-e", &source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         observations.push(
             quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
                 .unwrap(),

@@ -205,15 +205,12 @@ fn observe_tls_server_run(
     fixtures: &str,
 ) -> TlsServerRun {
     use std::io::Read;
-    let mut command = Command::new(executable);
+    let mut command = runner_command(executable);
     command
         .args(["-e", server_source])
         .env("QUENCH_TLS_PEER_ROOT", fixtures)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    if executable != "node" {
-        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-    }
     let mut peer = TlsPeer(command.spawn().unwrap());
     let (mut stdout, line) = tls_peer_first_line(&mut peer.0);
     let port: u16 = line.trim().parse().expect("TLS server did not start");

@@ -170,11 +170,8 @@ fn children_inherit_directory_identity_after_rename_and_unlink() {
             "globalThis.fromPreload=42",
         )
         .unwrap();
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.current_dir(directory.path()).args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
                 .unwrap();
