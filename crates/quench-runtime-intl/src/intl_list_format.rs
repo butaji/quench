@@ -50,7 +50,7 @@ impl Vm {
             .intrinsics
             .set_intl(global, IntlIntrinsic::ListFormatPrototype, prototype);
         self.set_builtin_function_name(constructor, "ListFormat")?;
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.ListFormat")?;
         self.install_list_format_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "ListFormat", constructor)

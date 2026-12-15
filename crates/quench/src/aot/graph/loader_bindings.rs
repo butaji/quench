@@ -4,7 +4,7 @@ use oxc_ast::ast::*;
 use oxc_ast_visit::Visit;
 use oxc_semantic::Scoping;
 use oxc_syntax::{operator::LogicalOperator, symbol::SymbolId};
-use std::collections::{BTreeMap, BTreeSet};
+use quench_runtime::dense_map::{FlatMap, FlatSet};
 use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,7 +26,7 @@ impl Origin {
         )
     }
 }
-type Origins = BTreeSet<Origin>;
+type Origins = FlatSet<Origin>;
 #[derive(Clone, Copy)]
 enum Member {
     CreateRequire,
@@ -56,7 +56,7 @@ pub(super) struct LoaderBindings<'s> {
     scoping: &'s Scoping,
     commonjs: bool,
     current_file: &'s Path,
-    origins: BTreeMap<SymbolId, Origins>,
+    origins: FlatMap<SymbolId, Origins>,
     constraints: Vec<Constraint>,
 }
 
@@ -78,7 +78,7 @@ impl<'s> LoaderBindings<'s> {
             scoping,
             commonjs: program.source_type.is_script(),
             current_file,
-            origins: BTreeMap::new(),
+            origins: FlatMap::new(),
             constraints: Vec::new(),
         };
         result.import_origins(program);
@@ -98,7 +98,7 @@ impl<'s> LoaderBindings<'s> {
             }
             for (local, origin) in import.specifiers.iter().flatten().filter_map(import_origin) {
                 if let Some(symbol) = local.symbol_id.get() {
-                    self.origins.entry(symbol).or_default().insert(origin);
+                    self.origins.get_or_default(symbol).insert(origin);
                 }
             }
         }
@@ -108,20 +108,20 @@ impl<'s> LoaderBindings<'s> {
     /// lexical binding: a constraint is revisited only when a binding it reads gains an origin,
     /// so there is no pass cap.
     fn propagate(&mut self) {
-        let mut users = BTreeMap::<SymbolId, BTreeSet<usize>>::new();
+        let mut users = FlatMap::<SymbolId, FlatSet<usize>>::new();
         for (index, constraint) in self.constraints.iter().enumerate() {
             constraint.value.bindings(&mut |binding| {
-                users.entry(binding).or_default().insert(index);
+                users.get_or_default(binding).insert(index);
             });
         }
-        let mut pending = (0..self.constraints.len()).collect::<BTreeSet<_>>();
-        while let Some(index) = pending.pop_first() {
+        let mut pending = (0..self.constraints.len()).collect::<FlatSet<_>>();
+        while let Some(index) = pending.pop_last() {
             let constraint = &self.constraints[index];
             let values = self.evaluate(&constraint.value);
             if values.is_empty() {
                 continue;
             }
-            let target = self.origins.entry(constraint.binding).or_default();
+            let target = self.origins.get_or_default(constraint.binding);
             let previous = target.len();
             target.extend(values);
             if target.len() != previous {
@@ -241,7 +241,7 @@ impl<'s> LoaderBindings<'s> {
     fn evaluate(&self, value: &Flow) -> Origins {
         match value {
             Flow::Binding(symbol, _) => self.origins.get(symbol).cloned().unwrap_or_default(),
-            Flow::Root(origin, _) => BTreeSet::from([*origin]),
+            Flow::Root(origin, _) => FlatSet::from([*origin]),
             Flow::And(_, right) => right
                 .as_ref()
                 .map(|right| self.evaluate(right))
@@ -280,22 +280,22 @@ impl<'s> LoaderBindings<'s> {
         let values = match self.symbol(name) {
             Some(Some(symbol)) => self.origins.get(&symbol).cloned().unwrap_or_default(),
             Some(None) if self.commonjs && name.name == "require" => {
-                BTreeSet::from([Origin::RequireCurrent])
+                FlatSet::from([Origin::RequireCurrent])
             }
             _ => return false,
         };
         values.iter().any(|value| value.is_require())
     }
 
-    pub fn transfers(&self) -> BTreeSet<u32> {
-        let mut positions = BTreeSet::new();
+    pub fn transfers(&self) -> FlatSet<u32> {
+        let mut positions = FlatSet::new();
         for constraint in &self.constraints {
             self.transfer_positions(&constraint.value, &mut positions);
         }
         positions
     }
 
-    fn transfer_positions(&self, value: &Flow, positions: &mut BTreeSet<u32>) {
+    fn transfer_positions(&self, value: &Flow, positions: &mut FlatSet<u32>) {
         match value {
             Flow::Root(Origin::RequireCurrent, offset) => {
                 positions.insert(*offset);

@@ -44,7 +44,7 @@ fn await_of_native_promise_follows_its_constructor_read() {
 #[derive(Clone, Default)]
 struct PromiseContexts {
     next: Rc<std::cell::Cell<u64>>,
-    held: Rc<RefCell<crate::dense_map::FlatMap<u64, ()>>>,
+    held: Rc<RefCell<crate::dense_map::FlatSet<u64>>>,
 }
 
 impl Host for PromiseContexts {
@@ -71,7 +71,7 @@ impl Host for PromiseContexts {
     ) -> Option<crate::HostExecutionContext> {
         let context = self.next.get() + 1;
         self.next.set(context);
-        self.held.borrow_mut().insert(context, ());
+        self.held.borrow_mut().insert(context);
         Some(crate::HostExecutionContext(context))
     }
 
@@ -79,7 +79,7 @@ impl Host for PromiseContexts {
         let mut held = self.held.borrow_mut();
         for context in contexts {
             assert!(
-                held.remove(&context.0).is_some(),
+                held.remove(&context.0),
                 "context {} released once",
                 context.0
             );

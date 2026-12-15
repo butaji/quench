@@ -178,7 +178,7 @@ impl Vm {
 
     /// Links a builtin constructor to its prototype: the constructor's `prototype` slot becomes
     /// the frozen `prototype`, and the prototype's `constructor` is the constructor.
-    pub(in crate::vm) fn link_frozen_constructor(
+    pub fn link_frozen_constructor(
         &mut self,
         constructor: Value,
         prototype: Value,

@@ -88,7 +88,7 @@ impl Vm {
     ) -> Result<i32, JsError> {
         let parsed = parse_iso_month_code_syntax(code)
             .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))?;
-        if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
+        if calendar.is_gregorian() {
             return parse_iso_month_code(code)
                 .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()));
         }
@@ -224,7 +224,7 @@ fn constrained_leap_month(
     if overflow == Overflow::Reject || !canonical_code.ends_with('L') {
         return None;
     }
-    let ordinary_code = if matches!(calendar, CalendarId::Chinese | CalendarId::Dangi) {
+    let ordinary_code = if calendar.is_chinese_lunisolar() {
         canonical_code.trim_end_matches('L')
     } else if calendar == CalendarId::Hebrew && canonical_code == "M05L" {
         HEBREW_LEAP_MONTH_FALLBACK
@@ -242,7 +242,7 @@ fn constrained_chinese_leap_month(
     overflow: Overflow,
 ) -> Option<u32> {
     (overflow == Overflow::Constrain
-        && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+        && calendar.is_chinese_lunisolar()
         && canonical_code.ends_with('L')
         && parsed <= ISO_MONTHS_PER_YEAR)
         .then(|| {

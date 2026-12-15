@@ -436,8 +436,7 @@ impl Vm {
         ) {
             calendar == format_calendar
         } else {
-            matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
-                || calendar == format_calendar
+            calendar.is_gregorian() || calendar == format_calendar
         };
         if !compatible {
             return Err(self.range_error(

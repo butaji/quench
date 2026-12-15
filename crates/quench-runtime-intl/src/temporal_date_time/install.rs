@@ -48,7 +48,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalPlainDateTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "PlainDateTime")?;
         let prototype = self.object();
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalPlainDateTimeFrom)?;
         self.set_builtin_named(
             p,

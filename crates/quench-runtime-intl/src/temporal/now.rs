@@ -1,5 +1,6 @@
 use super::*;
 use crate::dispatch::temporal::NowNative;
+use crate::temporal_plain_date_time_conversion::TIME_FIELD_COUNT;
 
 use quench_runtime::host::{CapabilityId, HostContext};
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
@@ -109,7 +110,6 @@ impl Vm {
 
 /// The zoned fields are the year, month and day, then the hour to nanosecond.
 const DATE_FIELD_COUNT: usize = 3;
-const TIME_FIELD_COUNT: usize = 6;
 
 /// The year, month and day of zoned fields, as number values.
 fn date_args(fields: [i32; 9]) -> [Value; DATE_FIELD_COUNT] {

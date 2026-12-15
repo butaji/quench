@@ -122,7 +122,7 @@ impl Vm {
             prototype,
         );
         self.set_builtin_function_name(constructor, "DurationFormat")?;
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
         self.install_duration_format_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "DurationFormat", constructor)
