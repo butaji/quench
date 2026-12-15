@@ -266,7 +266,6 @@ fn plan_guarded(
 ) -> Result<Planned, Refusal> {
     match fast {
         Heap::Add { .. } => adds::plan(decoded, layout, pc, chain),
-        Heap::Name { .. } => names::plan(decoded, layout, pc, chain),
         _ => plan_fast(decoded, fast, layout, pc, chain, helpers),
     }
 }

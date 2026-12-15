@@ -74,7 +74,6 @@ fn known_pending(
         stores: input.stores,
         reads,
         adds: None,
-        names: None,
         constants: &facts.constants,
         typeof_names: &[],
         instanceofs: None,

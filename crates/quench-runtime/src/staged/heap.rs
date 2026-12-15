@@ -32,7 +32,6 @@ pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
             helper_step_of::<KIND, _, _>(stage, frame, helper)
         }
         site @ (Operation::AddSite { .. }
-        | Operation::NamingSite { .. }
         | Operation::InstanceOf { .. }) => site_step_of::<KIND, _, _>(stage, frame, site),
         array @ (Operation::DirectArray { .. }
         | Operation::ArrayLength { .. }

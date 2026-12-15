@@ -116,13 +116,6 @@ pub fn is_rest_spread_operation<W, P>(operation: Option<&Operation<W, P>>) -> bo
     operation.is_some_and(|op| matches!(op, Operation::SpreadCall { passing: Passing::Rest, .. }))
 }
 
-/// Whether the decoded `operation` names a function (`SetFunctionName`, a class protocol step).
-pub fn is_set_function_name_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| {
-        matches!(op, Operation::Protocol { step: Protocol::Class(ClassStep::SetFunctionName { .. }), .. })
-    })
-}
-
 /// Whether the decoded `operation` defines a named class field (`DefineField`).
 pub fn is_define_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| {
@@ -237,7 +230,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
         Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
         Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
         Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } | Operation::NamingSite { .. } | Operation::InstanceOf { .. } |
+        Operation::AddSite { .. } | Operation::InstanceOf { .. } |
         Operation::DirectArray { .. } | Operation::ArrayLength { .. } |
         Operation::TypedLength { .. } | Operation::ArrayAppend { .. } |
         Operation::Allocate { .. } | Operation::SuperConstArrayObject2 { .. } |

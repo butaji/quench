@@ -45,7 +45,6 @@ pub mod entry_facts;
 pub mod exact;
 pub mod fold;
 pub mod function;
-pub mod names;
 pub mod sites;
 pub use function::inlined_exit_key;
 pub mod globals;
@@ -102,11 +101,6 @@ pub struct Known<'a> {
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.
     pub adds:
         Option<&'a dyn Fn(u16, Atom, bool) -> Option<quench_runtime::staged::add_plan::AddSite>>,
-    /// The naming a cache site recorded for a `SetFunctionName`'s atom, with the word of the name's string
-    /// (`Vm::native_function_name`): the instruction runs it as `staged::naming`'s row. `None` where no fact may be held.
-    pub names: Option<
-        &'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
-    >,
     /// The program's constants as the compiling VM materialized them (a string or BigInt is a heap
     /// value there, which lives as long as the program), where it has them; none for a region.
     pub constants: &'a [Value],

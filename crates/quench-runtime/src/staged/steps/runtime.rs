@@ -188,7 +188,7 @@ fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |

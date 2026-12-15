@@ -49,7 +49,6 @@ impl<W, P> Operation<W, P> {
             Self::TypeofString { .. } |
             Self::IndexWrite { .. } |
             Self::AddSite { .. } |
-            Self::NamingSite { .. } |
             Self::InstanceOf { .. } |
             Self::DirectArray { .. } |
             Self::ArrayLength { .. } |

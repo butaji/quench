@@ -28,7 +28,7 @@ pub fn global_name_store(instruction: WideInstruction) -> Option<bool> {
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
@@ -82,7 +82,7 @@ pub fn loaded_name_atom(instruction: WideInstruction) -> Option<Atom> {
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
@@ -146,11 +146,6 @@ pub fn denotes_numeric_arithmetic(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::NumericArithmetic)
 }
 
-/// The raw `SetFunctionName` meaning of `instruction`.
-pub fn denotes_set_function_name(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::SetFunctionName)
-}
-
 /// The raw `BranchTable` meaning of `instruction`: a dense int switch, planned as a compare tree.
 pub fn denotes_branch_table(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::BranchTable)
@@ -174,7 +169,7 @@ pub fn delegated_iterator_registers(instruction: WideInstruction) -> Option<(Reg
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } |
         Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
         Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
         Operation::ArrayAppend { .. } | Operation::Allocate { .. } |

@@ -259,7 +259,7 @@ impl Operation<u64, ()> {
             Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
             Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |
             Self::TypeofString { .. } | Self::IndexWrite { .. } | Self::AddSite { .. } |
-            Self::NamingSite { .. } | Self::InstanceOf { .. } | Self::DirectArray { .. } |
+            Self::InstanceOf { .. } | Self::DirectArray { .. } |
             Self::ArrayLength { .. } | Self::TypedLength { .. } | Self::ArrayAppend { .. } |
             Self::Allocate { .. } | Self::SuperConstArrayObject2 { .. } |
             Self::DefineElement { .. } | Self::Safepoint { .. } | Self::GuardIdentity { .. } |

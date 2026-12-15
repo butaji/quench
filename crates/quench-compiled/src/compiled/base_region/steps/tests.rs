@@ -67,7 +67,6 @@ fn known(program: &ResidualProgram) -> Known<'_> {
         stores: false,
         reads: None,
         adds: None,
-        names: None,
         constants: &[],
         typeof_names: &[],
         instanceofs: None,
