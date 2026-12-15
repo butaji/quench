@@ -1,7 +1,5 @@
 //! Property adds: the appends that move an object to its next shape.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use super::property_writes::joined_referent;
 use quench_edge::ShapeId;

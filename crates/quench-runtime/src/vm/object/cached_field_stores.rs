@@ -1,6 +1,6 @@
 //! Cached field stores: hits on recorded store entries and their writable-slot proofs.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

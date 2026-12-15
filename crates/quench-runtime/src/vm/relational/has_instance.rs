@@ -1,6 +1,6 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

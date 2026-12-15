@@ -2,8 +2,6 @@
 //! pair, derived on its first object and kept while its prototype chain holds
 //! (`Vm::json_plain_members`).
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

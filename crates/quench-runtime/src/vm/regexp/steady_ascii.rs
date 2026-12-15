@@ -1,8 +1,6 @@
 //! The steady RegExp call of a flat ASCII subject (`Vm::steady_ascii_direct`): the C-shaped
 //! minimum around the matcher, decided in one look at the regexp, its realm's RegExp record
 //! and the subject, with `lastIndex` stored only where the store changes it.
-use quench_rows::ShapeId;
-
 use super::steady::{ExecStart, exec_finish, exec_start_int};
 use super::*;
 use crate::code_dependencies::IntactFuse;

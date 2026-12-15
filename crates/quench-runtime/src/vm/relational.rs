@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 use crate::heap::ProtoLink;
 use std::cmp::Ordering;
 use quench_edge::ShapeId;

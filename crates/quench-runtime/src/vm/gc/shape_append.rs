@@ -1,7 +1,5 @@
 //! The mark callback's visit of one object's shape (`ParallelShapeTrace::append`).
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

@@ -1,7 +1,5 @@
 //! object descriptor builtins: own property lookup.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

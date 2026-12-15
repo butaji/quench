@@ -1,5 +1,5 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::shape_memo::shape_key_index;
 use super::*;

@@ -1,6 +1,4 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
-use quench_rows::ShapeId;
-
 use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
 use crate::vm::cache_dependents::HeldCache;

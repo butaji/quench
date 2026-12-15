@@ -5,8 +5,6 @@
 //! Every add proof and site step shares one dependent (`SymbolWriteProofs::dependent`), held on the
 //! layouts of the chains the adds were proved over: a change to one clears both tables at the write.
 
-use quench_rows::ShapeId;
-
 use super::Value;
 use quench_edge::ShapeId;
 

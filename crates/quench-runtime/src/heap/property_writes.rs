@@ -1,7 +1,5 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
 use quench_edge::{Proven, SlotClass, class_of};

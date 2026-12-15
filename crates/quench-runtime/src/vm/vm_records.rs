@@ -1,7 +1,5 @@
 //! Records the VM returns and keys by: call targets, step outcomes, method guards and property attributes.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

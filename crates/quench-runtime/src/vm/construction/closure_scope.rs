@@ -1,6 +1,4 @@
 //! Closure creation from a shared function layout and the prototype required by the declaration.
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

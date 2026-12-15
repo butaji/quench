@@ -1,4 +1,4 @@
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::property_key::PropertyKey;
 use super::*;

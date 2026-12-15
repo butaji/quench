@@ -65,8 +65,6 @@
 //! whichever `new.target` a `super()` passes, every object is exactly the one the unlearned
 //! construction makes. A wrong count costs only memory (unused reserved words) or the moves it
 //! would have saved.
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;

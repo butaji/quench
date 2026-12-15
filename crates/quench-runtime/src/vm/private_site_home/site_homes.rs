@@ -1,6 +1,6 @@
 //! The per-site homes that lane private-name accesses last found: each site's environment,
 //! home, private element and field shape, kept in a direct-mapped table.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::super::Value;
 use quench_edge::ShapeId;

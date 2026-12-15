@@ -1,7 +1,5 @@
 //! TypedArray builtins: geometry.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 

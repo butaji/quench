@@ -1,7 +1,5 @@
 //! The object record's state: its brand, structured-serialization policy, boxed and stack data, and its constant marks.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::bitset::BitSet;
 use crate::heap::mutation::Integrity;

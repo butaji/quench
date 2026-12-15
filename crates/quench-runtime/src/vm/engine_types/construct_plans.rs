@@ -1,6 +1,6 @@
 //! Construct plans: how a constructor's object is laid out, its fields and inherited constants.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};

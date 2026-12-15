@@ -1,7 +1,5 @@
 //! Value arena storage: shape tracking.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Lattice;

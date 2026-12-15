@@ -1,5 +1,5 @@
 //! A shape's lookup index: its live properties by key, derived from its transition chain.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::property_key::PropertyKey;
 use super::*;

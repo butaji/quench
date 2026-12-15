@@ -5,8 +5,6 @@
 //! one entry per receiver shape and key, direct-mapped, derived from shapes, so shape compaction clears it. An entry
 //! holds a dependent on its chain's layouts, which clears the entry at the layout change that breaks it.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::heap::Object;
 use quench_edge::ShapeId;

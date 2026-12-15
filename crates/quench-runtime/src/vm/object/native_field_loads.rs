@@ -1,7 +1,5 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;

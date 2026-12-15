@@ -1,8 +1,6 @@
 //! RegExp builtins: the recorded layout of exec results and their initialization.
 
 use quench_rows::SlotIndex;
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

@@ -1,6 +1,6 @@
 //! Field store paths: polymorphic, uncached and cached [[Set]] of a named field.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::{ShapeId, LayoutId};

@@ -1,4 +1,4 @@
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::enumerable_key_memo::EnumerableSlots;
 use super::operations::ArrayLikeElementKind;

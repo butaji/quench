@@ -5,8 +5,6 @@
 //! reached through a reused symbol. Entries are dropped whenever shape ids or atoms are
 //! reassigned (shape compaction, VM reset).
 
-use quench_rows::ShapeId;
-
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;

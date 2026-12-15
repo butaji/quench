@@ -1,7 +1,5 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
-use quench_rows::ShapeId;
-
 use super::property_writes::direct_referent;
 use super::*;
 use crate::staged::{Arenas, Concrete};

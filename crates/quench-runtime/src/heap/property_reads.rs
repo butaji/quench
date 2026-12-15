@@ -1,7 +1,5 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

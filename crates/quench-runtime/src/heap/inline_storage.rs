@@ -1,6 +1,4 @@
 //! An object's inline property values leaving their payload word for the arena.
-use quench_rows::ShapeId;
-
 use super::cell::Object;
 use super::extras_arena::ExtrasArena;
 use super::{ElementArena, Heap, ValueArena};

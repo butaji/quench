@@ -2,7 +2,7 @@
 //! a use reads one fuse bit; the first use for a realm's holder, and the first after a layout
 //! change of it, proves the fuse by one lookup.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::property_key::PropertyKey;
 use super::*;

@@ -1,7 +1,5 @@
 //! In-place fast paths for `Object.keys` and `Object.assign` on plain objects: each completes
 //! the call with no guest code and no raised error, or answers `None` so the general path runs.
-use quench_rows::ShapeId;
-
 use super::super::object_symbols::{PLAIN_COPY_INLINE_PROPERTIES, PropertyCopyKind};
 use super::super::*;
 use quench_edge::ShapeId;

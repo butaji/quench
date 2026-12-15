@@ -1,6 +1,6 @@
 //! Cold field-add and store fallbacks: prototype guards, class-field adds, keyed adds, and the through-proxy, primitive, and accessor store paths.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::field_cache_steps::retire_field_step;
 use super::*;

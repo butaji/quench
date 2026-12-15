@@ -1,6 +1,4 @@
 //! Constructed names: what a construction by a constructor names the object it makes.
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

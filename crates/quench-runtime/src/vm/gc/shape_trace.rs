@@ -1,8 +1,6 @@
 //! The shape trace of a collection: the mark callback's read-only view of the shape table, the
 //! attributes and roots of each shape's chain, and the mark bits set per shape.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

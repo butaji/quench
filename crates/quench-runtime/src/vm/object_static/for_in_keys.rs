@@ -2,8 +2,6 @@
 //! `ForInNext` steps through it (`Vm::for_in_next`), and the shape memo that lets a step
 //! skip its key's lookup (`ForInOwnKeys`).
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::heap::ArrayElements;
 use crate::code_dependencies::{DependentCode, space, subscribe};

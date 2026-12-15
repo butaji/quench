@@ -1,8 +1,6 @@
 //! Creation of bound functions (`Function.prototype.bind`): the target's metadata read first,
 //! then the bound function object made over the target and the bound values.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

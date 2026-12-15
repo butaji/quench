@@ -1,6 +1,6 @@
 //! RegExp builtins: builtin layout.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

@@ -7,8 +7,6 @@
 //! takes string and symbol keys only, and integrity levels change those alone.
 
 use quench_rows::SlotIndex;
-use quench_rows::ShapeId;
-
 use super::property_key::PropertyKey;
 use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;

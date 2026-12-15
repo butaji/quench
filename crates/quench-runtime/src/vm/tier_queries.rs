@@ -3,8 +3,6 @@
 //! representation stays the runtime's own; every write a tier makes is one of the named mutations
 //! below, each the heap's own tracked write (its barrier, its shape and store-watch invalidation).
 
-use quench_rows::ShapeId;
-
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};

@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 use crate::Value;
 use crate::bitset::BitSet;
 use quench_edge::ShapeId;

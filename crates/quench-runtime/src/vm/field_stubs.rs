@@ -10,8 +10,6 @@
 //! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
 //! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
 //! on it; any other retirement, and a program reset, clears the whole table.
-use quench_rows::ShapeId;
-
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;

@@ -1,7 +1,5 @@
 //! The field-cache census behind the diagnostics: layouts, the megamorphic site census, and the declared field types of a slot.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 

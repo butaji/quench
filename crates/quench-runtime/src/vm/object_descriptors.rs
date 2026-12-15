@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 use super::property_key::PropertyKey;
 use super::*;
 use crate::api::DescriptorFields;

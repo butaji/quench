@@ -1,7 +1,5 @@
 //! Field add hits: proved adds, transitions into a new shape and wide run layouts.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::staged::Form;
 use quench_edge::{ShapeId, LayoutId};

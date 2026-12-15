@@ -1,6 +1,4 @@
 //! An object's shape id, written apart from the layout change it usually records.
-use quench_rows::ShapeId;
-
 use crate::value_vec::ValueVec;
 use quench_edge::{LayoutId, ShapeId};
 

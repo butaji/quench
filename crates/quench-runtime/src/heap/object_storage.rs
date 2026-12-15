@@ -1,7 +1,5 @@
 //! Objects with their initial properties, the property shapes they register, and the narrowing of their runs.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

@@ -1,6 +1,6 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 use super::*;
 use quench_edge::ShapeId;
 

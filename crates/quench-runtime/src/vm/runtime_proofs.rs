@@ -1,6 +1,6 @@
 //! The VM's proved facts about intrinsics and prototype chains (`RuntimeProofs`).
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

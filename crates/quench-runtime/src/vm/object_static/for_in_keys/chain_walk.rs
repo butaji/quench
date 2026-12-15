@@ -1,8 +1,6 @@
 //! for-in's walk over an ordinary receiver's prototype chain: the key snapshot `shape_for_in_keys`
 //! takes from the chain's shapes, and the shadowing rule that keeps each name once.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::bitset::BitSet;
 use quench_edge::ShapeId;

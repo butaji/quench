@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 use super::array_view::{Match, Search};
 use super::*;
 use quench_edge::ShapeId;

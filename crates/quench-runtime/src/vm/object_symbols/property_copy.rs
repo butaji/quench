@@ -1,6 +1,6 @@
 //! Object symbol-keyed property: property copy.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use crate::api::DescriptorFields;

@@ -1,7 +1,5 @@
 //! Heap access: object record lookup.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::heap::ElementArena;
 use quench_edge::ShapeId;

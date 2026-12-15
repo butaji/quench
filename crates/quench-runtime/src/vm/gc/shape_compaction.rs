@@ -1,7 +1,5 @@
 //! Garbage collection: shape compaction.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::{ShapeId, ShapeMint};
 

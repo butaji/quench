@@ -1,8 +1,6 @@
 //! Object symbol-keyed property: the memos of plain copies, the shapes a copy reached and the
 //! holds that prove them.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

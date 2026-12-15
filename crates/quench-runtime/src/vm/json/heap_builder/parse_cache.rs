@@ -1,7 +1,5 @@
 //! What JSON parses learn and reuse: the layouts their objects took, and their keys' atoms and strings.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

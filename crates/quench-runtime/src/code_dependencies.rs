@@ -2,8 +2,6 @@
 //! `quench_rows::Dependencies`, the thread's (`readers`), each owner a `Dep` of its space (`space`). These notifications
 //! do not turn observations into unchecked read permissions.
 
-use quench_rows::ShapeId;
-
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
     typed_ir::{LayoutSet, Type},

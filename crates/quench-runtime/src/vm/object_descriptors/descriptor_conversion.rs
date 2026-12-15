@@ -1,7 +1,5 @@
 //! object descriptor builtins: descriptor conversion.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;

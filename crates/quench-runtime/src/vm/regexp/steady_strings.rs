@@ -1,6 +1,6 @@
 //! String methods that call a RegExp's well-known symbol (`match`, `replace`) made in place,
 //! in the lane, when the symbol method, `exec`, the flags and `lastIndex` are the builtins'.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::ascii::AsciiReplace;
 use crate::vm::cache_dependents::{HeldCache, hold_values};

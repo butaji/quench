@@ -1,8 +1,6 @@
 //! Writes that create or overwrite a shape-backed own property: the checked store of an existing
 //! slot, and the data and accessor adds that extend the object's shape.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::ShapeId;
 

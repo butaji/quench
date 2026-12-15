@@ -1,6 +1,6 @@
 //! Raw value-keyed table reads, writes, deletions, and stateless next-entry iteration.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::super::property_key::PropertyKey;
 use super::super::*;

@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};

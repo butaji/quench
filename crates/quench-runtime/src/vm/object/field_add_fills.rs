@@ -1,6 +1,6 @@
 //! Field add fills: defining a field through a cached add and recording its prototype proof.
 
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

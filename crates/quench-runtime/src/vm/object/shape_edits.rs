@@ -1,7 +1,7 @@
 //! How an object's shape changes: a property added, redefined or deleted moves it along the shape
 //! transition tree (`transition_shape`), and deleting the property it just added returns it to the
 //! shape it had.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;

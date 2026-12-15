@@ -1,7 +1,5 @@
 //! Prototype links: the encoded reference an object keeps to its prototype, and its windows.
 
-use quench_rows::ShapeId;
-
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 

@@ -1,8 +1,6 @@
 //! The visit of one value by a parallel marker: the kinds it marks inline (objects, arrays,
 //! functions and strings), and the state a visit writes to (`Visit`).
 
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::heap::{small_strings, string_parts};
 use quench_edge::ShapeId;

@@ -1,5 +1,3 @@
-use quench_rows::ShapeId;
-
 use super::*;
 use crate::typed_ir::Referent;
 use quench_edge::ShapeId;

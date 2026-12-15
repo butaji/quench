@@ -1,6 +1,4 @@
 //! The store barrier's gate, as the staged store reads it.
-use quench_rows::ShapeId;
-
 use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
