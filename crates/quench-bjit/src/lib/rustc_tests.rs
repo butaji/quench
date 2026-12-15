@@ -136,3 +136,46 @@ fn placement_drops_only_the_jump_to_the_physical_successor() {
         [0, full + full, full]
     );
 }
+
+#[test]
+fn copying_and_symbol_projection_share_hot_and_cold_offsets() {
+    use super::{HOLES, Reloc, Row, Stencil, class, layout};
+
+    let stencil = Stencil {
+        code: vec![0; 16],
+        hot_len: 8,
+        tail: None,
+        imm32: vec![],
+        relocs: [0, 8]
+            .map(|offset| Reloc {
+                offset,
+                class: class::ABS64,
+                index: 0,
+                addend: 0,
+            })
+            .to_vec(),
+    };
+    let row = |cold, hole| Row {
+        stencil: &stencil,
+        hole,
+        cold,
+        taken: None,
+    };
+    let rows = [row(true, &[1; HOLES]), row(false, &[2; HOLES])];
+    let placed = layout(&rows);
+    let mut code = vec![0; placed.code_len()];
+    // SAFETY: the buffer contains the entire placement and is independent of its inputs.
+    unsafe { placed.copy_patch(code.as_mut_ptr(), |_, _| unreachable!()) };
+    assert_eq!(code.len(), 32);
+    assert_eq!(placed.starts(), [8, 0]);
+    let fields = placed.symbolic_fields(|_, _| true);
+    assert_eq!(
+        fields.iter().map(|f| f.offset).collect::<Vec<_>>(),
+        [8, 24, 0, 16]
+    );
+    for field in fields {
+        let bytes = &code[field.offset..field.offset + 8];
+        assert_eq!(bytes, rows[field.row].hole[0].to_le_bytes());
+    }
+    assert_eq!(placed.into_starts(12), [20, 12]);
+}
