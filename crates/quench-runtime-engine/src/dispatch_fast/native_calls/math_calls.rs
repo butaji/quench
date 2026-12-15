@@ -11,8 +11,6 @@ const TWO_ARG_FIELD_BACK: usize = 3;
 const TWO_ARG_FIRST_BACK: usize = 2;
 /// The argument count of a two-argument Math call.
 const TWO_ARGUMENTS: u16 = 2;
-/// The handlers of one site come in pairs, `this` first, then a register's (`own_bound_handlers`).
-
 /// The Math functions whose call a site makes under its own handler, one instantiation of
 /// `math_native_miss` per row: the native is a constant, so the site tests the callee's
 /// identity and runs the native's staged row (`math_row_call`) with no dispatch on the native. Every other inline Math native keeps `call_math_miss`.

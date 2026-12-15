@@ -15,7 +15,10 @@ pub fn raise_tier_up(vm: &Vm) {
 /// Whether a region's exit at `pc` is its poll's tier-up leave: at the loop's unconditional
 /// backward jump (no guard of it can fail) while a tier-up is requested and no termination,
 /// which the jump's own safepoint ends. The lane resumes at the header, which dispatches.
-pub fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -> bool {
+///
+/// # Safety
+/// `cx` is the running lane's context, whose VM is live.
+pub unsafe fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -> bool {
     let vm = unsafe { vm(cx) };
     if pc != site.backedge
         || !vm.execution.interrupt.tier_up_requested()
@@ -57,14 +60,18 @@ pub const fn tier_up_resume(
 /// compiled it): while a tier-up is requested for a loop whose body has published, the lane
 /// resumes at that loop's header, as a region's leave does (`left_for_tier_up`). The leaving
 /// body stays published for its other entries.
-pub fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize) -> Option<usize> {
+///
+/// # Safety
+/// `cx` is the running lane's context, whose VM is live.
+pub unsafe fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize) -> Option<usize> {
     let pc = u32::try_from(pc).ok()?;
     let at = own
         .loop_at_backedge
         .binary_search_by_key(&pc, |&(backedge, _)| backedge)
         .ok()?;
     let site = &own.loops[own.loop_at_backedge[at].1 as usize];
-    if !left_for_tier_up(cx, site, pc) {
+    // SAFETY: as `header_for_tier_up`'s caller guarantees for `cx`.
+    if !unsafe { left_for_tier_up(cx, site, pc) } {
         return None;
     }
     let ready = matches!(*site.body.borrow(), LoopBody::Ready { .. });

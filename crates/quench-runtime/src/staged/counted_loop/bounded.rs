@@ -58,7 +58,7 @@ pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         frame.write(stage, window.counter(), value, frame.int_fact());
         frame.write(stage, register, value, frame.int_fact());
     }
-    let taken = if matches!(phase, LoopPhase::Prep { .. }) {
+    let taken = if matches!(phase, LoopPhase::Prep) {
         stage.not(within)
     } else {
         within
@@ -121,7 +121,7 @@ fn evaluate<S: NumericStage, const UP: bool>(
     test: Within<S::Word, UP>,
 ) -> (IntOf<S>, S::Cond) {
     match phase {
-        LoopPhase::Prep { .. } => test.run(stage, current, &mut ()),
+        LoopPhase::Prep => test.run(stage, current, &mut ()),
         LoopPhase::Step { .. } => seq(Advance(stride), test).run(stage, current, &mut ()),
     }
 }

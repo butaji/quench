@@ -37,7 +37,7 @@ pub(crate) fn prove_equality_row(acc: usize, operator: u32) -> Option<(LaneRow, 
 
 /// The equality row of accumulator `acc`, the row the edge's table answers with.
 fn equality_row_at(acc: usize) -> LaneRow {
-    const OP: u16 = quench_runtime::bytecode::index::BINARY as u16;
+    const OP: u16 = quench_runtime::bytecode::index::BINARY;
     match acc {
         0 => lane_row!(crate::dispatch_fast::lane_frame::equality_row::<OP, ACC_NONE>; OP, ACC_NONE),
         1 => lane_row!(crate::dispatch_fast::lane_frame::equality_row::<OP, ACC_B>; OP, ACC_B),
@@ -121,7 +121,7 @@ pub(crate) fn prove_int32_compare(
     constants: &[Value],
     proven: impl Fn(Operand) -> bool + Copy,
 ) -> Option<((LaneRow, LaneRow), Proven<Found<Int32CompareTable>>)> {
-    let key = record.imm() as u32;
+    let key = record.imm();
     let pair = crate::dispatch_fast::lane_frame::proven_compare_jump(record, constants, proven);
     prove_found(key, pair)
 }

@@ -191,7 +191,7 @@ fn memory_census_distinguishes_sparse_environment_storage_from_logical_slots() {
     let width = crate::heap::SPARSE_CLONE_MIN_SLOTS;
     let slots = heap
         .environment_runs
-        .from_values(std::iter::repeat_n(Value::UNDEFINED, width));
+        .copy_from_values(std::iter::repeat_n(Value::UNDEFINED, width));
     let (owner, _) = heap.alloc_environment(
         Value::UNDEFINED,
         0,

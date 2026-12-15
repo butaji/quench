@@ -148,12 +148,15 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
     // SAFETY: the table entry was written by the push that made the header; its descriptor outlives the run.
     let callee = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
     write_header_words(window, callee);
-    let (env, capture) = crate::compiled::direct_callee::header_closure(
-        unsafe { super::vm(cx) },
-        unsafe { &*(*cx).code },
-        callee,
-        window.0,
-    );
+    // SAFETY: the header's window is the one `write_header_words` just wrote, in the lane's stack.
+    let (env, capture) = unsafe {
+        crate::compiled::direct_callee::header_closure(
+            super::vm(cx),
+            &*(*cx).code,
+            callee,
+            window.0,
+        )
+    };
     window.set_env(env);
     window.set_capture(capture);
     let program = unsafe { (*cx).program };

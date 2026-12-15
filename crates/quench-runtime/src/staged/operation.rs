@@ -93,14 +93,6 @@ macro_rules! operation_variants {
 #[path = "operation/kind.rs"]
 pub mod kind;
 
-/// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
-/// reads as `CompareJump` (`decode_compare`). A tier names the row by this constant.
-#[cfg(not(stencil_build))]
-
-/// The method-call row: a call whose callee is a property of its receiver, through a method site, which
-/// `decode_call` reads as a call site (`Invocation::of`, its `method` form). A tier names the row by this constant.
-#[cfg(not(stencil_build))]
-
 /// Decoding reads instructions and the opcode catalog, which the stencil build (`quench-bjit`) does
 /// not have: a stencil row builds its operation from its holes instead.
 #[cfg(not(stencil_build))]

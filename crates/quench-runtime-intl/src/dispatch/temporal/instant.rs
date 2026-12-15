@@ -12,23 +12,23 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            InstantNative::TemporalInstant
-            | InstantNative::TemporalInstantFrom
-            | InstantNative::TemporalInstantCompare
-            | InstantNative::TemporalInstantFromEpochMilliseconds
-            | InstantNative::TemporalInstantFromEpochNanoseconds
-            | InstantNative::TemporalInstantEpochNanosecondsGetter
-            | InstantNative::TemporalInstantEpochMillisecondsGetter
-            | InstantNative::TemporalInstantToString
-            | InstantNative::TemporalInstantToJSON
-            | InstantNative::TemporalInstantValueOf
-            | InstantNative::TemporalInstantEquals
-            | InstantNative::TemporalInstantAdd
-            | InstantNative::TemporalInstantSubtract
-            | InstantNative::TemporalInstantRound
-            | InstantNative::TemporalInstantSince
-            | InstantNative::TemporalInstantUntil
-            | InstantNative::TemporalInstantToZonedDateTimeISO => {
+            InstantNative::Instant
+            | InstantNative::InstantFrom
+            | InstantNative::InstantCompare
+            | InstantNative::InstantFromEpochMilliseconds
+            | InstantNative::InstantFromEpochNanoseconds
+            | InstantNative::InstantEpochNanosecondsGetter
+            | InstantNative::InstantEpochMillisecondsGetter
+            | InstantNative::InstantToString
+            | InstantNative::InstantToJSON
+            | InstantNative::InstantValueOf
+            | InstantNative::InstantEquals
+            | InstantNative::InstantAdd
+            | InstantNative::InstantSubtract
+            | InstantNative::InstantRound
+            | InstantNative::InstantSince
+            | InstantNative::InstantUntil
+            | InstantNative::InstantToZonedDateTimeISO => {
                 self.temporal_instant_native(p, call, this, args)
             }
         }

@@ -34,18 +34,18 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            NowNative::TemporalNowTimeZoneId => Ok(self.allocate_string("UTC".into())),
-            NowNative::TemporalNowInstant => {
+            NowNative::TimeZoneId => Ok(self.allocate_string("UTC".into())),
+            NowNative::Instant => {
                 let epoch_nanoseconds = self.current_epoch_nanoseconds(p)?;
                 let constructor = self.temporal_intrinsic(p, "Instant")?;
                 self.make_temporal_instant(p, epoch_nanoseconds, constructor)
             }
-            NowNative::TemporalNowPlainDateISO => {
+            NowNative::PlainDateISO => {
                 let (_, _, fields) = self.temporal_now_reading(p, args)?;
                 let constructor = self.temporal_intrinsic(p, "PlainDate")?;
                 self.temporal_plain_date_construct(p, &date_args(fields), constructor)
             }
-            NowNative::TemporalNowPlainDateTimeISO => {
+            NowNative::PlainDateTimeISO => {
                 let (_, _, fields) = self.temporal_now_reading(p, args)?;
                 let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
                 let args: Vec<Value> = date_args(fields)
@@ -55,11 +55,11 @@ impl Vm {
                     .collect();
                 self.temporal_plain_date_time_construct(p, &args, constructor)
             }
-            NowNative::TemporalNowPlainTimeISO => {
+            NowNative::PlainTimeISO => {
                 let (_, _, fields) = self.temporal_now_reading(p, args)?;
                 self.temporal_plain_time_construct(p, &time_args(fields))
             }
-            NowNative::TemporalNowZonedDateTimeISO => {
+            NowNative::ZonedDateTimeISO => {
                 let (epoch_nanoseconds, timezone, _) = self.temporal_now_reading(p, args)?;
                 self.temporal_now_zoned_date_time(p, epoch_nanoseconds, timezone)
             }

@@ -122,9 +122,7 @@ fn display_required(
 ) -> bool {
     need_separator
         && ((unit == "minutes"
-            && (options.displays[SECONDS_INDEX..]
-                .iter()
-                .any(|display| *display == DurationDisplay::Always)
+            && (options.displays[SECONDS_INDEX..].contains(&DurationDisplay::Always)
                 || fields[SECONDS_INDEX..].iter().any(|value| *value != 0.0)))
             || (unit == "seconds"
                 && fields[SUBSECOND_START_INDEX..]

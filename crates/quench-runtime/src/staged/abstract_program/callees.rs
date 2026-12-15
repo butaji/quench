@@ -60,7 +60,7 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .iter()
         .map(|&site| match stage.allocation(site) {
             crate::staged::Allocation::Closure { function } => Some(function),
-            crate::staged::Allocation::Empty { .. }
+            crate::staged::Allocation::Empty
             | crate::staged::Allocation::Array { .. }
             | crate::staged::Allocation::ArrayOf { .. }
             | crate::staged::Allocation::RegExp { .. }

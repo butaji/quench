@@ -114,6 +114,9 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
 /// in pages before, or the failure word where it cannot grow. The memory's length in the
 /// context is read again after it, the event that changes it; its base never moves, the bytes
 /// being a reservation (`Analysis::callouts` is off for any other memory).
+///
+/// # Safety
+/// `context` is the live context `run_compiled` made, whose VM is suspended in the call that reaches this callout.
 pub unsafe extern "C" fn memory_grow_callout(context: *mut CallContext, pages: u64) -> u64 {
     // SAFETY: compiled code passes the context `run_compiled` made, whose VM is suspended in
     // that call.

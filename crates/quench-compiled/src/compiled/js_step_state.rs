@@ -59,7 +59,8 @@ impl JsStepDispatch {
         frame: usize,
         registers: *mut Value,
     ) {
-        self.bind_lane_storage(std::ptr::from_mut(vm));
+        // SAFETY: `vm` is the live VM this run binds.
+        unsafe { self.bind_lane_storage(std::ptr::from_mut(vm)) };
         (self.program_id, self.frame) = (program_id, frame);
         // The window the capture view reads and writes is the run's own, which the parked dispatch
         // last ran in only where the activation is the same; set before the bases are refreshed.

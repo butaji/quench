@@ -45,9 +45,9 @@ native_family! {
 native_family! {
     /// `WebAssembly.Global`'s `value` accessors.
     GlobalNative {
-        ValueGetter => WasmGlobalValueGetter,
-        ValueOf => WasmGlobalValueOf,
-        ValueSetter => WasmGlobalValueSetter,
+        Getter => WasmGlobalValueGetter,
+        Primitive => WasmGlobalValueOf,
+        Setter => WasmGlobalValueSetter,
     }
 }
 
@@ -318,13 +318,13 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            GlobalNative::ValueGetter | GlobalNative::ValueOf => {
+            GlobalNative::Getter | GlobalNative::Primitive => {
                 let (ty, _) = self.wasm_global_receiver(p, this)?;
                 let value = self.wasm_global_load(this)?;
                 let declarations = self.wasm_global_declarations(this);
                 self.wasm_to_js(p, value, ty, declarations.as_ref())
             }
-            GlobalNative::ValueSetter => {
+            GlobalNative::Setter => {
                 let (ty, mutable) = self.wasm_global_receiver(p, this)?;
                 if !mutable {
                     return Err(self.type_error(

@@ -80,7 +80,7 @@ impl<'b> Builder<'b> {
 
     /// The function under construction, read only.
     pub fn func(&self) -> &ir::Function {
-        &self.builder.func
+        self.builder.func
     }
 
     /// The instructions of `inst`'s results.
@@ -183,7 +183,7 @@ impl<'b> Builder<'b> {
 
     /// The memory flags of an `access` at `offset`, in its alias region (declared on first use).
     pub fn region_flags(&mut self, access: Access, offset: i32) -> MemFlagsData {
-        regions::flags_at(&mut self.builder.func, access, offset)
+        regions::flags_at(self.builder.func, access, offset)
     }
 
     pub fn declare_alias_region(&mut self, data: AliasRegionData) -> AliasRegion {

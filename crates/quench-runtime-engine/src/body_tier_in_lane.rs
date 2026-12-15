@@ -89,7 +89,7 @@ impl LaneView {
     pub(crate) fn body_unit(&self) -> quench_rows::cost::Unit {
         self.installed()
             .map(|live| live.unit)
-            .or(self.tier().history.get().unit)
+            .or_else(|| self.tier().history.get().unit)
             .unwrap_or_else(|| {
                 quench_rows::cost::Unit::body(
                     self.records.len() as u64,

@@ -56,10 +56,11 @@ fn construct_of(
     target: &ScriptCallTarget,
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    if target.initializes() && finishes_construction_in_lane(cx, i) {
-        if let Some(this) = planned_construction_in_lane(vm, callee, r, i) {
-            return planned_construction(cx, ip, i, callee, target, this);
-        }
+    if target.initializes()
+        && finishes_construction_in_lane(cx, i)
+        && let Some(this) = planned_construction_in_lane(vm, callee, r, i)
+    {
+        return planned_construction(cx, ip, i, callee, target, this);
     }
     let target = *target;
     // A derived class constructor's `this` starts uninitialized, so it takes no receiver of the miss's own.

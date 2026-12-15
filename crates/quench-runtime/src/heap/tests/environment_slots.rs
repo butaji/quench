@@ -8,7 +8,7 @@ use crate::heap::{EnvironmentRead, EnvironmentRun};
 
 /// An owned run of `values` in the heap's environment arena.
 fn run_of(heap: &mut Heap, values: Vec<Value>) -> EnvironmentRun {
-    heap.environment_runs.from_values(values.into_iter())
+    heap.environment_runs.copy_from_values(values.into_iter())
 }
 
 /// The environment record of `run`, in a shared scope of program zero.

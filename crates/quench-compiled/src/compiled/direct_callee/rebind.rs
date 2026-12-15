@@ -8,7 +8,10 @@ use quench_runtime::vm::pinned::Pinned;
 /// every call. Only a closure the lane would call the same way rebinds: the same cell, receiver binding, window and
 /// capture slots, and only where the code reads the bound words (a b-jit record rebinds itself, `rebind_region_call`).
 /// True where the site calls `target` by its entry now: the call is no late callee (`record_late_call`).
-pub fn rebind_closure(
+///
+/// # Safety
+/// `cx` is the running lane's context, whose region names a live `CallCode`.
+pub unsafe fn rebind_closure(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
     ip: quench_runtime::vm::engine_types::Ip,
     target: &crate::compiled::lane_interface::ScriptCallTarget,

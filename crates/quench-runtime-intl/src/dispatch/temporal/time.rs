@@ -18,27 +18,27 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainTimeNative::TemporalPlainTime => {
+            PlainTimeNative::Time => {
                 Err(self.type_error(p, "Temporal.PlainTime requires new".into()))
             }
-            PlainTimeNative::TemporalPlainTimeFrom => self.temporal_plain_time_from(p, args),
-            PlainTimeNative::TemporalPlainTimeCompare => self.temporal_plain_time_compare(p, args),
-            PlainTimeNative::TemporalPlainTimeAdd => {
+            PlainTimeNative::TimeFrom => self.temporal_plain_time_from(p, args),
+            PlainTimeNative::TimeCompare => self.temporal_plain_time_compare(p, args),
+            PlainTimeNative::TimeAdd => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_add(p, Arithmetic::Add, this, args)
             }
-            PlainTimeNative::TemporalPlainTimeSubtract => {
+            PlainTimeNative::TimeSubtract => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_add(p, Arithmetic::Subtract, this, args)
             }
-            PlainTimeNative::TemporalPlainTimeEquals => {
+            PlainTimeNative::TimeEquals => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_equals(p, this, args)
             }
-            PlainTimeNative::TemporalPlainTimeValueOf => {
+            PlainTimeNative::TimeValueOf => {
                 Err(self.type_error(p, "Cannot convert PlainTime to a number".into()))
             }
-            PlainTimeNative::TemporalPlainTimeRound => {
+            PlainTimeNative::TimeRound => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_round(p, this, args)
             }
@@ -54,23 +54,23 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainTimeNative::TemporalPlainTimeUntil => {
+            PlainTimeNative::TimeUntil => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_difference(p, DifferenceDirection::Until, this, args)
             }
-            PlainTimeNative::TemporalPlainTimeSince => {
+            PlainTimeNative::TimeSince => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_difference(p, DifferenceDirection::Since, this, args)
             }
-            PlainTimeNative::TemporalPlainTimeToString => {
+            PlainTimeNative::TimeToString => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_to_string(p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            PlainTimeNative::TemporalPlainTimeToJSON => {
+            PlainTimeNative::TimeToJSON => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_to_string(p, this, Value::UNDEFINED)
             }
-            PlainTimeNative::TemporalPlainTimeWith => {
+            PlainTimeNative::TimeWith => {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_with(p, this, args)
             }
@@ -87,22 +87,22 @@ impl Vm {
         match call {
             // The fields in `PLAIN_TIME_FIELDS` order: hour, minute, second, millisecond,
             // microsecond, nanosecond.
-            PlainTimeNative::TemporalPlainTimeHourGetter => {
+            PlainTimeNative::TimeHourGetter => {
                 self.temporal_plain_time_getter(p, this, 0)
             }
-            PlainTimeNative::TemporalPlainTimeMinuteGetter => {
+            PlainTimeNative::TimeMinuteGetter => {
                 self.temporal_plain_time_getter(p, this, 1)
             }
-            PlainTimeNative::TemporalPlainTimeSecondGetter => {
+            PlainTimeNative::TimeSecondGetter => {
                 self.temporal_plain_time_getter(p, this, PLAIN_TIME_SECOND_FIELD)
             }
-            PlainTimeNative::TemporalPlainTimeMillisecondGetter => {
+            PlainTimeNative::TimeMillisecondGetter => {
                 self.temporal_plain_time_getter(p, this, PLAIN_TIME_MILLISECOND_FIELD)
             }
-            PlainTimeNative::TemporalPlainTimeMicrosecondGetter => {
+            PlainTimeNative::TimeMicrosecondGetter => {
                 self.temporal_plain_time_getter(p, this, PLAIN_TIME_MICROSECOND_FIELD)
             }
-            PlainTimeNative::TemporalPlainTimeNanosecondGetter => {
+            PlainTimeNative::TimeNanosecondGetter => {
                 self.temporal_plain_time_getter(p, this, PLAIN_TIME_NANOSECOND_FIELD)
             }
             _ => unreachable!("the route families before this one route their natives"),

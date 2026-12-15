@@ -137,12 +137,12 @@ fn run_entry_body(
 /// The one resume lookup: the live lane body of `function` and the resume stub that re-enters it at `pc`
 /// (`LaneMethod::resumes`), with the view it belongs to. `None` where the interpreter runs `pc`.
 /// Every resume of a suspended activation makes it (`resume_frame_in_lane`).
-pub(crate) fn resume_target_in_lane<'a>(
+pub(crate) fn resume_target_in_lane(
     cx: *mut LaneContext,
     function: u32,
     pc: usize,
-    leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
-) -> Option<(&'a LaneView, &'a crate::compiled::LaneMethod, usize)> {
+    leased: &mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
+) -> Option<(&LaneView, &crate::compiled::LaneMethod, usize)> {
     // SAFETY: the context's views table lives as long as its program entry.
     let own = unsafe { own_view_in_lane(cx, function) }?;
     let method = entry_method(own, leased)?;

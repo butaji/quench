@@ -10,16 +10,16 @@ pub(crate) fn native(
     args: &[Value],
 ) -> Result<Value, JsError> {
     match call {
-        ProjectionStringNative::TemporalPlainMonthDayToLocaleString
-        | ProjectionStringNative::TemporalPlainYearMonthToLocaleString => {
+        ProjectionStringNative::MonthDayToLocaleString
+        | ProjectionStringNative::YearMonthToLocaleString => {
             vm.temporal_to_locale_string(p, this, args)
         }
-        ProjectionStringNative::TemporalPlainMonthDayToString
-        | ProjectionStringNative::TemporalPlainYearMonthToString => {
+        ProjectionStringNative::MonthDayToString
+        | ProjectionStringNative::YearMonthToString => {
             calendar_text(vm, p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
         }
-        ProjectionStringNative::TemporalPlainMonthDayToJSON
-        | ProjectionStringNative::TemporalPlainYearMonthToJSON => {
+        ProjectionStringNative::MonthDayToJSON
+        | ProjectionStringNative::YearMonthToJSON => {
             calendar_text(vm, p, this, Value::UNDEFINED)
         }
     }

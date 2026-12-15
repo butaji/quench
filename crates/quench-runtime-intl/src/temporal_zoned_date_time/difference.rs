@@ -157,13 +157,13 @@ impl Vm {
         let wall_direction = i128::from(end_time.cmp(&start_time) as i8);
         for correction in day_correction_range(direction, wall_direction) {
             let intermediate = quench_temporal::add_iso_date(
-                end_date.into(),
+                end_date,
                 (0, 0, 0, (-direction * correction) as i64),
                 Overflow::Constrain,
             )
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
             let endpoint = zoned_local_epoch_from_iso_fields(
-                intermediate.into(),
+                intermediate,
                 start_time.map(|field| field as u32),
                 &start.time_zone,
                 "compatible",
@@ -202,7 +202,7 @@ impl Vm {
         options: &DifferenceOptions,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
         let days = quench_temporal::days_from_civil(intermediate)
-            - quench_temporal::days_from_civil(start_date.into());
+            - quench_temporal::days_from_civil(start_date);
         let date_fields =
             self.largest_date_fields(p, start, start_date, intermediate, days, options)?;
         let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];

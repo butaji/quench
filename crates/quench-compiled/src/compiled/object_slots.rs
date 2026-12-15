@@ -78,7 +78,7 @@ impl NativeFieldLoad {
 
     pub fn slot_dependency(&self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
-        let shape = self.holder.map(ShapeId::from_raw).or(self.shape())?;
+        let shape = self.holder.map(ShapeId::from_raw).or_else(|| self.shape())?;
         (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
             quench_runtime::code_dependencies::SlotDependency {
                 shape,

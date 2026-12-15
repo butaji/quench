@@ -216,7 +216,8 @@ fn inlined_attempt(
 /// other exit runs the general path at `pc`.
 #[inline]
 fn exit_attempt(cx: *mut LaneContext, header: Ip, site: &LoopSite, pc: u32) -> LoopAttempt {
-    if loop_body::left_for_tier_up(cx, site, pc) {
+    // SAFETY: `cx` is the running lane's context, as `exit` below requires.
+    if unsafe { loop_body::left_for_tier_up(cx, site, pc) } {
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
     LoopAttempt::Leave(exit(cx, LaneExit::At(loop_record_at(header, site, pc) as usize)))

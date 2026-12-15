@@ -79,26 +79,26 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            InstantNative::TemporalInstant => {
+            InstantNative::Instant => {
                 Err(self.type_error(p, "Temporal.Instant requires new".into()))
             }
-            InstantNative::TemporalInstantFrom => {
+            InstantNative::InstantFrom => {
                 self.temporal_instant_from(p, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            InstantNative::TemporalInstantFromEpochNanoseconds => {
+            InstantNative::InstantFromEpochNanoseconds => {
                 self.temporal_instant_from_epoch_nanoseconds(p, args)
             }
-            InstantNative::TemporalInstantFromEpochMilliseconds => {
+            InstantNative::InstantFromEpochMilliseconds => {
                 self.temporal_instant_from_epoch_milliseconds(p, args)
             }
-            InstantNative::TemporalInstantCompare => self.temporal_instant_compare(p, args),
-            InstantNative::TemporalInstantEpochNanosecondsGetter => {
+            InstantNative::InstantCompare => self.temporal_instant_compare(p, args),
+            InstantNative::InstantEpochNanosecondsGetter => {
                 self.temporal_instant_epoch_nanoseconds_getter(p, this)
             }
-            InstantNative::TemporalInstantEpochMillisecondsGetter => {
+            InstantNative::InstantEpochMillisecondsGetter => {
                 self.temporal_instant_epoch_milliseconds_getter(p, this)
             }
-            InstantNative::TemporalInstantToString => {
+            InstantNative::InstantToString => {
                 self.temporal_instant_to_string(p, this, args)
             }
             _ => self.temporal_instant_methods(p, call, this, args),
@@ -114,16 +114,16 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            InstantNative::TemporalInstantToJSON => self.temporal_instant_to_string(p, this, &[]),
-            InstantNative::TemporalInstantValueOf => self.temporal_instant_value_of(p),
-            InstantNative::TemporalInstantEquals => self.temporal_instant_equals(p, this, args),
-            InstantNative::TemporalInstantAdd => {
+            InstantNative::InstantToJSON => self.temporal_instant_to_string(p, this, &[]),
+            InstantNative::InstantValueOf => self.temporal_instant_value_of(p),
+            InstantNative::InstantEquals => self.temporal_instant_equals(p, this, args),
+            InstantNative::InstantAdd => {
                 self.temporal_instant_arithmetic(p, this, args, Arithmetic::Add)
             }
-            InstantNative::TemporalInstantSubtract => {
+            InstantNative::InstantSubtract => {
                 self.temporal_instant_arithmetic(p, this, args, Arithmetic::Subtract)
             }
-            InstantNative::TemporalInstantRound => {
+            InstantNative::InstantRound => {
                 crate::temporal_instant_round::round(self, p, this, args)
             }
             _ => self.temporal_instant_difference_zoned(p, call, this, args),
@@ -139,13 +139,13 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            InstantNative::TemporalInstantSince => {
+            InstantNative::InstantSince => {
                 crate::temporal_instant_difference::since(self, p, this, args)
             }
-            InstantNative::TemporalInstantUntil => {
+            InstantNative::InstantUntil => {
                 crate::temporal_instant_difference::until(self, p, this, args)
             }
-            InstantNative::TemporalInstantToZonedDateTimeISO => {
+            InstantNative::InstantToZonedDateTimeISO => {
                 let epoch = self.temporal_instant_epoch(p, this)?;
                 let time_zone = args.first().copied().unwrap_or(Value::UNDEFINED);
                 self.temporal_instant_to_zoned_date_time_iso(p, epoch, time_zone)

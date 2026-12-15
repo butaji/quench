@@ -60,11 +60,11 @@ impl<W, P> Operation<W, P> {
             Decoder::Literal => Self::decode_literal(instruction, allocation),
             Decoder::Proved => Self::decode_load_name(instruction, name),
             Decoder::Flow if unobserved_count => Self::flow(instruction, context),
-            Decoder::CountedLoop | Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
-            Decoder::Value { .. } | Decoder::Property { .. } | Decoder::Element { .. } |
-            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::WasmInt { .. } |
-            Decoder::WasmFloat { .. } | Decoder::WasmJump { .. } | Decoder::WasmState { .. } |
-            Decoder::WasmMemory { .. } | Decoder::WasmVector { .. } | Decoder::Lane { .. } => Self::decode(instruction, context),
+            Decoder::CountedLoop | Decoder::Flow | Decoder::Local | Decoder::Generic |
+            Decoder::Value | Decoder::Property | Decoder::Element |
+            Decoder::Call | Decoder::Names | Decoder::WasmInt |
+            Decoder::WasmFloat | Decoder::WasmJump | Decoder::WasmState |
+            Decoder::WasmMemory | Decoder::WasmVector | Decoder::Lane => Self::decode(instruction, context),
         }
     }
 
