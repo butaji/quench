@@ -77,15 +77,14 @@ impl Vm {
         i: WideInstruction,
         pc: &mut usize,
     ) -> Result<(), JsError> {
+        use crate::bytecode::{LoopWindow, Op};
         let jump = match i.op() {
-            crate::bytecode::Op::CountedLoopPrep => self.counted_loop_prepare(p, f, i.a())?,
-            _ => self.counted_loop_advance(f, i.a(), i.b()),
+            Op::CountedLoopPrep => self.counted_loop_prepare(p, f, LoopWindow::from_base(i.a()))?,
+            _ => self.counted_loop_advance(f, i.a(), LoopWindow::from_base(i.b())),
         };
         if jump {
             *pc = i.jump_target() as usize;
-            self.frames[f].pc = *pc;
-            self.frames[f].pc_is_resume = false;
-            self.maybe_collect(p);
+            self.collect_at_target(p, f, *pc);
         }
         Ok(())
     }

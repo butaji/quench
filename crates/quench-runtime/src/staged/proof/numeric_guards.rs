@@ -37,7 +37,7 @@ impl<W: Copy> Float64<W> {
                     )
                 },
             )
-            .map(Float64)
+            .map(Self::proved)
     }
 }
 

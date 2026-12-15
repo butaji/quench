@@ -2,20 +2,30 @@
 //! and its length, the proofs that make it writable, and the element reads through it.
 
 use super::*;
-use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use super::super::stage::id_of_bits;
 
 #[path = "backing/writes.rs"]
 mod writes;
 pub use writes::writable_backing;
+pub(super) use writes::unbarred_record;
 pub(crate) use writes::{object_writable_header, resizable_backing};
+
+/// Plain payload, before the ownership and integrity checks.
+#[derive(Clone, Copy)]
+pub struct Plain;
+
+/// Owned and extensible. Only the integrity edge can promote a plain backing.
+#[derive(Clone, Copy)]
+pub(crate) struct Resizable;
 
 /// A dense array's backing as an access reaches it from the array value: the record, the
 /// backing's header, its first value and its length.
 #[derive(Clone, Copy)]
-pub struct Backing<W> {
-    pub(crate) record: W,
-    pub(crate) header: W,
+pub struct Backing<W, Permission = Plain> {
+    permission: std::marker::PhantomData<Permission>,
+    pub(super) record: W,
+    pub(super) header: W,
     pub values: W,
     pub length: W,
 }
@@ -40,7 +50,7 @@ pub fn array_backing<S: Stage>(
 }
 
 #[inline(always)]
-fn guarded_array_record<S: Stage>(
+pub(super) fn guarded_array_record<S: Stage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -143,13 +153,10 @@ pub(super) fn flagged_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let record = guarded_array_record(stage, record_base, base, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let inline = super::super::object::inline_storage(stage, object);
-    let backed = stage.not(inline);
-    stage.guard(backed, miss)?;
-    record_backing(stage, record, miss)
+    let edge = super::super::FactEdge::core_check_debt();
+    let array = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
+    let header = array.plain_header(stage, miss, &edge)?;
+    Some(from_header(stage, array.record(), header))
 }
 
 /// The header of the indexed store of `base`: a direct array's among the array records at
@@ -307,18 +314,19 @@ pub fn record_backing<S: Stage>(
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
     let header = array_header(stage, record, miss)?;
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_LEN_OFFSET as i32,
-    );
-    let values = first_value(stage, header);
-    Some(Backing {
+    Some(from_header(stage, record, header))
+}
+
+#[inline(always)]
+fn from_header<S: Stage>(stage: &mut S, record: S::Word, header: S::Word) -> Backing<S::Word> {
+    let (values, length) = header_backing(stage, header);
+    Backing {
+        permission: std::marker::PhantomData,
         record,
         header,
         values,
         length,
-    })
+    }
 }
 
 /// The header of the array record at `record`'s element run: its object's payload word names it,
@@ -326,6 +334,14 @@ pub fn record_backing<S: Stage>(
 /// facts) leaves at `miss`.
 #[inline(always)]
 pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let word = plain_run(stage, record, miss)?;
+    let run = id_of_bits::<_, ElementRuns>(stage, word);
+    Some(element_run(stage, run))
+}
+
+/// A span already holds the resolved values. Only the payload tag remains live.
+#[inline(always)]
+pub(super) fn plain_run<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let word = stage.load_u64(
         Region::Payload.mutable(),
@@ -334,8 +350,7 @@ pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Mi
     );
     let plain = super::super::object::plain_payload(stage, word);
     stage.guard(plain, miss)?;
-    let run = id_of_bits::<_, ElementRuns>(stage, word);
-    Some(element_run(stage, run))
+    Some(word)
 }
 
 /// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
@@ -348,44 +363,9 @@ pub(super) fn writable_array_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    let (record, header, length) = plain_array_parts(stage, record_base, base, miss)?;
-    owned_unfrozen(stage, record, header, miss)?;
-    let values = first_value(stage, header);
-    Some(Backing {
-        record,
-        header,
-        values,
-        length,
-    })
-}
-
-/// The owner and frozen proofs of `writable_array_backing`: the backing's elements are owned by
-/// its array alone, and the array's meta word holds no frozen bit.
-#[inline(always)]
-fn owned_unfrozen<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    header: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_OWNERS_OFFSET as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let meta = super::super::object::header_u32(
-        stage,
-        Region::Records.mutable(),
-        object,
-        OBJECT.meta_offset,
-    );
-    let held = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
-    let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)
+    let backing = flagged_backing(stage, record_base, base, miss)?;
+    writable_backing(stage, backing, miss)?;
+    Some(backing)
 }
 
 /// The `length` of the direct array `base` as the int32 word it reads as: its dense backing's
@@ -399,29 +379,9 @@ pub fn array_length<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (_, _, length) = plain_array_parts(stage, record_base, base, miss)?;
+    let length = flagged_backing(stage, record_base, base, miss)?.length;
     // A narrow or double backing flags its length's top bits (capacities stay below them): the
     // count is the word without them, as the interpreter reads it.
     let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     super::super::value::length_value(stage, length, miss)
-}
-
-/// Prove the plain backing once and carry its flagged length with the header.
-#[inline(always)]
-fn plain_array_parts<S: Stage>(
-    stage: &mut S,
-    record_base: S::Word,
-    base: S::Word,
-    miss: S::Miss,
-) -> Option<(S::Word, S::Word, S::Word)> {
-    let edge = super::super::FactEdge::core_check_debt();
-    let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
-    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
-    // The length word keeps its flags: `prove_view` reads the backing's form from them.
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ELEMENT_RUN_LEN_OFFSET as i32,
-    );
-    Some((record, header, length))
 }

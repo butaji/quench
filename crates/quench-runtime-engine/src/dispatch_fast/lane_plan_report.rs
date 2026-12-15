@@ -119,8 +119,7 @@ impl Vm {
                     diagnostics,
                     proper_tail_calls,
                     self.programs.tiers(),
-                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
-                    &|_| {},
+                    crate::dispatch_fast::ViewSource::Function,
                 )
             })
     }

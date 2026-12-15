@@ -6,7 +6,7 @@ impl Vm {
     /// CreateDataPropertyOrThrow of the non-index key `atom` (a class field or literal
     /// property) through the site's add cache. A define never consults the prototype chain,
     /// so an entry needs only the source shape: the object's shape proves the key absent, and
-    /// `class_field_define_target` proves no exotic own property or integrity level intervenes.
+    /// `ordinary_define_shape` proves no exotic own property or integrity level intervenes.
     pub fn define_field_cached(
         &mut self,
         p: &ResidualProgram,
@@ -18,7 +18,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
         let cacheable = self.specialized && p.specialized && self.field_cache_atom_eligible(atom);
-        let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable) else {
+        let Some(shape) = self.ordinary_define_shape(object).filter(|_| cacheable) else {
             return self.define_class_field(p, object, key, value);
         };
         // The site's proved define, as the lane takes it inline: above all the plain value write
@@ -30,7 +30,7 @@ impl Vm {
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
             let (target_shape, slot) = (cache.target_shape, cache.slot);
-            debug_assert!(self.class_field_is_plain_add(object, key));
+            debug_assert!(self.vacant_property(object, key).is_some());
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
         }
@@ -56,11 +56,13 @@ impl Vm {
             self.record_field_cache(site, entry);
             return Ok(());
         }
-        let plain = self.class_field_is_plain_add(object, key);
         let layout = self.object_data(object).map_or(0, Object::layout_id);
-        self.define_class_field(p, object, key, value)?;
+        let Some(slot) = self.vacant_property(object, key) else {
+            return self.define_class_field_slow(p, object, key, value);
+        };
+        slot.data(value, DEFAULT_DATA_ATTRIBUTES);
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
+        if let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
             self.record_class_field_add(
                 p,
                 function,

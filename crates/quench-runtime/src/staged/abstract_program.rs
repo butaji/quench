@@ -408,7 +408,7 @@ fn propagate(
             (program, index as u32, &mut calls),
         );
         calls.returns(stage, index, &function);
-        calls.throws(stage, index, function.exits.abrupt);
+        calls.throws(stage, index, function.exits().abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         enter_released(stage, program, &mut calls);

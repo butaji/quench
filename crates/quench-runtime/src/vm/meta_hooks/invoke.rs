@@ -21,7 +21,7 @@ impl Vm {
                 return self.call_value(p, hook, Value::UNDEFINED, &[current, key]);
             }
             if self.object_data(hook).is_some() {
-                let raw = self.raw_get_value(hook, key);
+                let raw = self.read_own_value(p, hook, key)?;
                 if !raw.is_undefined() {
                     return Ok(raw);
                 }
@@ -58,7 +58,7 @@ impl Vm {
                 return Ok(true);
             }
             if self.object_data(hook).is_some() {
-                let raw = self.raw_get_value(hook, key);
+                let raw = self.read_own_value(p, hook, key)?;
                 if !raw.is_undefined() {
                     self.raw_set_value(Some(p), hook, key, value)?;
                     return Ok(true);
@@ -85,7 +85,7 @@ impl Vm {
         if self.object_data(object).is_none() {
             return self.invoke_meta_index(p, object, key);
         }
-        let raw = self.raw_get_value(object, key);
+        let raw = self.read_own_value(p, object, key)?;
         if !raw.is_undefined() {
             return Ok(raw);
         }
@@ -106,7 +106,7 @@ impl Vm {
             }
             return Err(self.type_error(p, "attempt to index a non-table value".into()));
         }
-        let own_absent = self.raw_get_value(object, key).is_undefined();
+        let own_absent = self.read_own_value(p, object, key)?.is_undefined();
         if own_absent && self.invoke_meta_newindex(p, object, key, value)? {
             return Ok(());
         }

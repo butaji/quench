@@ -101,7 +101,7 @@ impl Vm {
         if hook.is_undefined() || hook.is_null() {
             return Err(self.non_closable_error());
         }
-        self.call_value(p, hook, value, &[err]).map(drop)
+        self.call_value(p, hook, Value::UNDEFINED, &[value, err]).map(drop)
     }
 
     /// The error a `CloseScope` over a value with no `__close` raises: a thrown string, as the host's close raised it.

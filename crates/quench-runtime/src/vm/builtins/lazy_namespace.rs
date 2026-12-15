@@ -36,20 +36,6 @@ impl Vm {
         name: &str,
         initializer: Value,
     ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
-        let key = self.heap.alloc_string(self.atom_value(atom));
-        self.with_call_roots([holder, initializer, key], |vm| {
-            vm.define_lazy_data_properties(
-                program,
-                holder,
-                &[super::super::lazy_data_property::LazyMember {
-                    key,
-                    enumerable: false,
-                    redefined: false,
-                }],
-                false,
-                initializer,
-            )
-        })
+        self.define_lazy_names(program, holder, [(name, false)].into_iter(), false, initializer)
     }
 }

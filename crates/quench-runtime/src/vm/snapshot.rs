@@ -117,7 +117,7 @@ impl Vm {
     /// Reads the heap, then the typeof names and learned receivers it leaves to derive again.
     fn read_heap(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.heap = Heap::read_snapshot(reader, self.heap.memory_policy())?;
-        self.forget_learned_receivers();
+        self.forget_heap_slots();
         self.intern_typeof_names();
         Ok(())
     }
@@ -283,22 +283,10 @@ impl Vm {
         native: Option<&AtomTable>,
     ) -> SnapshotResult<()> {
         let base = reader.len()?;
-        self.atom.text = read_base_atoms(reader, base, native)?;
+        let names = read_base_atoms(reader, base, native)?;
         let appended = reader.len()?;
-        self.atom.sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom.text.clone()));
-        // Sized for every atom at once: growing would hash every name again.
-        self.atoms = hashbrown::HashTable::with_capacity(base + appended);
-        self.atom.array_index.clear();
-        self.atom.name_memo.clear();
+        self.reset_atom_index(&names, appended);
         self.private.site_homes.clear();
-        self.atom.classes.clear();
-        self.native.intrinsics.clear();
-        self.atom.classes.reserve(base + appended);
-        self.atom.classes.resize_with(base, Default::default);
-        let atom_text = self.atom.text.clone();
-        for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
-        }
         for _ in 0..appended {
             let name = JsString::read_snapshot(reader)?;
             let hash = crate::vm::wtf16::table_hash(reader.u32()?);
@@ -334,7 +322,7 @@ impl Vm {
         self.shape.constructors = Snap::unsnap(reader)?;
         self.shape.accessors = Snap::unsnap(reader)?;
         self.shape.transitions = shape_transitions::ShapeTransitionIndex::from_slots(
-            self.shapes.len(),
+            &self.shapes,
             reader.u64_iter()?,
         )
         .ok_or_else(|| SnapshotError("snapshot transition index names no shape".into()))?;

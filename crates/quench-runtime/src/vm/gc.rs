@@ -269,6 +269,7 @@ impl Vm {
     }
 
     fn begin_collection(&mut self, full: bool) {
+        self.region_records.transfer_to_collector();
         // A deferred lane activation's registers are no roots; its frame is.
         self.materialize_deferred_lane();
         // The active for-in names words a collection may move or free.

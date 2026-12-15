@@ -20,7 +20,7 @@ use super::abstract_flow::Body;
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
-use super::lifetime::{self, PlacementColumns};
+use super::lifetime::PlacementColumns;
 use crate::bitset::BitSet;
 use crate::bytecode::{Function, WideInstruction};
 use crate::code_dependencies::readers;
@@ -47,10 +47,8 @@ pub struct RegionFacts {
 }
 
 impl RegionFacts {
-    /// The open solve starts every register unknown until a staged row defines it.
-    /// Both solves borrow the same instructions the interpreter has already decoded. The placement columns are
-    /// the non-speculative solve's: a placement must not depend on speculated operand kinds. A solve that took no
-    /// assumption is that solve already.
+    /// Both solves borrow the interpreter's decoded instructions. Only unconditional
+    /// proofs in a non-resumable activation may select a frame-owned allocation.
     #[cold]
     pub fn solve_open(
         (function, index): (&Function, u32),
@@ -61,10 +59,12 @@ impl RegionFacts {
     ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
-            let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
+            let entry = AbstractFrame::entry(function, Slot::ANY);
             let mut stage = Abstract::open(speculate);
-            let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
-            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved)]));
+            let (open, exits) = body.solve_open(&mut stage, context, (index, entry), demand);
+            let columns = (!open.speculated && !function.is_async && !function.is_generator)
+                .then(|| PlacementColumns::solve(&stage, exits))
+                .unwrap_or_default();
             (open, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));

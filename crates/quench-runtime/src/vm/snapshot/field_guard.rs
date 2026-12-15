@@ -172,8 +172,6 @@ macro_rules! vm_field_guard {
                 program: _,
             },
             with_stack: _,
-            placements: _,
-            unpublished_placements: _,
             region_records: _,
             startup_intrinsics: _,
             scope: ScopeState {
@@ -221,7 +219,6 @@ macro_rules! vm_field_guard {
             atom: AtomState {
                 typeof_names: _,
                 name_memo: _,
-                text: _,
                 array_index: _,
                 sequence: _,
                 concat_memo: _,

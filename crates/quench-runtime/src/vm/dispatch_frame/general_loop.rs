@@ -331,7 +331,6 @@ impl Vm {
                 s.allow_inline_calls,
             )
         };
-        self.publish_placements();
         s.returned_in_lane = self.lane.completion.take_returned();
         crate::clock::note_lane_run();
         s.after_lane_exit = self.heap.should_collect();

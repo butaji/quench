@@ -134,6 +134,13 @@ fn link_binaries_for_target() {
     if let Some(driver) = layout.driver() {
         inputs.track(driver);
         align_code_to_huge_pages();
+        // Training (tools/link-data.sh) orders only the dynamic CLI's
+        // constants. Native images have their own layout and link arguments.
+        if !static_runtime && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            let data = inputs.track("link/x86_64-linux.ld");
+            println!("cargo::rerun-if-changed={}", data.display());
+            println!("cargo::rustc-link-arg-bin=quench=-Wl,-T,{}", data.display());
+        }
     }
     inputs.emit();
     export_link_arguments(layout);

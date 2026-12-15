@@ -107,6 +107,38 @@ use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
 mod compare_jumps;
 pub(crate) use compare_jumps::*;
+/// A standalone or composed dense store. Its proof is acquired on demand,
+/// independently of how the installer found the span. A miss resumes at
+/// this link, after preceding effects and before any following ones.
+macro_rules! span_store {
+    ($op:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {
+        span_store!($op, $cx, $r, $ip, $i, $view, None)
+    };
+    ($op:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $known:expr) => {{
+        use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element};
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = row_frame::<$op, ACC_NONE, FLAG_SET>($cx, $r, $ip, $i, $view);
+        // The span belongs to the frame. Strictness belongs to the instruction.
+        let Some(operation) = LaneFields::<$op>($i).decode() else {
+            sibling!(general_step_in_lane, $r, $ip, $view)
+        };
+        let Step::Value(word) = step_row::<$op, _>(&mut stage, &mut frame, operation) else {
+            // SAFETY: the row finished using the lane's span. An in-place
+            // append may have extended the backing beyond its proved prefix.
+            unsafe { (*$cx).proofs.forget_prefix($i.b) };
+            sibling!(crate::dispatch_fast::element_protocol_row(false).dispatch(),
+                $r, $ip, Carried::script_in($cx, $view))
+        };
+        // SAFETY: this is the store's record, even in a chain. The dense
+        // row returns the original tagged word and never a converted payload.
+        if let Some(kinds) = $known {
+            unsafe { crate::dispatch_fast::operand_feedback::note_element_kinds($cx, $ip, kinds) };
+        } else {
+            unsafe { note_element($cx, $ip, OperandKinds::DENSE, Value::from_bits(word)) };
+        }
+    }};
+}
+
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;

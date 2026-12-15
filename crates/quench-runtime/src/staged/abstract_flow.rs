@@ -42,9 +42,16 @@ pub struct Solved {
     /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
-    /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
-    pub exits: Exits,
+    thrown: Slot,
     pub count: Count,
+}
+
+impl Solved {
+    /// Both ways out, projected from the joined slots. A normal return
+    /// cannot disagree with the return fact read by callers.
+    pub fn exits(&self) -> Exits {
+        Exits::of(self.returned, self.thrown)
+    }
 }
 
 /// The interpreter retains just the proofs it can fold into its records.
@@ -78,8 +85,8 @@ impl<'code> Body<'code> {
     }
 
     /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
-    /// `demand` asks for, and the `Solved` the placements of the allocations read (its `returned`
-    /// and `exits`), without per-pc snapshots or block frames.
+    /// `demand` asks for and the exits needed for allocation placement.
+    /// No block leaders, frames or snapshots outlive the solve.
     #[cold]
     pub(super) fn solve_open(
         &self,
@@ -87,8 +94,7 @@ impl<'code> Body<'code> {
         context: DecodeContext<'_>,
         entry: (u32, AbstractFrame),
         demand: Demand,
-    ) -> (Open, Solved) {
-        let index = entry.0;
+    ) -> (Open, Exits) {
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
@@ -97,16 +103,8 @@ impl<'code> Body<'code> {
         let mut flow = Flow::new(self, context, stage, entry);
         flow.open = Some(&mut open);
         dataflow::solve(&mut flow);
-        let solved = Solved {
-            source: index,
-            leaders: self.blocks.leaders.clone(),
-            entries: Vec::new(),
-            before: Vec::new(),
-            returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown),
-            count: flow.count,
-        };
-        (open, solved)
+        let exits = Exits::of(flow.returned, flow.thrown);
+        (open, exits)
     }
 
     /// Re-run the rows with fresh propagation state on each visit.
@@ -127,7 +125,7 @@ impl<'code> Body<'code> {
             entries: dataflow::solve(&mut flow),
             before: flow.before,
             returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown),
+            thrown: flow.thrown,
             count: flow.count,
         }
     }
@@ -379,9 +377,7 @@ impl<'a> Flow<'a> {
     }
 }
 
-/// Runs the staged row of `instruction` on `frame`: the control it ends in, if any. An instruction
-/// that returns its result (`split_return`) runs as the same operation, then returns the register
-/// it wrote.
+/// Run the row, then return its destination for a fused return.
 fn step(
     stage: &mut Abstract,
     frame: &mut AbstractFrame,
@@ -409,15 +405,13 @@ fn row(
     // (nil). Analyze that channel separately. Emit still needs the count
     // proof computed from all reachable effects after convergence.
     let discard = stage.bare.is_some() || stage.unobserved_return_count(frame.at.0);
+    let mut project = |operation| project_row(stage, frame, operation);
     let stepped = decoded((instruction, following), context, discard)
-        .map(|operation| super::step(stage, frame, operation))
+        .map(&mut project)
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
         // Equality row's, as a tier's equality row takes it.
         .filter(|step| !matches!(step, Step::Unresolved))
-        .or_else(|| {
-            Operation::decode_equality(instruction)
-                .map(|operation| super::step(stage, frame, operation))
-        });
+        .or_else(|| Operation::decode_equality(instruction).map(project));
     match stepped {
         Some(Step::Control(control)) => Some(control),
         // A row defines its registers itself; its word is the interpreter's to ignore too.
@@ -429,28 +423,37 @@ fn row(
     }
 }
 
+/// Share the entire abstract dispatch between the primary decoder and
+/// equality fallback, even when the two callers live in separate codegen units.
+#[cfg_attr(not(stencil_build), inline(never))]
+fn project_row(
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
+    operation: Operation<AbstractValue, ()>,
+) -> Step<AbstractValue, AbstractControl> {
+    super::step_apart(stage, frame, operation)
+}
+
 /// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
 /// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
 #[cold]
 fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
-    let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
-        Ok(registers) => registers
-            .into_iter()
-            .map(|register| frame.slot(register))
-            .collect(),
-        Err(_) => frame.slots.iter().copied().chain([frame.this]).collect(),
-    };
-    stage.release(read);
+    // Read directly from the pre-write frame. If a row has indirect
+    // operands the renamer cannot enumerate, any register can escape.
+    if !stage.sites.is_empty() {
+        match crate::bytecode::unfold::read_registers(instruction) {
+            Ok(reads) => stage.release(reads.into_iter().map(|register| frame.slot(register))),
+            Err(_) => stage.release(frame.slots.iter().copied().chain([frame.this])),
+        }
+    }
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
     stage.escape_by(instruction.op().effect());
 }
 
-/// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a
-/// literal and a proved name read under the abstract stage's proof, which holds nothing; any other
-/// under `context`; an instruction no row decodes, the allocation it makes of the instructions
-/// `following` it, where it makes one.
+/// Use the interpreter's decoder and recover multi-instruction allocations
+/// from the following instructions when no projected operation matches.
 fn decoded(
     (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,

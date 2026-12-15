@@ -14,10 +14,10 @@ impl Vm {
         let key = self.embedding_value(key)?;
         let listener = self.embedding_value(listener)?;
         // Lazy data properties have string keys.
-        let Some(name) = self.heap.string(key) else {
+        let Some(atom) = self.string_key_atom(key) else {
             return Ok(None);
         };
-        let key = PropertyKey::string(self.intern_js_atom(&name));
+        let key = PropertyKey::string(atom);
         Ok(self.pending_lazy_data_property(holder, key, listener, index))
     }
 
@@ -60,66 +60,17 @@ impl Vm {
         Ok(self.is_pending_lazy_data_property(holder, key))
     }
 
-    pub(crate) fn define_lazy_data_properties_rooted(
+    pub(crate) fn define_lazy_group_rooted<'a>(
         &mut self,
         holder: RootId,
-        names: &[&str],
-        enumerable: bool,
-        initializer: RootId,
-    ) -> Result<(), JsError> {
-        let members = names
-            .iter()
-            .map(|name| (*name, enumerable))
-            .collect::<Vec<_>>();
-        self.define_lazy_group_rooted(holder, &members, false, initializer)
-    }
-
-    pub(crate) fn define_lazy_group_rooted(
-        &mut self,
-        holder: RootId,
-        members: &[(&str, bool)],
+        members: impl Iterator<Item = (&'a str, bool)>,
         completes_keys: bool,
         initializer: RootId,
     ) -> Result<(), JsError> {
         let holder = self.embedding_value(holder)?;
         let initializer = self.embedding_value(initializer)?;
         let program = self.embedding_program()?;
-        let keys = self.root_member_keys(members);
-        let values = keys
-            .iter()
-            .zip(members)
-            .map(
-                |(&key, &(_, enumerable))| super::super::lazy_data_property::LazyMember {
-                    key: self.heap.root_value(key).unwrap(),
-                    enumerable,
-                    redefined: false,
-                },
-            )
-            .collect::<Vec<_>>();
-        let defined = self.define_lazy_data_properties(
-            &program,
-            holder,
-            &values,
-            completes_keys,
-            initializer,
-        );
-        for key in keys {
-            self.heap.release_root(key);
-        }
-        defined
-    }
-
-    /// Roots the string keys of `members`, each sharing the atom table's text.
-    fn root_member_keys(&mut self, members: &[(&str, bool)]) -> Vec<RootId> {
-        members
-            .iter()
-            .map(|(name, _)| {
-                // The key shares the atom table's text.
-                let atom = self.intern_atom(name);
-                let name = self.heap.alloc_string(self.atom_value(atom));
-                self.heap.root(name)
-            })
-            .collect::<Vec<_>>()
+        self.define_lazy_names(&program, holder, members, completes_keys, initializer)
     }
 
     /// Defines `members` (a rooted string or symbol key, whether it is enumerable while

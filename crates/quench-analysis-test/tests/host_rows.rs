@@ -53,8 +53,7 @@ fn effects(source: &str, mut stage: Abstract) -> Vec<Effect> {
         constant_at: Some(&constants),
         ..DecodeContext::of(&program)
     };
-    let mut entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    entry.slots.fill(Slot::ANY);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
     let results = abstract_program::solve(&mut stage, &program, context, (0, entry));
     results
         .iter()
@@ -229,8 +228,7 @@ fn scalar_returns(source: &str) -> bool {
         ..DecodeContext::of(&program)
     };
     let mut stage = Abstract::bare_host(&Writer, "root");
-    let mut entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    entry.slots.fill(Slot::ANY);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
     let solved = abstract_program::project(&mut stage, &program, context, (0, entry));
     assert!(solved[1].is_some());
     stage.unobserved_return_count(1)

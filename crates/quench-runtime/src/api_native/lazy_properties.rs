@@ -57,8 +57,9 @@ impl<'a> NativeContext<'a> {
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), RootedError> {
+        let members = names.iter().map(|&name| (name, enumerable));
         self.vm
-            .define_lazy_data_properties_rooted(holder, names, enumerable, initializer)
+            .define_lazy_group_rooted(holder, members, false, initializer)
             .map_err(|error| self.error(error))
     }
 
@@ -73,7 +74,7 @@ impl<'a> NativeContext<'a> {
         initializer: RootId,
     ) -> Result<(), RootedError> {
         self.vm
-            .define_lazy_group_rooted(holder, members, true, initializer)
+            .define_lazy_group_rooted(holder, members.iter().copied(), true, initializer)
             .map_err(|error| self.error(error))
     }
 
@@ -92,5 +93,47 @@ impl<'a> NativeContext<'a> {
         self.vm
             .define_lazy_members_rooted(holder, members, initializer)
             .map_err(|error| self.error(error))
+    }
+}
+
+impl HostClosure<2> {
+    /// Each capture-free global has an independent lazy slot. Its initializer
+    /// retains the defining holder and an index into the host's static bodies.
+    /// Replacing a slot before first use therefore needs no bytecode at all.
+    pub fn define_global_bodies(
+        self,
+        cx: &mut NativeContext<'_>,
+        holder: RootId,
+    ) -> Result<(), RootedError> {
+        for (index, body) in cx.vm.host.global_bodies().iter().enumerate() {
+            let id = cx.exact_int64(index as i64);
+            let initializer = self.bind(cx, [holder, id])?;
+            cx.define_lazy_data_properties_rooted(holder, &[body.name], true, initializer)?;
+            cx.release_root(initializer);
+        }
+        Ok(())
+    }
+
+    /// Instantiate the same draft the compiler specializes, as a standalone entry.
+    /// The lazy group has already restored the writable slot at its original position.
+    pub fn initialize_global_body(
+        self,
+        cx: &mut NativeContext<'_>,
+        rule: crate::bytecode::KeyRule,
+    ) -> Result<RootId, RootedError> {
+        let [holder, id] = self.captures(cx)?;
+        let body = cx.from_exact_int64(id)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| cx.vm.host.global_bodies().get(index))
+            .ok_or_else(|| RootedError::host("invalid global body index"))?;
+        let mut builder = crate::bytecode::ProgramBuilder::new(rule, format!("=({})", body.name));
+        let mut draft = (body.draft)(&mut builder);
+        draft.parent = None;
+        builder.add_function(draft);
+        let program = builder.build_validated().map_err(RootedError::host)?;
+        let closure = cx.instantiate_program(program)?;
+        let key = cx.string_rooted(body.name);
+        cx.raw_set(holder, key, closure)?;
+        Ok(cx.undefined())
     }
 }

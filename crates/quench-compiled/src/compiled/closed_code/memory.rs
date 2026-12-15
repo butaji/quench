@@ -10,7 +10,7 @@ use quench_runtime::staged::emitted_words;
 pub(super) const RECORD_ALIGN_SHIFT: u8 = RECORD_WORD_BYTES.trailing_zeros() as u8;
 
 /// The address of a record of `bytes` in a stack slot of the current function, as a `pointer`: the storage of a record
-/// whose lifetime is its activation (`Lifetime::Region`). The slot is freed when the function returns.
+/// whose lifetime is its activation (`Placement::ActivationFrame`). The slot is freed when the function returns.
 pub fn record_slot(builder: &mut Builder<'_>, pointer: ir::Type, bytes: u32) -> ir::Value {
     let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(
         ir::StackSlotKind::ExplicitSlot,

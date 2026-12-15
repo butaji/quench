@@ -9,8 +9,7 @@ use quench_runtime::staged::{self, DecodeContext, abstract_program};
 
 fn project(source: &str) -> Vec<Option<Solved>> {
     let program = Engine::specialize(source, "variants.js").unwrap();
-    let mut frame = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    frame.slots.fill(Slot::ANY);
+    let frame = AbstractFrame::entry(program.function(0), Slot::ANY);
     let constant_at = |index| staged::Constant::from_pool(&program, index);
     let context = DecodeContext {
         constant_at: Some(&constant_at),

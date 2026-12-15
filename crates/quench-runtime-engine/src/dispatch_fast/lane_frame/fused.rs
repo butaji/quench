@@ -19,6 +19,34 @@ fn raw_word(raw: bool, value: u64) -> Value {
     }
 }
 
+/// The last row of a pair or chain. Only its opcode and direction vary.
+macro_rules! fused_jump {
+    ($op:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $backward:ident, $operation:ident $(, $head:ident, $state:ident, $repeat:expr)?) => {{
+        let result = project_jump::<$op>($cx, $r, $ip, $backward, $view, || {
+            let mut stage = Concrete::new(std::ptr::null());
+            let mut frame = row_frame::<$op, ACC_NONE, FLAG_UNREAD>($cx, $r, $ip, $i, $view);
+            step_row::<$op, _>(&mut stage, &mut frame, $operation)
+        });
+        let Some(resumed) = result else {
+            if $backward {
+                sibling!(const { jump_row_miss::<true>(LaneFields::<$op>::OPCODE) }, $r, $ip, $view)
+            } else {
+                sibling!(const { jump_row_miss::<false>(LaneFields::<$op>::OPCODE) }, $r, $ip, $view)
+            }
+        };
+        // Close a chain only after the normal edge has accounted for fuel and
+        // safepoints. A miss, exit or different target retains its continuation.
+        $(if let Resumed::At(registers, target, carried) = resumed
+            && target == $head
+        {
+            $repeat;
+            $state = (registers, carried);
+            continue;
+        })?
+        resume!($cx, resumed)
+    }};
+}
+
 sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
     /// Two adjacent rows as one record, generated from their staged rows (`staged::FUSED_ROWS`):
     /// row `A` steps over this record, then row `B` over the next one, with no dispatch between
@@ -61,7 +89,9 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
-        if LaneFields::<A>::FLAG_ROLE {
+        if const { quench_runtime::staged::element_write_family(LaneFields::<A>::OPCODE) } {
+            span_store!(A, cx, r, ip, i, view);
+        } else if LaneFields::<A>::FLAG_ROLE {
             if i.imm() != 0 { step_a!(FLAG_SET) } else { step_a!(FLAG_CLEAR) }
         } else if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } {
             step_a!(FLAG_WINDOW)
@@ -75,25 +105,9 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
         let fields = LaneFields::<B>(i);
         if const { jumps_by_row(LaneFields::<B>::OPCODE) } {
             let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, ip, view) };
-            let mut stage = Concrete::new(std::ptr::null());
-            let carried = if const { LaneFields::<B>::RESULT_A } { Carried::past_result(view) } else { view };
             // The jump's direction: a branch table's is its `BACKWARD` (entry edges); any other jump's is the record's `MODE_BACKWARD`.
             let backward = if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } { BACKWARD } else { mode & quench_runtime::staged::MODE_BACKWARD != 0 };
-            let mut frame = row_frame::<B, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-            match step_row::<B, _>(&mut stage, &mut frame, operation) {
-                Step::Control(LaneControl::Edge(Edge::Target)) => {
-                    resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, backward, carried, None))
-                }
-                Step::Control(LaneControl::Edge(Edge::Entry(k))) => resume!(cx, crate::dispatch_fast::take_jump(cx, r, unsafe { ip.add(1 + k as usize) }, backward, carried, None)),
-                Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
-                Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
-                Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
-                Step::Unresolved => if backward {
-                    sibling!(const { jump_row_miss::<true>(LaneFields::<B>::OPCODE) }, r, ip, view)
-                } else {
-                    sibling!(const { jump_row_miss::<false>(LaneFields::<B>::OPCODE) }, r, ip, view)
-                },
-            }
+            fused_jump!(B, cx, r, ip, i, view, backward, operation)
         }
         macro_rules! step_b { ($flag:expr) => {{
             let fields = LaneFields::<B, { $flag }>(i);
@@ -120,7 +134,16 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<B>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
-        if LaneFields::<B>::FLAG_ROLE {
+        if const { quench_runtime::staged::element_write_family(LaneFields::<B>::OPCODE) } {
+            span_store!(B, cx, r, ip, i, view, passes::stored_kind(mode));
+            if const { quench_runtime::staged::loads_constant(LaneFields::<A>::OPCODE) } {
+                // SAFETY: only the installer of this pair writes these mode bits.
+                if let Some(plan) = unsafe { quench_runtime::staged::affine_store::AffineStore::installed(mode) } {
+                    affine_store::<B>(cx, r, ip, i, view, plan);
+                }
+            }
+            next!(cx, r, following(ip), view)
+        } else if LaneFields::<B>::FLAG_ROLE {
             if i.imm() != 0 { step_b!(FLAG_SET) } else { step_b!(FLAG_CLEAR) }
         } else if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } {
             step_b!(FLAG_WINDOW)
@@ -145,105 +168,153 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         let cx: *mut LaneContext = row_context::<L0>(cx);
         // The head record's settings word, read before the links name their own records.
         let mode = i.mode;
-        // Each macro takes its link's record (`$ip`, `$i`) as arguments: a `macro_rules!` body's own
-        // `ip` and `i` would name the head record's (the handler's parameters, which its definition
-        // sees), not the link's that the `let`s below shadow them with.
-        // Link `$k` at flag `$flag`; its double result is raw where `mode`'s raw mask has bit `$k`.
-        macro_rules! link_flag { ($ip:ident, $i:ident, $L:ident, $k:literal, $flag:expr) => {{
-            let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, $ip, view) };
-            let mut stage = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
-                Concrete::for_properties(unsafe { vm(cx) }.heap_reads().property_tables())
-            } else { Concrete::new(std::ptr::null()) };
-            let mut frame = row_frame::<$L, ACC_NONE, { $flag }>(cx, r, $ip, $i, view);
-            let raw_result = mode & quench_runtime::staged::raw_bit($k) != 0;
-            frame.raw_result = raw_result;
-            match step_row::<$L, _>(&mut stage, &mut frame, operation) {
-                Step::Value(value) => {
-                    if const { !quench_runtime::staged::row_writes_result(LaneFields::<$L>::OPCODE) } {
-                        r.set($i.a, raw_word(raw_result, value));
-                    }
-                }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
-            }
-        }}; }
-        macro_rules! value_link { ($ip:ident, $i:ident, $L:ident, $k:literal) => {
-            if LaneFields::<$L>::FLAG_ROLE {
-                if $i.imm() != 0 { link_flag!($ip, $i, $L, $k, FLAG_SET) } else { link_flag!($ip, $i, $L, $k, FLAG_CLEAR) }
-            } else {
-                if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } { link_flag!($ip, $i, $L, $k, FLAG_WINDOW) } else { link_flag!($ip, $i, $L, $k, FLAG_UNREAD) }
-            }
-        }; }
-        macro_rules! last_flag { ($ip:ident, $i:ident, $L:ident, $flag:expr) => {{
-            let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, $ip, view) };
-            let mut stage = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
-                Concrete::for_properties(unsafe { vm(cx) }.heap_reads().property_tables())
-            } else { Concrete::new(std::ptr::null()) };
-            let mut frame = row_frame::<$L, ACC_NONE, { $flag }>(cx, r, $ip, $i, view);
-            // The last link's double result stays raw where the next record reads it (`CHAIN_RAW_OUT`, `MODE_RAW_OUT`).
-            let raw_result = mode & quench_runtime::staged::MODE_RAW_OUT != 0;
-            frame.raw_result = raw_result;
-            match step_row::<$L, _>(&mut stage, &mut frame, operation) {
-                Step::Value(value) => {
-                    if const { !quench_runtime::staged::row_writes_result(LaneFields::<$L>::OPCODE) } {
-                        r.set($i.a, raw_word(raw_result, value));
-                    }
-                    if const { row_produces(LaneFields::<$L>::OPCODE) } {
-                        // A raw result's NaN keeps its canonical form, as `LaneFrame::write` gives it (`raw_word`).
-                        let acc = raw_word(raw_result, value);
-                        next!(cx, r, following($ip), Carried { acc: Slot::of(acc), ..view })
-                    }
-                    next!(cx, r, following($ip), view)
-                }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
-            }
-        }}; }
-        macro_rules! last_link { ($ip:ident, $i:ident, $L:ident) => {{
-        let fields = LaneFields::<$L>($i);
-            if const { jumps_by_row(LaneFields::<$L>::OPCODE) } {
+        let head = ip;
+        let mut state = (r, view);
+        loop {
+            let (r, view) = state;
+            // Each macro takes its link's record (`$ip`, `$i`) as arguments: a `macro_rules!` body's own
+            // `ip` and `i` would name the head record's (the handler's parameters, which its definition
+            // sees), not the link's that the `let`s below shadow them with.
+            // Link `$k` at flag `$flag`; its double result is raw where `mode`'s raw mask has bit `$k`.
+            macro_rules! link_flag { ($ip:ident, $i:ident, $L:ident, $k:literal, $flag:expr) => {{
+                let fields = LaneFields::<$L, { $flag }>($i);
                 let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, $ip, view) };
-                let mut stage = Concrete::new(std::ptr::null());
-                // A chain's last link is never a branch table, so its direction is the record's `MODE_BACKWARD`.
-                let backward = mode & quench_runtime::staged::MODE_BACKWARD != 0;
-                let carried = if const { LaneFields::<$L>::RESULT_A } { Carried::past_result(view) } else { view };
-                let mut frame = row_frame::<$L, ACC_NONE, FLAG_UNREAD>(cx, r, $ip, $i, view);
+                let mut stage = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
+                    Concrete::for_properties(unsafe { vm(cx) }.heap_reads().property_tables())
+                } else { Concrete::new(std::ptr::null()) };
+                let mut frame = row_frame::<$L, ACC_NONE, { $flag }>(cx, r, $ip, $i, view);
+                let raw_result = mode & quench_runtime::staged::raw_bit($k) != 0;
+                frame.raw_result = raw_result;
                 match step_row::<$L, _>(&mut stage, &mut frame, operation) {
-                    Step::Control(LaneControl::Edge(Edge::Target)) => resume!(cx, crate::dispatch_fast::take_jump(cx, r, $ip, backward, carried, None)),
-                    Step::Control(LaneControl::Edge(Edge::Entry(k))) => resume!(cx, crate::dispatch_fast::take_jump(cx, r, unsafe { $ip.add(1 + k as usize) }, backward, carried, None)),
-                    Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
-                    Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
-                    Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following($ip), carried),
-                    Step::Unresolved => if backward {
-                        sibling!(const { jump_row_miss::<true>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
-                    } else {
-                        sibling!(const { jump_row_miss::<false>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
-                    },
+                    Step::Value(value) => {
+                        if const { !quench_runtime::staged::row_writes_result(LaneFields::<$L>::OPCODE) } {
+                            r.set($i.a, raw_word(raw_result, value));
+                        }
+                    }
+                    Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
                 }
-            }
-            if LaneFields::<$L>::FLAG_ROLE {
-                if $i.imm() != 0 { last_flag!($ip, $i, $L, FLAG_SET) } else { last_flag!($ip, $i, $L, FLAG_CLEAR) }
-            } else {
-                if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } { last_flag!($ip, $i, $L, FLAG_WINDOW) } else { last_flag!($ip, $i, $L, FLAG_UNREAD) }
-            }
-        }}; }
-        value_link!(ip, i, L0, 0);
-        let ip = following(ip);
-        // SAFETY: the next record of the running view (the chain's install checked its length).
-        let i = unsafe { &*ip };
-        value_link!(ip, i, L1, 1);
-        let ip = following(ip);
-        // SAFETY: as above. Each link names its own record: a macro body sees only the bindings
-        // in scope where it was defined, so the record is passed in, not shadowed.
-        let i = unsafe { &*ip };
-        if const { L3 == quench_runtime::staged::NO_LINK } {
-            last_link!(ip, i, L2)
-        } else {
-            value_link!(ip, i, L2, 2);
+            }}; }
+            macro_rules! value_link { ($ip:ident, $i:ident, $L:ident, $k:literal) => {
+                if const { quench_runtime::staged::element_write_family(LaneFields::<$L>::OPCODE) } {
+                    span_store!($L, cx, r, $ip, $i, view,
+                        if $k == 1 { passes::stored_kind(mode) } else { None });
+                } else if LaneFields::<$L>::FLAG_ROLE {
+                    if $i.imm() != 0 { link_flag!($ip, $i, $L, $k, FLAG_SET) } else { link_flag!($ip, $i, $L, $k, FLAG_CLEAR) }
+                } else {
+                    if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } { link_flag!($ip, $i, $L, $k, FLAG_WINDOW) } else { link_flag!($ip, $i, $L, $k, FLAG_UNREAD) }
+                }
+            }; }
+            macro_rules! last_flag { ($ip:ident, $i:ident, $L:ident, $flag:expr) => {{
+                let fields = LaneFields::<$L, { $flag }>($i);
+                let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, $ip, view) };
+                let mut stage = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
+                    Concrete::for_properties(unsafe { vm(cx) }.heap_reads().property_tables())
+                } else { Concrete::new(std::ptr::null()) };
+                let mut frame = row_frame::<$L, ACC_NONE, { $flag }>(cx, r, $ip, $i, view);
+                // The last link's double result stays raw where the next record reads it (`CHAIN_RAW_OUT`, `MODE_RAW_OUT`).
+                let raw_result = mode & quench_runtime::staged::MODE_RAW_OUT != 0;
+                frame.raw_result = raw_result;
+                match step_row::<$L, _>(&mut stage, &mut frame, operation) {
+                    Step::Value(value) => {
+                        if const { !quench_runtime::staged::row_writes_result(LaneFields::<$L>::OPCODE) } {
+                            r.set($i.a, raw_word(raw_result, value));
+                        }
+                        if const { row_produces(LaneFields::<$L>::OPCODE) } {
+                            // A raw result's NaN keeps its canonical form, as `LaneFrame::write` gives it (`raw_word`).
+                            let acc = raw_word(raw_result, value);
+                            next!(cx, r, following($ip), Carried { acc: Slot::of(acc), ..view })
+                        }
+                        next!(cx, r, following($ip), view)
+                    }
+                    Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
+                }
+            }}; }
+            macro_rules! last_link { ($ip:ident, $i:ident, $L:ident) => {{
+                let fields = LaneFields::<$L>($i);
+                if const { jumps_by_row(LaneFields::<$L>::OPCODE) } {
+                    let Some(operation) = fields.decode() else { sibling!(general_step_in_lane, r, $ip, view) };
+                    // A chain's last link is never a branch table, so its direction is the record's `MODE_BACKWARD`.
+                    let backward = mode & quench_runtime::staged::MODE_BACKWARD != 0;
+                    fused_jump!($L, cx, r, $ip, $i, view, backward, operation, head, state,
+                        if const { L3 == quench_runtime::staged::NO_LINK
+                            && quench_runtime::staged::loads_constant(LaneFields::<L0>::OPCODE)
+                            && quench_runtime::staged::element_write_family(LaneFields::<L1>::OPCODE)
+                        } {
+                            repeat_store::<L0, L1>(cx, r, head, view, operation);
+                        })
+                }
+                if const { quench_runtime::staged::element_write_family(LaneFields::<$L>::OPCODE) } {
+                    span_store!($L, cx, r, $ip, $i, view);
+                    next!(cx, r, following($ip), view)
+                } else if LaneFields::<$L>::FLAG_ROLE {
+                    if $i.imm() != 0 { last_flag!($ip, $i, $L, FLAG_SET) } else { last_flag!($ip, $i, $L, FLAG_CLEAR) }
+                } else {
+                    if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } { last_flag!($ip, $i, $L, FLAG_WINDOW) } else { last_flag!($ip, $i, $L, FLAG_UNREAD) }
+                }
+            }}; }
+            value_link!(ip, i, L0, 0);
             let ip = following(ip);
+            // SAFETY: the next record of the running view (the chain's install checked its length).
             let i = unsafe { &*ip };
-            last_link!(ip, i, L3)
+            value_link!(ip, i, L1, 1);
+            let ip = following(ip);
+            // SAFETY: as above. Each link names its own record: a macro body sees only the bindings
+            // in scope where it was defined, so the record is passed in, not shadowed.
+            let i = unsafe { &*ip };
+            if const { L3 == quench_runtime::staged::NO_LINK } {
+                last_link!(ip, i, L2)
+            } else {
+                value_link!(ip, i, L2, 2);
+                let ip = following(ip);
+                let i = unsafe { &*ip };
+                last_link!(ip, i, L3)
+            }
         }
+    }
+}
+
+/// Project the store's repeated continuation through the ordinary frame.
+#[inline]
+fn affine_store<const STORE: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    plan: quench_runtime::staged::affine_store::AffineStore,
+) {
+    let Some(write) = LaneFields::<STORE>(i).decode() else { return };
+    let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    let mut stage = Concrete::new(std::ptr::null());
+    let constant = |op: Operand| operand_value_in_lane(cx, r, op.0)?.as_int();
+    // SAFETY: the active lane has exclusive access through the whole prefix.
+    let fuel = unsafe { (*cx).fuel };
+    if let Some(spent) = plan.repeat(&mut stage, &mut frame, write, constant, fuel) {
+        unsafe { (*cx).fuel = fuel - spent };
+    }
+}
+
+/// The first traversal already published feedback and proved this exact
+/// backedge. A batch only spends available fuel. The ordinary jump keeps
+/// responsibility for the next safepoint and every exit.
+#[inline]
+fn repeat_store<const LOAD: u16, const STORE: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    head: Ip,
+    view: Carried,
+    jump: Operation<u64, ()>,
+) {
+    let ip = following(head);
+    // SAFETY: a three-link chain owns both records and this lane's credit.
+    let (load, store, fuel) = unsafe { (&*head, &*ip, (*cx).fuel) };
+    let Some(load) = LaneFields::<LOAD>(load).decode() else { return };
+    let Some(write) = LaneFields::<STORE>(store).decode() else { return };
+    let mut frame = row_frame::<STORE, ACC_NONE, FLAG_SET>(cx, r, ip, store, view);
+    let mut stage = Concrete::new(std::ptr::null());
+    if let Some(spent) = jump.repeat_store(&mut stage, &mut frame, [load, write], fuel) {
+        // SAFETY: no calls or safepoints inside the proved prefix.
+        unsafe { (*cx).fuel = fuel - spent };
     }
 }
 

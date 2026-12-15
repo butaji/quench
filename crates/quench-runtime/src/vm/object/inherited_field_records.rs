@@ -239,7 +239,7 @@ impl Vm {
     ) -> bool {
         shape_holds_own
             && !object.is_arguments_object(&self.heap.extras_arena)
-            && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && !self.is_array_index_atom(atom)
             && !self.needs_meta_index_fallback(object)
     }
 

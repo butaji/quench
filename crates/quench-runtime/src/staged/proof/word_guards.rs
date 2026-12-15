@@ -29,7 +29,7 @@ impl Int32<u64> {
         low: impl FnOnce() -> u32,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        (high == crate::value::INT_TAG_HIGH).then(|| Int32(u64::from(low())))
+        (high == crate::value::INT_TAG_HIGH).then(|| Self::proved(u64::from(low())))
     }
 }
 
@@ -42,7 +42,7 @@ impl Int32<u64> {
     pub fn guard_pair(x: u64, y: u64, _edge: &FactEdge<'_>) -> Option<(Self, Self)> {
         let tag = super::super::value::INT_TAG_WORD;
         (((x ^ tag) | (y ^ tag)) >> u32::BITS == 0)
-            .then(|| (Int32(u64::from(x as u32)), Int32(u64::from(y as u32))))
+            .then(|| (Self::proved(u64::from(x as u32)), Self::proved(u64::from(y as u32))))
     }
     /// The int32 a proved binary64 is exactly, by the projection's own truncation `truncate` (a
     /// stencil's `cvttsd2si`): its value converted back has the same bits (no fraction, no -0, in
@@ -54,12 +54,12 @@ impl Int32<u64> {
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         let int = truncate(f64::from_bits(number.0));
-        (f64::from(int).to_bits() == number.0).then_some(Int32(u64::from(int as u32)))
+        (f64::from(int).to_bits() == number.0).then_some(Self::proved(u64::from(int as u32)))
     }
     /// ToInt32 of a proved binary64 whose truncation is exact (`value::exact_uint32`), else `None`.
     #[inline(always)]
     pub fn exact_truncation(number: Float64<u64>, _edge: &FactEdge<'_>) -> Option<Self> {
-        crate::value::exact_uint32(f64::from_bits(number.0)).map(|uint32| Int32(u64::from(uint32)))
+        crate::value::exact_uint32(f64::from_bits(number.0)).map(|uint32| Self::proved(u64::from(uint32)))
     }
 }
 
@@ -93,7 +93,7 @@ impl<W: Copy> Int32<W> {
     {
         let (int, exact) = super::super::value::exact_int32(stage, number.0);
         stage.guard(exact, miss)?;
-        Some(Int32(int))
+        Some(Self::proved(int))
     }
     /// The int32 a signed 64-bit integer word is, where the word fits one, else leave at `miss`.
     #[inline]
@@ -111,6 +111,6 @@ impl<W: Copy> Int32<W> {
         let widened = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), int);
         let fits = stage.raw_compare(Staged::WITNESS, Relation::Equal, widened, word);
         stage.guard(fits, miss)?;
-        Some(Int32(int))
+        Some(Self::proved(int))
     }
 }

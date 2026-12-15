@@ -2,7 +2,6 @@ use super::super::Concrete;
 use super::backing::*;
 use super::concrete::*;
 use super::view::*;
-use super::write::*;
 use super::*;
 use crate::Value;
 use crate::heap::ElementArena;
@@ -274,65 +273,35 @@ fn a_full_backing_leaves_until_its_count_is_unknown(
     );
 }
 
-/// `append_in_room` on `Concrete` over `elements`' own backing, whose header sits
-/// `ELEMENT_RUN_HEADER_BYTES` before its values.
-fn append_in_room_of(
-    arena: &mut ElementArena,
-    elements: &mut crate::heap::UniqueElements,
-    value: Value,
-) -> Option<u64> {
-    let values = elements.as_mut_ptr(arena) as u64;
-    let header = values - crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
-    let backing = Backing {
-        record: 0,
-        header,
-        values,
-        length: elements.len(&*arena) as u64,
-    };
-    append_in_room(
-        &mut Concrete::new(std::ptr::null()),
-        backing,
-        value.to_bits(),
-        (),
-    )
+fn array_with_room(first: Value) -> (crate::heap::Heap, Value, usize) {
+    use crate::heap::{ArrayElements, Heap};
+    let mut heap = Heap::new();
+    let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[first]);
+    let elements = backing.make_mut(&mut heap.element_arena);
+    elements.reserve(&mut heap.element_arena, 2);
+    let capacity = elements.capacity(&heap.element_arena);
+    let array = heap.alloc_fresh_array(Value::NULL, backing);
+    (heap, array, capacity)
 }
 
 #[test]
-fn an_append_in_room_reads_the_capacity_word_and_leaves_where_the_backing_is_full() {
-    let mut arena = ElementArena::default();
-    let mut backing = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
-    let elements = backing.make_mut(&mut arena);
-    elements.reserve(&mut arena, 2);
-    let room = (elements.capacity(&arena) - elements.len(&arena)) as u64;
-    assert!(room >= 2);
-    for grown in 2..2 + room {
-        assert_eq!(
-            append_in_room_of(&mut arena, elements, Value::integer(0)),
-            Some(grown)
-        );
-    }
-    assert_eq!(elements.len(&arena), elements.capacity(&arena));
-    assert_eq!(
-        append_in_room_of(&mut arena, elements, Value::integer(0)),
-        None,
-        "a full backing leaves for the VM to grow it"
-    );
-    assert_eq!(
-        elements.len(&arena),
-        elements.capacity(&arena),
-        "the leave wrote nothing"
-    );
+fn an_append_requires_extensibility_even_with_spare_room() {
+    let (mut heap, array, capacity) = array_with_room(Value::TRUE);
+    assert!(concrete_append_in_room(&mut heap, array, Value::FALSE));
+    assert!(capacity > 2);
+    heap.set_object_extensible(array, false).unwrap();
+    let mut stage = Concrete::for_elements(&heap.element_arena);
+    let records = heap.array_record_base().unwrap() as u64;
+    let plain = array_backing(&mut stage, records, array.to_bits(), ()).unwrap();
+    assert!(writable_backing(&mut stage, plain, ()).is_some());
+    assert!(resizable_backing(&mut stage, plain, ()).is_none());
+    assert!(!concrete_append_in_room(&mut heap, array, Value::TRUE));
+    assert_eq!(concrete_array_length(&heap, array), Some(Value::integer(2)));
 }
 
 #[test]
 fn the_interpreter_appends_in_room_and_leaves_references_holes_and_full_backings() {
-    use crate::heap::{ArrayElements, Heap};
-    let mut heap = Heap::new();
-    let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::integer(1)]);
-    backing
-        .make_mut(&mut heap.element_arena)
-        .reserve(&mut heap.element_arena, 2);
-    let array = heap.alloc_fresh_array(Value::NULL, backing);
+    let (mut heap, array, capacity) = array_with_room(Value::integer(1));
     assert!(concrete_append_in_room(&mut heap, array, Value::number(2.5)));
     assert!(
         !concrete_append_in_room(&mut heap, array, array),
@@ -346,11 +315,10 @@ fn the_interpreter_appends_in_room_and_leaves_references_holes_and_full_backings
         !concrete_append_in_room(&mut heap, Value::NULL, Value::integer(1)),
         "no array"
     );
-    let mut length = 2;
-    while concrete_append_in_room(&mut heap, array, Value::integer(0)) {
-        length += 1;
-        assert!(length < 64, "the room is the capacity word's");
+    for _ in 2..capacity {
+        assert!(concrete_append_in_room(&mut heap, array, Value::integer(0)));
     }
+    assert!(!concrete_append_in_room(&mut heap, array, Value::integer(0)));
     let elements = heap
         .array(array)
         .expect("the array")
@@ -360,6 +328,99 @@ fn the_interpreter_appends_in_room_and_leaves_references_holes_and_full_backings
             elements.len(&heap.element_arena),
             elements.get(&heap.element_arena, 1)
         ),
-        (length, Some(Value::number(2.5)))
+        (capacity, Some(Value::number(2.5)))
     );
+}
+
+#[test]
+fn appending_a_boolean_preserves_the_one_based_origin() {
+    let mut arena = ElementArena::default();
+    let mut backing = crate::heap::ArrayElements::from_fn_one_based(&mut arena, 1, |_| Value::TRUE);
+    let elements = backing.make_mut(&mut arena);
+    elements.reserve(&mut arena, 1);
+    assert_eq!(append(&mut arena, elements, 1, Value::FALSE), Some(2));
+    assert_eq!(others_of(&mut arena, elements), 2);
+    assert!(backing.is_one_based(&arena));
+    assert_eq!(backing.get(&arena, 1), Some(Value::FALSE));
+}
+
+#[test]
+fn spare_capacity_cannot_carry_length_into_the_origin_bit() {
+    let mut stage = Concrete::new(std::ptr::null());
+    let limit = u64::from(!crate::heap::LEN_FLAGS_MASK);
+    for origin in [crate::heap::Origin::Zero, crate::heap::Origin::One] {
+        let flagged = limit | u64::from(origin.header_bits());
+        let value = Value::TRUE.to_bits();
+        assert_eq!(append_at_end(&mut stage, 0, limit, flagged, limit + 1, value, ()), None);
+    }
+}
+
+#[test]
+fn known_append_does_not_reload_the_length() {
+    let mut trace = crate::staged::trace::Trace::default();
+    let values = trace.constant(0);
+    let length = trace.constant(1);
+    let capacity = trace.constant(2);
+    let value = trace.constant(Value::TRUE.to_bits());
+    append_at_end(&mut trace, values, length, length, capacity, value, ()).unwrap();
+    let offset = from_values(crate::heap::ELEMENT_RUN_LEN_OFFSET);
+    assert!(!trace.ops.contains(&format!("load_u32 w{values}+{offset}")));
+}
+
+#[test]
+fn promotion_to_resizable_uses_the_plain_payload_once() {
+    let mut trace = crate::staged::trace::Trace::default();
+    let records = trace.constant(0);
+    let base = trace.constant(1);
+    let plain = flagged_backing(&mut trace, records, base, ()).unwrap();
+    let writable = resizable_backing(&mut trace, plain, ()).unwrap();
+    assert_eq!(plain.values, writable.values);
+    let payload = crate::heap::NATIVE_ARRAY_LAYOUT.elements_offset;
+    let load = format!("load_u64 w{}+{payload}", plain.record);
+    assert_eq!(trace.ops.iter().filter(|op| **op == load).count(), 1);
+}
+
+#[test]
+fn a_fill_stops_at_capacity_and_publishes_the_exact_counts() {
+    let (heap, array, capacity) = array_with_room(Value::integer(1));
+    let mut stage = Concrete::for_elements(&heap.element_arena);
+    let records = heap.array_record_base().unwrap() as u64;
+    let mut fill = |start, value| {
+        let element = immediate(value)?;
+        let range = FillRange::new(start, u32::MAX, std::num::NonZeroU32::MIN)?;
+        fill_prefix(&mut stage, records, 0, array.to_bits(), element, range).map(|prefix| prefix.count())
+    };
+    assert_eq!(fill(0, array), None);
+    assert_eq!(fill(0, Value::DELETED), None);
+    assert_eq!(fill(2, Value::TRUE), None);
+    assert_eq!(fill(0, Value::TRUE), Some(capacity as u32));
+    assert_eq!(fill(capacity as u32, Value::TRUE), None);
+    let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
+    assert_eq!(elements.len(&heap.element_arena), capacity);
+    assert_eq!(elements.others_count(&heap.element_arena), capacity as u32);
+    for index in 0..capacity {
+        assert_eq!(elements.get(&heap.element_arena, index), Some(Value::TRUE));
+    }
+    assert_eq!(fill(1, Value::integer(2)), Some(capacity as u32 - 1));
+    assert_eq!(elements.others_count(&heap.element_arena), 1);
+}
+
+#[test]
+fn a_strided_fill_projects_only_the_nonempty_stored_prefix() {
+    use core::num::NonZeroU32;
+    let stride = NonZeroU32::new(2).unwrap();
+    assert!(FillRange::new(0, 0, stride).is_none());
+    let (mut heap, array, _) = array_with_room(Value::FALSE);
+    for _ in 0..2 {
+        assert!(concrete_append_in_room(&mut heap, array, Value::FALSE));
+    }
+    let mut stage = Concrete::for_elements(&heap.element_arena);
+    let records = heap.array_record_base().unwrap() as u64;
+    let requested = FillRange::new(0, u32::MAX, stride).unwrap();
+    let element = immediate(Value::TRUE).unwrap();
+    let done = fill_prefix(&mut stage, records, 0, array.to_bits(), element, requested).unwrap();
+    assert_eq!((done.count(), done.last()), (2, 2));
+    let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
+    assert_eq!(elements.len(&heap.element_arena), 3);
+    assert_eq!(elements.get(&heap.element_arena, 1), Some(Value::FALSE));
 }

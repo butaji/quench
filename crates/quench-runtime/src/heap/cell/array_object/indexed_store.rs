@@ -88,12 +88,13 @@ impl Object {
             || self.has_indexed_descriptors(extras)
     }
 
-    /// Whether its index keys are its indexed store's (`elements`, `sparse`): every object but a
-    /// String wrapper, a module namespace and a deferred one, whose indices are their own.
+    /// Proxies dispatch through their traps. Of the exotic receivers only arguments
+    /// objects keep their own indexed storage. Wrappers and deferred modules handle
+    /// indices through their property protocols.
     #[inline(always)]
     pub(crate) fn owns_indexed_store(&self, extras: &ExtrasArena) -> bool {
         self.boxed_primitive(extras).is_none()
-            && !self.is_module_namespace(extras)
+            && (!self.has_exotic_access() || self.is_arguments_object(extras))
             && self.deferred_module(extras).is_none()
     }
 

@@ -86,21 +86,6 @@ impl ProgramStore {
         }
     }
 
-    /// `LaneView::reform_allocations` on `function`'s derived view of program `id`.
-    pub(in crate::vm) fn reform_allocations(
-        &self,
-        id: ProgramId,
-        function: u32,
-        placement: &dyn Fn(u32) -> crate::staged::lifetime::Placement,
-    ) {
-        let Some(entry) = self.entry_in_lane(id) else {
-            return;
-        };
-        if let Some(view) = entry.views_in_lane.derived(function) {
-            view.reform_allocations(placement);
-        }
-    }
-
     /// Gives every lane view's operator records that read a speculative int32 register their
     /// checked forms (`LaneView::retire_int_speculation`): an update of one overflowed.
     pub(in crate::vm) fn retire_int_speculation(&self) {

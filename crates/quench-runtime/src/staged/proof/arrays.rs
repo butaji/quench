@@ -51,15 +51,6 @@ impl<W: Copy> ArrayRecord<W> {
         let inline = super::super::object::inline_storage(stage, object);
         let backed = stage.not(inline);
         stage.guard(backed, miss)?;
-        let word = stage.load_u64(
-            super::super::region::Region::Payload.mutable(),
-            self.0,
-            ARRAY.elements_offset as i32,
-        );
-        let plain = super::super::object::plain_payload(stage, word);
-        stage.guard(plain, miss)?;
-        let run =
-            super::super::stage::id_of_bits::<_, super::super::elements::ElementRuns>(stage, word);
-        Some(super::super::elements::element_run(stage, run))
+        super::super::elements::array_header(stage, self.0, miss)
     }
 }

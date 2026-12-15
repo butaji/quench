@@ -140,6 +140,7 @@ quench_runtime::host_functions! {
     _ {
         global "__qlua_take_extra1" (0, beside) => h::host_take_extra1 ["\0host:qlua_take_extra1"], TakeFirstExtraReturn;
         global "require" (1, beside) => pk::host_require;
+        method "body_initialize" (0, beside) => super::host_body_initialize;
         method "library_initialize" (0, beside) => super::host_library_initialize;
     }
 }

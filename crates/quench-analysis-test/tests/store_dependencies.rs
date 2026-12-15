@@ -79,8 +79,7 @@ fn an_uncalled_function_keeps_its_released_record() {
 
     let source = "function unused(n){let x=n+1;return x+n+1}";
     let program = Engine::specialize(source, "deferred.js").unwrap();
-    let mut entry = AbstractFrame::new(usize::from(program.function(0).registers), Slot::ANY);
-    entry.slots.fill(Slot::ANY);
+    let entry = AbstractFrame::entry(program.function(0), Slot::ANY);
     assert!(program.functions[1].record().is_none());
     let constant_at = |index| staged::Constant::from_pool(&program, index);
     let context = DecodeContext {

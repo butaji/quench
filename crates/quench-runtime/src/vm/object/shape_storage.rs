@@ -11,7 +11,7 @@ impl Vm {
     ) -> u32 {
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let child = self.grown_shape(parent, transition, storage_len);
-        self.shapes.push(child);
+        self.shape.transitions.append(&mut self.shapes, child);
         let parent_length = self.shapes[parent as usize].storage_len();
         self.heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));
@@ -220,7 +220,7 @@ impl Vm {
         let (length, index) = match key {
             PropertyKey::String(atom) => (
                 atom == self.atom.length,
-                self.atom_class(atom).contains(AtomClass::ARRAY_INDEX),
+                self.is_array_index_atom(atom),
             ),
             _ => (false, false),
         };

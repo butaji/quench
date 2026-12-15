@@ -235,3 +235,24 @@ fn walk_probed_attributes(vm: &mut Vm, object: Value, shape: u32) -> Vec<(bool, 
         .map(|name| attributes_of(vm, object, shape, name))
         .collect()
 }
+
+#[test]
+fn vacant_named_slot_consumes_the_definition_and_preserves_descriptor_defaults() {
+    use crate::api::DescriptorFields;
+    let mut vm = Vm::new(TestHost::default());
+    let object = vm.heap.alloc_object(Object::new(Value::NULL));
+    let name = vm.intern_atom("field");
+    let key = PropertyKey::string(name);
+    let index = PropertyKey::string(vm.intern_atom("0"));
+    assert!(vm.vacant_property(object, index).is_none());
+    vm.vacant_property(object, key)
+        .unwrap()
+        .define(DescriptorFields::value(Value::TRUE));
+    assert_eq!(vm.own_property(object, name), Some(Value::TRUE));
+    assert!(vm.property_attributes(object, key) == Some(PropertyAttributes::FROZEN));
+    assert!(vm.vacant_property(object, key).is_none());
+    let other = PropertyKey::string(vm.intern_atom("other"));
+    assert!(vm.vacant_property(object, other).is_some());
+    vm.heap.set_object_extensible(object, false).unwrap();
+    assert!(vm.vacant_property(object, other).is_none());
+}

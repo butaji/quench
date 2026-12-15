@@ -211,7 +211,7 @@ pub(crate) mod bytecode {
     pub(crate) type Register = u16;
     pub(crate) type Atom = u32;
     pub(crate) use super::operands::{
-        ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+        ConstructArguments, FieldBase, FieldLookup, LoopWindow, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,
     };
     pub(crate) use super::register_list::{ARRAY_LITERAL_WINDOW, RegisterList};

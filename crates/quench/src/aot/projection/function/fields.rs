@@ -126,10 +126,10 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
-    /// live (`Lifetime::placement`): static data, the activation's stack frame, or the arena.
+    /// live (`AllocationPlan::placement`): static data, the activation's stack frame, or the arena.
     pub(super) fn record(&mut self, site: Site) -> ir::Value {
         let bytes = self.module.storage.bytes(site);
-        let address = match self.module.plans[site as usize].lifetime().placement() {
+        let address = match self.module.plans[site as usize].placement() {
             Placement::StaticData => {
                 let data = self.module.static_record(site, bytes);
                 super::super::module::data_address(self.builder, data)

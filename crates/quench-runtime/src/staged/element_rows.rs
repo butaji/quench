@@ -128,11 +128,11 @@ pub(super) fn span_access<S: Stage>(
 fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
+    records: S::Word,
     object: S::Word,
     key: Operand,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let records = frame.array_records(stage)?;
     let objects = frame.indexed_object_records(stage);
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
@@ -226,9 +226,9 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
                 let (view, index) = span_access(stage, view, word);
                 return read_element(stage, view, index, miss);
             }
-            // A frame that keeps no views reads the element of any backing in place.
             None if frame.reads_any_backing() => {
-                return read_any_backing(stage, frame, object, key, miss);
+                let records = frame.array_records(stage)?;
+                return read_any_backing(stage, frame, records, object, key, miss);
             }
             None => ElementView::Dense(prove_and_keep(stage, frame, object, false, miss)?),
         },

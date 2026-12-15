@@ -195,7 +195,7 @@ pub(super) fn increment<S: NumericStage, F: ArithFrame<S>>(
         op.source,
     );
     let Some(value) = frame
-        .int_operand(stage, Operand::register(op.source), miss)
+        .int_register(stage, op.source, miss)
         .map(Int32::word)
     else {
         return float_increment(

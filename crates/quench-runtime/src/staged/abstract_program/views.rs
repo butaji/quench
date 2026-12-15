@@ -180,7 +180,7 @@ fn check_body(
         return false;
     }
     demand.observe(stage, body.returned, None);
-    if let Some(thrown) = body.exits.abrupt {
+    if let Some(thrown) = body.exits().abrupt {
         demand.observe(stage, thrown, None);
     }
     for (pc, instruction) in function.instructions().enumerate() {

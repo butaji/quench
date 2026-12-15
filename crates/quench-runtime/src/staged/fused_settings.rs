@@ -17,7 +17,7 @@ pub const MODE_BACKWARD: u64 = 1 << 1;
 /// Where the raw mask starts. Bit `RAW_SHIFT + k` set means link `k`'s double result stays raw
 /// (`LaneFrame::raw_result`): a pair's `A` is link 0, and a pair's `B` or a chain's last link is
 /// `CHAIN_RAW_OUT`. A raw result is read by the next link (or the next record) as a Number operand.
-pub(crate) const RAW_SHIFT: u32 = 8;
+pub const RAW_SHIFT: u32 = 8;
 /// The raw-mask bit `link` of a record's `mode`.
 #[inline(always)]
 pub const fn raw_bit(link: u8) -> u64 {

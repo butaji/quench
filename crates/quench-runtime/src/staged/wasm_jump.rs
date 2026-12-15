@@ -1,7 +1,7 @@
 //! The Wasm i32 conditional jumps and the fused add-and-jump, as staged rows (`Decoder::WasmJump`).
 //!
 //! A Wasm i32 is an untagged int32 in its slot, so every operand is read as an int32 word
-//! (`NumericFrame::int_operand`), and the jump's edge is the frame's `branch`. The comparisons are
+//! (`NumericFrame::int_register`), and the jump's edge is the frame's `branch`. The comparisons are
 //! the i32 operators of `staged::wasm` (`I32BinaryOperator`), written once over `Stage` primitives:
 //! an unsigned order is `ult`, and a signed order is the unsigned order of the words with their sign
 //! bits flipped. A tier that proves no int32 operand leaves the row (`Step::Unresolved`) to the
@@ -10,7 +10,7 @@
 use super::{NumericFrame, NumericStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
-use crate::bytecode::{Operand, Register};
+use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
 use crate::wasm::integer::I32BinaryOperator;
 
@@ -233,7 +233,7 @@ fn int_word<S: NumericStage, F: NumericFrame<S>>(
     register: Register,
 ) -> Option<S::Word> {
     frame
-        .int_operand(stage, Operand::register(register), miss)
+        .int_register(stage, register, miss)
         .map(super::Int32::word)
 }
 
@@ -299,10 +299,10 @@ fn add_jump<S: NumericStage, F: NumericFrame<S>>(
     let sum = stage.and_imm(sum, WORD32_MASK);
     let value = frame.int_result(stage, sum);
     let fact = frame.int_fact();
-    frame.write(stage, destination, value, fact);
+    let row = super::register_frame::Row::write(destination, value, fact);
     let zero = stage.eq_imm(sum, 0u64);
     let taken = stage.not(zero);
-    Step::Control(frame.branch(stage, taken))
+    row.branch(stage, frame, taken)
 }
 
 /// A Wasm branch table (`WasmBranchTable`): the i32 selector in `index` picks one of `entries`
@@ -340,10 +340,7 @@ pub(crate) fn branch_table<S: NumericStage, F: NumericFrame<S>>(
     table: BranchTable,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    let Some(index) = frame
-        .int_operand(stage, Operand::register(table.index), miss)
-        .map(super::Int32::word)
-    else {
+    let Some(index) = int_word(stage, frame, miss, table.index) else {
         return Step::Unresolved;
     };
     match frame.branch_table(stage, index, table.entries) {

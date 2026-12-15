@@ -62,6 +62,7 @@ impl Vm {
         while self.frames.len() > base_frame {
             let mut frame = self.frames.pop().expect("frame above base_frame");
             frame.with_objects = self.with_stack.split_off(frame.with_base);
+            self.region_records.suspend(frame.region_base);
             saved_frames.push(FrameRecord::capture(frame));
         }
         saved_frames.reverse();

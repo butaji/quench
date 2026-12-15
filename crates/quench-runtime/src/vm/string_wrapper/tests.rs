@@ -46,3 +46,19 @@ fn boxing_a_long_string_costs_no_shape_per_unit() {
     assert!(three - one < 4, "boxing appended {} shapes", three - one);
     assert!(one < 4000, "one box made {one} shapes");
 }
+
+#[test]
+fn added_indices_follow_virtual_units_before_ordinary_names() {
+    let mut vm = Vm::new(TestHost::default());
+    vm.atom.length = vm.intern_atom("length");
+    let text = vm.heap.alloc_string("hi".into());
+    let object = vm.box_primitive_object(text).unwrap();
+    for name in ["b", "4294967294", "7", "01", "3", "4294967295", "a"] {
+        let atom = vm.intern_atom(name);
+        vm.set_property(object, atom, Value::TRUE).unwrap();
+    }
+    let keys = vm.ordinary_own_key_values(object, true);
+    let names = keys.iter().map(|&key| vm.heap.string(key).unwrap().host_string().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["0", "1", "3", "7", "4294967294", "length", "b", "01", "4294967295", "a"]);
+}

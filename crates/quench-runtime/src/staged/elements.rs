@@ -27,7 +27,6 @@ pub use backing::{
     plain_array_of, record_backing, writable_backing,
 };
 pub(crate) use backing::{any_backing_element, resizable_backing};
-#[cfg(test)]
 pub(crate) use backing::array_header;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{
@@ -36,14 +35,16 @@ pub(crate) use concrete::{
 };
 #[cfg(not(stencil_build))]
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
+#[cfg(not(stencil_build))]
+pub(super) use concrete::{FillRange, Immediate, immediate};
 pub use view::DenseView;
-pub(crate) use view::{prove_view, read_element, replace_present};
+pub(crate) use view::{prove_view, read_element, replace_present, replace_with};
 #[cfg(stencil_build)]
 pub(crate) use write::append_in_room;
 pub use write::{
     append_element, store_added, replace_element, replace_uncounted_element, uncount_backing,
 };
-pub(super) use write::{other, recount};
+pub(super) use write::{admit_span_hole, append_at_end, other, recount};
 
 /// The length and origin of every backed layout. The origin varies per array,
 /// but the position of its bit is known even across codegen units.

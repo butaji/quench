@@ -5,7 +5,6 @@ use super::*;
 
 use super::pairs::table_bits;
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
-use crate::dispatch_fast::rewrite;
 
 macro_rules! link {
     ($chain:expr, $k:literal) => {
@@ -135,9 +134,6 @@ pub(crate) fn fuse_chains(
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
-    if const { quench_runtime::staged::FUSED_CHAINS.is_empty() } {
-        return Vec::new();
-    }
     let targets = jump_targets(decoded, raw_results);
     let mut fused_records = Vec::new();
     for pc in 0..records.len() {
@@ -156,8 +152,7 @@ pub(crate) fn fuse_chains(
             pc,
             chain,
         );
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
-        records[pc].mode = mode;
+        super::install(records, decoded, pc, row, mode);
         fused_records.push((pc, pc + length - 1));
     }
     fused_records

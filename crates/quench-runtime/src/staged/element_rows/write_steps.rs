@@ -62,14 +62,17 @@ fn store_present<S: NumericStage, F: ElementFrame<S>>(
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
-    let (view, index) = match frame.proved_view(stage, (base, object), true) {
-        Some(view) => span_access(stage, view, tagged_key),
-        None => {
-            let view = dense_view(stage, frame, object, true, general)?;
-            let index = frame.index_key(stage, key, general)?;
-            (view, stage.uextend32(index))
-        }
-    };
+    use super::super::elements::{admit_span_hole, replace_with};
+    if let Some(view) = frame.proved_view(stage, (base, object), true) {
+        let (view, index) = span_access(stage, view, tagged_key);
+        return replace_with(stage, view, index, word, general, #[inline(always)] |stage| {
+            let records = frame.addition_records(stage)?;
+            admit_span_hole(stage, records, |stage| frame.index_free_chain(stage), object, general)
+        });
+    }
+    let view = dense_view(stage, frame, object, true, general)?;
+    let index = frame.index_key(stage, key, general)?;
+    let index = stage.uextend32(index);
     replace_present(stage, view, index, word, general)
 }
 

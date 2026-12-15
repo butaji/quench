@@ -183,6 +183,20 @@ pub(crate) fn replace_present<S: super::super::NumericStage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
+    replace_with(stage, view, index, value, miss, |_| None)
+}
+
+/// A frame may admit a known hole on a wide view. Residual accesses
+/// without this proof keep the ordinary present-element guard.
+#[inline(always)]
+pub(crate) fn replace_with<S: super::super::NumericStage>(
+    stage: &mut S,
+    view: DenseView<S::Word>,
+    index: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+    hole: impl FnOnce(&mut S) -> Option<()>,
+) -> Option<()> {
     let slot = match view.origin {
         Some(origin) => {
             let zero_origin = stage.eq_imm(origin, 0u32);
@@ -194,7 +208,7 @@ pub(crate) fn replace_present<S: super::super::NumericStage>(
         None => index,
     };
     let Some(flag) = view.double else {
-        return replace_wide(stage, view, slot, value, miss);
+        return replace_wide(stage, view, slot, value, miss, hole);
     };
     let double = stage.ne_imm(flag, 0u32);
     stage.choose_leaving(
@@ -202,7 +216,7 @@ pub(crate) fn replace_present<S: super::super::NumericStage>(
         #[inline(always)]
         |stage| replace_double(stage, view, slot, value, miss).map(|()| value),
         #[inline(always)]
-        |stage| replace_wide(stage, view, slot, value, miss).map(|()| value),
+        |stage| replace_wide(stage, view, slot, value, miss, |_| None).map(|()| value),
     )?;
     Some(())
 }
@@ -215,12 +229,19 @@ fn replace_wide<S: Stage>(
     index: S::Word,
     value: S::Word,
     miss: S::Miss,
+    hole: impl FnOnce(&mut S) -> Option<()>,
 ) -> Option<()> {
     let (address, old) = if view.within {
-        present_element(stage, view.values, index, miss)?
+        loaded_element(stage, view.values, index)
     } else {
-        dense_element(stage, view.values, view.length, index, miss)?
+        packed_element(stage, view.values, view.length, index, miss)?
     };
+    let present = stage.ne_imm(old, crate::Value::DELETED.to_bits());
+    if stage.known(present) == Some(false) {
+        hole(stage)?;
+    } else {
+        stage.guard(present, miss)?;
+    }
     if view.uncounted {
         replace_uncounted_element(stage, address, value);
     } else {

@@ -58,7 +58,6 @@ impl Vm {
         self.field.holder_hints.clear();
         self.programs.invalidate_shape_bindings();
     }
-
 }
 
 /// The live shapes of `old_shapes` rebuilt into a fresh table, each once: the old-to-new shape
@@ -112,13 +111,16 @@ pub(super) fn append_compacted_shape(
         _ => shapes[parent as usize].dictionary_trigger(),
     };
     let parent_facts = shapes[parent as usize].facts;
-    shapes.push(Shape::child(
-        Some(parent),
-        transition,
-        storage_len,
-        dictionary_trigger,
-        parent_facts,
-    ));
+    transitions.append(
+        shapes,
+        Shape::child(
+            Some(parent),
+            transition,
+            storage_len,
+            dictionary_trigger,
+            parent_facts,
+        ),
+    );
     if let Some(key) = cache_key {
         transitions.insert(shapes, parent, key, shape);
     }

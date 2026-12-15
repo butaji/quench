@@ -102,6 +102,15 @@ impl HookSet {
     }
 }
 
+/// A shape edit may pack slots and erase the deleted key's position.
+/// Keep names across the edit, never offsets into the old layout.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::vm) struct DeletedName {
+    pub(in crate::vm) holder: Value,
+    key: Atom,
+    successor: Option<Atom>,
+}
+
 /// Per-VM metadata hook atoms, mutation guard flags, prototype atoms, and last deleted cursor hint.
 #[derive(Debug, Default)]
 pub(in crate::vm) struct MetaHookState {
@@ -117,7 +126,7 @@ pub(in crate::vm) struct MetaHookState {
     /// Atoms some metatabled object holds as a retained `nil` slot: a prototype that gains one
     /// would be shadowed by it.
     pub(in crate::vm) nil_retained_atoms: Vec<u64>,
-    pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
+    pub(in crate::vm) last_deleted_named: Option<DeletedName>,
     /// The atom of the private names that hold a table's metatable and mark a metatable
     /// (`metatable_slot`), interned at the first attachment.
     pub(in crate::vm) metatable_atom: Option<Atom>,

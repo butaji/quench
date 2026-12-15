@@ -1,4 +1,4 @@
-use super::atom_keys::AtomText;
+use crate::bytecode::AtomText;
 use super::number_parse::{decimal_value, exact_integer, scan_decimal};
 use super::wtf16::{JsString, Units};
 use super::*;

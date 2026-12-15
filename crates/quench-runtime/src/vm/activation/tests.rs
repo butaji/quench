@@ -58,7 +58,7 @@ fn continuation_roots_include_frame_and_completion_values() {
     );
     // The resumed frame keeps the suspended state, its call's `this` decision included, and starts
     // its own run anew.
-    let frame = continuation.frame.into_frame(0, 0);
+    let frame = continuation.frame.into_frame(0, Default::default());
     assert_eq!(frame.original_arguments, [Value::heap(10)]);
     assert_eq!(frame.with_objects, [Value::heap(11)]);
     assert_eq!((frame.function, frame.pc, frame.with_base), (3, 7, 0));
@@ -74,30 +74,31 @@ fn assert_collection_clears_dead(mut collected: Continuation) {
     );
 }
 
+fn suspended_registers(epoch: u64) -> Continuation {
+    use crate::compile::liveness::RegisterSet;
+    let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0, Default::default()));
+    frame.registers = crate::vm::register_file::RegisterFile::from_registers(&[
+        Value::heap(1),
+        Value::heap(2),
+        Value::heap(3),
+    ]);
+    let mut continuation = Continuation::suspend(
+        frame,
+        Completion::Await(Value::UNDEFINED),
+        None,
+        Value::UNDEFINED,
+    );
+    continuation
+        .frame
+        .suspend_registers((Some(RegisterSet::from(0b101u64)), epoch));
+    continuation
+}
+
 /// A suspension keeps its dead registers' values, untraced, and clears them on resume
 /// only when a collection ran since it suspended.
 #[test]
 fn dead_registers_clear_on_resume_only_after_a_collection() {
-    use crate::compile::liveness::RegisterSet;
-    let suspended = |epoch| {
-        let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0, 0));
-        frame.registers = crate::vm::register_file::RegisterFile::from_registers(&[
-            Value::heap(1),
-            Value::heap(2),
-            Value::heap(3),
-        ]);
-        let mut continuation = Continuation::suspend(
-            frame,
-            Completion::Await(Value::UNDEFINED),
-            None,
-            Value::UNDEFINED,
-        );
-        continuation
-            .frame
-            .suspend_registers((Some(RegisterSet::from(0b101u64)), epoch));
-        continuation
-    };
-    let mut quiet = suspended(4);
+    let mut quiet = suspended_registers(4);
     let mut roots = Vec::new();
     quiet.extend_roots(&mut roots);
     assert!(
@@ -111,12 +112,12 @@ fn dead_registers_clear_on_resume_only_after_a_collection() {
         [Value::heap(1), Value::heap(2), Value::heap(3)]
     );
     assert!(quiet.frame.live_registers().is_none());
-    assert_collection_clears_dead(suspended(4));
+    assert_collection_clears_dead(suspended_registers(4));
 }
 
 /// A frame of function 3 at pc 7 with a heap value in every root position.
 fn suspended_frame_fixture() -> Box<super::super::Frame> {
-    let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0, 0));
+    let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0, Default::default()));
     frame.context = CallContext::Function(Value::heap(9));
     frame.original_arguments = vec![Value::heap(10)];
     frame.function = 3;

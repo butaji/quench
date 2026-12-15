@@ -32,7 +32,7 @@ impl Vm {
     }
 
     fn append_meta_and_coroutine_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.atom.meta_hooks.last_deleted_named.map(|(object, _)| object));
+        roots.extend(self.atom.meta_hooks.last_deleted_named.map(|cursor| cursor.holder));
         roots.extend(self.call.extra_returns.iter().copied());
         roots.extend(self.call.coroutines.active.iter().map(|active| active.cell));
         if let Some(root) = self.call.coroutines.root_cell {

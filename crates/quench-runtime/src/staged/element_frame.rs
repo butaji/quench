@@ -103,7 +103,8 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// The word of the held index-free chain proof (`heap::index_free_chain_link_address`): the
     /// encoded prototype link of `Array.prototype` while the proof covers its chain, else zero.
     /// An element store that adds an element in place (`elements::store_added`) matches the
-    /// array's link against it; a frame that reads none leaves such a store to the VM.
+    /// array's link against it. A proven own-only hole needs no chain lookup.
+    /// Without either proof the store leaves to the VM.
     #[inline]
     fn index_free_chain(&mut self, _stage: &mut S) -> Option<S::Word> {
         None

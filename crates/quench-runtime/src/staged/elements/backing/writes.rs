@@ -104,12 +104,20 @@ pub(crate) fn resizable_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
-) -> Option<()> {
+) -> Option<Backing<S::Word, Resizable>> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)
+    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)?;
+    Some(Backing {
+        permission: std::marker::PhantomData,
+        record: backing.record,
+        header: backing.header,
+        values: backing.values,
+        length: backing.length,
+    })
 }
 
-/// `backing` unshared, plain, and with none of the meta bits `barred`.
+/// The private backing constructor already proved a plain payload. Ownership
+/// and the requested integrity bits are the only remaining obligations.
 #[inline(always)]
 fn unbarred_backing<S: Stage>(
     stage: &mut S,
@@ -117,15 +125,19 @@ fn unbarred_backing<S: Stage>(
     barred: u32,
     miss: S::Miss,
 ) -> Option<()> {
+    unshared_header(stage, backing.header, miss)?;
+    unbarred_record(stage, backing.record, barred, miss)
+}
+
+#[inline(always)]
+pub(in super::super) fn unbarred_record<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    barred: u32,
+    miss: S::Miss,
+) -> Option<()> {
     use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        backing.header,
-        ELEMENT_RUN_OWNERS_OFFSET as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
     let meta = crate::staged::object::header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -134,13 +146,5 @@ fn unbarred_backing<S: Stage>(
     );
     let held = stage.and_imm(meta, u64::from(barred));
     let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)?;
-    // Without extras, this word is the backing's header (`array_header`).
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        backing.record,
-        (ARRAY.object_offset + OBJECT.payload_offset) as i32,
-    );
-    let plain = crate::staged::object::plain_payload(stage, payload);
-    stage.guard(plain, miss)
+    stage.guard(clear, miss)
 }

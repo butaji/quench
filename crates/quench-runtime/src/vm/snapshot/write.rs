@@ -41,8 +41,9 @@ impl Vm {
         writer.bool(*specialized);
         writer.value(proto.main_realm);
         // Atoms first: the programs decode against the restored sequence.
-        writer.len(atom.text.len());
-        atom.text.iter().for_each(|name| writer.str(name));
+        let base = atom.sequence.base();
+        writer.len(base.len());
+        base.iter().for_each(|name| writer.str(name));
         writer.len(atom.sequence.appended_len());
         // Each appended name with its text hash, which a restore indexes it by instead of
         // hashing it again: the hash is a function of the text alone.

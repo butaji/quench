@@ -10,6 +10,12 @@ mod passes;
 #[cfg(feature = "lane")]
 use passes::Lane;
 
+/// Inlined units share a caller's activation and have synthetic program counters.
+pub(crate) enum ViewSource {
+    Function,
+    Inlined,
+}
+
 #[cfg(feature = "lane")]
 pub(crate) fn derive_lane_view<'live>(
     function_id: u32,
@@ -26,18 +32,19 @@ pub(crate) fn derive_lane_view<'live>(
     diagnostics: bool,
     proper_tail_calls: bool,
     tiers: &'static Tiers,
-    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
-    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    source: ViewSource,
 ) -> LaneView {
     let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls);
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
     lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
     lane.specialize_script_handlers();
-    lane.specialize_operators(function_id, publish);
+    let placements = lane.specialize_operators(function_id);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_allocations(placement);
+    if let ViewSource::Function = source {
+        lane.specialize_allocations(placements.into_sites(function_id));
+    }
     lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
     lane.run_entries();
     lane.into_view(heap, sites, tiers)
@@ -61,8 +68,7 @@ pub(crate) fn derive_lane_view<'live>(
     _: bool,
     _: bool,
     _: &'static Tiers,
-    _: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
-    _: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    _: ViewSource,
 ) -> LaneView {
     unreachable!("a host without the base JIT runs no lane")
 }

@@ -22,22 +22,61 @@ mod numeric_guards;
 mod word_guards;
 pub use arrays::ArrayRecord;
 
-/// The low 32 bits of an int32, proved; the stage's word otherwise.
+/// A stage word with a proof of its representation. The fact is erased.
+/// Only an edge with a matching token or this module's typed producers
+/// can promote a word. Changing the fact requires an explicit conversion.
+///
+/// ```compile_fail
+/// use quench_runtime::staged::{Int32, Float64};
+/// fn reinterpret(x: Int32<u64>) -> Float64<u64> { x }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct Int32<W>(W);
+pub struct Value<F, W = u64>(W, core::marker::PhantomData<F>);
 
+/// A concrete element that needs no barrier and cannot be a hole.
+/// The empty marker cannot be supplied to `by_fact`.
+#[cfg(not(stencil_build))]
+#[derive(Clone, Copy)]
+pub(crate) enum ImmediateElement {}
+
+#[cfg(not(stencil_build))]
+impl Value<ImmediateElement, crate::Value> {
+    #[inline]
+    pub(crate) fn element(value: crate::Value, _edge: &FactEdge<'_>) -> Option<Self> {
+        (!value.is_heap() && !value.is_deleted()).then(|| Self::proved(value))
+    }
+}
+
+/// The low 32 bits of an int32, proved.
+pub type Int32<W> = Value<IntFact, W>;
 /// The IEEE bits of a binary64, proved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct Float64<W>(W);
+pub type Float64<W> = Value<NumberFact, W>;
+
+impl<F, W> Value<F, W> {
+    #[inline]
+    fn proved(word: W) -> Self {
+        Self(word, core::marker::PhantomData)
+    }
+
+    /// A proof carried by an analysis or an established representation.
+    #[inline]
+    pub fn by_fact(word: W, _fact: F) -> Self {
+        Self::proved(word)
+    }
+
+    #[inline]
+    pub fn word(self) -> W {
+        self.0
+    }
+}
 
 /// A fact that a word is an int32's low 32 bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntFact(());
 
 /// A fact that a word is a binary64's IEEE bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NumberFact(());
 
 impl IntFact {
@@ -79,16 +118,6 @@ impl NumberFact {
 }
 
 impl<W: Copy> Int32<W> {
-    /// The int32 `word` holds by a fact; no test runs.
-    #[inline]
-    pub fn by_fact(word: W, _fact: IntFact) -> Self {
-        Int32(word)
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
-    }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
     #[inline(always)]
     pub fn guard<S: NumericStage<Word = W>>(
@@ -99,12 +128,12 @@ impl<W: Copy> Int32<W> {
     ) -> Option<Self> {
         let int = super::value::is_int(stage, tagged);
         stage.guard(int, miss)?;
-        Some(Int32(stage.narrow(tagged)))
+        Some(Self::proved(stage.narrow(tagged)))
     }
     /// The int32 constant `value`, folded into `stage`.
     #[inline(always)]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: i32) -> Self {
-        Int32(stage.i32_constant(value))
+        Self::proved(stage.i32_constant(value))
     }
     /// ToInt32 of a proved binary64 by the stage's own conversion (`NumericStage::to_int32`).
     #[inline(always)]
@@ -114,25 +143,15 @@ impl<W: Copy> Int32<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        stage.to_int32(number.0, miss).map(Int32)
+        stage.to_int32(number.0, miss).map(Self::proved)
     }
 }
 
 impl<W: Copy> Float64<W> {
-    /// The binary64 `word` holds by a fact; no test runs.
-    #[inline]
-    pub fn by_fact(word: W, _fact: NumberFact) -> Self {
-        Float64(word)
-    }
     /// A word a staged row computed as a binary64.
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Float64(word)
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Self::proved(word)
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
@@ -161,12 +180,12 @@ impl<W: Copy> Float64<W> {
                     Some(stage.i32_to_f64(low))
                 },
             )
-            .map(Float64)
+            .map(Self::proved)
     }
     /// The binary64 constant `value`, folded into `stage`.
     #[inline(always)]
     pub fn constant<S: NumericStage<Word = W>>(stage: &mut S, value: f64) -> Self {
-        Float64(stage.f64_constant(value))
+        Self::proved(stage.f64_constant(value))
     }
 }
 
@@ -209,7 +228,7 @@ impl<W: Copy> Int32<W> {
                     )
                 },
             )
-            .map(Int32)
+            .map(Self::proved)
     }
 }
 
@@ -227,17 +246,17 @@ impl<W: Copy> Float64<W> {
         let low = stage.narrow(tagged);
         let widened = stage.i32_to_f64(low);
         let double = stage.f64_from_bits(tagged);
-        Float64(stage.select(int, widened, double))
+        Self::proved(stage.select(int, widened, double))
     }
     /// The binary64 an int32 is.
     #[inline]
     pub fn of_int<S: NumericStage<Word = W>>(stage: &mut S, int: Int32<W>) -> Self {
-        Float64(stage.i32_to_f64(int.0))
+        Self::proved(stage.i32_to_f64(int.0))
     }
     /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
     #[inline]
     pub fn of_long<S: super::machine::MachineScalar<Word = W>>(stage: &mut S, word: W) -> Self {
-        Float64(stage.raw_unary(Staged::WITNESS,
+        Self::proved(stage.raw_unary(Staged::WITNESS,
             super::machine::Unary::FromSigned(super::machine::Lane::F64),
             word,
         ))

@@ -200,7 +200,6 @@ impl Vm {
                 true,
             )
         };
-        self.publish_placements();
         self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
     }
 

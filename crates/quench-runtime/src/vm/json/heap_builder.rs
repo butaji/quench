@@ -173,7 +173,7 @@ impl<'v> JsonHeapBuilder<'v> {
             return;
         }
         // An index key is no shape's: the object is built key by key into its indexed store.
-        if self.vm.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+        if self.vm.is_array_index_atom(atom) {
             object.layout = JSON_UNPLANNED;
             return;
         }

@@ -89,9 +89,13 @@ impl Vm {
         value: Value,
         room: usize,
     ) -> Option<Value> {
-        let records = self.heap.array_record_base()?;
+        use crate::staged::builtins::{ArrayNative, concrete_array_native};
         self.heap.record_array_store_mut_unlogged(array, value)?;
-        crate::staged::builtins::concrete_array_push(records, array, room, value)
+        let push = ArrayNative::Push {
+            room: room as u64,
+            value: value.to_bits(),
+        };
+        concrete_array_native(&mut self.heap, array, push)
     }
 
     /// `array_push_one` past the room of the backing, or of a store the write barrier logs:

@@ -148,6 +148,7 @@ impl Vm {
     ) {
         match outcome {
             Ok(FrameOutcome::Suspend(..)) => {
+                self.region_records.suspend(frame.region_base);
                 // Without `with` scopes the activation entered, its (empty) list stays.
                 if self.with_stack.len() > frame.with_base {
                     frame.with_objects = self.with_stack.split_off(frame.with_base);

@@ -77,24 +77,6 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     target
 }
 
-/// `safepoint_at` for a jump that writes `register` when taken.
-#[cold]
-#[inline(never)]
-pub(super) fn safepoint_writing(
-    r: Registers,
-    ip: Ip,
-    target: Ip,
-    acc: Slot<Value>,
-    register: u16,
-    value: Value,
-) -> Ip {
-    let next = safepoint_at(ip, target, acc);
-    if next == target {
-        r.set(register, value);
-    }
-    next
-}
-
 /// Continue in `frame` at `pc`: the record the frame's function resumes at.
 #[inline(always)]
 pub(super) fn enter_frame_in_lane(cx: *mut LaneContext, frame: usize, pc: usize) -> Resumed {
@@ -165,8 +147,6 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
             .view_in_lane(program, function, |code, constants, kind, live, sites| {
                 crate::ahead_runner::view_in_lane(
                     vm, function, code, constants, kind, live, sites, image,
-                    &|pc| vm.site_placement(program, function, pc),
-                    &|columns| vm.queue_placements(program, function, columns),
                 )
             })
     else {

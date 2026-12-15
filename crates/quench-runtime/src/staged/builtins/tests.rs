@@ -1,6 +1,6 @@
 use super::*;
 use crate::heap::{
-    ArrayElements, ELEMENT_RUN_STRIDE, ElementArena, NATIVE_ARRAY_LAYOUT as ARRAY,
+    ArrayElements, ElementArena, NATIVE_ARRAY_LAYOUT as ARRAY,
     NATIVE_OBJECT_LAYOUT as OBJECT,
 };
 
@@ -32,25 +32,11 @@ fn backing_of(
     unique.reserve(arena, room);
     let capacity = unique.capacity(&*arena) as u64;
     let run = elements.run();
-    let header = arena.runs_base() as u64 + u64::from(run.raw()) * ELEMENT_RUN_STRIDE as u64;
     let record_address = record.as_mut_ptr() as u64;
-    let mut stage = stage();
+    let mut stage = Concrete::for_elements(arena);
     store_backing_pointers(&mut stage, record_address, u64::from(run.raw()), meta);
-    let values = header + crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        crate::heap::ELEMENT_RUN_LEN_OFFSET as i32,
-    );
-    (
-        Backing {
-            record: record_address,
-            header,
-            values,
-            length,
-        },
-        capacity,
-    )
+    let backing = super::super::elements::record_backing(&mut stage, record_address, ()).unwrap();
+    (backing, capacity)
 }
 
 fn record() -> Vec<u64> {
@@ -255,4 +241,21 @@ fn store_backing_pointers(stage: &mut Concrete, record_address: u64, run: u64, m
         (ARRAY.object_offset + OBJECT.layout_offset) as i32,
         u64::from(layout),
     );
+}
+
+#[test]
+fn concrete_push_and_pop_resolve_the_same_element_run() {
+    let mut heap = Heap::new();
+    let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::TRUE]);
+    let unique = backing.make_mut(&mut heap.element_arena);
+    unique.reserve(&mut heap.element_arena, 1);
+    let room = unique.capacity(&heap.element_arena) as u64;
+    let array = heap.alloc_fresh_array(Value::NULL, backing);
+    let push = ArrayNative::Push {
+        room,
+        value: Value::FALSE.to_bits(),
+    };
+    assert_eq!(concrete_array_native(&mut heap, array, push), Some(Value::integer(2)));
+    assert_eq!(concrete_array_native(&mut heap, array, ArrayNative::Pop), Some(Value::FALSE));
+    assert_eq!(concrete_array_native(&mut heap, array, ArrayNative::Pop), Some(Value::TRUE));
 }

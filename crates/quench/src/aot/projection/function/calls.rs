@@ -69,7 +69,7 @@ impl Definer<'_, '_, '_> {
     /// The exits of the closed function `callee` a call of it lowers with. A callee that may throw out of itself is
     /// refused: its throw is exception flow the image does not lower.
     fn lowerable_exits(&self, callee: u32) -> Result<Exits, Missing> {
-        let exits = solved(self.module, callee)?.exits;
+        let exits = solved(self.module, callee)?.exits();
         match exits.abrupt {
             Some(_) => Err(Missing::Throw),
             None => Ok(exits),

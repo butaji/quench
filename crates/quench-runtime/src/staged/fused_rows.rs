@@ -35,6 +35,8 @@ macro_rules! with_fused_rows {
             // An i32 `and` with an immediate, then the register comparison jump on its result.
             ($crate::bytecode::Op::WasmI32AndImmediate, $crate::bytecode::Op::WasmJumpI32Equal),
             ($crate::bytecode::Op::WasmI32AndImmediate, $crate::bytecode::Op::WasmJumpI32NotEqual),
+            // A constant followed by a dense store. The store retains its own miss edge.
+            ($crate::bytecode::Op::LoadConst, $crate::bytecode::Op::SetIndex),
             // A constant then the direct Wasm store of it (the store reads the constant's register).
             ($crate::bytecode::Op::LoadConst, $crate::bytecode::Op::WasmI32Store),
             ($crate::bytecode::Op::LoadConst, $crate::bytecode::Op::WasmI64Store),

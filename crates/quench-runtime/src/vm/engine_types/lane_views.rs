@@ -76,9 +76,6 @@ pub struct LaneView {
     /// The operator records whose proven form reads a register whose int32 fact is Stable (`BindingTime::Stable`), each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
-    /// Each allocating record's forms by pc, the collector's first (`allocation_forms::form_index`), which
-    /// `Vm::retire_placements` re-forms the record from.
-    pub allocations: Box<[(u32, [LaneRow; crate::vm::allocation_forms::ALLOCATION_FORMS])]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
 }

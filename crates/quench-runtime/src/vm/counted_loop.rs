@@ -5,7 +5,7 @@
 //! limit is its clamped integer bound and its remaining count is the unsigned count's bits.
 
 use super::*;
-use crate::bytecode::{ResidualProgram, Register};
+use crate::bytecode::{LoopWindow, Register, ResidualProgram};
 use crate::staged::counted_loop::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP};
 
 /// `2^63`: the binary64 just past every `i64`.
@@ -72,11 +72,11 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        window: Register,
+        window: LoopWindow,
     ) -> Result<bool, JsError> {
-        let init = self.read(f, window);
-        let limit = self.read(f, window + 1);
-        let step = self.read(f, window + 2);
+        let init = self.read(f, window.counter());
+        let limit = self.read(f, window.limit());
+        let step = self.read(f, window.step());
         match (self.as_exact_int64(init), self.as_exact_int64(step)) {
             (Some(init), Some(step)) => self.prepare_integer(p, f, window, init, limit, step),
             _ => self.prepare_float(p, f, window, init, limit, step),
@@ -88,7 +88,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        window: Register,
+        window: LoopWindow,
         init: i64,
         limit: Value,
         step: i64,
@@ -104,12 +104,17 @@ impl Vm {
             return Ok(true);
         }
         let count = integer_count(init, bound, step) as i64;
-        for (offset, word) in [init, bound, step, count].into_iter().enumerate() {
+        for (register, word) in [
+            (window.counter(), init),
+            (window.limit(), bound),
+            (window.step(), step),
+            (window.remaining(), count),
+        ] {
             let value = self.exact_int64(word);
-            self.write(f, window + offset as u16, value);
+            self.write(f, register, value);
         }
         let mode = Value::number(MODE_REM);
-        self.write(f, window + 4, mode);
+        self.write(f, window.mode(), mode);
         Ok(false)
     }
 
@@ -145,7 +150,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        window: Register,
+        window: LoopWindow,
         init: Value,
         limit: Value,
         step: Value,
@@ -169,26 +174,27 @@ impl Vm {
         };
         self.write_float(f, window, [init, limit, step]);
         let remaining = self.exact_int64(0);
-        self.write(f, window + 3, remaining);
+        self.write(f, window.remaining(), remaining);
         let mode = Value::number(mode);
-        self.write(f, window + 4, mode);
+        self.write(f, window.mode(), mode);
         Ok(false)
     }
 
     /// Writes binary64 `words` to the window's counter, limit and step, each as a float (`from_float_bits64`).
-    fn write_float(&mut self, f: usize, window: Register, words: [f64; 3]) {
-        for (offset, word) in words.into_iter().enumerate() {
+    fn write_float(&mut self, f: usize, window: LoopWindow, words: [f64; 3]) {
+        let inputs = [window.counter(), window.limit(), window.step()];
+        for (register, word) in inputs.into_iter().zip(words) {
             let value = Value::from_float_bits64(word.to_bits());
-            self.write(f, window + offset as u16, value);
+            self.write(f, register, value);
         }
     }
 
     /// `CountedLoopStep` on frame `f`: advances the window at `window` by one iteration (`OP_FORLOOP`), defines the
     /// visible register `visible` with the new counter, and returns whether the loop continues to its head.
-    pub(crate) fn counted_loop_advance(&mut self, f: usize, visible: Register, window: Register) -> bool {
-        let mode = self.read(f, window + 4).as_number().unwrap_or(MODE_SKIP);
-        let counter = self.read(f, window);
-        let step = self.read(f, window + 2);
+    pub(crate) fn counted_loop_advance(&mut self, f: usize, visible: Register, window: LoopWindow) -> bool {
+        let mode = self.read(f, window.mode()).as_number().unwrap_or(MODE_SKIP);
+        let counter = self.read(f, window.counter());
+        let step = self.read(f, window.step());
         if mode == MODE_REM
             && let (Some(counter), Some(step)) =
                 (self.as_exact_int64(counter), self.as_exact_int64(step))
@@ -204,30 +210,30 @@ impl Vm {
         &mut self,
         f: usize,
         visible: Register,
-        window: Register,
+        window: LoopWindow,
         counter: i64,
         step: i64,
     ) -> bool {
-        let remaining = count_of(self, self.read(f, window + 3));
+        let remaining = count_of(self, self.read(f, window.remaining()));
         let next = counter.wrapping_add(step);
         let left = remaining.saturating_sub(1);
         let next_value = self.exact_int64(next);
-        self.write(f, window, next_value);
+        self.write(f, window.counter(), next_value);
         self.write(f, visible, next_value);
         let left_value = self.exact_int64(left as i64);
-        self.write(f, window + 3, left_value);
+        self.write(f, window.remaining(), left_value);
         remaining > 0
     }
 
     /// The float step: the counter moves by the step; the loop continues while the counter is within the limit in
     /// the loop's direction. A `MODE_REM` loop (a NaN operand) runs its one iteration and stops.
-    fn advance_float(&mut self, f: usize, visible: Register, window: Register, mode: f64) -> bool {
-        let counter = self.read(f, window).as_number().unwrap_or(f64::NAN);
-        let limit = self.read(f, window + 1).as_number().unwrap_or(f64::NAN);
-        let step = self.read(f, window + 2).as_number().unwrap_or(f64::NAN);
+    fn advance_float(&mut self, f: usize, visible: Register, window: LoopWindow, mode: f64) -> bool {
+        let counter = self.read(f, window.counter()).as_number().unwrap_or(f64::NAN);
+        let limit = self.read(f, window.limit()).as_number().unwrap_or(f64::NAN);
+        let step = self.read(f, window.step()).as_number().unwrap_or(f64::NAN);
         let next = counter + step;
         let value = Value::from_float_bits64(next.to_bits());
-        self.write(f, window, value);
+        self.write(f, window.counter(), value);
         self.write(f, visible, value);
         if mode == MODE_REM {
             return false;

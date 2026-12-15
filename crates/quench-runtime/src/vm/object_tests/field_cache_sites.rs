@@ -143,3 +143,21 @@ fn an_empty_field_cache_stores_as_zero_words() {
     assert_eq!(NO_FIELD_ADD_SET.store(), 0);
     assert_eq!(NO_INHERITED_FIELD.store(), 0);
 }
+
+#[test]
+fn fresh_names_skip_slot_memo_until_added_even_out_of_order() {
+    let mut vm = Vm::new(TestHost::default());
+    let older = vm.intern_atom("older");
+    let newer = vm.intern_atom("newer");
+    let fresh = vm.intern_atom("fresh");
+    let first = vm.transition_shape(0, newer);
+    let second = vm.transition_shape(first, older);
+    assert_eq!(vm.shape_slot(second, newer), Some(0));
+    assert_eq!(vm.shape_slot(second, older), Some(1));
+    assert_eq!(vm.shape_slot(second, fresh), None);
+    let key = property_key::PropertyKey::string(fresh);
+    assert_eq!(vm.shape.slot_memo.get(second, key), None);
+    let third = vm.transition_shape(second, fresh);
+    assert_eq!(vm.shape_slot(third, fresh), Some(2));
+    assert_eq!(vm.shape_slot(second, fresh), None);
+}

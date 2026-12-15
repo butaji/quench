@@ -116,11 +116,18 @@ impl crate::staged::AllocationFrame<Concrete> for Probe {}
 impl ArithFrame<Concrete> for Probe {
     fn int_operand(
         &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
+        stage: &mut Concrete,
+        operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!("no numbers")
+        let value = Value::from_bits(self.read(stage, operand.register_index()?));
+        Int32::checked(value, &FactEdge::at(EdgeEvent::Miss))
+    }
+    fn tagged_number_fact(&self) -> Option<()> {
+        Some(())
+    }
+    fn int_result(&mut self, _: &mut Concrete, word: u64) -> u64 {
+        Value::integer(word as i32).to_bits()
     }
     fn number_operand(
         &mut self,
@@ -328,18 +335,9 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, array));
-    let (values, length, origin) = proofs.span(0, array, true).unwrap();
     let value = Value::number(1.5);
     let mut frame = probe(&heap, [array, Value::integer(1), value], Type::ANY);
-    frame.span = Some(elements::DenseView {
-        values: values.as_ptr() as u64,
-        length: length as u64,
-        origin: Some(origin.into()),
-        double: None,
-        uncounted: false,
-        within: false,
-        packed: false,
-    });
+    frame.span = Some(write_span(&proofs, array));
     frame.chain = Some(Object::new(proto).proto_link().bits().into());
     assert_eq!(run(&mut frame, WRITE), Some(value));
     assert_eq!(frame.log, ["gate"]);
@@ -351,3 +349,124 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);
 }
+
+fn write_span(proofs: &crate::heap::ArrayStorageProofs, array: Value) -> elements::DenseView<u64> {
+    let (values, length, origin) = proofs.span(0, array, true).unwrap();
+    elements::DenseView {
+        values: values.as_ptr() as u64,
+        length: length as u64,
+        origin: Some(origin.into()),
+        double: None,
+        uncounted: false,
+        within: false,
+        packed: false,
+    }
+}
+
+#[test]
+fn a_span_checks_lookup_only_for_holes_and_observes_chain_retirement() {
+    use crate::heap::{ArrayStorageProofs, LaneProofScope};
+    let mut heap = Heap::new();
+    let proto = heap.alloc_object(Object::new(Value::NULL));
+    let backing = crate::heap::ArrayElements::from_slice(
+        &mut heap.element_arena,
+        &[Value::TRUE, Value::DELETED, Value::DELETED],
+    );
+    let array = heap.alloc_fresh_array(proto, backing);
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let mut frame = probe(&heap, [array, Value::integer(1), Value::FALSE], Type::ANY);
+    frame.span = Some(write_span(&proofs, array));
+    frame.chain = Some(Object::new(proto).proto_link().bits().into());
+    assert_eq!(run(&mut frame, WRITE), Some(Value::FALSE));
+    assert_eq!(frame.log, ["gate"]);
+    frame.chain = Some(0);
+    frame.registers[2] = Value::integer(17).to_bits();
+    assert_eq!(run(&mut frame, WRITE), Some(Value::integer(17)));
+    frame.registers[1] = Value::integer(2).to_bits();
+    assert_eq!(run(&mut frame, WRITE), None);
+    assert_eq!(concrete_record_element(&heap, array, 1), Some(Value::integer(17)));
+    assert_eq!(concrete_record_element(&heap, array, 2), None);
+}
+
+#[test]
+fn nonextensible_span_replaces_without_filling() {
+    use crate::heap::{ArrayStorageProofs, LaneProofScope};
+    let mut heap = Heap::new();
+    let array = array_of(&mut heap, &[Value::TRUE, Value::DELETED]);
+    heap.set_object_extensible(array, false).unwrap();
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let mut frame = probe(&heap, [array, Value::integer(0), Value::FALSE], Type::ANY);
+    frame.span = Some(write_span(&proofs, array));
+    frame.chain = Some(0);
+    assert_eq!(run(&mut frame, WRITE), Some(Value::FALSE));
+    frame.registers[1] = Value::integer(1).to_bits();
+    assert_eq!(run(&mut frame, WRITE), None);
+    assert_eq!(concrete_record_element(&heap, array, 1), None);
+}
+
+#[test]
+fn own_only_hole_needs_no_chain_source() {
+    use crate::heap::{ArrayStorageProofs, LaneProofScope};
+    let mut heap = Heap::new();
+    let array = array_of(&mut heap, &[Value::TRUE, Value::DELETED]);
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let mut frame = probe(&heap, [array, Value::integer(1), Value::FALSE], Type::ANY);
+    frame.span = Some(write_span(&proofs, array));
+    assert!(frame.chain.is_none());
+    assert_eq!(run(&mut frame, WRITE), Some(Value::FALSE));
+    assert_eq!(concrete_record_element(&heap, array, 1), Some(Value::FALSE));
+}
+
+fn counted_frame(heap: &Heap, array: Value) -> Probe {
+    use crate::staged::counted_loop::MODE_REM;
+    let mut frame = probe(heap, [array, Value::integer(1), Value::TRUE], Type::ANY);
+    frame.chain = Some(0);
+    let words = [1, 8, 1, 7, MODE_REM as i32].map(|n| Value::integer(n).to_bits());
+    frame.registers.extend(words);
+    frame
+}
+
+#[test]
+fn a_repeated_store_spends_only_the_taken_edges_it_commits() {
+    use crate::bytecode::LoopWindow;
+    use crate::staged::counted_loop::LoopPhase;
+    let latch = Operation::CountedLoop {
+        phase: LoopPhase::Step { register: 1 },
+        window: LoopWindow::from_base(3),
+    };
+    let body = [
+        Operation::LoadConst { destination: 2, constant: Constant::untyped(Value::TRUE) },
+        Operation::ElementWrite { value: 2, base: 0, key: 1, strict: false },
+    ];
+    for fuel in [0, 1, 4, 7, u32::MAX] {
+        let mut heap = Heap::new();
+        let array = array_of(&mut heap, &[Value::integer(0); 10]);
+        let mut batch = counted_frame(&heap, array);
+        let mut scalar = counted_frame(&heap, array);
+        let mut stage = batch.stage;
+        let spent = latch.repeat_store(&mut stage, &mut batch, body, fuel).unwrap_or(0);
+        assert_eq!(spent, fuel.min(7));
+        for _ in 0..spent {
+            assert!(matches!(step(&mut stage, &mut scalar, latch), Step::Control(Edge::Target)));
+        }
+        assert_eq!(batch.registers, scalar.registers);
+        assert_written_prefix(&heap, array, spent);
+    }
+}
+
+fn assert_written_prefix(heap: &Heap, array: Value, spent: u32) {
+    let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
+    for index in 0..10 {
+        let set = (1..=spent as usize).contains(&index);
+        let expected = if set { Value::TRUE } else { Value::integer(0) };
+        assert_eq!(elements.get(&heap.element_arena, index), Some(expected));
+    }
+}
+
+mod affine;

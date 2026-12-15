@@ -260,7 +260,7 @@ impl Vm {
         key: Value,
     ) -> Option<Option<bool>> {
         let atom = self.string_key_atom(key)?;
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+        if self.is_array_index_atom(atom) {
             return None;
         }
         let slot = self.shape_slot(shape, atom);

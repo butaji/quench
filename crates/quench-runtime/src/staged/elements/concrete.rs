@@ -1,13 +1,22 @@
 //! The interpreter's readings of the element operations on `Concrete`: the runtime's callers
 //! and the tests run the same staged rows the specializer emits.
 
-use super::super::Concrete;
-use super::backing::{any_backing_element, array_backing, array_length, writable_backing};
+use super::super::{Concrete, EdgeEvent, FactEdge, proof};
+use super::backing::{any_backing_element, array_backing, array_length, resizable_backing};
 #[cfg(test)]
 use super::write::replace_element;
 use super::write::{append_in_room, other, recount, replace_uncounted_element};
 use super::*;
 use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
+use core::num::NonZeroU32;
+
+pub(in super::super) type Immediate = proof::Value<proof::ImmediateElement, crate::Value>;
+
+/// The first use of a tagged value as an unlogged element.
+#[inline(always)]
+pub(in super::super) fn immediate(value: crate::Value) -> Option<Immediate> {
+    Immediate::element(value, &FactEdge::at(EdgeEvent::Miss))
+}
 
 #[cfg(test)]
 /// The interpreter's reading of `replace_element` at `index` of the backing whose first value
@@ -120,15 +129,14 @@ pub(crate) fn concrete_append_in_room(
     array: crate::Value,
     value: crate::Value,
 ) -> bool {
-    if value.heap_index().is_some() || value.is_deleted() {
-        return false;
-    }
+    let Some(element) = immediate(value) else { return false };
+    let value = element.word();
     let Some(record_base) = heap.array_record_base() else { return false };
     let mut stage = Concrete::for_elements(heap.element_arena());
-    array_backing(&mut stage, record_base as u64, array.to_bits(), ()).is_some_and(|backing| {
-        writable_backing(&mut stage, backing, ()).is_some()
-            && append_in_room(&mut stage, backing, value.to_bits(), ()).is_some()
-    })
+    array_backing(&mut stage, record_base as u64, array.to_bits(), ())
+        .and_then(|backing| resizable_backing(&mut stage, backing, ()))
+        .and_then(|backing| append_in_room(&mut stage, backing, backing.length, value.to_bits(), ()))
+        .is_some()
 }
 
 /// The interpreter's reading of `other`.
@@ -196,4 +204,111 @@ pub(crate) fn concrete_record_element(
         (),
     )
     .map(crate::Value::from_bits)
+}
+
+/// The count changes meaning at the heap write. Only a committed prefix
+/// can supply a last index or a fuel debit to the register projection.
+pub(in super::super) struct Requested(NonZeroU32);
+pub(in super::super) struct Stored(NonZeroU32);
+
+#[must_use]
+pub(in super::super) struct FillRange<Phase = Requested> {
+    first: u32,
+    count: Phase,
+    stride: NonZeroU32,
+}
+
+impl FillRange<Stored> {
+    #[inline]
+    pub(in super::super) fn count(&self) -> u32 {
+        self.count.0.get()
+    }
+
+    #[inline]
+    pub(in super::super) fn delta(&self) -> u32 {
+        (self.count() - 1) * self.stride.get()
+    }
+
+    #[inline]
+    pub(in super::super) fn last(&self) -> u32 {
+        self.first + self.delta()
+    }
+}
+
+impl FillRange {
+    #[inline]
+    pub(in super::super) fn new(first: u32, count: u32, stride: NonZeroU32) -> Option<Self> {
+        Some(Self { first, count: Requested(NonZeroU32::new(count)?), stride })
+    }
+
+    #[inline]
+    fn stored(self, completed: u64) -> Option<FillRange<Stored>> {
+        // A prefix cannot exceed the original nonzero u32 request.
+        let count = Stored(NonZeroU32::new(completed as u32)?);
+        Some(FillRange { count, first: self.first, stride: self.stride })
+    }
+
+    /// Both loop forms commit their register effects only after a nonempty
+    /// prefix. The frame owns all heap and prototype lookups.
+    #[inline]
+    pub(in super::super) fn store<F: super::super::NumericFrame<Concrete>>(
+        self,
+        stage: &mut Concrete,
+        frame: &mut F,
+        base: crate::bytecode::Register,
+        element: Immediate,
+    ) -> Option<FillRange<Stored>> {
+        let object = frame.tagged(stage, base);
+        let records = frame.addition_records(stage)?;
+        let chain = frame.index_free_chain(stage)?;
+        fill_prefix(stage, records, chain, object, element, self)
+    }
+
+    /// Only consecutive stores may grow the run. A gap must take the
+    /// ordinary insertion path with its own lookup and storage policy.
+    fn within(&self, available: u64) -> u64 {
+        let stride = u64::from(self.stride.get());
+        if u64::from(self.count.0.get() - 1) * stride < available {
+            return u64::from(self.count.0.get());
+        }
+        available.div_ceil(stride)
+    }
+
+    fn append_count(&self, existing: u64) -> u64 {
+        if self.stride.get() == 1 { u64::from(self.count.0.get()) - existing } else { 0 }
+    }
+}
+
+/// The maximal prefix this backing accepts without guest code,
+/// allocation or an exit. The writable proof expires on return. Existing
+/// slots (including holes) use the same accounting as a strided replacement.
+/// Appends never read the uninitialized suffix.
+#[inline]
+pub(super) fn fill_prefix(
+    stage: &mut Concrete,
+    records: u64,
+    chain: u64,
+    base: u64,
+    element: Immediate,
+    range: FillRange,
+) -> Option<FillRange<Stored>> {
+    let (backing, [double, origin, flagged]) =
+        super::write::fillable_backing(stage, records, chain, base, ())?;
+    let value = element.word();
+    if double != 0 || (origin != 0 && value.is_undefined()) {
+        return None;
+    }
+    let start = u64::from(range.first).checked_sub(origin)?;
+    let existing = range.within(backing.length.checked_sub(start)?);
+    // SAFETY: fillable_backing proved a plain, unique wide run with
+    // no inherited key or hook. The whole range lies below its length.
+    if existing != 0 {
+        let repeated = std::iter::repeat_n(value, existing as usize);
+        unsafe {
+            concrete_replace_elements(backing.values as *mut crate::Value, start as isize, range.stride.get() as isize, repeated);
+        }
+    }
+    let extra = range.append_count(existing);
+    let appended = super::write::append_run(stage, backing, flagged, element, extra);
+    range.stored(existing + appended)
 }

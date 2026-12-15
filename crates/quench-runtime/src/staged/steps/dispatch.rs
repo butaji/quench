@@ -92,31 +92,9 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Jump => admitted_arm!(
-            KIND,
-            &[super::op_kind::JUMP],
-            Step::Control(frame.jump(stage))
-        ),
-        Operation::CountedLoop {
-            phase,
-            register,
-            window,
-            static_range,
-            ..
-        } => admitted_arm!(
-            KIND,
-            &[super::op_kind::COUNTED_LOOP],
-            super::counted_loop::step(stage, frame, phase, register, window, static_range)
-        ),
-        Operation::JumpIf {
-            register,
-            taken,
-            truth,
-        } => admitted_arm!(
-            KIND,
-            &[super::op_kind::JUMP_IF],
-            jump_if(stage, frame, register, taken, truth)
-        ),
+        edge @ (Operation::Jump | Operation::JumpIf { .. } | Operation::CountedLoop { .. }) => {
+            super::rows::step_flow_of::<KIND, _, _>(stage, frame, edge)
+        }
         Operation::Throw { source } => admitted_arm!(
             KIND,
             &[super::op_kind::THROW],

@@ -4,7 +4,6 @@
 use super::*;
 
 use super::raw::{jump_targets, raw_out_link};
-use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::{family_count, family_indices, fusion_family, table_family};
 
 // Pair entries' rows for their table family, expanded from `staged::with_fused_rows!`. The family is derived
@@ -120,8 +119,7 @@ pub(crate) fn fuse_rows(
         else {
             continue;
         };
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
-        records[pc].mode = word;
+        super::install(records, decoded, pc, row, word);
         fused_records.push((pc, pc + 1));
     }
     fused_records

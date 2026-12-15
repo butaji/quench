@@ -28,6 +28,7 @@ impl Heap {
     }
 
     /// The extras arena's record base (`staged::Table::ExtrasRecords`).
+    #[inline(always)]
     pub fn extras_record_base(&self) -> *const ExtrasRecord {
         self.extras_arena.records_base()
     }

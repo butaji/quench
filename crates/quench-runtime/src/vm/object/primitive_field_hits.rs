@@ -101,7 +101,7 @@ impl Vm {
         atom != self.atom.length
             && self.specialized
             && p.specialized
-            && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && !self.is_array_index_atom(atom)
             && self.field_cache_atom_eligible(atom)
     }
 

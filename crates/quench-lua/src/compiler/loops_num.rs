@@ -6,12 +6,7 @@ use super::Compiler;
 use super::loops_num_scan::static_range;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr};
-use quench_runtime::bytecode::{Emit as _, Pc, Register};
-
-/// The window's registers: counter, limit, step, remaining count and mode.
-const LOOP_WINDOW_REGISTERS: u16 = 5;
-/// The window offset of the step, which the compiler stores after the start and the limit.
-const LOOP_STEP_OFFSET: u16 = 2;
+use quench_runtime::bytecode::{Emit as _, LOOP_WINDOW_LEN, LoopWindow, Pc, Register};
 
 impl Compiler {
     pub(super) fn compile_for_num(
@@ -23,17 +18,17 @@ impl Compiler {
         body: &Block,
     ) {
         self.push_scope(false);
-        let window = self.fn_mut().alloc_regs(LOOP_WINDOW_REGISTERS);
-        self.compile_expr_single(start, window);
-        self.compile_expr_single(stop, window + 1);
-        self.compile_loop_step(step, window + LOOP_STEP_OFFSET);
+        let window = LoopWindow::from_base(self.fn_mut().alloc_regs(LOOP_WINDOW_LEN));
+        self.compile_expr_single(start, window.counter());
+        self.compile_expr_single(stop, window.limit());
+        self.compile_loop_step(step, window.step());
         let is_static = static_range(start, stop, step);
         let prep = self
             .fn_mut()
             .code
-            .emit_counted_loop_prep(window, u16::from(is_static), 0);
+            .emit_counted_loop_prep(window.counter(), u16::from(is_static), 0);
         let visible = self.fn_mut().alloc_reg();
-        self.fn_mut().code.emit_move(visible, window);
+        self.fn_mut().code.emit_move(visible, window.counter());
         let loop_idx = self.push_loop();
         let head = self.fn_mut().code.pc();
         self.compile_counted_body(var, visible, window, body, head);
@@ -60,7 +55,7 @@ impl Compiler {
         &mut self,
         var: &str,
         visible: Register,
-        window: Register,
+        window: LoopWindow,
         body: &Block,
         head: Pc,
     ) {
@@ -84,6 +79,6 @@ impl Compiler {
         self.pop_scope();
         self.fn_mut()
             .code
-            .emit_counted_loop_step(visible, window, head as u32);
+            .emit_counted_loop_step(visible, window.counter(), head as u32);
     }
 }

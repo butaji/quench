@@ -367,7 +367,7 @@ impl Vm {
     /// The element of `object` that `atom` names, when `object` is an array and the element is
     /// present (in its elements or its sparse part).
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+        if self.is_array_index_atom(atom)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
             && !self.heap.array(object).is_some_and(|array| array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena))
         {

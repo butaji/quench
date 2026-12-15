@@ -113,7 +113,7 @@ pub(super) struct Module<'a> {
     pub(super) plans: Vec<AllocationPlan>,
     /// The image's data: the entry's path, then each string constant a function reads, by first read.
     data: std::cell::RefCell<(Vec<NativeData>, Vec<Option<u32>>)>,
-    /// The data index of each `Lifetime::Static` site's record, declared at its first make.
+    /// The data index of each `Placement::StaticData` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
 
@@ -223,11 +223,7 @@ fn solve(
     context: DecodeContext<'_>,
 ) -> (u32, Vec<Option<Solved>>) {
     let entry = module_body(program);
-    let mut frame = AbstractFrame::new(
-        usize::from(program.lowered_function(entry as usize).registers),
-        Slot::ANY,
-    );
-    frame.slots.fill(Slot::ANY);
+    let frame = AbstractFrame::entry(program.lowered_function(entry as usize), Slot::ANY);
     (entry, abstract_program::project(stage, program, context, (entry, frame)))
 }
 

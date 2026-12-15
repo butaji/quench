@@ -77,7 +77,7 @@ impl Vm {
     }
 
     /// Turns a lazy member into a writable data property holding `value` in place.
-    pub(super) fn replace_lazy_data_property(
+    pub(in crate::vm) fn replace_lazy_data_property(
         &mut self,
         holder: Value,
         key: PropertyKey,

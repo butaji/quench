@@ -69,7 +69,8 @@ end
 
 local check = 0
 local tick = counter()
-for round = 1, 200 do
+local rounds = tonumber(arg[1]) or 200
+for round = 1, rounds do
   local p = Point.new(round, round + 1) + Point.new(1, 2)
   local s = Shape.new(round, 2, round % 4 + 1)
   check = check + p:len2() % 1000 + math.floor(s:area()) + s:len2() % 7
@@ -92,5 +93,5 @@ for round = 1, 200 do
   check = check + #string.rep("ab", round % 10) + (string.find("hello world", "wor") or 0)
   check = check + #string.sub("abcdefgh", 2, round % 6 + 2) + string.byte("A")
 end
-check = check + #words("The quick brown Fox jumps over the lazy dog") + churn(20000)
+check = check + #words("The quick brown Fox jumps over the lazy dog") + churn(rounds * 100)
 print(check)

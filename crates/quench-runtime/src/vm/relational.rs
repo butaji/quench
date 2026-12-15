@@ -266,9 +266,7 @@ impl Vm {
         object: Value,
         atom: crate::bytecode::Atom,
     ) -> Option<bool> {
-        if self
-            .atom_class(atom)
-            .contains(super::object::AtomClass::ARRAY_INDEX)
+        if self.is_array_index_atom(atom)
             || self.heap.ordinary_object(object)?.is_arguments_object(self.heap.extras_arena())
         {
             return None;

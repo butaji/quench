@@ -103,14 +103,10 @@ impl Flow<'_> {
                 (*caller, frame),
                 (site, array),
             )),
-            // An open world's callee is the rest of the program's: it returns any word.
-            (Some(Effect::Call(site, _)), None) => {
-                frame.write(
-                    self.stage.get_mut(),
-                    site.result,
-                    AbstractValue::TOP,
-                    crate::typed_ir::Type::ANY,
-                );
+            // An open call is an unknown row. Release its inputs before
+            // writing the result, which can alias any of those registers.
+            (Some(Effect::Call(..)), None) => {
+                unknown(self.stage.get_mut(), frame, self.code[pc].split_return().0);
                 None
             }
             (effect, _) => effect,
@@ -235,7 +231,11 @@ impl Flow<'_> {
             .iter()
             .zip(&self.blocks.kinds[block])
             .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if !caught {
+        if caught {
+            // The handler reads its exception through an opaque binding.
+            // It can store or return any object reachable from that value.
+            self.stage.get_mut().release([thrown]);
+        } else {
             self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
         }
     }

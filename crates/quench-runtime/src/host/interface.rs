@@ -2,61 +2,6 @@
 
 use super::*;
 
-/// Observable properties of a host's plain, unnamed callbacks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CallbackSurface {
-    /// Install the standard own name and length properties.
-    JavaScript,
-    /// The guest can call the value but cannot inspect its properties.
-    Opaque,
-}
-
-/// Language-neutral runtime intrinsics that a `Host` may map specific host function indices onto
-/// for direct VM execution without host-callback boxing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostIntrinsic {
-    FloatSqrt,
-    ExactFloor,
-    ExactCeil,
-    ExactAbs,
-    ReturnMulti,
-    /// Returns every argument (`ReturnMulti`) when the first is neither undefined, null nor
-    /// `false` (Lua's `assert` passing); any other call is left to the host function.
-    ReturnMultiIfFirstHolds,
-    TakeExtraReturns,
-    TakeFirstExtraReturn,
-    /// The arguments of a call whose last argument is a call's values (Lua's `f(a, g())`): the
-    /// leading arguments, then the last call's values, none where it returned none, as a fresh array.
-    PackTrailingReturns,
-    RawNext,
-    SequenceConcatOneBased,
-    SequenceAppendOneBased,
-    /// `table.remove(t, pos)` of a plain one-based sequence: the element at `pos` is taken out
-    /// and the run after it moves down in one memmove. Other shapes are the host's.
-    SequenceRemoveOneBased,
-    /// `table.unpack(t, i, j)` of a plain one-based sequence: its values as the call's returns.
-    /// Other shapes, and ranges past the sequence, are the host's.
-    SequenceUnpackOneBased,
-    StringSliceOneBased,
-    /// Lua's `math.fmod` over two numbers: the remainder of truncated division. A zero integer
-    /// divisor is the host's error.
-    FloatRemainderTruncated,
-    /// Lua's `math.modf` over one number: the integral part and the fraction, as two returns.
-    FloatSplit,
-    /// `select('#', ...)`: the count of the arguments after the selector.
-    RestCount,
-    /// `select(n, ...)`: the arguments from position `n` on, a negative `n` counting back from the
-    /// last. Any other selector, and a zero or out-of-range `n` below the first, is the host's.
-    RestFrom,
-    /// `len`, `byte`, `char` and `rep` have VM fast paths for flat ASCII text; the rest, and the
-    /// `find`/`match`/`gmatch`/`gsub`/`format` calls, run their host function.
-    StringLen, StringByte, StringChar, StringRep,
-    StringFind, StringMatch, StringGmatch, StringGsub, StringFormat,
-    /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
-    /// present metatable, or an argument of another type, is left to the host function.
-    SetMetaDescriptor,
-}
-
 pub trait Host: core::any::Any {
     /// Whether this host's VM runs bodies in the lane (`dispatch_fast`). Every host type
     /// instantiates the VM, and the lane's generated handlers are most of it, so a test host
@@ -95,12 +40,14 @@ pub trait Host: core::any::Any {
         true
     }
 
-    /// A collection has finished, or a full one is starting: a host may return memory the
-    /// process no longer needs resident (its read-only pages), which nothing observable
-    /// depends on. At these boundaries the code about to run differs from the code that ran.
-    /// The runtime's memory policy says whether it should
-    /// (`MemoryPolicy::returns_pages_at_collections`).
-    fn at_collection_boundary(&mut self, _policy: crate::MemoryPolicy) {}
+    /// A collection has finished or a full collection is starting. By default
+    /// the process decides whether to release clean pages. A host can override
+    /// this hook to apply the VM's memory policy or reclaim its own resources.
+    fn at_collection_boundary(&mut self, _policy: crate::MemoryPolicy) {
+        if let Some(action) = DEFAULT_COLLECTION.get() {
+            action();
+        }
+    }
 
     /// A young collection is about to run (a full one's start is `at_collection_boundary`).
     fn before_collection(&mut self) {}

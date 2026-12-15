@@ -101,10 +101,6 @@ pub enum ControlFlowLayout {
     Terminal,
 }
 
-/// The registers of a counted loop's window (`FieldLayout::LoopWindowBase`): counter, limit, step, remaining count
-/// and mode.
-pub const LOOP_WINDOW_LEN: u16 = 5;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLayout {
     ResultRegister,

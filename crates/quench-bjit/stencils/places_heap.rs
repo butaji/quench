@@ -205,8 +205,8 @@ impl Places {
         let records = self.array_records(stage)?;
         let base = self.tagged(stage, array);
         let backing = elements::array_backing(stage, records, base, ())?;
-        elements::writable_backing(stage, backing, ())?;
-        elements::append_in_room(stage, backing, value, ())?;
+        let backing = elements::resizable_backing(stage, backing, ())?;
+        elements::append_in_room(stage, backing, backing.length, value, ())?;
         Some(())
     }
 }

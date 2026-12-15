@@ -146,7 +146,7 @@ miss_projection! {
 /// record after it.
 fn holds_jump_resumed<const BACKWARD: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, holds: bool, carried: Carried) -> Resumed {
     match holds_edge(holds) {
-        quench_runtime::staged::Edge::Target => take_jump(cx, r, ip, BACKWARD, carried, None),
+        quench_runtime::staged::Edge::Target => take_jump(cx, r, ip, BACKWARD, carried, quench_runtime::staged::JumpEffect::ControlOnly),
         quench_runtime::staged::Edge::Following => Resumed::At(r, following(ip), carried),
         quench_runtime::staged::Edge::Entry(_)
         | quench_runtime::staged::Edge::Leave

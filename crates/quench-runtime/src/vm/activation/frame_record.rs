@@ -355,7 +355,7 @@ impl FrameRecord {
     /// The suspended frame, ready to push: it continues after its suspending instruction,
     /// every register holds a value, and the state a run derives for itself starts anew.
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize, region_base: usize) -> Box<Frame> {
+    pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize, region_base: crate::vm::placements::RegionMark) -> Box<Frame> {
         #[cfg(any(test, feature = "test-support"))]
         note_frame_made();
         self.settle_registers(u64::MAX);
@@ -364,7 +364,7 @@ impl FrameRecord {
 
     /// The finished activation's buffers as a frame for the pool (`Vm::pool_finished_frame`):
     /// no run reads its values again.
-    pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize, region_base: usize) -> Box<Frame> {
+    pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize, region_base: crate::vm::placements::RegionMark) -> Box<Frame> {
         let this = self.this();
         let cold = FrameCold::unbox(self.cold);
         Box::new(Frame {

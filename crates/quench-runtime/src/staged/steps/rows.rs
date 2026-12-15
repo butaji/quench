@@ -25,6 +25,7 @@ const VALUE_ROW_KINDS: &[u16] = &[
 const FLOW_OUTSIDE_KINDS: &[u16] = &[
     super::op_kind::JUMP,
     super::op_kind::JUMP_IF,
+    super::op_kind::COUNTED_LOOP,
     super::op_kind::MOVE,
     super::op_kind::LOAD_CONST,
     super::op_kind::NOP,
@@ -45,6 +46,11 @@ pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
             &[super::op_kind::JUMP],
             Step::Control(frame.jump(stage))
         ),
+        Operation::CountedLoop { phase, window } => admitted_arm!(
+            KIND,
+            &[super::op_kind::COUNTED_LOOP],
+            super::counted_loop::step(stage, frame, phase, window)
+        ),
         Operation::JumpIf {
             register,
             taken,
@@ -54,6 +60,18 @@ pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
             &[super::op_kind::JUMP_IF],
             jump_if(stage, frame, register, taken, truth)
         ),
+        rest => step_flow_rest_of::<KIND, _, _>(stage, frame, rest),
+    }
+}
+
+/// The register and exit arms of `step_flow_of`, and its catch-all.
+#[inline(always)]
+fn step_flow_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
         flow @ (Operation::Move { .. } | Operation::LoadConst { .. } | Operation::Nop) => {
             admitted_arm!(
                 KIND,
@@ -61,18 +79,6 @@ pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
                 register_step_of::<KIND, _, _>(stage, frame, flow)
             )
         }
-        rest => step_flow_exit_of::<KIND, _, _>(stage, frame, rest),
-    }
-}
-
-/// The `Throw` and `Return` arms of `step_flow_of`, and its catch-all.
-#[inline(always)]
-fn step_flow_exit_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
         Operation::Throw { source } => admitted_arm!(
             KIND,
             &[super::op_kind::THROW],

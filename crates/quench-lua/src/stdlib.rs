@@ -176,7 +176,7 @@ impl Host for LuaHost {
             cx.raw_set(globals, key, value)?;
         }
         install_arg_table(cx, globals)?;
-        base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
+        registry::BODY_INITIALIZER.define_global_bodies(cx, globals)?;
         package::install_package(cx, globals)?;
         Ok(())
     }

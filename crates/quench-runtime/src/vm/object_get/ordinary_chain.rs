@@ -1,7 +1,6 @@
 //! The `[[Get]]` walk of a non-index string key along ordinary records, one shape lookup per
 //! link: the part of `get_property_with_receiver` that needs no exotic handling.
 
-use super::super::object::AtomClass;
 use super::super::{Atom, JsError, PropertyKey, ResidualProgram, Value, Vm};
 use std::ops::ControlFlow;
 
@@ -54,7 +53,7 @@ impl Vm {
         mut object: Value,
         atom: Atom,
     ) -> Option<ChainRead> {
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+        if self.is_array_index_atom(atom) {
             return None;
         }
         let key = PropertyKey::string(atom);
@@ -69,7 +68,7 @@ impl Vm {
                 Some(slot)
                     if !(self.proto_mutated_after_nil()
                         && self.has_metatable(data)
-                        && self.slot_data_value(data, slot).is_some_and(Value::is_undefined)) =>
+                        && self.retained_nil_slot(data, slot)) =>
                 {
                     return Some(self.chain_slot_read(object, data, slot));
                 }
@@ -184,7 +183,7 @@ impl Vm {
     fn reflect_named_atom(&self, key: Value) -> Option<Atom> {
         let atom = self.lookup_string_atom(key)?;
         // An index key is no shape's: the indexed store answers it.
-        (!self.is_private_name(atom) && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX))
+        (!self.is_private_name(atom) && !self.is_array_index_atom(atom))
             .then_some(atom)
     }
 
