@@ -258,27 +258,6 @@ pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u
     *comparison == Comparison::of_operator(operator)
 }
 
-/// The comparison jump `operation` decodes to, its comparison and operands rewritten by `rewrite`; `None` for any
-/// other operation. A caller is a row instance that fixes the comparison (a static fact of its record), so the
-/// operation it steps is a `CompareJump` by its type: the step folds to that comparison alone instead of every
-/// operation's arm (each lane comparison-jump instance held the whole operator step, ~40 KB), and a record that
-/// decodes to anything else takes the general step.
-#[inline(always)]
-pub fn compare_jump_with<W, P>(
-    operation: Option<Operation<W, P>>,
-    rewrite: impl FnOnce(Comparison, Operand, Operand) -> (Comparison, Operand, Operand),
-) -> Option<Operation<W, P>> {
-    let fields = operation?.as_compare_jump()?;
-    let (comparison, left, right) = rewrite(fields.comparison, fields.left, fields.right);
-    let jump = Operation::CompareJump {
-        comparison,
-        left,
-        right,
-        negate: fields.negate,
-    };
-    Some(jump)
-}
-
 /// The element access a decoded operation makes: a read of `base[key]` into `destination`, or a store of `value`.
 pub enum ElementAccess {
     /// `destination` takes `base[key]`.
