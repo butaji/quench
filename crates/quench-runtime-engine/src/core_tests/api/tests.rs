@@ -62,19 +62,28 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
 
 /// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
 /// `// form: program` or `// form: vm` first line checks that form instead of the execution modes.
+/// A `// prelude: <name>` line prepends `fixtures/output/preludes/<name>.js` to the source.
 #[test]
 fn output_fixtures_print_their_expected_lines() {
     let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
         .collect();
     paths.sort();
     let mut failures = Vec::new();
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap();
-        let (source, expected) = split_output_fixture(&text);
+        let (body, expected) = split_output_fixture(&text);
+        let source = match text.lines().find_map(|line| line.strip_prefix("// prelude: ")) {
+            Some(prelude) => {
+                let file = dir.join("preludes").join(format!("{prelude}.js"));
+                std::fs::read_to_string(file).unwrap() + &body
+            }
+            None => body,
+        };
         let form = text.lines().next().unwrap_or_default();
         let passed = std::panic::catch_unwind(|| match form {
             "// form: program" => assert_output(&source, &name, &expected, PROGRAM_FORMS),
