@@ -318,8 +318,9 @@ impl Vm {
         }
     }
 
-    /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
-    /// and shape-derived caches and the method caches, then resets each retired store site's record to a generic field
+    /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`); a heap-wide fact
+    /// (`Dep::spans_heap`) also clears the per-site and shape-derived caches and the method caches, which rest on
+    /// every object's shape; then resets each retired store site's record to a generic field
     /// hint, so it requickens generic on its next run. A site names a function and no program, so the record is reset
     /// in every program's view of that function (`ProgramStore::reset_field_hint`): a generic hint is always sound, so
     /// the extra resets cost speed only.
@@ -328,8 +329,10 @@ impl Vm {
             .specializations()
             .borrow_mut()
             .retire(&Change { dependency });
-        self.clear_retired_caches();
-        self.invalidate_method_caches();
+        if dependency.spans_heap() {
+            self.clear_retired_caches();
+            self.invalidate_method_caches();
+        }
         for site in retired.sites {
             if let Site::Instr(Instr { function, pc }) = site {
                 self.programs.reset_field_hint(function.raw(), pc.raw());
