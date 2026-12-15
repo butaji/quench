@@ -98,9 +98,8 @@ impl Abstract {
         let Some(body) = bindings.bodies.get_mut(index as usize) else {
             return;
         };
-        if !body.activation.is_once_per_activation(open) {
-            return;
-        }
+        // The prefix belongs to the control-flow graph. A repeated call
+        // still enters a fresh activation with the same local prefix.
         body.prefix.get_or_insert_with(|| {
             blocks
                 .targets
