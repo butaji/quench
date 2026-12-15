@@ -51,5 +51,5 @@ pub(crate) mod wasm_simd_lanes;
 #[path = "../../quench-runtime/src/staged/wasm_simd_rules.rs"]
 pub(crate) mod wasm_simd_rules;
 
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[cfg(stencil_js)]
 include!("staged.rs");
