@@ -1,10 +1,11 @@
 //! Lua 5.4 table and coroutine libraries (`table.*`, `coroutine.*`).
 
 use super::helpers::{
-    ARG_2, ARG_3, ARG_4, alloc_lua_bytes, bad_arg, check_arg, lookup_meta_field, to_lua_integer,
+    ARG_2, ARG_3, ARG_4, alloc_lua_bytes, bad_arg, check_arg, is_nil, lookup_meta_field,
+    to_lua_integer,
 };
 use quench_runtime::staged::TruthRule;
-use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
+use quench_runtime::{MetaHook, NativeContext, RootId, RootedError};
 
 fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {
     if let Some(hook) = lookup_meta_field(cx, t, MetaHook::Len) {
@@ -18,7 +19,7 @@ fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {
 fn tbl_get(cx: &mut NativeContext<'_>, t: RootId, i: i64) -> Result<RootId, RootedError> {
     let key = cx.exact_int64(i);
     let raw = cx.raw_get(t, key);
-    if !matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if !is_nil(cx, raw) {
         return Ok(raw);
     }
     if let Some(hook) = lookup_meta_field(cx, t, MetaHook::Index) {
@@ -35,7 +36,7 @@ fn tbl_set(cx: &mut NativeContext<'_>, t: RootId, i: i64, v: RootId) -> Result<(
     let key = cx.exact_int64(i);
     if let Some(hook) = lookup_meta_field(cx, t, MetaHook::NewIndex) {
         let raw = cx.raw_get(t, key);
-        if matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
+        if is_nil(cx, raw) {
             if cx.is_callable_rooted(hook)? {
                 let undef = cx.undefined();
                 cx.call_rooted(hook, undef, &[t, key, v])?;
@@ -81,7 +82,7 @@ pub(crate) fn host_tbl_insert(cx: &mut NativeContext<'_>, _this: RootId, args: &
 pub(crate) fn host_tbl_remove(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "remove", 1)?;
     let len = lua_len(cx, tbl)?;
-    let pos = match args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
+    let pos = match args.get(1).copied().filter(|&v| !is_nil(cx, v)) {
         Some(v) => to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "remove", ARG_2, "integer expected"))?,
         None => len,
     };
@@ -101,7 +102,7 @@ pub(crate) fn host_tbl_remove(cx: &mut NativeContext<'_>, _this: RootId, args: &
 pub(crate) fn host_tbl_concat(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "concat", 1)?;
     let len = lua_len(cx, tbl)?;
-    let sep = match args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
+    let sep = match args.get(1).copied().filter(|&v| !is_nil(cx, v)) {
         Some(v) => super::helpers::coerce_bytes_arg(cx, v, "concat", ARG_2)?,
         None => Vec::new(),
     };
@@ -125,7 +126,7 @@ pub(crate) fn host_tbl_sort(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     if len <= 1 {
         return Ok(cx.undefined());
     }
-    let comp = args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null)));
+    let comp = args.get(1).copied().filter(|&v| !is_nil(cx, v));
     let mut items = Vec::with_capacity(len as usize);
     for i in 1..=len {
         items.push(tbl_get(cx, tbl, i)?);
@@ -152,7 +153,7 @@ pub(crate) fn host_tbl_pack(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
 pub(crate) fn host_tbl_unpack(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "unpack", 1)?;
     let i_start = args.get(1).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
-    let i_end = match args.get(UNPACK_END_IDX).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
+    let i_end = match args.get(UNPACK_END_IDX).copied().filter(|&v| !is_nil(cx, v)) {
         Some(v) => to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "unpack", ARG_3, "integer expected"))?,
         None => lua_len(cx, tbl)?,
     };
@@ -175,7 +176,7 @@ pub(crate) fn host_tbl_move(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     let e = to_lua_integer(cx, ae).ok_or_else(|| bad_arg(cx, "move", ARG_3, "integer"))?;
     let at = check_arg(args, cx, "move", ARG_4)?;
     let t = to_lua_integer(cx, at).ok_or_else(|| bad_arg(cx, "move", ARG_4, "integer"))?;
-    let a2 = args.get(MOVE_DST_TBL_IDX).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))).unwrap_or(a1);
+    let a2 = args.get(MOVE_DST_TBL_IDX).copied().filter(|&v| !is_nil(cx, v)).unwrap_or(a1);
     if e >= f {
         let count = e - f;
         if t <= f || t > e || !cx.raw_equal(a1, a2) {

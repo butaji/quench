@@ -2,8 +2,8 @@
 //! `package.path` file searcher (lua 5.4 manual §6.3).
 
 use super::base_load::host_loadfile;
-use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, is_nil, raise_msg};
+use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The file searcher's template list when `LUA_PATH` is unset: the reference interpreter's
 /// current-directory entries (luaconf.h `LUA_PATH_DEFAULT`).
@@ -41,12 +41,6 @@ pub(crate) fn install_package(
     cx.raw_set(globals, loaded_key, package)
 }
 
-pub(super) fn is_nil(cx: &NativeContext<'_>, value: RootId) -> bool {
-    matches!(
-        cx.value_type_rooted(value),
-        None | Some(ValueType::Undefined | ValueType::Null)
-    )
-}
 
 fn field(cx: &mut NativeContext<'_>, table: RootId, name: &str) -> RootId {
     let key = cx.string_rooted(name);

@@ -1,7 +1,7 @@
 //! Lua 5.4 `string.*` standard library and primitive string metatable setup.
 
-use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, to_lua_integer, with_bytes_arg};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, is_nil, to_lua_integer, with_bytes_arg};
+use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn host_str_len(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = check_arg(args, cx, "len", 1)?;
@@ -50,7 +50,7 @@ pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[Ro
     let j_raw = args
         .get(ARG_IDX_END_OR_SEP)
         .copied()
-        .filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null)))
+        .filter(|&v| !is_nil(cx, v))
         .map(|v| to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "sub", ARG_3, "integer expected")))
         .transpose()?
         .unwrap_or(-1);
@@ -71,7 +71,7 @@ pub(crate) fn host_str_rep(cx: &mut NativeContext<'_>, _this: RootId, args: &[Ro
     let sep = match args
         .get(ARG_IDX_END_OR_SEP)
         .copied()
-        .filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null)))
+        .filter(|&v| !is_nil(cx, v))
     {
         Some(v) => coerce_bytes_arg(cx, v, "rep", ARG_3)?,
         None => Vec::new(),

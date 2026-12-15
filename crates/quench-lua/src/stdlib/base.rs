@@ -2,7 +2,7 @@
 
 use super::helpers::{
     ARG_2, ARG_3, LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes,
-    lookup_meta_field, lua_type_name, opt_float_arg, raise_msg,
+    is_nil, lookup_meta_field, lua_type_name, opt_float_arg, raise_msg,
 };
 use quench_runtime::string_patterns::helpers::tostring_bytes;
 use crate::compiler::INTERNAL_HELPER_PREFIX;
@@ -57,7 +57,7 @@ pub(super) static NUMBER_PARSER: NumberParser = NumberParser::Staged(&crate::lex
 pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tonumber", 1)?;
     if NUMBER_PARSER.default_argument(args, |&base| {
-        matches!(cx.value_type_rooted(base), None | Some(ValueType::Undefined | ValueType::Null))
+        is_nil(cx, base)
     }).is_some() {
         if cx.is_exact_integer(val) {
             return Ok(val);
@@ -139,7 +139,7 @@ pub(crate) fn host_error(cx: &mut NativeContext<'_>, _this: RootId, args: &[Root
 }
 
 fn parse_error_level(cx: &mut NativeContext<'_>, arg: Option<RootId>) -> Result<i64, RootedError> {
-    let Some(lvl_val) = arg.filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) else {
+    let Some(lvl_val) = arg.filter(|&v| !is_nil(cx, v)) else {
         return Ok(1);
     };
     super::helpers::to_lua_integer(cx, lvl_val)
@@ -218,7 +218,7 @@ pub(crate) fn host_setmetatable(cx: &mut NativeContext<'_>, _this: RootId, args:
 pub(crate) fn host_getmetatable(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "getmetatable", 1)?;
     let mt = cx.get_meta_descriptor(val);
-    if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if is_nil(cx, mt) {
         return Ok(cx.undefined());
     }
     if let Some(protected) = lookup_meta_field(cx, val, MetaHook::Metatable) {
