@@ -160,6 +160,7 @@ pub mod wasm_growth;
 pub mod wasm_instance_stage;
 #[path = "compiled/wasm_stage.rs"]
 pub mod wasm_stage;
+mod wasm_numeric_walk;
 pub use instance_context::{InstanceContext, InstanceRecord, NativeRoots};
 pub mod wasm_call_stage;
 pub mod wasm_flow_stage;
