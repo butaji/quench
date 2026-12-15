@@ -397,15 +397,12 @@ impl Vm {
             return None;
         }
         let immutable = state.immutable();
-        let (store, writable) = match bytes.mut_in_lane().filter(|_| !immutable) {
-            Some(store) => (store.as_mut_ptr(), store.len()),
-            None => (bytes.owned()?.as_ptr().cast_mut(), usize::MAX),
-        };
-        if writable == usize::MAX {
-            let length = bytes.owned()?.len();
-            Some((store, length, false))
-        } else {
-            Some((store, writable, true))
-        }
+        Some(match bytes.mut_in_lane().filter(|_| !immutable) {
+            Some(store) => (store.as_mut_ptr(), store.len(), true),
+            None => {
+                let owned = bytes.owned()?;
+                (owned.as_ptr().cast_mut(), owned.len(), false)
+            }
+        })
     }
 }

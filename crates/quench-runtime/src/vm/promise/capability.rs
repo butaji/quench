@@ -58,6 +58,21 @@ native_family! {
     }
 }
 
+impl PromiseAggregateNative {
+    /// The combinator mode each aggregate native runs; `None` for the aggregate job.
+    fn mode(&self) -> Option<AggregateMode> {
+        match self {
+            Self::All => Some(AggregateMode::All),
+            Self::AllKeyed => Some(AggregateMode::AllKeyed),
+            Self::Race => Some(AggregateMode::Race),
+            Self::AllSettled => Some(AggregateMode::AllSettled),
+            Self::AllSettledKeyed => Some(AggregateMode::AllSettledKeyed),
+            Self::Any => Some(AggregateMode::Any),
+            Self::Job => None,
+        }
+    }
+}
+
 /// A Promise native, sorted once at the call edge into the family that runs it.
 enum PromiseCall {
     Settler(PromiseSettlerNative),
@@ -426,26 +441,9 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            PromiseAggregateNative::All => {
-                self.promise_aggregate(p, this, args, AggregateMode::All)
-            }
-            PromiseAggregateNative::AllKeyed => {
-                self.promise_aggregate(p, this, args, AggregateMode::AllKeyed)
-            }
-            PromiseAggregateNative::Race => {
-                self.promise_aggregate(p, this, args, AggregateMode::Race)
-            }
-            PromiseAggregateNative::AllSettled => {
-                self.promise_aggregate(p, this, args, AggregateMode::AllSettled)
-            }
-            PromiseAggregateNative::AllSettledKeyed => {
-                self.promise_aggregate(p, this, args, AggregateMode::AllSettledKeyed)
-            }
-            PromiseAggregateNative::Any => {
-                self.promise_aggregate(p, this, args, AggregateMode::Any)
-            }
-            PromiseAggregateNative::Job => {
+        match native.mode() {
+            Some(mode) => self.promise_aggregate(p, this, args, mode),
+            None => {
                 self.promise_aggregate_job(p, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
         }

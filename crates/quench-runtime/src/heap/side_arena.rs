@@ -112,10 +112,10 @@ pub(crate) struct SideArena<T: Relocatable> {
 const EXACT_LIMIT: usize = 64;
 /// Two larger runs could never coexist in the arena's 32-bit index space.
 const MAX_CLASS: usize = 1 << (u32::BITS - 1);
-const UNPOOLED: usize = usize::MAX;
 
 struct RunClass {
-    bucket: usize,
+    /// The free list a run of this class returns to; `None` for a run too large to pool.
+    bucket: Option<usize>,
     extent: u32,
 }
 
@@ -125,19 +125,19 @@ impl RunClass {
         let len = len.max(1);
         if len as usize <= EXACT_LIMIT {
             return Self {
-                bucket: len as usize,
+                bucket: Some(len as usize),
                 extent: len,
             };
         }
         if len as usize > MAX_CLASS {
             return Self {
-                bucket: UNPOOLED,
+                bucket: None,
                 extent: len,
             };
         }
         let extent = capacity_class(len as usize);
         Self {
-            bucket: Self::bucket(extent),
+            bucket: Some(Self::bucket(extent)),
             extent: extent as u32,
         }
     }
@@ -215,7 +215,9 @@ impl<T: Relocatable> SideArena<T> {
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
     pub(crate) fn alloc(&self, len: u32) -> Option<ArenaId<T>> {
         let class = RunClass::of(len);
-        let reused = self.free.borrow_mut().get_mut(class.bucket).and_then(Vec::pop);
+        let reused = class
+            .bucket
+            .and_then(|bucket| self.free.borrow_mut().get_mut(bucket).and_then(Vec::pop));
         if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
@@ -229,17 +231,17 @@ impl<T: Relocatable> SideArena<T> {
     /// Returns a run of `len` elements for reuse.
     pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
         let class = RunClass::of(len);
-        if class.bucket == UNPOOLED {
+        let Some(bucket) = class.bucket else {
             if id.index + class.extent == self.top.get() {
                 self.top.set(id.index);
             }
             return;
-        }
+        };
         let mut free = self.free.borrow_mut();
-        if free.len() <= class.bucket {
-            free.resize_with(class.bucket + 1, Vec::new);
+        if free.len() <= bucket {
+            free.resize_with(bucket + 1, Vec::new);
         }
-        free[class.bucket].push(id.index);
+        free[bucket].push(id.index);
     }
 
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).

@@ -9,7 +9,7 @@ impl Vm {
         &mut self,
         req: ImportRequest<'a>,
     ) -> Result<Option<ImportRequest<'a>>, JsError> {
-        if req.module_type != "javascript"
+        if req.module_type != JAVASCRIPT_MODULE_TYPE
             || req.phase != crate::bytecode::ModuleRequestPhase::Defer
         {
             return Ok(Some(req));
@@ -86,7 +86,7 @@ impl Vm {
         &mut self,
         req: ImportRequest<'a>,
     ) -> Result<Option<ImportRequest<'a>>, JsError> {
-        if req.module_type == "javascript"
+        if req.module_type == JAVASCRIPT_MODULE_TYPE
             || req.phase != crate::bytecode::ModuleRequestPhase::Defer
         {
             return Ok(Some(req));

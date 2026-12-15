@@ -84,7 +84,7 @@ impl Vm {
                 crate::vm::program_store::ModuleImport::Value(value),
             )));
         }
-        let module_type = import.module_type.as_deref().unwrap_or("javascript");
+        let module_type = import.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE);
         let Some(namespace) = self.import_namespace(site, module_name, module_type, active)? else {
             return self.unresolved_import_namespace(site);
         };
@@ -202,7 +202,7 @@ impl Vm {
         module_type: &str,
     ) -> Option<(ProgramId, u16)> {
         match (&import.imported, module_type) {
-            (crate::bytecode::ModuleImportName::Named(name), "javascript") => {
+            (crate::bytecode::ModuleImportName::Named(name), JAVASCRIPT_MODULE_TYPE) => {
                 let atom = self.intern_atom(name);
                 self.object_data(namespace)
                     .and_then(|object| object.module_binding(&self.heap.extras_arena, atom))

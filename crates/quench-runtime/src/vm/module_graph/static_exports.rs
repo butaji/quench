@@ -69,7 +69,7 @@ impl Vm {
         // Export resolution follows the graph's already-resolved module edges.
         // It needs compiled metadata, never another host load or another source
         // copy. Execution and source-phase imports keep their original byte path.
-        let key = module_cache_key(referrer, "javascript");
+        let key = javascript_cache_key(referrer);
         if let Some(record) = self.realm.promise.modules.get(&key)
             && let Some(program) = record
                 .program
@@ -322,7 +322,7 @@ impl Vm {
 
     /// The namespace a dependency's record already holds, when it has one.
     pub(super) fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
-        let key = module_cache_key(&dependency.name, "javascript");
+        let key = javascript_cache_key(&dependency.name);
         self.realm
             .promise
             .modules
