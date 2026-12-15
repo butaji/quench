@@ -238,7 +238,7 @@ impl LaneCallbackReturned<'_> {
     }
 }
 
-impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
+impl CallbackReturned<Concrete<Arenas>> for LaneCallbackReturned<'_> {
     type Out = Resumed;
 
     fn kind(&self) -> Kind {

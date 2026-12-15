@@ -8,21 +8,26 @@ use crate::dispatch_fast::rewrite::Why;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and leaves to the protocol row where that declines.
+/// The proved row of a record of `kind`, for the keyed or typed element family (`TYPED`).
 pub(crate) fn proved_row(typed: bool, kind: RowKind) -> Option<LaneRow> {
+    if typed { proved_row_of::<true>(kind) } else { proved_row_of::<false>(kind) }
+}
+
+fn proved_row_of<const TYPED: bool>(kind: RowKind) -> Option<LaneRow> {
     if plain_row(kind, ELEMENT_READ) {
-        return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, typed));
+        return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, TYPED));
     }
     // A keyed record keeps its protocol row (its miss the general step) until a proof names it: neither
     // the read nor the store has a plain row of its own in the lane, so this is where their proved rows
     // are installed.
     let proved: [(LaneRow, LaneRow); 2] = [
         (
-            element_protocol_row(true, typed),
-            lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, typed),
+            element_protocol_row(true, TYPED),
+            lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, TYPED),
         ),
         (
-            element_protocol_row(false, typed),
-            lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, typed),
+            element_protocol_row(false, TYPED),
+            lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, TYPED),
         ),
     ];
     proved

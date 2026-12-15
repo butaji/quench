@@ -17,6 +17,7 @@
 //! `finish_row!` performs as the handler's last step.
 
 use super::*;
+use super::proof::Why;
 
 mod construct;
 mod cross_and_native;

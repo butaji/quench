@@ -1,6 +1,7 @@
 //! The environment and global-name hosts of the lane frame: environment slots, `GlobalFrame`, and global lexical access.
 
 use super::*;
+use quench_runtime::staged::Arenas;
 
 #[path = "env_frames/global_frame.rs"]
 mod global_frame;

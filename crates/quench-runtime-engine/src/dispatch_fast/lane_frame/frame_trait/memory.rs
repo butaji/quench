@@ -260,7 +260,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         constant: Constant,
     ) -> Option<[u8; 16]> {
         let vectors = self.vectors?;
-        let (word, _) = <Self as Frame<Concrete>>::constant(self, stage, constant);
+        let (word, _) = <Self as Frame<Concrete<Arenas>>>::constant(self, stage, constant);
         // SAFETY: as for `vector`.
         unsafe {
             crate::dispatch_fast::wasm_instance::wasm_vector_read(

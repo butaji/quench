@@ -47,7 +47,7 @@ macro_rules! lane_arith_frame {
             }
         }
 
-        impl<const ACC: u8> ArithFrame<Concrete> for $frame<ACC> {
+        impl<const ACC: u8> ArithFrame<Concrete<Arenas>> for $frame<ACC> {
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
             #[inline(always)]
@@ -233,6 +233,6 @@ macro_rules! lane_arith_frame {
 
 lane_arith_frame!(LaneFrame);
 
-impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> NumericFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     const STEP_SHARD: u8 = ACC;
 }

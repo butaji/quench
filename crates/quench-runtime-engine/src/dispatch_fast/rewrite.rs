@@ -7,7 +7,7 @@ use quench_runtime::staged::helpers::requicken::{LaneRecord, Requicken};
 pub(crate) use quench_runtime::vm::rewrite::{
     detached, draft, every_view, live, loop_header, loop_header_take, region,
 };
-pub(crate) use super::proof::{Proved, Why};
+pub(crate) use super::proof::Why;
 
 /// Switches the record at `ip` to `row` for the rest of its view's life, in the running lane's view
 /// (`requicken_at` with the context's base). `cx` is the running lane's context and `ip` a record of its view.

@@ -7,9 +7,9 @@
 macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $frame:ident, $this_store:ident) => {{
             let script: *mut LaneContext = $view.memory.bytes.cast();
             let general = if const { crate::dispatch_fast::store_formed_site($flag) } {
-                unsafe { typed_nil_store::<TYPED>($r, $i) && typed_key_store_misses::<TYPED>(script, $r, $i, $this_store, false) }
+                typed_nil_store::<TYPED>($r, $i) && typed_key_store_misses::<TYPED>(script, $r, $i, $this_store, false)
             } else {
-                unsafe { typed_key_store_misses::<TYPED>(script, $r, $i, $this_store, const { $flag == crate::dispatch_fast::ADD_SITE }) }
+                typed_key_store_misses::<TYPED>(script, $r, $i, $this_store, const { $flag == crate::dispatch_fast::ADD_SITE })
             };
             if general { sibling!(general_step_in_lane, $r, $ip, Carried::script_in(script, $view)) }
             // The live record table: a direct object receiver proves it reserved, and any other

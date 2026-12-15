@@ -277,8 +277,6 @@ pub(crate) fn store_memo_proved(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadM
     }
     Proved::holds()
 }
-    Proved::holds()
-}
 
 /// The element kind's native typed row index (`native_kind_index`).
 pub(crate) fn prove_typed_kind(kind: Option<TypedArrayKind>) -> Option<(u32, Proved<NativeTypedKind>)> {

@@ -1,6 +1,7 @@
 //! A field row carries its opcode and site in its image. Select it once from the observed
 //! layout, then publish the encoded fact through the same edge as arithmetic quickening.
 use super::*;
+use super::super::quickening::quicken_site;
 use quench_rows::Dep;
 
 /// A field row's form, linked under both key rules: `[false, TypedValue]`, indexed by `typed`.

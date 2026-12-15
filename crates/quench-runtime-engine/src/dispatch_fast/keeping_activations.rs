@@ -49,7 +49,7 @@ pub(super) fn activate_super_in_lane(
 ) -> Result<(Registers, Ip), Ip> {
     let call = &mut LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None)
         .completes_as(Completion::SuperConstructs);
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }
 
 /// `activate_keeping_in_lane` for the instance initializer a `super(...)` binding `this` runs
@@ -71,7 +71,7 @@ pub(super) fn activate_initializer_in_lane(
         None,
     )
     .completes_as(Completion::InitializesThis);
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }
 
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
@@ -161,7 +161,7 @@ impl<'a> LaneKeepingCall<'a> {
     }
 }
 
-impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
+impl ActivationCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -189,7 +189,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
     }
 }
 
-impl EntersCall<Concrete> for LaneKeepingCall<'_> {
+impl EntersCall<Concrete<Arenas>> for LaneKeepingCall<'_> {
     type Out = (Registers, Ip);
     type Bound = ();
     type Window = KeepingFill<u64>;

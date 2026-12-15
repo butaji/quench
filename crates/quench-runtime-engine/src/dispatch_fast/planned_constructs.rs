@@ -37,7 +37,7 @@ fn lane_construct_gate(cx: *mut LaneContext) -> ConstructGate<u64> {
     }
 }
 
-impl<const FULL: bool> PlannedConstruct<Concrete> for LanePlannedConstruct<FULL> {
+impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstruct<FULL> {
     type Out = ();
     type Declined = ();
 
@@ -65,7 +65,7 @@ impl<const FULL: bool> PlannedConstruct<Concrete> for LanePlannedConstruct<FULL>
     }
 }
 
-impl PlannedConstruct<Concrete> for LaneReturnedConstruct {
+impl PlannedConstruct<Concrete<Arenas>> for LaneReturnedConstruct {
     type Out = Resumed;
     type Declined = ();
 

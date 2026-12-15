@@ -21,6 +21,7 @@ use self::folded::*;
 #[path = "lane_methods/keyed.rs"]
 mod keyed;
 use self::keyed::*;
+use self::keyed::Slot;
 use crate::compiled::base_region::arg_facts::ArgFacts;
 
 #[quench_macros::ext(LaneMethodOps2)]

@@ -258,7 +258,7 @@ impl<'a, const SHAPE: u8> MemoLane<'a, SHAPE> {
     }
 }
 
-impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
+impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for MemoLane<'_, SHAPE>
 {
     #[inline(always)]

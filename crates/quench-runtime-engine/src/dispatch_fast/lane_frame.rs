@@ -2,6 +2,7 @@
 //! jump, an allocation, a suspension (`suspends`).
 
 use super::completions::return_record_in_lane;
+use quench_runtime::staged::Arenas;
 use super::lane_reads::Reads;
 use super::*;
 #[allow(unused_imports)]
@@ -9,7 +10,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Arenas, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
     FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };

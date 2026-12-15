@@ -1,5 +1,5 @@
 //! dispatch_fast: this trust.
-pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word, entry_fill};
+pub(crate) use crate::compiled::lane_words::entry_fill;
 use super::*;
 use crate::dispatch_fast::rewrite;
 

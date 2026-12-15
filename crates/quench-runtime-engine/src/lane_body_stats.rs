@@ -1,6 +1,5 @@
 //! A lane view's lane-body counters, kept under `QUENCH_TRACE=js-jit`.
 
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneBodyStats;
 

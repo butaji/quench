@@ -115,7 +115,7 @@ impl<'a, const GENERAL: bool> LaneWindowCall<'a, GENERAL> {
     }
 }
 
-impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERAL> {
+impl<const GENERAL: bool> ActivationCall<Concrete<Arenas>> for LaneWindowCall<'_, GENERAL> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -139,7 +139,7 @@ impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERA
     }
 }
 
-impl<const GENERAL: bool> EntersCall<Concrete> for LaneWindowCall<'_, GENERAL> {
+impl<const GENERAL: bool> EntersCall<Concrete<Arenas>> for LaneWindowCall<'_, GENERAL> {
     type Out = (Registers, Ip);
     type Bound = ();
     type Window = KeepingFill<u64>;

@@ -19,31 +19,31 @@ script_handler! {
     pub(crate) fn super_construct_in_lane<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let Some(caller) = super_caller_in_lane(cx, vm, i) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At(ip as usize));
         };
         let Some(new_target) = caller.script().map(|script| script.callee) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At(ip as usize));
         };
         let parent = r.get(i.b);
         let listed;
         let (arguments, argc) = if ImmediateLayout::construct_array_arguments(i.imm()) {
             let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
-                return exit(ip);
+                return exit(cx, LaneExit::At(ip as usize));
             };
             listed = values;
             let values = listed.as_slice();
             let Ok(argc) = u16::try_from(values.len()) else {
-                return exit(ip);
+                return exit(cx, LaneExit::At(ip as usize));
             };
             (ActivationArguments::Kept(values.as_ptr(), values.len()), argc)
         } else {
             (ActivationArguments::Window(i.c), ImmediateLayout::argument_count(i.imm()))
         };
         let Some(target) = super_parent_in_lane(cx, vm, parent, argc) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At(ip as usize));
         };
         let Some(this) = super_receiver(vm, &target, new_target, parent) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At(ip as usize));
         };
         match activate_super_in_lane(cx, r, ip, &target, arguments, this) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -70,7 +70,7 @@ script_handler! {
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
         let Some(target) = derived_target_in_lane(cx, vm, callee, i) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At(ip as usize));
         };
         match activate_keeping_in_lane::<true>(
             cx,
@@ -159,7 +159,7 @@ fn initializer_after_super(cx: *mut LaneContext, vm: &Vm) -> Option<(u32, Value)
 fn run_initializer_in_lane(cx: *mut LaneContext, after: Ip, function: u32, env: Value) -> Resumed {
     let vm = unsafe { vm(cx) };
     let Some(target) = initializer_target_in_lane(cx, vm, function, env) else {
-        return Resumed::Exit(exit(after));
+        return Resumed::Exit(exit(cx, LaneExit::At(after as usize)));
     };
     // SAFETY: the running lane's context.
     let registers = unsafe { (*cx).registers };
@@ -259,7 +259,7 @@ pub(crate) fn super_constructed_in_lane(cx: *mut LaneContext, value: Value) -> O
     let check = following(call);
     // SAFETY: the record after `SuperCallCheck` is `InitializeThis` where the call binds `this`.
     let after = following(check);
-    if unsafe { (*after).op() } != quench_runtime::bytecode::Op::InitializeThis {
+    if unsafe { (*after).handler() } != lane_row!(bind_this_in_frame).handler() {
         return Some(resumed_script(cx, (registers, after)));
     }
     let next = following(after);

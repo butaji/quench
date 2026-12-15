@@ -1,6 +1,8 @@
 //! The proved plain calls of a lane: a call of a plain callee whose record and entry the lane
 //! makes without an activation value (`enter_plain_window`).
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
 
 /// Counts a proved call's entry, which only the tier's diagnostics make (`enter_plain_window`).
 #[cold]

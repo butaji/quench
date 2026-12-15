@@ -182,7 +182,7 @@ impl AdmittedWindow {
     }
 }
 
-impl LeafWindow<Concrete> for AdmittedWindow {
+impl LeafWindow<Concrete<Arenas>> for AdmittedWindow {
     #[inline(always)]
     fn fill(&mut self, _: &mut Concrete<Arenas>, window: u64) {
         let registers = std::ptr::with_exposed_provenance_mut(window as usize);
@@ -217,7 +217,7 @@ pub(crate) struct LeafEntryArgs<'a> {
 /// `cx` is the running lane's context; `window` is the callee's window, with its context words below
 /// it and the target's admitted room past it, and the program store keeps the target's view alive.
 #[inline(always)]
-pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
+pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     mut window_fill: F,
     window: Registers,

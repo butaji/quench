@@ -1,6 +1,7 @@
 //! dispatch_fast: lane context.
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::{vm, capture_reads, capture_stores, capture_view};
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,

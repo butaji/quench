@@ -5,9 +5,9 @@
 
 use super::admission::Tier;
 use super::tier_policy::{Priors, Tiers};
-use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, entry_saving, threshold};
+use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, entry_saving, next_depth, threshold};
 use quench_rows::depth::Depth;
-use quench_rows::depth_state::{At, FromStencil, Capped, Stencil, UJit};
+use quench_rows::depth_state::{Capped, UJit};
 use quench_runtime::trace::Channel;
 use quench_runtime::vm::cost_facts;
 
@@ -53,8 +53,8 @@ pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
     let (table, prices) = pricing(&tiers.priors);
     let runs = future_count(&tiers.priors, u64::from(entries));
     let unit = Unit::body(ops, DependencyClass::Shape);
-    let decided = At::<Stencil>::quick(unit).promote(&table, &prices, runs, Capped::<UJit>::new());
-    let installs = matches!(decided, FromStencil::Full(_));
+    let cap = Capped::<UJit>::new().cap();
+    let installs = matches!(next_depth(&table, &prices, unit, Depth::Stencil, runs, cap), Depth::Full);
     if installs {
         report_install(&table, &prices, unit, runs);
     }

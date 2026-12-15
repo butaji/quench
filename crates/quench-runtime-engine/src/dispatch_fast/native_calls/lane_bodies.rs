@@ -12,7 +12,7 @@ pub(super) struct SteadyLane<'a, const ROW: u8> {
     pub(super) raised: Option<JsError>,
 }
 
-impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
+impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for SteadyLane<'_, ROW>
 {
     #[inline(always)]
@@ -83,7 +83,7 @@ impl MathLane {
     }
 }
 
-impl quench_runtime::staged::call_native::InPlaceBody<Concrete> for MathLane {
+impl quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>> for MathLane {
     #[inline(always)]
     fn in_place_value(
         &mut self,

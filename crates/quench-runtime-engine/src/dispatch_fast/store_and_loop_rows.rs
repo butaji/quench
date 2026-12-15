@@ -225,7 +225,7 @@ fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried
     // SAFETY: a record runs this handler only while a site holds it.
     let site = unsafe { &*header_site_in_lane(ip) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
-    loop_edge_step(&mut frame);
+    loop_edge_step(cx, &mut frame);
     // Nothing ran natively (`None`, `Declined`): the header record runs as the interpreter's.
     if let Some(resumed) = frame.loop_turn().and_then(|attempt| attempt.resumed(cx, r)) {
         return Some(resumed);

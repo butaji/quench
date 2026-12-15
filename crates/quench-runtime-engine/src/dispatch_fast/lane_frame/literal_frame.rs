@@ -116,7 +116,7 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
     )
 }
 
-impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> {
+impl<const ACC: u8, const FLAG: u8> Frame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     value_frame_steps!();
 
     #[inline(always)]
@@ -130,7 +130,7 @@ impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> 
     }
 }
 
-impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<ACC, FLAG> {
+impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     /// The value made in the lane context (`allocation_in_lane`); a window's closure over the window's scope
     /// (`ScopeReads::closure`).
     #[inline(always)]
