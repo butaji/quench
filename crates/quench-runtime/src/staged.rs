@@ -50,6 +50,7 @@ mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
 mod abstract_arith;
+pub(crate) mod operation_types;
 #[cfg(not(stencil_build))]
 mod abstract_calls;
 #[cfg(not(stencil_build))]

@@ -5,6 +5,7 @@ use super::numbers::{binary_value, number_value, operand_fact};
 use super::*;
 use crate::bytecode::{FieldBase, Traits};
 use crate::staged::Allocation;
+use crate::staged::operation_types::update_result_type;
 
 /// The fact of the value `instruction` defines, read from the facts before it.
 pub(super) fn value_of(
@@ -172,10 +173,8 @@ fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotS
             let source = state[instruction.register_b().index()].ty;
             let ty = if source == Type::NEVER {
                 Type::NEVER
-            } else if source.is_subtype(Type::NUMBER) {
-                Type::NUMBER
             } else {
-                Type::NUMBER.join(Type::language(crate::ValueType::BigInt))
+                update_result_type(source)
             };
             Some(AotSlot::of(ty))
         }

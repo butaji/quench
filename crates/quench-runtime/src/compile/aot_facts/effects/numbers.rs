@@ -1,6 +1,5 @@
 //! The facts of the Numbers and of the `Binary` operators an instruction defines.
 
-use quench_edge::Lattice;
 use super::*;
 use crate::bytecode::Operand;
 use crate::bytecode::OperandRef;
@@ -10,6 +9,7 @@ use crate::staged::numeric::{
     ImulOperation, IncDecOperation, MathOperation, RemainderOperation, ToNumericOperation,
     UnaryOperation,
 };
+use crate::staged::operation_types::binary_result_type;
 use crate::vm::operations::binary_operator as op;
 
 /// Whether a value's fact is a Number: the operand a Number operation reads as one.
@@ -91,10 +91,9 @@ fn number_result(state: &[AotSlot], number: NumberOperation, operands: &[AotSlot
     }
 }
 
-/// The fact of what a `Binary` of `operator` defines: a comparison a Boolean whatever its operands; an
-/// arithmetic, shift or bitwise operator over Numbers a Number (an int32 for the shifts and bitwise ones,
-/// whose results ToInt32 makes); over anything else whatever its operands' coercion makes. An operand no
-/// value reaches yet (the type solve's bottom) makes none either.
+/// The fact of what a `Binary` of `operator` defines: the type the operator answers on its operands' types
+/// (`operation_types::binary_result_type`). An operand no value reaches yet (the type solve's bottom) makes
+/// none either, except that an `in` or `instanceof` over it defines nothing yet.
 pub(super) fn binary_value(
     scope: &Scope,
     state: &[AotSlot],
@@ -112,39 +111,5 @@ pub(super) fn binary_value(
             AotSlot::of(Type::NEVER)
         };
     }
-    binary_operator_value(operator, left, right)
-}
-
-/// The fact of a `Binary` of `operator` over operands that no value leaves unreached.
-fn binary_operator_value(operator: u32, left: AotSlot, right: AotSlot) -> AotSlot {
-    let boolean = || AotSlot::of(Type::language(crate::ValueType::Boolean));
-    // A Number operand makes the other's coercion a Number too: a BigInt beside it throws. With neither known a
-    // Number, a numeric operator defines a Number or a BigInt, whatever valueOf the operands run.
-    let numeric = |ty: Type| {
-        if is_numeric(left) || is_numeric(right) {
-            ty
-        } else {
-            ty.join(Type::language(crate::ValueType::BigInt))
-        }
-    };
-    match operator {
-        op::Equality
-        | op::Inequality
-        | op::StrictEquality
-        | op::StrictInequality
-        | op::LessThan
-        | op::LessEqualThan
-        | op::GreaterThan
-        | op::GreaterEqualThan => boolean(),
-        op::ShiftLeft | op::ShiftRight | op::BitwiseOR | op::BitwiseXOR | op::BitwiseAnd => {
-            AotSlot::of(numeric(Type::INT32))
-        }
-        op::ShiftRightZeroFill
-        | op::Subtraction
-        | op::Multiplication
-        | op::Division
-        | op::Remainder => AotSlot::of(numeric(Type::NUMBER)),
-        op::Addition if is_numeric(left) && is_numeric(right) => AotSlot::of(Type::NUMBER),
-        _ => AotSlot::UNKNOWN,
-    }
+    AotSlot::of(binary_result_type(operator, [left.ty, right.ty]))
 }
