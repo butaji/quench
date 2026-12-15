@@ -347,7 +347,7 @@ impl Vm {
             .map(|(flag, _)| *flag)
             .collect();
         flags.sort_unstable();
-        let intrinsics = &self.realm.intrinsics.regexp_intrinsics[&self.realm.globals];
+        let intrinsics = self.expect_regexp_record();
         let (prototype, constructor) = (intrinsics.prototype, intrinsics.constructor);
         let regexp = self.regexp_from_source(
             prototype,

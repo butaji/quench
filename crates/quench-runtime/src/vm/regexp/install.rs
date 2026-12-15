@@ -3,13 +3,36 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn regexp_intrinsic_constructor(&self) -> Value {
+    /// The RegExp record of the realm `realm`, when its intrinsics are installed.
+    pub(in crate::vm) fn regexp_record_in(&self, realm: Value) -> Option<&RegExpIntrinsics> {
+        self.realm.intrinsics.regexp_intrinsics.get(&realm)
+    }
+
+    /// The RegExp record of the active realm, when its intrinsics are installed.
+    pub(in crate::vm) fn regexp_record(&self) -> Option<&RegExpIntrinsics> {
+        self.regexp_record_in(self.realm.globals)
+    }
+
+    pub(in crate::vm) fn regexp_record_mut(&mut self) -> Option<&mut RegExpIntrinsics> {
         self.realm
             .intrinsics
             .regexp_intrinsics
-            .get(&self.realm.globals)
+            .get_mut(&self.realm.globals)
+    }
+
+    /// The RegExp record of the active realm, whose intrinsics are installed with the realm.
+    pub(in crate::vm) fn expect_regexp_record(&self) -> &RegExpIntrinsics {
+        self.regexp_record()
             .expect("RegExp intrinsics are installed for the active realm")
-            .constructor
+    }
+
+    pub(in crate::vm) fn expect_regexp_record_mut(&mut self) -> &mut RegExpIntrinsics {
+        self.regexp_record_mut()
+            .expect("RegExp intrinsics are installed for the active realm")
+    }
+
+    pub(in crate::vm) fn regexp_intrinsic_constructor(&self) -> Value {
+        self.expect_regexp_record().constructor
     }
 
     pub(in crate::vm) fn install_regexp_intrinsics(

@@ -131,6 +131,20 @@ impl Vm {
         value: Value,
         stop: Option<MaterializedStop>,
     ) -> Result<Value, JsError> {
+        let (generator, promise, resume) = self.pop_materialized_request(root);
+        let result = Ok(Self::materialized_outcome(value, stop));
+        self.deactivate_frame(&mut frame, &result);
+        self.settle_stop(p, StopOwner::Async(resume), Some(frame), result)?;
+        self.resume_async_generator_queue(p, generator)?;
+        Ok(promise)
+    }
+
+    /// Pops the activation of a materialized request and releases its `root`: the generator,
+    /// its promise, and the await resume the request settles through.
+    fn pop_materialized_request(
+        &mut self,
+        root: crate::heap::RootId,
+    ) -> (Value, Value, AwaitResume) {
         let generator = self
             .pop_host_frame()
             .expect("a resumed generator's activation");
@@ -141,11 +155,7 @@ impl Vm {
             role: AwaitRole::GeneratorAwait(generator),
             rejected: false,
         };
-        let result = Ok(Self::materialized_outcome(value, stop));
-        self.deactivate_frame(&mut frame, &result);
-        self.settle_stop(p, StopOwner::Async(resume), Some(frame), result)?;
-        self.resume_async_generator_queue(p, generator)?;
-        Ok(promise)
+        (generator, promise, resume)
     }
 
     /// The frame outcome of a materialized request's run that stopped at `stop` with `value`:
@@ -178,16 +188,7 @@ impl Vm {
         root: crate::heap::RootId,
         error: JsError,
     ) -> Result<Value, JsError> {
-        let generator = self
-            .pop_host_frame()
-            .expect("a resumed generator's activation");
-        let promise = self.release_settled_call_root(root);
-        let resume = AwaitResume {
-            state: None,
-            promise,
-            role: AwaitRole::GeneratorAwait(generator),
-            rejected: false,
-        };
+        let (generator, promise, resume) = self.pop_materialized_request(root);
         self.fail_resumed(p, resume, error)?;
         self.resume_async_generator_queue(p, generator)?;
         Ok(promise)

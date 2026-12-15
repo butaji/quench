@@ -200,15 +200,7 @@ impl Vm {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
             return false;
         };
-        let Some(intrinsics) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-        else {
-            return false;
-        };
-        object.proto() == intrinsics.prototype && intrinsics.exec_proof.find(object.shape()).is_some()
+        self.steady_exec_holds(object.proto(), object.shape())
     }
 
     /// The proof of `regexp_builtin_exec_matcher` that `regexp`'s exec is the builtin, without
@@ -218,11 +210,7 @@ impl Vm {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
             return false;
         };
-        let Some(intrinsics) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
+        let Some(intrinsics) = self.regexp_record()
         else {
             return false;
         };

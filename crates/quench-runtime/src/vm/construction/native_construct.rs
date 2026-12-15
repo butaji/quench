@@ -79,10 +79,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if native == Native::RegExp {
             return Ok(self
-                .realm
-                .intrinsics
-                .regexp_intrinsics
-                .get(&realm)
+                .regexp_record_in(realm)
                 .map(|intrinsics| intrinsics.prototype)
                 .unwrap_or(self.proto.regexp));
         }

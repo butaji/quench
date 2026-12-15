@@ -137,14 +137,7 @@ fn data_view_plain_index(index: Value) -> Option<usize> {
 /// any other native.
 #[inline(always)]
 fn data_view_plain_width(native: Native) -> Option<usize> {
-    let bigint = matches!(
-        native,
-        Native::DataViewGetBigInt64
-            | Native::DataViewGetBigUint64
-            | Native::DataViewSetBigInt64
-            | Native::DataViewSetBigUint64
-    );
     data_view_element_of(native)
-        .filter(|_| !bigint)
+        .filter(|element| !element.kind.is_bigint())
         .map(|element| element.width)
 }

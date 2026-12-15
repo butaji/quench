@@ -165,38 +165,35 @@ pub struct DataViewElement {
     kind: TypedArrayKind,
 }
 
-/// The DataView element `native` gets or sets; `None` for any other native.
-pub const fn data_view_element_of(native: Native) -> Option<DataViewElement> {
-    let (setter, width, kind) = match native {
-        Native::DataViewGetUint8 => (false, DATA_VIEW_BYTE_WIDTH, TypedArrayKind::Uint8),
-        Native::DataViewSetUint8 => (true, DATA_VIEW_BYTE_WIDTH, TypedArrayKind::Uint8),
-        Native::DataViewGetInt8 => (false, DATA_VIEW_BYTE_WIDTH, TypedArrayKind::Int8),
-        Native::DataViewSetInt8 => (true, DATA_VIEW_BYTE_WIDTH, TypedArrayKind::Int8),
-        Native::DataViewGetUint16 => (false, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Uint16),
-        Native::DataViewSetUint16 => (true, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Uint16),
-        Native::DataViewGetInt16 => (false, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Int16),
-        Native::DataViewSetInt16 => (true, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Int16),
-        Native::DataViewGetUint32 => (false, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Uint32),
-        Native::DataViewSetUint32 => (true, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Uint32),
-        Native::DataViewGetInt32 => (false, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Int32),
-        Native::DataViewSetInt32 => (true, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Int32),
-        Native::DataViewGetFloat16 => (false, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Float16),
-        Native::DataViewSetFloat16 => (true, DATA_VIEW_SHORT_WIDTH, TypedArrayKind::Float16),
-        Native::DataViewGetFloat32 => (false, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Float32),
-        Native::DataViewSetFloat32 => (true, DATA_VIEW_WORD_WIDTH, TypedArrayKind::Float32),
-        Native::DataViewGetFloat64 => (false, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::Float64),
-        Native::DataViewSetFloat64 => (true, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::Float64),
-        Native::DataViewGetBigInt64 => (false, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::BigInt64),
-        Native::DataViewSetBigInt64 => (true, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::BigInt64),
-        Native::DataViewGetBigUint64 => (false, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::BigUint64),
-        Native::DataViewSetBigUint64 => (true, DATA_VIEW_DOUBLE_WIDTH, TypedArrayKind::BigUint64),
-        _ => return None,
+/// Each DataView element, as the `get` and `set` natives, the bytes it takes and its typed array
+/// kind: the one table `data_view_element_of` reads.
+macro_rules! data_view_elements {
+    ($(($get:ident, $set:ident, $width:ident, $kind:ident)),* $(,)?) => {
+        /// The DataView element `native` gets or sets; `None` for any other native.
+        pub const fn data_view_element_of(native: Native) -> Option<DataViewElement> {
+            match native {
+                $(
+                    Native::$get => Some(DataViewElement { setter: false, width: $width, kind: TypedArrayKind::$kind }),
+                    Native::$set => Some(DataViewElement { setter: true, width: $width, kind: TypedArrayKind::$kind }),
+                )*
+                _ => None,
+            }
+        }
     };
-    Some(DataViewElement {
-        setter,
-        width,
-        kind,
-    })
+}
+
+data_view_elements! {
+    (DataViewGetUint8, DataViewSetUint8, DATA_VIEW_BYTE_WIDTH, Uint8),
+    (DataViewGetInt8, DataViewSetInt8, DATA_VIEW_BYTE_WIDTH, Int8),
+    (DataViewGetUint16, DataViewSetUint16, DATA_VIEW_SHORT_WIDTH, Uint16),
+    (DataViewGetInt16, DataViewSetInt16, DATA_VIEW_SHORT_WIDTH, Int16),
+    (DataViewGetUint32, DataViewSetUint32, DATA_VIEW_WORD_WIDTH, Uint32),
+    (DataViewGetInt32, DataViewSetInt32, DATA_VIEW_WORD_WIDTH, Int32),
+    (DataViewGetFloat16, DataViewSetFloat16, DATA_VIEW_SHORT_WIDTH, Float16),
+    (DataViewGetFloat32, DataViewSetFloat32, DATA_VIEW_WORD_WIDTH, Float32),
+    (DataViewGetFloat64, DataViewSetFloat64, DATA_VIEW_DOUBLE_WIDTH, Float64),
+    (DataViewGetBigInt64, DataViewSetBigInt64, DATA_VIEW_DOUBLE_WIDTH, BigInt64),
+    (DataViewGetBigUint64, DataViewSetBigUint64, DATA_VIEW_DOUBLE_WIDTH, BigUint64),
 }
 
 /// Whether `native` is a DataView element `set` method.

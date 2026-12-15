@@ -102,18 +102,21 @@ impl PrivateSiteHomes {
 
     /// Records the element site `site`'s name resolved to, for its entry under `home`.
     pub(in crate::vm) fn record_element(&self, site: usize, home: Value, element: PrivateElement) {
+        self.update_home(site, home, |entry| SiteHome {
+            element: Some(element),
+            ..entry
+        });
+    }
+
+    /// Applies `change` to the entry of `site` when that entry is recorded under `home`.
+    #[inline]
+    fn update_home(&self, site: usize, home: Value, change: impl FnOnce(SiteHome) -> SiteHome) {
         let index = Self::index(site);
         if let Some(entry) = self.entries.get(index)
             && entry.site == site
             && entry.home == home
         {
-            self.entries.set(
-                index,
-                SiteHome {
-                    element: Some(element),
-                    ..entry
-                },
-            );
+            self.entries.set(index, change(entry));
         }
     }
 
@@ -160,21 +163,12 @@ impl PrivateSiteHomes {
     /// name that class owns (`PrivateClasses::register`): a read's answers the entry's element
     /// (`unique_element`), an `in`'s is true (`unique_carrier`).
     pub fn record_brand_shape(&self, site: usize, home: Value, shape: ShapeId) {
-        let index = Self::index(site);
-        if let Some(entry) = self.entries.get(index)
-            && entry.site == site
-            && entry.home == home
-        {
-            self.entries.set(
-                index,
-                SiteHome {
-                    shape,
-                    slot: BRAND_SLOT,
-                    unique: true,
-                    ..entry
-                },
-            );
-        }
+        self.update_home(site, home, |entry| SiteHome {
+            shape,
+            slot: BRAND_SLOT,
+            unique: true,
+            ..entry
+        });
     }
 
     /// The shape and slot site `site` recorded under the home it found for `environment`.
@@ -202,21 +196,12 @@ impl PrivateSiteHomes {
         slot: SlotIndex,
         unique: bool,
     ) {
-        let index = Self::index(site);
-        if let Some(entry) = self.entries.get(index)
-            && entry.site == site
-            && entry.home == home
-        {
-            self.entries.set(
-                index,
-                SiteHome {
-                    shape,
-                    slot: slot.word(),
-                    unique,
-                    ..entry
-                },
-            );
-        }
+        self.update_home(site, home, |entry| SiteHome {
+            shape,
+            slot: slot.word(),
+            unique,
+            ..entry
+        });
     }
 
     #[inline]
