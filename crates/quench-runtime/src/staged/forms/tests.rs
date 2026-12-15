@@ -24,7 +24,7 @@ fn call_instruction(op: Op, constructs: bool) -> WideInstruction {
 }
 
 fn instruction(op: Op, result: Register, imm: u32) -> WideInstruction {
-    WideInstruction::new(op, result, Register::from_raw(5), Register::from_raw(6), imm)
+    WideInstruction::new(op, result, 5, 6, imm)
 }
 
 const SITES: [MethodSite; 2] = [

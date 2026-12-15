@@ -299,18 +299,18 @@ mod tests {
     /// fields and register operands, never an indexed access's receiver or a constant.
     #[test]
     fn value_registers_follow_the_field_layouts() {
-        assert_eq!(value_reads(WideInstruction::new(Op::Move, Register::from_raw(1), Register::from_raw(2), Register::from_raw(0), 0)), [2]);
+        assert_eq!(value_reads(WideInstruction::new(Op::Move, 1, 2, 0, 0)), [2]);
         assert_eq!(
-            value_reads(WideInstruction::new(Op::JumpFalse, Register::from_raw(6), Register::from_raw(0), Register::from_raw(0), 0)),
+            value_reads(WideInstruction::new(Op::JumpFalse, 6, 0, 0, 0)),
             [6]
         );
         assert_eq!(
-            value_reads(WideInstruction::new(Op::SetIndex, Register::from_raw(3), Register::from_raw(4), Register::from_raw(5), 0)),
+            value_reads(WideInstruction::new(Op::SetIndex, 3, 4, 5, 0)),
             [3, 5]
         );
         let (receiver, index) = (register_operand(2), register_operand(7));
         assert_eq!(
-            value_reads(WideInstruction::new(Op::GetIndex, Register::from_raw(1), receiver, index, 0)),
+            value_reads(WideInstruction::new(Op::GetIndex, 1, receiver, index, 0)),
             [7]
         );
     }
@@ -320,11 +320,11 @@ mod tests {
         let constant = Operand::constant(3).expect("a small pool index fits").0;
         let (left, right) = (register_operand(8), register_operand(9));
         assert_eq!(
-            value_reads(WideInstruction::new(Op::NumericAdd, Register::from_raw(1), left, right, 0)),
+            value_reads(WideInstruction::new(Op::NumericAdd, 1, left, right, 0)),
             [8, 9]
         );
         assert_eq!(
-            value_reads(WideInstruction::new(Op::NumericAdd, Register::from_raw(1), left, constant, 0)),
+            value_reads(WideInstruction::new(Op::NumericAdd, 1, left, constant, 0)),
             [8]
         );
     }

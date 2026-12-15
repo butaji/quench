@@ -137,7 +137,7 @@ pub use instruction::WideInstruction;
 pub use instruction::WrittenRegisters;
 pub(crate) use numeric_ops::specialized_numeric_op;
 pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
-pub const RETURN_REGISTER: Register = Register::from_raw(1 << 15);
+pub const RETURN_REGISTER: u16 = 1 << 15;
 /// Property cache sites are 16-bit. A program with more sites than that gives every site
 /// past the range this last one, for which the VM never records a cache entry, so those
 /// sites always take the uncached lookup.

@@ -126,7 +126,7 @@ view_handler! {
         // row writes, put back once it has (`FLAG_LOCAL_RESULT`). A record outside a frame run takes the
         // general step.
         let local = if const { local_result_site(OP, FLAG) } {
-            let register = i.a & quench_runtime::bytecode::REGISTER_MASK;
+            let register = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
             let Some(slot) = (unsafe { crate::dispatch_fast::numeric_local_slot(cx, register) }) else {
                 sibling!(general_step_in_lane, r, ip, view)
             };
@@ -367,7 +367,7 @@ view_handler! {
                     if quench_runtime::staged::property::PropertyFrame::sink_store(&mut frame, &mut stage, site, value.to_bits()).is_none() {
                         sibling!(crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
                     }
-                    r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
+                    r.set(quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), value);
                     next!(script, r, following(ip), Carried::script_in(script, view))
                 }
                 r.set(i.a, value);

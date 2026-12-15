@@ -18,9 +18,9 @@ pub(super) fn kept_in_lane(
         _ if returning && !site_field_read(instruction) => return None,
         _ if is_exit_or_unreceivered_load(instruction) => WideInstruction::new(
             instruction.op(),
-            register(Register::from_raw(instruction.a())),
-            Register::from_raw(instruction.b()),
-            Register::from_raw(instruction.c()),
+            register(Register::from_raw(instruction.a())).raw(),
+            instruction.b(),
+            instruction.c(),
             instruction.imm(),
         ),
         _ if RowFacts::of(instruction).construct => {
@@ -52,9 +52,9 @@ fn kept_field_read(
     if returning {
         return WideInstruction::new(
             instruction.op(),
-            register(instruction.result_register()),
-            Register::from_raw(instruction.b()),
-            Register::from_raw(instruction.c()),
+            register(instruction.result_register()).raw(),
+            instruction.b(),
+            instruction.c(),
             instruction.imm(),
         );
     }

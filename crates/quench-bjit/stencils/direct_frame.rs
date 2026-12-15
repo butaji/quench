@@ -195,7 +195,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
                 _ => stage.load_u64(
                     Region::Frame.mutable(),
                     s.frame as u64,
-                    word_offset(window.offset(k as u16).raw()),
+                    word_offset(window.offset(k as u16)),
                 ),
             };
         }

@@ -13,9 +13,9 @@ impl Vm {
         site: CallSite,
         store: NamedStore,
     ) -> Result<(), JsError> {
-        let value = self.owner_register(site.owner, store.value.raw());
+        let value = self.owner_register(site.owner, store.value);
         let object = match store.object {
-            Some(object) => self.owner_register(site.owner, object.raw()),
+            Some(object) => self.owner_register(site.owner, object),
             None => {
                 let frame = self
                     .owner_frame(site.owner)
@@ -37,7 +37,7 @@ impl Vm {
         store: KeyedStore,
     ) -> Result<(), JsError> {
         let [object, index, value] = [store.object, store.index, store.value]
-            .map(|register| self.owner_register(site.owner, register.raw()));
+            .map(|register| self.owner_register(site.owner, register));
         let strict = store.strict || p.function(site.function as usize).strict;
         match strict {
             true => self.set_index_mode::<Strict>(p, object, index, value),

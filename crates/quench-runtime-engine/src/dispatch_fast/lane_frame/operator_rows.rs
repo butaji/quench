@@ -36,7 +36,7 @@ script_handler! {
         if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         }
-        let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+        let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
         // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
         // stated as such, so the step decodes neither operand's kind.
         let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
@@ -88,7 +88,7 @@ fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) 
 
 /// The miss of a returning constant-right `Binary`: its completion, or the exit where the pure operator leaves.
 fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+    let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
     let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
     let right = Operand::constant(0).expect("constant index 0 fits an operand");
     let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {

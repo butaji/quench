@@ -239,7 +239,7 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
         call.callee,
         call.this,
         unsafe { &*arguments },
-        call.i.a & quench_runtime::bytecode::REGISTER_MASK,
+        quench_runtime::bytecode::Register::from_raw(call.i.a & quench_runtime::bytecode::REGISTER_MASK),
     );
     pushed_frame_in_lane(
         call.cx,

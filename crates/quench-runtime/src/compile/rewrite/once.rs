@@ -30,9 +30,9 @@ pub(super) fn rewrite_super_window(
                 for &pc in &positions[1..] {
                     function.code[pc] = Instr::new(
                         NOP,
-                        Register::from_raw(0),
-                        Register::from_raw(0),
-                        Register::from_raw(0),
+                        0,
+                        0,
+                        0,
                         0,
                     );
                 }
@@ -189,9 +189,9 @@ fn rewrite_pairs(
             function.code[index] = instruction;
             function.code[second_pc] = Instr::new(
                 NOP,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             );
             rewritten.extend([index, second_pc]);

@@ -49,17 +49,17 @@ fn decode_global<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> 
     Some(match instruction.op() {
         Op::LoadNameTypeof => Operation::GlobalTypeof {
             destination: instruction.result_register(),
-            atom: Atom::from_raw(instruction.atom_index()),
+            atom: instruction.atom_index(),
             site: instruction.cache_site_index(),
         },
         Op::SetFunctionName => Operation::SetFunctionName {
             function: instruction.register_a(),
-            name: Atom::from_raw(instruction.atom_index()),
+            name: instruction.atom_index(),
             site: instruction.cache_site_index(),
         },
         Op::StoreName => Operation::GlobalWrite {
             source: instruction.register_a(),
-            atom: Atom::from_raw(instruction.atom_index()),
+            atom: instruction.atom_index(),
             site: instruction.cache_site_index(),
             initialize: instruction.boolean_field(crate::bytecode::InstructionField::B)?,
         },
@@ -239,7 +239,7 @@ impl<W, P> Operation<W, P> {
         };
         Some(Self::LoadName {
             destination: instruction.result_register(),
-            atom: Atom::from_raw(instruction.atom_index()),
+            atom: instruction.atom_index(),
             site: instruction.cache_site_index(),
             receiver,
             proof,

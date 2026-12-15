@@ -301,7 +301,7 @@ impl Vm {
                     function
                         .instructions()
                         .filter(|instruction| instruction.op().loads_name())
-                        .map(|instruction| Atom::from_raw(instruction.atom_index())),
+                        .map(|instruction| instruction.atom_index()),
                 );
             }
         }

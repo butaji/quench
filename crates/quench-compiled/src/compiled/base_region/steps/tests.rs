@@ -297,7 +297,7 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
             WideInstruction::new(
                 Op::AppendArray,
                 1,
-                encode_optional_register(element),
+                encode_optional_register(element).raw(),
                 spread,
                 elisions,
             ),
@@ -311,7 +311,7 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
     assert_eq!(append(None, 0, 2), Step::Helper);
     let row = decode_step(
         0,
-        WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)), 0, 0),
+        WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)).raw(), 0, 0),
         known(&program),
         (process, false),
     );

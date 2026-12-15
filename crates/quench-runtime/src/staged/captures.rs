@@ -308,14 +308,14 @@ mod tests {
     fn the_capture_opcodes_decode_to_their_rows() {
         let imm = crate::bytecode::ImmediateLayout::capture_immediate(1, 4);
         let load = Operation::<u64, ()>::decode(
-            WideInstruction::new(Op::LoadCapture, Register::from_raw(2), Register::from_raw(0), Register::from_raw(0), imm),
+            WideInstruction::new(Op::LoadCapture, 2, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
         assert!(load.and_then(Operation::as_load_capture).is_some_and(|l| {
             l.destination == Register::from_raw(2) && l.depth == 1 && l.slot == 4 && !l.root
         }));
         let store = Operation::<u64, ()>::decode(
-            WideInstruction::new(Op::StoreCapture, Register::from_raw(3), Register::from_raw(0), Register::from_raw(0), imm),
+            WideInstruction::new(Op::StoreCapture, 3, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
         assert!(store.and_then(Operation::as_store_capture).is_some_and(|s| {

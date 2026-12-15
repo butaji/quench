@@ -31,7 +31,7 @@ fn the_table_names_each_call_opcode() {
 
 #[test]
 fn only_a_direct_call_names_its_callee_and_a_table_access_needs_callouts() {
-    let known = WideInstruction::new(Op::CallKnown, Register::from_raw(0), Register::from_raw(7), Register::from_raw(0), 0);
+    let known = WideInstruction::new(Op::CallKnown, 0, 7, 0, 0);
     assert_eq!(Call::Known.callee(known), Some(7));
     assert_eq!(Step::Call(Call::Known).callee(known), Some(7));
     for call in [Call::IndirectTarget, Call::RefFunc, Call::Reference] {

@@ -125,8 +125,8 @@ fn element_read_replacement(
 ) -> Option<Instr> {
     Instr::try_new(
         REST_INDEX_READ_OP,
-        instruction.result_register(),
-        Register::from_raw(instruction.c()),
+        instruction.result_register().raw(),
+        instruction.c(),
         rest,
         u32::from(fixed),
     )
@@ -149,9 +149,9 @@ fn field_read_replacement(
         {
             Instr::try_new(
                 REST_LENGTH_READ_OP,
-                instruction.result_register(),
+                instruction.result_register().raw(),
                 rest,
-                Register::from_raw(0),
+                0,
                 u32::from(fixed),
             )
         }
@@ -189,9 +189,9 @@ fn spread_replacement(
     })?;
     let spread = Instr::try_new(
         REST_SPREAD_CALL_OP,
-        Register::from_raw(call.a()),
-        Register::from_raw(call.b()),
-        Register::from_raw(call.c()),
+        call.a(),
+        call.b(),
+        call.c(),
         call.imm(),
     )?;
     Some((next, spread))

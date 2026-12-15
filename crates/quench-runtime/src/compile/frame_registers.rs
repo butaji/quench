@@ -265,9 +265,9 @@ fn promotable_local_access(instruction: WideInstruction) -> bool {
             && instruction.numeric_local_store_target().is_none()
             && WideInstruction::new(
                 REGISTER_MOVE,
-                Register::from_raw(instruction.a()),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                instruction.a(),
+                0,
+                0,
                 0,
             )
             .result_flags_valid()
@@ -440,17 +440,17 @@ fn push_entry_loads(
             let load = WideInstruction::new(
                 LOAD_CONST_OP,
                 target,
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
                 undefined_constant,
             );
             code.push(encode(
                 load,
                 Instr::new(
                     NOP,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
+                    0,
+                    0,
+                    0,
                     0,
                 ),
                 wide,
@@ -482,9 +482,9 @@ fn encode(instruction: WideInstruction, packed: Instr, wide: &mut Vec<WideInstru
     }
     Instr::try_new(
         instruction.op(),
-        Register::from_raw(instruction.a()),
-        Register::from_raw(instruction.b()),
-        Register::from_raw(instruction.c()),
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
         instruction.imm(),
     )
     .unwrap_or_else(|| {

@@ -101,7 +101,7 @@ pub(super) fn return_from_in_lane<
     if SETTLES {
         value = settle_promise_in_lane(cx, value, then, top.payload().settles());
     }
-    caller_registers.set(destination & quench_runtime::bytecode::REGISTER_MASK, value);
+    caller_registers.set(quench_runtime::bytecode::Register::from_raw(destination & quench_runtime::bytecode::REGISTER_MASK), value);
     Some((caller_registers, next))
 }
 
@@ -215,7 +215,7 @@ pub(super) fn return_chain_in_lane(cx: *mut LaneContext, value: Value) -> Option
         (*cx).registers = caller_registers;
         (*cx).base = caller_base;
     }
-    caller_registers.set(destination & quench_runtime::bytecode::REGISTER_MASK, value);
+    caller_registers.set(quench_runtime::bytecode::Register::from_raw(destination & quench_runtime::bytecode::REGISTER_MASK), value);
     Some((caller_registers, following(call)))
 }
 

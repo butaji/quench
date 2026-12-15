@@ -17,11 +17,11 @@ pub(crate) const fn encode_optional_register(register: Option<Register>) -> Regi
 /// value is the `undefined` its register holds, and its value count zero
 /// (`Vm::settle_return_count`). No tier folds such a `Return` into another record
 /// (`WideInstruction::returns_no_values`).
-pub const RETURN_NO_VALUES: Register = Register::from_raw(1);
+pub const RETURN_NO_VALUES: u16 = 1;
 /// Field B of a `Return` of its register's one value.
-pub const RETURN_ONE_VALUE: Register = Register::from_raw(0);
+pub const RETURN_ONE_VALUE: u16 = 0;
 pub(crate) const SINGLE_ARGUMENT_CALL_ARGUMENT_COUNT: u16 = 1;
-pub(crate) const NUMERIC_LOCAL_DECREMENT_FLAG: u16 = RETURN_REGISTER.raw();
+pub(crate) const NUMERIC_LOCAL_DECREMENT_FLAG: u16 = RETURN_REGISTER;
 pub(crate) const NUMERIC_LOCAL_INC_STORE: u16 = 1;
 pub(crate) const NO_NUMERIC_LOCAL_STORE_MARKER: u16 = 0;
 pub const NUMERIC_LOCAL_TARGET: u16 = SET_THIS_REGISTER;

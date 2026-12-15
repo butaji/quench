@@ -147,16 +147,16 @@ fn fuse_at(
         function.code[pc] = replacement;
         function.code[second_pc] = Instr::new(
             NOP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         );
         function.code[third_pc] = Instr::new(
             NOP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         );
         return Some(third_pc + 1);
@@ -167,9 +167,9 @@ fn fuse_at(
     function.code[pc] = replacement;
     function.code[second_pc] = Instr::new(
         NOP,
-        Register::from_raw(0),
-        Register::from_raw(0),
-        Register::from_raw(0),
+        0,
+        0,
+        0,
         0,
     );
     Some(second_pc + 1)
@@ -226,8 +226,8 @@ fn local_index_sources(
 ) -> Option<Instr> {
     (index.operand_b().register_index() == Some(first.result_register())
         && index.operand_c().register_index() == Some(second.result_register())
-        && first.local_slot() <= REGISTER_MASK.index()
-        && second.local_slot() <= REGISTER_MASK.index()
+        && first.local_slot() <= usize::from(REGISTER_MASK)
+        && second.local_slot() <= usize::from(REGISTER_MASK)
         && register_dead(live_after, first.result_register().index())
         && register_dead(live_after, second.result_register().index()))
     .then_some(())?;
@@ -239,7 +239,7 @@ fn local_index_sources(
 fn binary_local_target(mut binary: Instr, store: Instr, live_after: RegisterSet) -> Option<Instr> {
     (store.register_a() == binary.result_register()
         && store.optional_register_b().is_none()
-        && store.local_slot() <= REGISTER_MASK.index()
+        && store.local_slot() <= usize::from(REGISTER_MASK)
         && register_dead(live_after, binary.result_register().index()))
     .then(|| {
         binary.set_result_local_target(store.local_slot() as u16);
@@ -275,23 +275,23 @@ mod tests {
         let code = [
             Instr::new(
                 Op::LoadLocal,
-                Register::from_raw(2),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                2,
+                0,
+                0,
                 4,
             ),
             Instr::new(
                 Op::IncDec,
-                Register::from_raw(3),
-                Register::from_raw(2),
-                Register::from_raw(0),
+                3,
+                2,
+                0,
                 0,
             ),
             Instr::new(
                 Op::StoreLocal,
-                Register::from_raw(3),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                3,
+                0,
+                0,
                 4,
             ),
         ];
@@ -311,9 +311,9 @@ mod tests {
             let mut mismatch = code;
             mismatch[1] = Instr::new(
                 non_update,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             );
             assert_eq!(local_inc_store(&mismatch), None);
@@ -390,23 +390,23 @@ mod tests {
         let code = [
             Instr::new(
                 Op::Binary,
-                Register::from_raw(2),
-                Register::from_raw(0),
-                Register::from_raw(1),
+                2,
+                0,
+                1,
                 8,
             ),
             Instr::new(
                 Op::StoreLocal,
-                Register::from_raw(2),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                2,
+                0,
+                0,
                 3,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             ),
         ];
@@ -433,30 +433,30 @@ mod tests {
         let code = [
             Instr::new(
                 Op::LoadLocal,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 2,
             ),
             Instr::new(
                 Op::LoadLocal,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 3,
             ),
             Instr::new(
                 Op::GetIndex,
-                Register::from_raw(2),
-                Register::from_raw(0),
-                Register::from_raw(1),
+                2,
+                0,
+                1,
                 0,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(2),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                2,
+                0,
+                0,
                 0,
             ),
         ];

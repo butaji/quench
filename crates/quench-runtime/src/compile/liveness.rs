@@ -64,7 +64,7 @@ pub fn call_result_dead(instruction: WideInstruction, pc: usize, live: &Register
         && live.get(pc + 1).is_some_and(|after| {
             register_dead(
                 after,
-                usize::from(instruction.a() & crate::bytecode::REGISTER_MASK.raw()),
+                usize::from(instruction.a() & crate::bytecode::REGISTER_MASK),
             )
         })
 }

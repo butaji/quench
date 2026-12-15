@@ -297,13 +297,13 @@ fn the_frameless_arms_are_the_rows_dense_arms() {
 #[test]
 fn the_element_instructions_decode_to_their_rows() {
     use crate::bytecode::{Op, WideInstruction};
-    let read = WideInstruction::new(Op::GetIndex, Register::from_raw(3), Register::from_raw(4), Register::from_raw(5), 0);
+    let read = WideInstruction::new(Op::GetIndex, 3, 4, 5, 0);
     assert!(
         Operation::<u64, ()>::decode(read, crate::staged::DecodeContext::EMPTY)
             .and_then(Operation::as_element_read)
             .is_some_and(|r| r.base == 4 && r.key.register_index() == Some(5))
     );
-    let write = WideInstruction::new(Op::SetIndex, Register::from_raw(3), Register::from_raw(4), Register::from_raw(5), 0);
+    let write = WideInstruction::new(Op::SetIndex, 3, 4, 5, 0);
     assert!(
         Operation::<u64, ()>::decode(write, crate::staged::DecodeContext::EMPTY)
             .and_then(Operation::as_element_write)

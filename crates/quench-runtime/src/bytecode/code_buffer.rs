@@ -57,7 +57,7 @@ impl CallResult {
     const fn field(self) -> Register {
         match self {
             Self::To(register) => register,
-            Self::Returned(register) => Register::from_raw(register.raw() | RETURN_REGISTER.raw()),
+            Self::Returned(register) => Register::from_raw(register.raw() | RETURN_REGISTER),
         }
     }
 }
@@ -95,7 +95,8 @@ impl CodeBuffer {
 }
 
 impl Emit for CodeBuffer {
-    fn emit_op(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) -> Pc {
+    fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
+        let (a, b, c) = (a.raw(), b.raw(), c.raw());
         let pc = self.pc();
         let instruction =
             Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| self.spill(op, a, b, c, imm));
@@ -115,7 +116,13 @@ pub trait Operations: Emit {
     /// rule, a `JumpFalse`/`JumpTrue` flag) is `when`.
     fn jump_if(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit_op(op, condition.raw(), truth, 0, usize::from(target) as u32)
+        self.emit_op(
+            op,
+            condition,
+            Register::from_raw(truth),
+            Register::from_raw(0),
+            usize::from(target) as u32,
+        )
     }
 
     /// A jump to `target` taken unless the comparison `operator` (a binary operator code) holds
@@ -127,7 +134,7 @@ pub trait Operations: Emit {
 
     /// A read of the field `name` of the object in `base`, through the cache site `site`.
     fn get_field(&mut self, result: Register, base: Register, site: u16, name: Atom) -> Pc {
-        self.emit_get_field(result, FieldBase::register(base).0, site, name.raw())
+        self.emit_get_field(result, FieldBase::register(base).0, site, name)
     }
 
     /// An object of the named fields of the object site `site`, their values in `count`

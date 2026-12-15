@@ -8,9 +8,9 @@ fn regression_global_var_lowering_checks_instruction_roles_before_slots() {
         .find(|&count| {
             Instr::try_new(
                 Op::MakeConstArray,
-                Register::from_raw(0),
+                0,
                 count,
-                Register::from_raw(0),
+                0,
                 0,
             )
             .is_none()
@@ -140,9 +140,9 @@ fn validator_rejects_a_promoted_binding_read_through_its_local_slot() {
         .unwrap();
     *binary = crate::bytecode::Instr::new(
         Op::LoadLocal,
-        Register::from_raw(1),
-        Register::from_raw(0),
-        Register::from_raw(0),
+        1,
+        0,
+        0,
         u32::from(local),
     );
     assert!(program.validate().is_err());

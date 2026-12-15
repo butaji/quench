@@ -172,7 +172,7 @@ fn renamable(instruction: WideInstruction) -> bool {
             let plain = if super::osr_loop::inlined_returning(instruction) {
                 WideInstruction::new(
                     instruction.op(),
-                    instruction.result_register(),
+                    instruction.result_register().raw(),
                     instruction.b(),
                     instruction.c(),
                     instruction.imm(),

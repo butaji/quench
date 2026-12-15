@@ -43,9 +43,9 @@ mod tests {
         let mut code = vec![
             Instr::new(
                 Op::Nop,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0
             );
             length
@@ -53,17 +53,17 @@ mod tests {
         if let Some((pc, target)) = jump {
             code[pc] = Instr::new(
                 Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 target,
             );
         }
         code.push(Instr::new(
             Op::Return,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         ));
         function.code = code;

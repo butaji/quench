@@ -367,7 +367,7 @@ impl Promotion<'_> {
                         REGISTER_MOVE,
                         self.first_scalar.offset(index as u16),
                         *value,
-                        Register::from_raw(0),
+                        0,
                         0,
                     )
                 })
@@ -413,9 +413,9 @@ impl Promotion<'_> {
         }
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
-            instruction.result_register(),
+            instruction.result_register().raw(),
             self.scalar_register(atom)?,
-            Register::from_raw(0),
+            0,
             0
         )])
     }
@@ -434,8 +434,8 @@ impl Promotion<'_> {
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
             self.scalar_register(Atom::from_raw(instruction.imm()))?,
-            Register::from_raw(instruction.a()),
-            Register::from_raw(0),
+            instruction.a(),
+            0,
             0
         )])
     }

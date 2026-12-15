@@ -263,9 +263,9 @@ impl Hoister {
     ) {
         function.code[pc] = Instr::new(
             NOP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         );
         self.touched.insert(pc);
@@ -298,7 +298,7 @@ impl Hoister {
 /// an operand names registers up to the packed domain's bound.
 fn register_limit() -> usize {
     liveness::ROOT_MAP_REGISTERS
-        .min(REGISTER_MASK.raw() + 1)
+        .min(REGISTER_MASK + 1)
         .min(Operand::PAYLOAD_MASK + 1) as usize
 }
 
@@ -420,8 +420,8 @@ fn place_preheaders(
                 WideInstruction::new(
                     LOAD_CONST,
                     register,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
+                    0,
+                    0,
                     constant,
                 ),
                 &mut function.wide,
@@ -439,9 +439,9 @@ fn place_preheaders(
 fn pack(instruction: WideInstruction, wide: &mut Vec<WideInstruction>) -> Instr {
     Instr::try_new(
         instruction.op(),
-        Register::from_raw(instruction.a()),
-        Register::from_raw(instruction.b()),
-        Register::from_raw(instruction.c()),
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
         instruction.imm(),
     )
     .unwrap_or_else(|| {

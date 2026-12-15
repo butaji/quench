@@ -83,8 +83,8 @@ impl IterationFrame<Concrete<Arenas>> for LaneIteration {
     fn atoms(&mut self) -> StepAtoms {
         let atoms = &unsafe { vm(self.cx) }.atom.runtime;
         StepAtoms {
-            done: u64::from(atoms.done),
-            value: u64::from(atoms.value),
+            done: u64::from(atoms.done.raw()),
+            value: u64::from(atoms.value.raw()),
         }
     }
 

@@ -277,9 +277,9 @@ fn apply_forwarding(
     if forwarding.dead && !readers.is_empty() {
         function.code[pc] = Instr::new(
             NOP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         );
         changed.push(pc);

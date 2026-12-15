@@ -115,7 +115,7 @@ fn a_protocol_row_steps_in_place_on_its_host() {
 /// The row the catalog decodes for `op` with immediate `imm` and operands 1, 1, 1.
 fn decode_catalog(op: Op, imm: u32) -> Option<Row<u64, ()>> {
     Operation::<u64, ()>::decode(
-        WideInstruction::new(op, Register::from_raw(1), Register::from_raw(1), Register::from_raw(1), imm),
+        WideInstruction::new(op, 1, 1, 1, imm),
         crate::staged::DecodeContext::EMPTY,
     )
 }
@@ -262,7 +262,7 @@ fn a_resolved_global_defines_the_name_and_a_calls_receiver_as_undefined() {
 
 #[test]
 fn the_name_reads_decode_with_the_tiers_proof() {
-    let decode = |op| Row::<u64, u8>::decode_load_name(WideInstruction::new(op, Register::from_raw(1), Register::from_raw(2), Register::from_raw(0), 4), 7);
+    let decode = |op| Row::<u64, u8>::decode_load_name(WideInstruction::new(op, 1, 2, 0, 4), 7);
     assert!(matches!(
         decode(Op::LoadName),
         Some(Row::LoadName {

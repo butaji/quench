@@ -42,16 +42,16 @@ pub(in crate::vm) struct OwnerRegisters;
 
 impl HostRegisters for OwnerRegisters {
     fn read(&mut self, vm: &mut Vm, owner: VarOwner, register: Register) -> Value {
-        vm.owner_register(owner, register.raw())
+        vm.owner_register(owner, register)
     }
 
     fn write(&mut self, vm: &mut Vm, owner: VarOwner, register: Register, value: Value) {
-        vm.set_owner_register(owner, register.raw(), value);
+        vm.set_owner_register(owner, register, value);
     }
 
     fn operand(&mut self, vm: &mut Vm, owner: VarOwner, operand: Operand) -> Value {
         match operand.register_index() {
-            Some(register) => vm.owner_register(owner, register.raw()),
+            Some(register) => vm.owner_register(owner, register),
             None => vm
                 .active_constant(usize::from(operand.payload()))
                 .expect("a call-out's constant is in its program"),

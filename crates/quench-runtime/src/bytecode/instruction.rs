@@ -75,7 +75,7 @@ impl WideInstruction {
     /// Whether this is a `Return` of no values (`RETURN_NO_VALUES`).
     #[inline]
     pub fn returns_no_values(self) -> bool {
-        self.op().is_return() && self.b() == super::RETURN_NO_VALUES.raw()
+        self.op().is_return() && self.b() == super::RETURN_NO_VALUES
     }
 
     /// The local slot a field lookup reads its base from (`FieldBase::local`). Only
@@ -187,14 +187,14 @@ impl WideInstruction {
 
     pub(crate) fn set_returns_from_frame(&mut self) {
         debug_assert!(self.op().result_layout().allows_return());
-        self.a |= RETURN_REGISTER.raw();
+        self.a |= RETURN_REGISTER;
     }
 
     /// The instruction without its return flag where that is its only result flag (it completes its
     /// function with the value it would write to its result register, and does nothing else with it),
     /// and whether it had it; any other instruction as it is.
     pub fn split_return(self) -> (Self, bool) {
-        let returning = self.result_flags() == RETURN_REGISTER.raw() && self.returns_from_frame();
+        let returning = self.result_flags() == RETURN_REGISTER && self.returns_from_frame();
         (
             if returning {
                 self.without_return()
@@ -207,7 +207,7 @@ impl WideInstruction {
 
     /// The instruction without its return flag: the same operation, which writes its result register.
     pub const fn without_return(mut self) -> Self {
-        self.a &= !RETURN_REGISTER.raw();
+        self.a &= !RETURN_REGISTER;
         self
     }
 }
@@ -375,7 +375,7 @@ impl Instr {
 
     pub(crate) fn set_returns_from_frame(&mut self) {
         debug_assert!(self.op().result_layout().allows_return());
-        self.set_a(self.a() | RETURN_REGISTER.raw());
+        self.set_a(self.a() | RETURN_REGISTER);
     }
 
     pub(crate) fn set_this_result(&mut self) {

@@ -51,7 +51,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
         .flat_map(|function| function.instructions())
         .find(|instruction| instruction.op() == Op::SetField)
         .unwrap();
-    let atom = Atom::from_raw(store.atom_index());
+    let atom = store.atom_index();
     let site = store.cache_site_index();
     let mut vm = Vm::new(TestHost::default());
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);

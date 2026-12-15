@@ -15,7 +15,7 @@ pub(super) const READ_MEMOS: usize = 4096;
 fn memo_call_value<const SHAPE: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Value> {
     // The callee admitted against the memo's, then its steps; a returning call writes its own
     // register before it completes.
-    let site = InPlaceCall { result: i.a & quench_runtime::bytecode::REGISTER_MASK, ..in_place_site(i) };
+    let site = InPlaceCall { result: quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), ..in_place_site(i) };
     let registers = r.0.expose_provenance() as u64;
     let value = unsafe { MemoLane::<SHAPE>::at(cx, r, i) }.and_then(|mut body| {
         let identity = body.held.callee.to_bits();

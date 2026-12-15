@@ -100,7 +100,7 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
         return false;
     };
     let field = body.widened(*packed);
-    let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
+    let result = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
     let looks_up =
         field.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup;
     let reads_length = looks_up

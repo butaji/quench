@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn native_handoff_watches_exactly_the_permitted_stable_registers() {
         for width in [0, 1, 7, 63, 64, 65, 129] {
-            let instruction = WideInstruction::new(crate::bytecode::Op::Return, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), 0);
+            let instruction = WideInstruction::new(crate::bytecode::Op::Return, 0, 0, 0, 0);
             let mut proved = Int32Facts::new(9, width);
             let mut assumed = proved.clone();
             let mut frame = AbstractFrame::new(width, Slot::ANY);

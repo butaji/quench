@@ -223,8 +223,8 @@ pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     miss: S::Miss,
 ) -> Option<F::Control> {
     let atoms = frame.atoms();
-    let done = stage.constant(u64::from(site.done_atom));
-    let value = stage.constant(u64::from(site.value_atom));
+    let done = stage.constant(u64::from(site.done_atom.raw()));
+    let value = stage.constant(u64::from(site.value_atom.raw()));
     let reads = reads_step(stage, done, value, atoms);
     stage.guard(reads, miss)?;
     let method = frame.register(stage, site.method);

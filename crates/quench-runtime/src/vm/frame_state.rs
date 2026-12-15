@@ -368,7 +368,7 @@ impl Frame {
         debug_assert_eq!(self.locals.len(), usize::from(function.locals));
         debug_assert_eq!(self.registers.len(), usize::from(function.registers));
         if let Some(base) = function.parameter_registers {
-            self.place_parameter_registers(function, Register::from_raw(base), args);
+            self.place_parameter_registers(function, base, args);
         }
         let rest = function.rest.then(|| function.params - 1);
         for entry in &function.local_registers {

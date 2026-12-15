@@ -121,9 +121,9 @@ fn coalesce_moves(
 fn drop_self_move(function: &mut BcFunction, target: usize, changed: &mut Vec<usize>) {
     function.code[target] = Instr::new(
         NOP,
-        Register::from_raw(0),
-        Register::from_raw(0),
-        Register::from_raw(0),
+        0,
+        0,
+        0,
         0,
     );
     changed.push(target);
@@ -200,9 +200,9 @@ fn coalesce_move(
     function.code[producer] = retargeted;
     function.code[target] = Instr::new(
         NOP,
-        Register::from_raw(0),
-        Register::from_raw(0),
-        Register::from_raw(0),
+        0,
+        0,
+        0,
         0,
     );
     let span = CoalescedSpan {

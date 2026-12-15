@@ -42,9 +42,9 @@ pub(super) fn remove_unobservable_clones(function: &mut Function, captured: &[u1
         {
             *instruction = crate::bytecode::Instr::new(
                 NOP,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             );
         }

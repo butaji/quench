@@ -177,7 +177,7 @@ pub fn step_plain_return_of<S: Stage>(
     let call = stage.load_u64(
         Region::Frame.mutable(),
         window,
-        -word_offset(frame::CONTEXT_CALL as u16),
+        -word_offset(Register::from_raw(frame::CONTEXT_CALL as u16)),
     );
     let destination = destination(stage, call);
     let packed = frame_packed(stage, window);
@@ -218,7 +218,7 @@ pub fn step_returning_pop_of<S: Stage>(
     let call = stage.load_u64(
         Region::Frame.mutable(),
         window,
-        -word_offset(frame::CONTEXT_CALL as u16),
+        -word_offset(Register::from_raw(frame::CONTEXT_CALL as u16)),
     );
     let destination = destination(stage, call);
     let returning = returns_callee_completion(stage, destination);

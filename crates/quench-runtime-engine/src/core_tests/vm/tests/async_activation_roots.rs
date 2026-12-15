@@ -297,7 +297,7 @@ fn suspend_owner(
     let continuation = Continuation::suspend(
         Box::new(frame),
         completion(objects.completion_value),
-        Some(0),
+        Some(quench_runtime::bytecode::Register::from_raw(0)),
         objects.promise,
     );
     let value = suspended_owner_value(vm, objects, generator, continuation);
@@ -333,8 +333,8 @@ fn assert_resumed_owner_frame(
     assert_eq!(
         resumed.active_iterators,
         [super::super::ActiveIterator {
-            iterator: 1,
-            done: 2
+            iterator: quench_runtime::bytecode::Register::from_raw(1),
+            done: quench_runtime::bytecode::Register::from_raw(2),
         }]
     );
 }
@@ -419,8 +419,8 @@ fn suspended_registers(
 /// The one active iterator of the suspended frame, held in register 1 and done at register 2.
 fn suspended_iterators() -> Vec<super::super::ActiveIterator> {
     vec![super::super::ActiveIterator {
-        iterator: 1,
-        done: 2,
+        iterator: quench_runtime::bytecode::Register::from_raw(1),
+        done: quench_runtime::bytecode::Register::from_raw(2),
     }]
 }
 

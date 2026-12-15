@@ -7,6 +7,7 @@
 //! driver (`wasm_image::rows`) build their World here.
 
 use super::*;
+use quench_runtime::bytecode::Register;
 
 /// The callouts a function's rows call, by address.
 pub struct Callouts {
@@ -152,12 +153,12 @@ fn vector_move_at(full_plan: &Plan, pc: usize) -> bool {
 }
 
 /// The references the step at `pc` holds: the registers its state names.
-fn references_at(full_plan: &Plan, pc: usize) -> Vec<u16> {
+fn references_at(full_plan: &Plan, pc: usize) -> Vec<Register> {
     full_plan.references.get(pc).cloned().unwrap_or_default()
 }
 
 /// The registers and kinds of the GC reads the plan gives the step at `pc`.
-fn gc_reads_at(full_plan: &Plan, pc: usize) -> Vec<(u16, u64)> {
+fn gc_reads_at(full_plan: &Plan, pc: usize) -> Vec<(Register, u64)> {
     full_plan.gc_reads.get(pc).map_or_else(Vec::new, |reads| {
         reads
             .iter()

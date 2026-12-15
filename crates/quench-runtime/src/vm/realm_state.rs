@@ -10,8 +10,8 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveIterator {
-    pub iterator: u16,
-    pub done: u16,
+    pub iterator: Register,
+    pub done: Register,
 }
 
 /// A realm's global lexical bindings in insertion order. A binding is never removed while its

@@ -39,9 +39,9 @@ fn only_a_global_access_reads_a_global() {}
 
 #[test]
 fn a_constant_defines_one_register_and_a_fill_its_window() {
-    let constant = WideInstruction::new(Op::LoadConst, Register::from_raw(5), Register::from_raw(0), Register::from_raw(0), 3);
+    let constant = WideInstruction::new(Op::LoadConst, 5, 0, 0, 3);
     assert_eq!(Instance::Constant.constant_registers(constant), Some(5..6));
-    let fill = WideInstruction::new(Op::WasmFillRegisters, Register::from_raw(0), Register::from_raw(8), Register::from_raw(3), 3);
+    let fill = WideInstruction::new(Op::WasmFillRegisters, 0, 8, 3, 3);
     assert_eq!(Instance::Fill.constant_registers(fill), Some(8..11));
     assert_eq!(Instance::Move.constant_registers(constant), None);
 }

@@ -38,7 +38,7 @@ impl Vm {
         let mut continuation = Continuation::suspend(
             frame,
             completion,
-            resume_register.map(Register::raw),
+            resume_register,
             promise,
         );
         continuation.frame.suspend_registers(live);
@@ -268,7 +268,7 @@ impl Vm {
         };
         let root = self.heap.root(promise);
         let destination = i.result_register();
-        let this = self.read(f, i.register_c().raw());
+        let this = self.read(f, i.register_c());
         // The window is read after the promise, whose observers may run guest code.
         let arguments: *const [Value] = self.register_window(f, i.call_window());
         // SAFETY: see `push_general_user_frame`; the window outlives callee setup.
@@ -311,7 +311,7 @@ impl Vm {
             Some(Err(error)) => {
                 let promise = self.release_settled_call_root(root);
                 Some(self.reject_settled_call(p, promise, error).map(|()| {
-                    self.write(f, destination.raw(), promise);
+                    self.write(f, destination, promise);
                     StepResult::Continue
                 }))
             }

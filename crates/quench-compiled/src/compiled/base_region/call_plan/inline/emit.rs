@@ -178,7 +178,7 @@ impl Emitter<'_> {
             return Ok(site_store_row(
                 object,
                 instruction.cache_site_index(),
-                Atom::from_raw(instruction.atom_index()),
+                instruction.atom_index(),
                 instruction.register_a(),
             ));
         }

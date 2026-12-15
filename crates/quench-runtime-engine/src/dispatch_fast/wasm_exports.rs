@@ -133,7 +133,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
                 caller,
                 caller_cursor: None,
                 call_pc: call_pc as u32,
-                destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
+                destination: quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK),
                 completion: CallCompletion::WasmExport(result),
                 returns,
                 call_guard: Some(call_guard),

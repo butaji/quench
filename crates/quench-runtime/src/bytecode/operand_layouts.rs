@@ -198,9 +198,9 @@ impl ResultLayout {
         match self {
             Self::Register => NO_RESULT_FLAGS,
             Self::RegisterReadWrite => NO_RESULT_FLAGS,
-            Self::Returnable => RETURN_REGISTER.raw(),
-            Self::ReturnableAndThis => RETURN_REGISTER.raw() | SET_THIS_REGISTER,
-            Self::NumericReturnable => RETURN_REGISTER.raw() | NUMERIC_LOCAL_TARGET,
+            Self::Returnable => RETURN_REGISTER,
+            Self::ReturnableAndThis => RETURN_REGISTER | SET_THIS_REGISTER,
+            Self::NumericReturnable => RETURN_REGISTER | NUMERIC_LOCAL_TARGET,
         }
     }
 

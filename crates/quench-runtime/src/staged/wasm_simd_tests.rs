@@ -144,7 +144,7 @@ fn the_table_names_each_vector_opcode() {
 
 #[test]
 fn a_vector_access_reads_its_memory_and_address_where_the_table_says() {
-    let instruction = WideInstruction::new(Op::WasmMemoryLoad, Register::from_raw(1), Register::from_raw(2), Register::from_raw(3), 0);
+    let instruction = WideInstruction::new(Op::WasmMemoryLoad, 1, 2, 3, 0);
     assert_eq!(Simd::Load.memory(instruction), Some(2));
     assert_eq!(Simd::Store.memory(instruction), Some(2));
     assert_eq!(Simd::Address.memory(instruction), Some(3));

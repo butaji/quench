@@ -143,7 +143,7 @@ macro_rules! layout_result_accessors {
             // field-A data.
             #[inline]
             pub fn returns_from_frame(self) -> bool {
-                self.result_flags() & RETURN_REGISTER.raw() != 0
+                self.result_flags() & RETURN_REGISTER != 0
                     && self.op().result_layout().allows_return()
             }
 

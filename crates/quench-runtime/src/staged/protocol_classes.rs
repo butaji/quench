@@ -77,7 +77,7 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::DefineField => (
             ClassStep::DefineField {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
                 site: instruction.cache_site_index(),
             },
             None,
@@ -92,7 +92,7 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::DefinePrivateField => (
             ClassStep::DefinePrivateField {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
                 home: instruction.register_c(),
             },
             None,
@@ -110,7 +110,7 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::MarkPrivateName => (
             ClassStep::MarkPrivateName {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
             },
             None,
             [
@@ -120,14 +120,14 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::CheckPrivate => (
             ClassStep::CheckPrivate {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
             },
             None,
             [Some(instruction.register_a()), None],
         ),
         Op::PrivateIn => (
             ClassStep::PrivateIn {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
             },
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
@@ -144,7 +144,7 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::SetFunctionName => (
             ClassStep::SetFunctionName {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
                 site: instruction.cache_site_index(),
             },
             None,
@@ -162,7 +162,7 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::SetFunctionDebugName => (
             ClassStep::SetFunctionDebugName {
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
             },
             None,
             [Some(instruction.register_a()), None],

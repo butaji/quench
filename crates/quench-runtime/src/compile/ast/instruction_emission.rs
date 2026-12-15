@@ -61,7 +61,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         imm: u32,
     ) -> usize {
         let c = self.owner.emitted_cache_site(op, b, c, imm);
-        let instruction = Instr::try_new(op, a, b, c, imm)
+        let instruction = Instr::try_new(op, a.raw(), b.raw(), c.raw(), imm)
             .unwrap_or_else(|| self.wide_instruction(op, a, b, c, imm));
         self.code.push(instruction);
         let at = self.code.len() - 1;
@@ -81,14 +81,14 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         c: Register,
         imm: u32,
     ) -> Instr {
-        self.store_wide_instruction(WideInstruction::new(op, a, b, c, imm))
+        self.store_wide_instruction(WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm))
             .unwrap_or_else(|| {
                 self.reject_packed_domain("wide instruction index exceeds its encoded domain");
                 Instr::new(
                     Op::Nop,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
+                    0,
+                    0,
+                    0,
                     0,
                 )
             })

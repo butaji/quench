@@ -163,7 +163,7 @@ fn sink_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, vi
     }
     // Adding a property can allocate.
     note_allocation(vm);
-    r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
+    r.set(quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), value);
     Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
 }
 

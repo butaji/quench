@@ -190,16 +190,16 @@ pub(super) fn invert_branches_over_jumps(function: &mut BcFunction) {
         let target = skipped.jump_target();
         function.code[pc] = Instr::new(
             inverted,
-            branch.register_a(),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            branch.register_a().raw(),
+            0,
+            0,
             target,
         );
         function.code[skipped_pc] = Instr::new(
             NOP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
+            0,
+            0,
+            0,
             0,
         );
     }

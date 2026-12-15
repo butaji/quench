@@ -262,7 +262,7 @@ pub(crate) fn super_constructed_in_lane(cx: *mut LaneContext, value: Value) -> O
     let frame = vm.lane_stack.pop_activation()?;
     restore_caller_in_lane(cx, &frame);
     // SAFETY: the call record belongs to the caller's live view.
-    let destination = unsafe { (*call).a } & quench_runtime::bytecode::REGISTER_MASK;
+    let destination = quench_runtime::bytecode::Register::from_raw(unsafe { (*call).a } & quench_runtime::bytecode::REGISTER_MASK);
     let registers = unsafe { (*cx).registers };
     registers.set(destination, value);
     registers.set_this(value);

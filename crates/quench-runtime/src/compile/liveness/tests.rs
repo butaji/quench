@@ -15,7 +15,7 @@ fn fixed_transfers_match_the_general_uses() {
         for &a in values.iter().chain(&[
             crate::bytecode::RETURN_REGISTER,
             Register::from_raw(crate::bytecode::NUMERIC_LOCAL_TARGET),
-            Register::from_raw(5 | crate::bytecode::RETURN_REGISTER.raw()),
+            Register::from_raw(5 | crate::bytecode::RETURN_REGISTER),
         ]) {
             for &b in &values {
                 for &c in &values {
@@ -128,30 +128,30 @@ fn branch_roots_are_derived_from_successor_uses() {
         vec![
             Instr::new(
                 Op::LoadConst,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 3,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 0,
             ),
         ],
@@ -181,30 +181,30 @@ fn a_register_only_the_catch_reads_is_live_in_the_covered_code() {
         vec![
             Instr::new(
                 Op::LoadConst,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::LoadConst,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Return,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 0,
             ),
         ],
@@ -238,9 +238,9 @@ fn operand_windows_root_every_pending_input() {
     ] {
         let instruction = Instr::new(
             op,
-            Register::from_raw(0),
-            Register::from_raw(1),
-            Register::from_raw(3),
+            0,
+            1,
+            3,
             0,
         );
         assert_eq!(
@@ -252,9 +252,9 @@ fn operand_windows_root_every_pending_input() {
             uses(
                 Instr::new(
                     op,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
+                    0,
+                    0,
+                    0,
                     0
                 )
                 .as_wide(),
@@ -272,9 +272,9 @@ fn optional_registers_read_or_write_by_their_layout() {
     // An appended spread source is read: a collection while it iterates must still see it.
     let append = Instr::new(
         Op::AppendArray,
-        Register::from_raw(1),
-        crate::bytecode::encode_optional_register(Some(2)),
-        Register::from_raw(1),
+        1,
+        crate::bytecode::encode_optional_register(Some(2)).raw(),
+        1,
         0,
     );
     assert_eq!(
@@ -285,9 +285,9 @@ fn optional_registers_read_or_write_by_their_layout() {
     // A store's optional register receives a copy of the stored value.
     let store = Instr::new(
         Op::StoreLocalPlain,
-        Register::from_raw(1),
-        crate::bytecode::encode_optional_register(Some(3)),
-        Register::from_raw(0),
+        1,
+        crate::bytecode::encode_optional_register(Some(3)).raw(),
+        0,
         0,
     );
     assert_eq!(uses(store.as_wide(), NO_METHODS, &[], &[]), register_bit(1));
@@ -299,8 +299,8 @@ fn local_target_does_not_define_a_register() {
     let instruction = Instr::new(
         Op::Binary,
         crate::bytecode::NUMERIC_LOCAL_TARGET | 2,
-        Register::from_raw(0),
-        Register::from_raw(1),
+        0,
+        1,
         8,
     );
     assert_eq!(definitions(instruction.as_wide(), &[]), 0);

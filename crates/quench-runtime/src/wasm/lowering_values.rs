@@ -127,7 +127,7 @@ impl Lowering<'_> {
         self.depth = base.raw();
         let result = self.push()?;
         let destination = if tail {
-            Register::from_raw(result.raw() | crate::bytecode::RETURN_REGISTER.raw())
+            Register::from_raw(result.raw() | crate::bytecode::RETURN_REGISTER)
         } else {
             result
         };

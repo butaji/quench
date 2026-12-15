@@ -89,13 +89,13 @@ fn decode_property(instruction: WideInstruction) -> Option<Operation<u64, ()>> {
 
 #[test]
 fn the_property_instructions_decode_to_their_operations() {
-    let get = decode_property(WideInstruction::new(Op::GetField, Register::from_raw(1), Register::from_raw(2), Register::from_raw(3), 4))
+    let get = decode_property(WideInstruction::new(Op::GetField, 1, 2, 3, 4))
         .expect("a register-based read decodes");
     assert!(
         matches!(get, Operation::GetField { base, lookup: FieldLookup::Atom { atom: Atom::from_raw(4), cache_site: 3, .. }, .. } if base == FieldBase::register(2))
     );
     let set =
-        decode_property(WideInstruction::new(Op::SetField, Register::from_raw(1), Register::from_raw(2), Register::from_raw(3), 9)).expect("a store decodes");
+        decode_property(WideInstruction::new(Op::SetField, 1, 2, 3, 9)).expect("a store decodes");
     assert!(matches!(
         set,
         Operation::SetField {
@@ -106,7 +106,7 @@ fn the_property_instructions_decode_to_their_operations() {
             ..
         }
     ));
-    let this = decode_property(WideInstruction::new(Op::SetThisField, Register::from_raw(1), Register::from_raw(0), Register::from_raw(3), 9))
+    let this = decode_property(WideInstruction::new(Op::SetThisField, 1, 0, 3, 9))
         .expect("a store to this decodes");
     assert!(matches!(this, Operation::SetField { base: None, .. }));
 }
@@ -114,7 +114,7 @@ fn the_property_instructions_decode_to_their_operations() {
 #[test]
 fn the_delete_and_in_instructions_decode_to_their_operations() {
     let delete =
-        decode_property(WideInstruction::new(Op::Delete, Register::from_raw(1), Register::from_raw(2), Register::from_raw(3), 1)).expect("delete decodes");
+        decode_property(WideInstruction::new(Op::Delete, 1, 2, 3, 1)).expect("delete decodes");
     assert!(matches!(
         delete,
         Operation::Delete {

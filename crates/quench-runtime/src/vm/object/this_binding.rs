@@ -70,7 +70,7 @@ impl Vm {
             return self.load_local_binding(p, VarOwner::Frame(frame), usize::from(local), None);
         }
         match base.register_index() {
-            Some(register) => Ok(self.read(frame, register.raw())),
+            Some(register) => Ok(self.read(frame, register)),
             None => self.checked_this_binding(p, frame),
         }
     }

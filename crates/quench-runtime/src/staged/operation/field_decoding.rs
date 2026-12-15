@@ -18,7 +18,7 @@ impl<W, P> Operation<W, P> {
             op if op.is_field_store() => Some(Self::SetField {
                 value: instruction.register_a(),
                 base: instruction.field_store_register(),
-                atom: Atom::from_raw(instruction.atom_index()),
+                atom: instruction.atom_index(),
                 site: instruction.cache_site_index(),
                 strict: op.is_strict_field_store(),
             }),

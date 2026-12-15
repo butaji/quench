@@ -208,7 +208,7 @@ mod tests {
     type Row = Operation<u64, ()>;
 
     fn decoded(op: Op, imm: u32) -> Option<Row> {
-        Row::decode(WideInstruction::new(op, Register::from_raw(4), Register::from_raw(5), Register::from_raw(6), imm), DecodeContext::EMPTY)
+        Row::decode(WideInstruction::new(op, 4, 5, 6, imm), DecodeContext::EMPTY)
     }
 
     #[test]

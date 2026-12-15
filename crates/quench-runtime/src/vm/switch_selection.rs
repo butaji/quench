@@ -21,6 +21,6 @@ impl Vm {
     /// The entry a case table takes past the first, the PC already naming that one: its
     /// selector's low 32 bits, any past the cases the default entry after them.
     pub(in crate::vm) fn branch_table_case(&self, f: usize, i: WideInstruction) -> usize {
-        self.read(f, i.register_a().raw()).wasm_bits32().min(i.imm()) as usize
+        self.read(f, i.register_a()).wasm_bits32().min(i.imm()) as usize
     }
 }

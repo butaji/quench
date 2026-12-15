@@ -30,7 +30,7 @@ impl<'a> InterpreterFrame<'a> {
         let (program, site, allow) = (self.program, self.site, self.allow_inline_calls);
         let vm = self.vm();
         let value = |operand: Operand| match operand.register_index() {
-            Some(register) => vm.owner_register(site.owner, register.raw()),
+            Some(register) => vm.owner_register(site.owner, register),
             None => vm
                 .active_constant(usize::from(operand.payload()))
                 .expect("a call-out's constant is in its program"),

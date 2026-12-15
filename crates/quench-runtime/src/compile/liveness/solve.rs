@@ -431,23 +431,23 @@ mod tests {
         function.code = vec![
             Instr::new(
                 Op::Move,
-                Register::from_raw(1),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                1,
+                0,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Move,
-                Register::from_raw(2),
-                Register::from_raw(1),
-                Register::from_raw(0),
+                2,
+                1,
+                0,
                 0,
             ),
             Instr::new(
                 Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
+                0,
+                0,
+                0,
                 0,
             ),
         ];

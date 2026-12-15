@@ -86,7 +86,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match operand.decode() {
             Some(crate::bytecode::OperandRef::Register(register)) => {
-                Ok(self.owner_register(owner, register.raw()))
+                Ok(self.owner_register(owner, register))
             }
             Some(crate::bytecode::OperandRef::Constant(index)) => Ok(self
                 .active_constant(usize::from(index))

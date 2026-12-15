@@ -143,8 +143,8 @@ impl Vm {
     /// `register` of `owner`'s register file: the interpreter frame's, or the window's.
     pub(super) fn owner_register(&self, owner: VarOwner, register: Register) -> Value {
         match self.live_owner(owner) {
-            VarOwner::Frame(index) => self.read(index, register.raw()),
-            VarOwner::Window => self.window().register(register.raw()),
+            VarOwner::Frame(index) => self.read(index, register),
+            VarOwner::Window => self.window().register(register),
             VarOwner::Record(_) => {
                 unreachable!("a record's registers are not read while its activation is suspended")
             }
@@ -158,8 +158,8 @@ impl Vm {
         value: Value,
     ) {
         match self.live_owner(owner) {
-            VarOwner::Frame(index) => self.write(index, register.raw(), value),
-            VarOwner::Window => self.window().set_register(register.raw(), value),
+            VarOwner::Frame(index) => self.write(index, register, value),
+            VarOwner::Window => self.window().set_register(register, value),
             VarOwner::Record(_) => unreachable!(
                 "a record's registers are not written while its activation is suspended"
             ),
