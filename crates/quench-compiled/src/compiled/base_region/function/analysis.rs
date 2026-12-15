@@ -112,15 +112,10 @@ pub(super) fn prove(
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = prototypes
-        .iter()
-        .filter(|proto| proto.layout.is_some())
-        .map(|proto| proto.register)
-        .chain(shapes.iter().filter(|proto| proto.flat).map(|proto| proto.register))
-        .collect();
     let layouts: Vec<(Register, u32)> = prototypes
         .iter()
         .filter_map(|proto| Some((proto.register, proto.layout?)))
+        .chain(shapes.iter().filter_map(|proto| Some((proto.register, proto.layout?))))
         .collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
@@ -132,7 +127,6 @@ pub(super) fn prove(
         &objects,
         &shaped,
         &loops,
-        &flat,
         &layouts,
         &exact_shapes(prototypes, shapes),
     );

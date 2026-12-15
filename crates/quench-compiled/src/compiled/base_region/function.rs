@@ -164,7 +164,7 @@ pub struct BodySpec<'a> {
 /// exact shape (`holder`, which the body subscribes to, so a change of its values retires the body), and the prototype's
 /// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits). `layout`: the instance's
 /// layout id where its values are a flat arena run and every site the body makes of the parameter holds its shape, so the
-/// flat rows read the slot the shape gives (`class_protos::flat_instance`); a caller that proves this layout guarantees it
+/// flat rows read the slot the shape gives (`class_protos::flat_layout`); a caller that proves this layout guarantees it
 /// (`ExactShape::layout`), and the body seeds the proof with it (`Proved::layouts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassProto {
@@ -179,15 +179,15 @@ pub struct ClassProto {
 
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape
 /// once (`Heap::Shape`), and every access of the register the proofs carry takes its known-shape row (`proofs::prove`).
-/// `flat`: every access saw the shape in flat form too, so the entry checks the form (`Heap::ShapeFlat`) and the accesses
-/// take the flat rows.
+/// `layout`: the layout id every access's loads observed on the receiver (`NativeFieldLoad::formed`), where they all agree; the
+/// entry checks it (`Heap::ShapeFlat`), and the accesses whose site expects it take the flat rows (`Proved::layouts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
     /// The parameter the receiver is, where it is one (`None` for a loop's receiver).
     pub param: Option<usize>,
     pub shape: u32,
-    pub flat: bool,
+    pub layout: Option<u32>,
 }
 
 /// The body of the function `spec` names that `region` spans, over the callees its call sites

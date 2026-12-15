@@ -4,7 +4,8 @@ use super::*;
 
 /// The loop-invariant receivers whose field reads all saw one exact shape at entry: each register a field read of the loop
 /// names and the loop never writes, when every observed load of its reads (`native_field_loads`) holds the same shape. The
-/// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows.
+/// entry checks that shape once (`Heap::Shape`), so the reads of the receiver keep their known-shape rows, and the layout
+/// they all observed (`ShapeProto::layout`) is the one the entry checks when there is one.
 pub(super) fn loop_shapes(
     region: &LoopRegion,
     observation: &Observation,
@@ -13,12 +14,12 @@ pub(super) fn loop_shapes(
     read_shapes(region, observation)
         .into_iter()
         .filter_map(|(register, known)| {
-            let (shape, flat) = known?;
+            let (shape, layout) = known?;
             Some(super::super::base_region::function::ShapeProto {
                 register,
                 param: None,
                 shape,
-                flat,
+                layout,
             })
         })
         .filter(|proto| {
@@ -31,34 +32,37 @@ pub(super) fn loop_shapes(
         .collect()
 }
 
-/// Each register's shape, and whether every load of its reads is flat (`Form::Arena`): a later read that disagrees on the
-/// shape drops the register; one that is not flat clears the flat flag only.
+/// Each register's shape, and the layout id its loads all observed: a later read that disagrees on the shape drops the
+/// register; one that disagrees on the layout clears the layout only.
 fn read_shapes(
     region: &LoopRegion,
     observation: &Observation,
-) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, bool)>> {
+) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, Option<u32>)>> {
     let mut shapes = std::collections::BTreeMap::new();
     for (offset, index) in region.field_reads() {
-        let Some((register, shape, flat)) = read_shape(region, observation, offset, index) else {
+        let Some((register, shape, layout)) = read_shape(region, observation, offset, index) else {
             continue;
         };
-        let merged = shapes.entry(register).or_insert(Some((shape, flat)));
+        let merged = shapes.entry(register).or_insert(Some((shape, layout)));
         *merged = match *merged {
-            Some((known, both)) if known == shape => Some((known, both && flat)),
+            Some((known, both)) if known == shape => {
+                Some((known, both.filter(|word| Some(*word) == layout)))
+            }
             _ => None,
         };
     }
     shapes
 }
 
-/// The register a field read at `offset` names, with the shape and flatness of its observed loads (`index` into
-/// `native_field_loads`), or `None` where it is no atom read or its loads disagree on the shape.
+/// The register a field read at `offset` names, with the shape and layout id of its observed loads (`index` into
+/// `native_field_loads`), or `None` where it is no atom read or its loads disagree on the shape. The layout is the one
+/// every load's lane record named (`NativeFieldLoad::formed`), where they all named one.
 fn read_shape(
     region: &LoopRegion,
     observation: &Observation,
     offset: u32,
     index: usize,
-) -> Option<(quench_runtime::bytecode::Register, u32, bool)> {
+) -> Option<(quench_runtime::bytecode::Register, u32, Option<u32>)> {
     let Some(FieldLookup::Atom { base, .. }) =
         region.instructions()[offset as usize].field_lookup()
     else {
@@ -78,11 +82,11 @@ fn read_shape(
         .first()
         .and_then(|load| load.shape())
         .filter(|shape| loads.iter().all(|load| load.shape() == Some(*shape)))?;
-    let flat = loads.iter().all(|load| {
-        quench_runtime::staged::object::Form::of(load.storage, load.storage_len)
-            == quench_runtime::staged::object::Form::Arena
-    });
-    Some((register, shape, flat))
+    let layout = loads
+        .first()
+        .and_then(|load| load.formed)
+        .filter(|layout| loads.iter().all(|load| load.formed == Some(*layout)));
+    Some((register, shape, layout))
 }
 
 /// A store site the observation names no load for, whose receiver register the loop just read the

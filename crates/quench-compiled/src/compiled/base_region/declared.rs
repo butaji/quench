@@ -189,15 +189,15 @@ pub fn exact_objects(guards: &[EntryGuard], classes: &[ClassProto]) -> Vec<Regis
         .collect()
 }
 
-/// The shapes of the receivers that are no argument, and the argument receivers whose exact shape `key` guarantees (a flat
-/// one names a layout no shape proto carries, so none is admitted): the shapes the proofs seed (`ShapeProto`).
+/// The shapes of the receivers that are no argument, and the argument receivers whose exact shape `key` guarantees (one that
+/// names a layout is admitted by none, the key's shape naming no layout): the shapes the proofs seed (`ShapeProto`).
 pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
     shapes
         .iter()
         .filter(|proto| {
-            // A shape proto names no layout, so a flat one is admitted by no caller's shape proof.
+            // A shape proto names no layout, so one that names a layout is admitted by no caller's shape proof.
             proto.param.is_none_or(|param| {
-                !proto.flat
+                proto.layout.is_none()
                     && key.guarantees_shape(
                         param,
                         ExactShape {

@@ -160,7 +160,7 @@ pub struct Decoded {
     /// Every path proves the inline-cache access's receiver of its entry's shape (`proofs::prove`): the row
     /// reads or writes the slot with no guard.
     pub proven: bool,
-    /// Where `proven`, the receiver's storage form is proven flat too (`proofs::prove`): the row's slot is the arena run's,
+    /// Where `proven`, the receiver's proved layout is `formed` (`proofs::prove`): the row's slot is the arena run's,
     /// with no compare of the auxiliary word (`Heap::IcKnownGetFlat`, `Heap::IcKnownSetFlat`).
     pub flat: bool,
     /// Some receiver proof reaches the row (`proofs::prove`), which a later row may stand on: the code
