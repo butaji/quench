@@ -5,63 +5,60 @@ use super::*;
 use crate::compiled::Refusal;
 use quench_bjit::{EXIT_STUB_LEN, exit_stub};
 
-/// A leave row of the cold area, behind the body: what it returns and what it writes back first.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Leave {
-    /// Leaves at `pc`, the live pinned registers there written back first.
-    Pc(u32),
-    /// Returns this word; nothing is written back (the chain's spills already ran, or no row has).
-    Word(u64),
-    /// `LEAVE_STATUS`.
-    Status,
-    /// Completes the activation at `pc` with the register slot at byte offset `slot`, the live
-    /// pinned registers written back first (a body's `Return`).
-    Return { pc: u32, slot: u64 },
-}
-
 impl Stop {
     /// The leave row a stop jumps to.
-    pub fn leave(self) -> Leave {
-        self.returns
-            .map_or(Leave::Pc(self.pc), |slot| Leave::Return {
-                pc: self.pc,
-                slot,
-            })
+    pub fn leave(self) -> Exit {
+        self.returns.map_or(Exit::Pc(self.pc), |slot| Exit::Return {
+            pc: self.pc,
+            slot,
+        })
     }
 }
 
+/// The leave row that returns `word`: nothing is written back (the leave routine's tail is the only code).
+fn word_row(layout: &Layout, word: u64) -> Result<Stencil, Refusal> {
+    let ending = layout.ending;
+    Ok(leave_row(leave_chain(
+        &[],
+        &[],
+        ending.tails().0,
+        ending.holes(word),
+    )?))
+}
+
 /// The leave rows, each once, in the order they were asked for.
-pub struct Leaves(pub Vec<(Leave, Stencil)>);
+pub struct Leaves(pub Vec<(Exit, Stencil)>);
 
 impl Leaves {
     /// The leave rows every link starts with, and the index of the failed entry's (nothing to
     /// write back).
     pub fn open(layout: &Layout) -> Result<(Self, usize), Refusal> {
         let mut leaves = Self(Vec::new());
-        let failed = leaves.index(layout, Leave::Word(crate::compiled::LaneExit::Entry.word()))?;
+        let failed = leaves.index(layout, Exit::Entry)?;
         Ok((leaves, failed))
     }
 
-    /// The index of `leave` among the rows, which it joins if it is new.
-    pub fn index(&mut self, layout: &Layout, leave: Leave) -> Result<usize, Refusal> {
+    /// The index of `leave` among the rows, which it joins if it is new. A body's `Ahead` exit is no
+    /// leave: it names a part of its own run.
+    pub fn index(&mut self, layout: &Layout, leave: Exit) -> Result<usize, Refusal> {
         if let Some(found) = self.0.iter().position(|(candidate, _)| *candidate == leave) {
             return Ok(found);
         }
         let ending = layout.ending;
         let stencil = match leave {
-            Leave::Pc(pc) => leave_row(leave_chain(
+            Exit::Pc(pc) => leave_row(leave_chain(
                 &layout.spills(pc),
                 layout.copies(pc),
                 ending.tails().0,
                 ending.holes(layout.exit_word(pc)),
             )?),
-            Leave::Word(word) => {
-                leave_row(leave_chain(&[], &[], ending.tails().0, ending.holes(word))?)
-            }
-            Leave::Status => routine(call::LEAVE_STATUS)
+            Exit::At(pc) => word_row(layout, u64::from(pc))?,
+            Exit::Entry => word_row(layout, crate::compiled::LaneExit::Entry.word())?,
+            Exit::Status => routine(call::LEAVE_STATUS)
                 .map_err(|_| Refusal::Unlowered(None))?
                 .clone(),
-            Leave::Return { pc, slot } => {
+            Exit::Ahead(_) => return Err(Refusal::Layout),
+            Exit::Return { pc, slot } => {
                 let status = u64::from(crate::compiled::LANE_BODY_RETURNED);
                 leave_row(leave_chain(
                     &layout.spills(pc),
@@ -119,18 +116,12 @@ pub fn exit_targets(
         let mut row_targets = Vec::with_capacity(row.exits.len());
         for exit in &row.exits {
             row_targets.push(match *exit {
-                Exit::Spilling(pc) if layout.inlined(pc) => {
-                    Target::Row(leaf_base + leaves.index(layout, Leave::Pc(pc))?)
-                }
-                Exit::Spilling(pc) => Target::External(Stub {
+                Exit::Pc(pc) if !layout.inlined(pc) => Target::External(Stub {
                     pc: layout.record(pc),
                     routine: routine_index(layout, &mut routines, pc)?,
                 }),
-                Exit::At(pc) => {
-                    Target::Row(leaf_base + leaves.index(layout, Leave::Word(u64::from(pc)))?)
-                }
-                Exit::Status => Target::Row(leaf_base + leaves.index(layout, Leave::Status)?),
                 Exit::Ahead(parts) => Target::Row(entry + at + parts),
+                leave => Target::Row(leaf_base + leaves.index(layout, leave)?),
             });
         }
         targets.push(row_targets);

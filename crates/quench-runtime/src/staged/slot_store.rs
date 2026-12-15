@@ -366,6 +366,8 @@ pub(crate) fn proved_flat_store<S: ArenaStage>(
 /// run's slot. A form the site proved is guarded, not decoded; `None` (leaving at `miss`, nothing
 /// written) where the object is in the other form, a packed slot cannot hold the value, or the
 /// run is narrow (`object::narrow_run`), whose halves take no wide value.
+/// `fact` is the type the value is proved to have (the slot's recorded type where the value's class
+/// is within it, `Type::ANY` where no caller knows one); it selects the narrow encoder.
 #[inline(always)]
 pub(crate) fn store_slot<S: ArenaStage>(
     stage: &mut S,
@@ -373,6 +375,7 @@ pub(crate) fn store_slot<S: ArenaStage>(
     payload: S::Word,
     slot: S::Word,
     form: Form,
+    fact: Type,
     (value, rep): (S::Word, Representation),
     miss: S::Miss,
 ) -> Option<()> {
@@ -381,7 +384,7 @@ pub(crate) fn store_slot<S: ArenaStage>(
         "a packed slot holds a narrow value, never a raw double"
     );
     let inline = inline_storage(stage, record);
-    let narrow = admitted_form(stage, inline, value, form, miss)?;
+    let narrow = admitted_form(stage, inline, value, form, fact, miss)?;
     stage.choose_leaving(
         inline,
         #[inline(always)]
@@ -400,6 +403,7 @@ fn admitted_form<S: Stage>(
     inline: S::Cond,
     value: S::Word,
     form: Form,
+    fact: Type,
     miss: S::Miss,
 ) -> Option<S::Word> {
     match form {
@@ -414,7 +418,7 @@ fn admitted_form<S: Stage>(
     if form == Form::Arena {
         Some(stage.constant(0))
     } else {
-        packed_form(stage, inline, value, Type::ANY, miss)
+        packed_form(stage, inline, value, fact, miss)
     }
 }
 

@@ -84,11 +84,10 @@ fn prototype_and_receiver(heap: &mut Heap, count: usize) -> (Value, Value) {
 
 /// Reads `object` through the cache entry `entry`, as a site read does.
 fn read_through(heap: &Heap, object: Value, entry: [u32; 4]) -> Option<Value> {
-    let records = heap.object_record_base().expect("object records exist") as u64;
     let mut stage = crate::staged::Concrete::reading(heap);
     site_read(
         &mut stage,
-        (entry.as_ptr() as u64, records),
+        (entry.as_ptr() as u64, 0),
         object.to_bits(),
         0u64,
         (),
@@ -169,12 +168,11 @@ fn a_site_chain_reads_the_second_field_of_the_first_value() {
         stored(shape, ENTRY.own_holder, 0),
         stored(shape, ENTRY.own_holder, 0),
     ];
-    let records = heap.object_record_base().expect("object records exist") as u64;
     let read = |object: Value| {
         let mut stage = crate::staged::Concrete::reading(&heap);
         site_chain(
             &mut stage,
-            (entries.as_ptr() as u64, records),
+            (entries.as_ptr() as u64, 0),
             object.to_bits(),
             (0u64, ENTRY.entry_size as u64),
             (),
@@ -205,11 +203,10 @@ fn a_site_store_writes_the_entry_slot_and_leaves_without_writing_on_any_miss() {
 
 /// Stores `value` through the cache entry `entry` of `object` (`site_store`), whether it wrote.
 fn store_through(heap: &Heap, object: Value, entry: [u32; 4], value: Value) -> bool {
-    let records = heap.object_record_base().expect("object records exist") as u64;
     let mut stage = crate::staged::Concrete::storing(heap);
     site_store(
         &mut stage,
-        (entry.as_ptr() as u64, records),
+        entry.as_ptr() as u64,
         object.to_bits(),
         0u64,
         (value.to_bits(), true, None),
@@ -274,7 +271,7 @@ fn assert_slot_store(heap: &Heap, object: Value, count: usize, (shape, slot): (u
 #[test]
 fn the_site_read_has_one_per_site_hole() {
     let mut stage = crate::staged::trace::Trace::default();
-    let (entries, records, object) = (
+    let (entries, functions, object) = (
         stage.constant(0),
         stage.constant(1),
         stage.constant(2),
@@ -282,7 +279,7 @@ fn the_site_read_has_one_per_site_hole() {
     let offset = stage.site(ENTRY.entry_size as u64);
     site_read(
         &mut stage,
-        (entries, records),
+        (entries, functions),
         object,
         offset,
         (),

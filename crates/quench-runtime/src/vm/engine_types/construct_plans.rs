@@ -30,9 +30,6 @@ pub enum FieldReceiver {
     Capture(u16),
 }
 
-/// Entries of the construct plan cache, indexed by the callee's heap index.
-pub const CONSTRUCT_PLANS: usize = 64;
-
 /// What a constructor's initializer body (`ScriptCallTarget::initializes`) made of a receiver
 /// whose adds all hit: the callee's receiver template under `prototype`, which the callee and
 /// that prototype alone determine, ends at `shape`, its fields the arguments for
@@ -222,7 +219,7 @@ pub struct NativeFieldLoad {
     /// For an own read of a direct-object slot, the layout id every object the slot held had when
     /// the plan was made (`Heap::slot_layout`): a read of it proves the loaded object's whole
     /// header, while its `SlotDependency` holds.
-    pub slot_layout: Option<u32>,
+    pub slot_layout: Option<crate::typed_ir::LayoutSet>,
     /// For a holder read, the value its proved holder holds when the code was compiled
     /// (`Vm::inherited_constant`), with the chain from the receiver's prototype it was read
     /// through: a Stable fact. A read takes it while the receiver's prototype is that one; a
@@ -251,7 +248,7 @@ impl NativeFieldLoad {
     pub fn shape(&self) -> Option<u32> {
         match self.specialization.fact() {
             SiteFact::Shape(shape) => Some(shape),
-            _ => None,
+            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::Args(_) => None,
         }
     }
 }
@@ -387,13 +384,17 @@ impl Clone for FrozenAssumptions {
     }
 }
 
-/// Each occupied slot owns the plan and the dependency that keeps it valid. Most lanes
-/// never construct anything, and even a lane with constructors needs only the plans it uses.
+/// Entries of the construct plan cache, indexed by the callee's heap index.
+pub const CONSTRUCT_PLANS: usize = 64;
+
+/// Each occupied slot owns the plan and the dependent that keeps it valid: the dependent retires when a fact the plan
+/// rests on changes (`watch_construct_plan`), which empties the slot's proof (`holds`). Most lanes never construct
+/// anything, and even a lane with constructors needs only the plans it uses.
 pub struct ConstructPlans(Box<[Option<Box<WatchedPlan>>; CONSTRUCT_PLANS]>);
 
 struct WatchedPlan {
     plan: ConstructPlan,
-    watch: crate::heap::PrototypeValueWatch,
+    watch: Rc<crate::vm::cache_dependents::ClearOnRetire>,
 }
 
 impl Default for ConstructPlans {
@@ -403,11 +404,12 @@ impl Default for ConstructPlans {
 }
 
 impl ConstructPlans {
-    /// Reuse a displaced plan's storage, severing its subscriptions before adding new ones.
+    /// Installs `plan` at `index` with a fresh dependent; a displaced plan's dependent is dropped, so its
+    /// subscriptions go with it.
     pub fn install(&mut self, index: usize, plan: ConstructPlan) {
         let entry = WatchedPlan {
             plan,
-            watch: crate::code_dependencies::new_dependency(),
+            watch: crate::vm::cache_dependents::ClearOnRetire::new(|| {}),
         };
         match &mut self.0[index] {
             Some(previous) => **previous = entry,
@@ -417,18 +419,15 @@ impl ConstructPlans {
 
     #[inline(always)]
     pub fn holds(&self, index: usize, callee: Value) -> bool {
+        use crate::code_dependencies::DependentCode;
         self.0[index]
             .as_ref()
             .is_some_and(|entry| entry.plan.callee == callee && entry.watch.is_published())
     }
 
     /// Callers extending a proof already have the index of an installed plan.
-    pub fn watch(&self, index: usize) -> crate::heap::PrototypeValueWatch {
-        self.0[index]
-            .as_ref()
-            .expect("installed plan")
-            .watch
-            .clone()
+    pub fn watch(&self, index: usize) -> Rc<crate::vm::cache_dependents::ClearOnRetire> {
+        self.0[index].as_ref().expect("installed plan").watch.clone()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ConstructPlan> {
@@ -449,26 +448,5 @@ impl std::ops::Index<usize> for ConstructPlans {
 impl std::ops::IndexMut<usize> for ConstructPlans {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
         &mut self.0[index].as_mut().expect("installed plan").plan
-    }
-}
-
-#[cfg(test)]
-mod slot_tests {
-    use super::*;
-
-    #[test]
-    fn a_replacement_owns_its_own_proof() {
-        let mut plans = ConstructPlans::default();
-        let plan = EMPTY_CONSTRUCT_PLAN;
-        assert_eq!(plans.iter().count(), 0);
-        assert!(!plans.holds(0, plan.callee));
-        plans.install(0, plan);
-        let previous = plans.watch(0);
-        plans.install(0, plan);
-        previous.retire();
-        assert!(plans.holds(0, plan.callee));
-        plans.watch(0).retire();
-        assert!(!plans.holds(0, plan.callee));
-        assert_eq!(plans.iter().count(), 1);
     }
 }

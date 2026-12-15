@@ -3,6 +3,7 @@
 //! answers, and the release of an object operand, whose conversion to a primitive may run code
 //! the solve does not see (`valueOf`, `toString`).
 
+use quench_edge::Lattice;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
@@ -22,6 +23,24 @@ fn lacks(ty: Type, kind: ValueType) -> bool {
     ty.retain_languages(Type::language(kind).language_bits().unwrap_or(0)) == Type::languages(0)
 }
 
+/// Whether the ToNumeric of a value of `ty` may be a BigInt: `ty` may hold a BigInt, or an object
+/// or function whose conversion to a primitive may answer one. A Number, `null`, `undefined`, a
+/// Boolean, a string or a symbol never converts to a BigInt.
+fn may_be_bigint(ty: Type) -> bool {
+    !lacks(ty, ValueType::BigInt) || !lacks(ty, ValueType::Object) || !lacks(ty, ValueType::Function)
+}
+
+/// What a numeric operator answers on operands of `types`, one rule for every operator. A BigInt is
+/// the answer only where every operand may be one: a BigInt beside a Number raises, so any other
+/// operand mix answers a Number (NaN included, which is no int32 claim).
+fn numeric_of(types: &[Type]) -> Type {
+    if types.iter().all(|&ty| may_be_bigint(ty)) {
+        numeric()
+    } else {
+        Type::NUMBER
+    }
+}
+
 /// What the VM's binary `operator` answers on operands of the primitive types `left` and `right`
 /// (`Type::ANY` for an object whose conversion the solve does not see).
 fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
@@ -35,20 +54,21 @@ fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
         }
         // A string operand makes `+` a concatenation, whatever the other converts to.
         op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
-        op::Addition if !lacks(left, ValueType::String) || !lacks(right, ValueType::String) => numeric().join(string),
+        // A string may be one operand: the answer is a string, or the numeric answer of the operands.
+        op::Addition if !lacks(left, ValueType::String) || !lacks(right, ValueType::String) => {
+            numeric_of(&[left, right]).join(string)
+        }
         op::ShiftRightZeroFill => Type::NUMBER,
-        // ToNumeric of a primitive other than a BigInt is a Number, and a BigInt beside a Number raises: where either
-        // operand is no BigInt, any value the operator answers is a Number (`+` of operands no string among them too).
-        _ if lacks(left, ValueType::BigInt) || lacks(right, ValueType::BigInt) => Type::NUMBER,
-        _ => numeric(),
+        _ => numeric_of(&[left, right]),
     }
 }
 
-/// What the VM's unary `operator` (an oxc `UnaryOperator`) answers: `!` and `delete` a Boolean,
-/// `typeof` a String, `void` `undefined`, `+` a Number, `-` and `~` a Number or a BigInt.
-fn unary_type(operator: u32) -> Type {
+/// What the VM's unary `operator` (an oxc `UnaryOperator`) answers on an operand of `operand`:
+/// `!` and `delete` a Boolean, `typeof` a String, `void` `undefined`, `+` a Number, `-` and `~` a
+/// Number, or a BigInt where the operand may be one.
+fn unary_type(operator: u32, operand: Type) -> Type {
     match operator {
-        unary::UnaryNegation | unary::BitwiseNot => numeric(),
+        unary::UnaryNegation | unary::BitwiseNot => numeric_of(&[operand]),
         unary::UnaryPlus => Type::NUMBER,
         unary::LogicalNot | unary::Delete => Type::language(ValueType::Boolean),
         unary::Typeof => Type::language(ValueType::String),
@@ -70,6 +90,8 @@ fn concatenate(binary: GeneralBinary, [left, right]: [Type; 2]) -> Option<Effect
             Some(TextPart::Text(operand))
         } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER) {
             Some(TextPart::Number(operand))
+        } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER.join(Type::UNDEFINED)) {
+            Some(TextPart::MaybeNumber(operand))
         } else {
             None
         }
@@ -91,7 +113,7 @@ impl AbstractFrame {
                 return None;
             }
             let &[index] = stage.string_indices(&slot.value)? else { return None };
-            let atom = (*stage.objects.string_keys.get(index as usize)?)?;
+            let atom = stage.objects.string_key(index)?;
             stage.objects.names.get(atom as usize)
         };
         let (a, b) = (text(binary.left)?, text(binary.right)?);
@@ -285,8 +307,9 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         source: Register,
     ) -> Option<(AbstractValue, Type)> {
         let operand = self.slot(source);
+        let ty = numeric_of(&[operand.ty]);
         stage.converted([operand]);
-        Some((AbstractValue::TOP, numeric()))
+        Some((AbstractValue::TOP, ty))
     }
     fn general_unary(
         &mut self,
@@ -298,7 +321,7 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         if operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH {
             return Some((AbstractValue::TOP, stage.sequence_type(operand)));
         }
-        let ty = unary_type(operator);
+        let ty = unary_type(operator, operand.ty);
         if operator == unary::UnaryPlus && text_word(operand.ty) {
             self.effect = Some(Effect::TextNumber(Operand::register(source)));
         }

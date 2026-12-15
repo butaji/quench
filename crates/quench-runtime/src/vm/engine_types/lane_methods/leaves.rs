@@ -12,6 +12,25 @@ pub enum LaneLeaves {
 impl LaneLeaves {
     pub const NONE: Self = Self::Few([None; LANE_LEAVE_SITES]);
 
+    /// These and `other`'s exits together.
+    #[inline]
+    pub fn union(self, other: Self) -> Self {
+        match other {
+            Self::Scattered => Self::Scattered,
+            Self::Few(_) => other.exits().fold(self, Self::with),
+        }
+    }
+
+    /// The exits these name: none where scattered.
+    #[inline]
+    pub fn exits(&self) -> impl Iterator<Item = LaneExit> + '_ {
+        let exits: &[_] = match self {
+            Self::Few(exits) => exits,
+            Self::Scattered => &[],
+        };
+        exits.iter().flatten().copied()
+    }
+
     #[inline]
     pub fn with(self, exit: LaneExit) -> Self {
         let Self::Few(mut exits) = self else {

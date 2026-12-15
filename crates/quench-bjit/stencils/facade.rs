@@ -54,12 +54,14 @@ mod binding;
 mod int_range;
 #[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
 mod int_type;
+#[path = "../../quench-edge/src/lattice.rs"]
+mod lattice_trait;
 #[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
 mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
 mod representation;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
-#[path = "../../quench-runtime/src/float_layout.rs"]
+#[path = "../../quench-layout/src/float_layout.rs"]
 pub(crate) mod float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
@@ -68,6 +70,7 @@ pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
+    pub(crate) use super::lattice_trait::Lattice;
     pub(crate) use super::representation::Representation;
 }
 
@@ -85,13 +88,11 @@ pub(crate) mod value {
         HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, Kind, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
         TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
-    impl NarrowLayout {
-        /// The process's upper-word table, which the one row that decodes a narrow value (the
-        /// site field read, `heap_rows.rs`) is given as value hole 1.
-        #[inline(always)]
-        pub(crate) fn upper_words() -> *const u64 {
-            crate::words::hole64::<{ crate::words::HOLE_A }>() as *const u64
-        }
+    /// The process's upper-word table, which the one row that decodes a narrow value (the
+    /// site field read, `heap_rows.rs`) is given as value hole 1.
+    #[inline(always)]
+    pub(crate) fn narrow_upper_words() -> *const u64 {
+        crate::words::hole64::<{ crate::words::HOLE_A }>() as *const u64
     }
 }
 

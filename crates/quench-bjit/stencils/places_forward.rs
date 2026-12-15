@@ -88,8 +88,8 @@ macro_rules! forward_places_locals {
         }
 
         #[inline(always)]
-        fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
-            self.places.heap_records(stage)
+        fn for_in_valid_flags(&mut self, stage: &mut Concrete) -> Option<u64> {
+            self.places.for_in_valid_flags(stage)
         }
     };
 }

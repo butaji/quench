@@ -1,7 +1,7 @@
 //! The module an AOT image or a Cranelift program publishes: its native functions and data, the
 //! entry table, and the already-compiled code (`NativeCode`) an image relocates by declaration.
 
-use super::{NativeData, NativeFunction};
+use super::{NativeData, NativeFunction, Temperature};
 use cranelift_codegen::{binemit::Reloc, ir};
 use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 use cranelift_object::ObjectModule;
@@ -14,6 +14,8 @@ pub struct NativeCode {
     pub code: Vec<u8>,
     pub alignment: u64,
     pub relocations: Vec<NativeReloc>,
+    /// How often the body runs: its place in the layout, as a definition's (`Temperature::Hot` bodies first).
+    pub temperature: Temperature,
 }
 
 /// One relocation of `NativeCode`: the field at `offset` takes the address of declaration

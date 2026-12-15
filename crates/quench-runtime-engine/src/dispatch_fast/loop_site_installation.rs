@@ -3,7 +3,7 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal};
+use quench_runtime::vm::engine_types::HeaderRow;
 use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
@@ -234,23 +234,12 @@ fn new_loop_site(
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
         tiers,
-        tier: std::cell::RefCell::default(),
+        tier: std::cell::RefCell::new(quench_runtime::vm::engine_types::LoopTier::start()),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
-        body_wait: std::cell::Cell::new(0),
+        body_wait: std::cell::Cell::new(quench_rows::cost::Runs::ZERO),
         body_offered: std::cell::Cell::new(false),
-        refusal: no_refusal(),
         enclosed: std::cell::Cell::new(true),
-    }
-}
-
-/// The refusal of a site no compile has refused: the epoch none is, and no view or wait.
-fn no_refusal() -> LoopRefusal {
-    LoopRefusal {
-        epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
-        view: std::cell::Cell::new(std::ptr::null()),
-        wait: std::cell::Cell::new(0),
-        span: std::cell::Cell::new(0),
     }
 }
 

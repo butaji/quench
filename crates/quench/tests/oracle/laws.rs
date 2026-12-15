@@ -8,6 +8,9 @@
 //! Law 1, `Composition`: two fresh scopes of a program run as the concatenation of its outputs, at every cap.
 //! Law 2, `OnlyChanged`: each retirement follows a changed generation (a mutation); no retirement without one.
 //! Law 3, `Pays`: each installed unit's run count times its saving covers its threshold.
+//! Functor, `FunctorIdentity`: a trailing no-op statement changes neither the answer nor the installs, at every cap.
+//! Functor, `FunctorComposition`: `h = x => f(g(x))` over two copies of a program, at every cap, prints what calling
+//! `g` then `f` prints.
 use super::{ARGUMENT, Interpreter, Program, disagreement_report, finished, outcome, source_path, tiers};
 use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ};
 use std::collections::BTreeMap;
@@ -21,6 +24,8 @@ pub enum Law {
     Composition,
     OnlyChanged,
     Pays,
+    FunctorIdentity,
+    FunctorComposition,
 }
 
 /// What a check found on one program, when the law did not break.
@@ -56,11 +61,13 @@ pub const LAWS: &[(Law, Check)] = &[
     (Law::Composition, composition),
     (Law::OnlyChanged, only_changed),
     (Law::Pays, pays),
+    (Law::FunctorIdentity, functor_identity),
+    (Law::FunctorComposition, functor_composition),
 ];
 
 /// The trace records the laws read, all under `QUENCH_TRACE=jones,laws`. `QUENCH_BJIT_EXITS` is printed once per
 /// installed body or region (`compiled/checks_certificate.rs`); `QUENCH_RETIRE` once per retirement, after its
-/// generation bump (`code_dependencies/readers.rs`); `QUENCH_INSTALL` once per optimizing install (`tier_model.rs`).
+/// generation bump (`code_dependencies/readers.rs`); `QUENCH_INSTALL` once per optimizing install (`tier_machine.rs`).
 const INSTALL: &str = "QUENCH_BJIT_EXITS";
 const RETIRE_RECORD: &str = "QUENCH_RETIRE";
 const INSTALL_RECORD: &str = "QUENCH_INSTALL";
@@ -274,6 +281,63 @@ fn unpaid(line: &str) -> Option<String> {
     let gained = u128::from(runs) * u128::from(saving);
     (gained < u128::from(threshold))
         .then(|| format!("{runs} runs x {saving} saving = {gained} < threshold {threshold}"))
+}
+
+/// `program` with an empty statement after it: the algebra's unit, a no-op row. It must change nothing observable.
+fn functor_identity(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    if program.v8 {
+        return Ok(Verdict::NotApplicable("a V8 bench"));
+    }
+    let with_noop = format!("{}\n;", source.text);
+    let noop = Source { text: &with_noop, extension: source.extension };
+    let breaches = std::iter::once("")
+        .chain(CAP_FLAGS)
+        .filter_map(|flag| identity_residual_breach(flag, &traced_run(flag, source), &traced_run(flag, noop)))
+        .collect();
+    judge(Law::FunctorIdentity, program, breaches)
+}
+
+/// A no-op row breaks identity when it changes the answer, or adds or removes a residual install.
+fn identity_residual_breach(flag: &str, bare: &Traced, with_noop: &Traced) -> Option<String> {
+    if bare.observation != with_noop.observation {
+        Some(format!("{flag:?}: the no-op changed {:?} to {:?}", bare.observation, with_noop.observation))
+    } else {
+        let (before, after) = (installs(&bare.trace), installs(&with_noop.trace));
+        (before != after).then(|| format!("{flag:?}: {before} installs bare, {after} with the no-op"))
+    }
+}
+
+/// `h = x => f(g(x))` where `f` and `g` are two copies of the program as one-argument functions. The composition
+/// crosses two call boundaries, which the scoped `composition` check does not.
+fn functor_composed(text: &str) -> String {
+    format!("const g = (x) => {{\n{text}\n}};\nconst f = (x) => {{\n{text}\n}};\nconst h = (x) => f(g(x));\nh(0);")
+}
+
+fn functor_composition(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    if let Some(reason) = composable_skip(program) {
+        return Ok(Verdict::NotApplicable(reason));
+    }
+    let alone = Interpreter.run(source);
+    if !matches!(alone.outcome, Outcome::Returned(_)) {
+        return Ok(Verdict::NotApplicable("the program does not return when run alone"));
+    }
+    let composed_text = functor_composed(source.text);
+    let composed = Source { text: &composed_text, extension: source.extension };
+    let expected = format!("{}{}", alone.output, alone.output);
+    let breaches = caps()
+        .into_iter()
+        .filter_map(|run| {
+            let observed = run.run_dyn(composed);
+            let agrees = observed.output == expected;
+            let declined = matches!(observed.outcome, Outcome::Refused(_));
+            let printed = observed.output;
+            let tier = run.tier();
+            (!agrees && !declined).then(|| format!("{tier:?}: composed printed {printed:?}, expected {expected:?}"))
+        })
+        .collect();
+    judge(Law::FunctorComposition, program, breaches)
 }
 
 /// Every law over every program, all violations reported together. Unverified laws are summarized once per reason.

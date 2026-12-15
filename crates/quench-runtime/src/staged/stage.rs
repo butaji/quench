@@ -15,7 +15,7 @@ mod words;
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
-pub use arena::{ArenaStage, Family, Id, IdField, Resolve};
+pub use arena::{ArenaStage, Family, Id, IdField, Resolve, family_base};
 pub(crate) use arena::{id_of_bits, id_of_index, load_id};
 pub use cells::{LoadCell, StoreCell};
 pub use table::{ImageWord, Table};
@@ -31,7 +31,7 @@ use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
 pub trait Stage: Machine + crate::projection::Sealed {
     /// The layout proof a field operation carries (a projection for Emit, `()` for Concrete).
-    type Proof: Copy;
+    type Proof;
     type Cond: Copy;
     /// Where a failed guard leaves: nowhere for the interpreter, which knows the value; a
     /// native exit for a specializer.

@@ -23,43 +23,34 @@ impl Collation {
 }
 
 impl Vm {
-    pub fn intl_constructor_prototypes(
-        &self,
-        constructor: Native,
-    ) -> Option<&FxHashMap<Value, Value>> {
-        self.collation_constructor_prototypes(constructor)
-            .or_else(|| self.format_constructor_prototypes(constructor))
+    pub const fn intl_constructor_prototype(constructor: Native) -> Option<IntlIntrinsic> {
+        match collation_constructor_prototype(constructor) {
+            Some(intrinsic) => Some(intrinsic),
+            None => format_constructor_prototype(constructor),
+        }
     }
+}
 
-    /// The prototypes of the collation and number, date, list and segmentation constructors.
-    fn collation_constructor_prototypes(
-        &self,
-        constructor: Native,
-    ) -> Option<&FxHashMap<Value, Value>> {
-        Some(match constructor {
-            Native::IntlCollator => &self.realm.intrinsics.intl_collator_prototypes,
-            Native::IntlNumberFormat => &self.realm.intrinsics.intl_number_format_prototypes,
-            Native::IntlDateTimeFormat => &self.realm.intrinsics.intl_datetime_format_prototypes,
-            Native::IntlListFormat => &self.realm.intrinsics.intl_list_format_prototypes,
-            Native::IntlSegmenter => &self.realm.intrinsics.intl_segmenter_prototypes,
-            _ => return None,
-        })
-    }
+/// The prototypes of the collation and number, date, list and segmentation constructors.
+const fn collation_constructor_prototype(constructor: Native) -> Option<IntlIntrinsic> {
+    Some(match constructor {
+        Native::IntlCollator => IntlIntrinsic::CollatorPrototype,
+        Native::IntlNumberFormat => IntlIntrinsic::NumberFormatPrototype,
+        Native::IntlDateTimeFormat => IntlIntrinsic::DateTimeFormatPrototype,
+        Native::IntlListFormat => IntlIntrinsic::ListFormatPrototype,
+        Native::IntlSegmenter => IntlIntrinsic::SegmenterPrototype,
+        _ => return None,
+    })
+}
 
-    /// The prototypes of the display-name, plural, relative-time, duration and locale constructors.
-    fn format_constructor_prototypes(
-        &self,
-        constructor: Native,
-    ) -> Option<&FxHashMap<Value, Value>> {
-        Some(match constructor {
-            Native::IntlDisplayNames => &self.realm.intrinsics.intl_display_names_prototypes,
-            Native::IntlPluralRules => &self.realm.intrinsics.intl_plural_rules_prototypes,
-            Native::IntlRelativeTimeFormat => {
-                &self.realm.intrinsics.intl_relative_time_format_prototypes
-            }
-            Native::IntlDurationFormat => &self.realm.intrinsics.intl_duration_format_prototypes,
-            Native::IntlLocale => &self.realm.intrinsics.intl_locale_prototypes,
-            _ => return None,
-        })
-    }
+/// The prototypes of the display-name, plural, relative-time, duration and locale constructors.
+const fn format_constructor_prototype(constructor: Native) -> Option<IntlIntrinsic> {
+    Some(match constructor {
+        Native::IntlDisplayNames => IntlIntrinsic::DisplayNamesPrototype,
+        Native::IntlPluralRules => IntlIntrinsic::PluralRulesPrototype,
+        Native::IntlRelativeTimeFormat => IntlIntrinsic::RelativeTimeFormatPrototype,
+        Native::IntlDurationFormat => IntlIntrinsic::DurationFormatPrototype,
+        Native::IntlLocale => IntlIntrinsic::LocalePrototype,
+        _ => return None,
+    })
 }

@@ -5,7 +5,7 @@ use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};
 use super::super::region::Region;
-use super::super::{Callee, Invocation, PropertyFrame, Receiver, Stage, word_offset};
+use super::super::{Callee, Invocation, PropertyFrame, Receiver, word_offset};
 use super::CallFrame;
 use crate::Value;
 use crate::bytecode::{FieldBase, FieldLookup};
@@ -50,7 +50,7 @@ fn receiver_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 /// form or the frame's proof fixes it, and a method loaded from the receiver through the frame's
 /// property rows.
 #[inline(always)]
-fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn callee_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,

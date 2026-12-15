@@ -55,6 +55,7 @@ impl Vm {
             activation_count: stack.frames_below.as_ptr().addr(),
             activation_limit: std::ptr::NonNull::from(&stack.activation_limit),
             body_table: stack.body_table.as_ptr().addr(),
+            invalidation_table: stack.invalidation_table.as_ptr().addr(),
             body_top: stack.body_top.as_ptr().addr(),
             native_table: stack.native_table.as_ptr().addr(),
         }

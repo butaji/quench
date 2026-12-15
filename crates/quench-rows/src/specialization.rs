@@ -85,3 +85,12 @@ pub fn observe(
         proof: Proof::new(id, proven, stamp),
     })
 }
+
+/// The argument kinds a call site's observation holds (`SiteFact::Args`), the `seen` a keyed body's `ArgFacts` takes:
+/// none where the site was never observed, or its observation names no argument kinds.
+pub fn observed_args(observed: Option<&Specialization>) -> quench_facts::call_facts::ArgFactBits {
+    match observed.map(Specialization::fact) {
+        Some(SiteFact::Args(bits)) => bits,
+        _ => quench_facts::call_facts::ArgFactBits::NONE,
+    }
+}

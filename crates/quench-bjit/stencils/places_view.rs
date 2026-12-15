@@ -108,7 +108,7 @@ impl<'a> PropertyFrame<Concrete> for PlacesView<'a> {
 
 impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         ElementFrame::<Concrete>::array_records(&mut *self.places, stage)
     }
 

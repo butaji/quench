@@ -182,6 +182,30 @@ impl FieldSite {
         subscribe_prototype_hint(dependency.index(), &hint)
     }
 
+    /// The view that owns the record, which holds its baked arms (`LaneView::baked_arms`); `None` where `hint_owner`
+    /// names none.
+    pub(super) fn view<'a>(self) -> Option<&'a quench_runtime::vm::engine_types::LaneView> {
+        let function = self.hint_owner()?;
+        // SAFETY: the running context keeps the program's views live for the lane run.
+        let views = unsafe { &*(*self.cx).views };
+        views.get(function as usize).and_then(super::program_store::derived_lane_view)
+    }
+
+    /// Registers the record's baked answer with its view (`LaneView::bake_hint`): a reset of its hint takes the record
+    /// to `unheld`. `false` where the record's view is not the one retirement reaches (`hint_owner`).
+    pub(super) fn bake_hint(self, unheld: LaneRow) -> bool {
+        let Some(function) = self.hint_owner() else {
+            return false;
+        };
+        // SAFETY: the running context keeps the program's views live for the lane run.
+        let views = unsafe { &*(*self.cx).views };
+        let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
+            return false;
+        };
+        view.bake_hint(self.pc as u32, unheld);
+        true
+    }
+
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*self.cx).vm };

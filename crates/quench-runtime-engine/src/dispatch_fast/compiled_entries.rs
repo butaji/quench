@@ -194,6 +194,18 @@ pub(crate) fn region_operand_specializations(
 const _: [fn(&Vm, ProgramId, u32, std::ops::RangeInclusive<usize>) -> Vec<quench_rows::specialization::Specialization>; 2] =
     [region_operand_specializations, crate::compiled::lane_interface::region_operand_specializations];
 
+/// `Vm::observed_calls`: the argument observations of a region's call sites, by PC, resolved once for its function.
+#[unsafe(export_name = "quench_lane_call_argument_observations")]
+pub(crate) fn call_argument_observations(
+    vm: &Vm,
+    function: u32,
+    pcs: std::ops::RangeInclusive<usize>,
+) -> Vec<(u32, quench_rows::specialization::Specialization)> {
+    vm.specializations().borrow().observed_calls(function, pcs)
+}
+const _: [fn(&Vm, u32, std::ops::RangeInclusive<usize>) -> Vec<(u32, quench_rows::specialization::Specialization)>; 2] =
+    [call_argument_observations, crate::compiled::lane_interface::call_argument_observations];
+
 /// `Vm::proven_callee`: the closure of `callee` a site proved, as the direct callee it makes.
 #[unsafe(export_name = "quench_lane_proven_callee")]
 pub(crate) fn proven_callee(
@@ -213,14 +225,6 @@ pub(crate) fn lane_view_optimize_due(view: &LaneView) -> bool {
     view.optimize_due()
 }
 const _: [fn(&LaneView) -> bool; 2] = [lane_view_optimize_due, crate::compiled::lane_interface::lane_view_optimize_due];
-
-/// `LaneView::note_compile_level`: records the compile level a body reached.
-#[unsafe(export_name = "quench_lane_lane_view_note_compile_level")]
-pub(crate) fn lane_view_note_compile_level(view: &LaneView, quick: bool, ir: usize) {
-    view.note_compile_level(quick, ir);
-}
-const _: [fn(&LaneView, bool, usize); 2] =
-    [lane_view_note_compile_level, crate::compiled::lane_interface::lane_view_note_compile_level];
 
 /// `LaneView::note_caller`: notes the caller a callee's view learns of.
 #[unsafe(export_name = "quench_lane_lane_view_note_caller")]

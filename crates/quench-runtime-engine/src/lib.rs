@@ -40,9 +40,7 @@ extern crate quench_stencils;
 pub(crate) use quench_runtime::staged;
 /// The binary64 fields those layout files read, mounted as the stencils mount them (`facade.rs`).
 #[cfg(test)]
-#[allow(dead_code)]
-#[path = "../../quench-runtime/src/float_layout.rs"]
-pub(crate) mod float_layout;
+pub(crate) use quench_runtime::float_layout;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
@@ -142,7 +140,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::generator_windows::WindowPlanOps1 as _;
     pub use crate::dispatch_fast::generator_yields::DispatchFastGeneratorYieldsVm as _;
     pub use crate::dispatch_fast::in_place_natives::DispatchFastInPlaceNativesVm as _;
-    pub use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
     pub use crate::dispatch_fast::lane_eval::LaneStackOps10 as _;
     pub use crate::dispatch_fast::lane_frames::ActivationViewOps1 as _;
     pub use crate::dispatch_fast::lane_frames::LaneStackOps3 as _;
@@ -194,7 +191,7 @@ pub mod api {
     pub use crate::native_object::{
         LeafSplicer, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData,
         NativeDataAddress, NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
-        emit_native_module, emit_native_module_for, emit_native_module_with_sites,
+        Temperature, emit_native_module, emit_native_module_for, emit_native_module_with_sites,
         emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;

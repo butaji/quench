@@ -2,6 +2,7 @@
 //! blocks as it grows.
 
 use super::super::utf8::{CONTINUATION_MASK, CONTINUATION_SHIFT, CONTINUATION_TAG, SUPPLEMENTARY};
+use super::super::value_encoding::ValueLayout;
 
 /// The text a message or a string is built in (`quench_text_*`): its bytes, their length and capacity. It starts in
 /// `TEXT_FIRST`, so building a short text allocates nothing, and moves to a larger arena block as it fills. The
@@ -133,12 +134,9 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
     }
 }
 
-/// Bytes of a string's length word, before its bytes (`ValueLayout::STRING_LENGTH_BYTES`).
-const STRING_LENGTH_BYTES: usize = super::super::value_encoding::ValueLayout::STRING_LENGTH_BYTES as usize;
-
 /// A string's byte count, from its length word (`ValueLayout::string_length`).
 fn string_count(word: usize) -> usize {
-    super::super::value_encoding::ValueLayout::string_length(word as u64) as usize
+    ValueLayout::string_length(word as u64) as usize
 }
 
 /// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
@@ -149,12 +147,12 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
     // its length word.
     unsafe {
         let (at, written, _) = TEXT;
-        let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
+        let string = super::super::arena::bytes_allocate(ValueLayout::STRING_LENGTH_BYTES as usize + written);
         let ascii = is_ascii(core::slice::from_raw_parts(at, written));
-        let word = super::super::value_encoding::ValueLayout::string_length_word(written as u64, !ascii);
+        let word = ValueLayout::string_length_word(written as u64, !ascii);
         string.cast::<usize>().write_unaligned(word as usize);
         if written > 0 {
-            core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
+            core::ptr::copy_nonoverlapping(at, string.add(ValueLayout::STRING_LENGTH_BYTES as usize), written);
         }
         string
     }
@@ -179,21 +177,18 @@ fn is_ascii(bytes: &[u8]) -> bool {
         == 0
 }
 
-/// `undefined`'s word (`ValueLayout::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
-pub(crate) const UNDEFINED_WORD: usize = super::super::value_encoding::ValueLayout::UNDEFINED_WORD as usize;
-
 /// The text of the string value word `string`: its bytes, or what `undefined` and `null` read as.
 ///
 /// # Safety
-/// A word above `UNDEFINED_WORD` must address a string value: its length word, then that many bytes.
+/// A word above `ValueLayout::UNDEFINED_WORD` must address a string value: its length word, then that many bytes.
 pub(crate) unsafe fn string_text<'a>(string: *const u8) -> &'a [u8] {
-    match string as usize {
-        0 => b"null",
-        UNDEFINED_WORD => b"undefined",
+    match string.addr() as i64 {
+        ValueLayout::NULL_WORD => b"null",
+        ValueLayout::UNDEFINED_WORD => b"undefined",
         // SAFETY: the caller's contract.
         _ => unsafe {
             let count = string_count(string.cast::<usize>().read_unaligned());
-            core::slice::from_raw_parts(string.add(STRING_LENGTH_BYTES), count)
+            core::slice::from_raw_parts(string.add(ValueLayout::STRING_LENGTH_BYTES as usize), count)
         },
     }
 }
@@ -220,8 +215,8 @@ pub unsafe extern "C" fn quench_strings_order(left: *const u8, right: *const u8)
     unsafe {
         let count = |string: *const u8| string_count(string.cast::<usize>().read_unaligned());
         let (a, b) = (
-            left.add(STRING_LENGTH_BYTES),
-            right.add(STRING_LENGTH_BYTES),
+            left.add(ValueLayout::STRING_LENGTH_BYTES as usize),
+            right.add(ValueLayout::STRING_LENGTH_BYTES as usize),
         );
         let (a_count, b_count) = (count(left), count(right));
         let common = a_count.min(b_count);
@@ -296,7 +291,8 @@ fn utf16_key(point: u32) -> u32 {
 /// Each must address a string value (its length word then that many bytes) or be an absent word.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8) -> bool {
-    if left.addr() <= UNDEFINED_WORD || right.addr() <= UNDEFINED_WORD {
+    let absent = ValueLayout::UNDEFINED_WORD as usize;
+    if left.addr() <= absent || right.addr() <= absent {
         return false;
     }
     // SAFETY: the caller's contract; equal words name the same count of bytes past each.
@@ -304,7 +300,7 @@ pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8)
         let word = left.cast::<usize>().read_unaligned();
         let count = string_count(word);
         word == right.cast::<usize>().read_unaligned()
-            && core::slice::from_raw_parts(left.add(STRING_LENGTH_BYTES), count)
-                == core::slice::from_raw_parts(right.add(STRING_LENGTH_BYTES), count)
+            && core::slice::from_raw_parts(left.add(ValueLayout::STRING_LENGTH_BYTES as usize), count)
+                == core::slice::from_raw_parts(right.add(ValueLayout::STRING_LENGTH_BYTES as usize), count)
     }
 }

@@ -9,6 +9,8 @@ const STRING: &[Kind] = &[Kind::DirectString];
 const FUNCTION: &[Kind] = &[Kind::DirectFunction];
 /// The object families that are not callable: `value_type` tests functions first, so `Object` excludes them.
 const OBJECT: &[Kind] = &[Kind::DirectObject, Kind::DirectArray, Kind::DirectPromise, Kind::DirectIterator];
+/// The object family's plain record: `Family::Object`'s one kind.
+const DIRECT_OBJECT: &[Kind] = &[Kind::DirectObject];
 
 #[inline(always)]
 fn any(raw: u64, kinds: &[Kind]) -> bool {
@@ -38,4 +40,9 @@ pub(crate) fn function(raw: u64) -> bool {
 #[inline(always)]
 pub(crate) fn object(raw: u64) -> bool {
     any(raw, OBJECT)
+}
+
+#[inline(always)]
+pub(crate) fn direct_object(raw: u64) -> bool {
+    any(raw, DIRECT_OBJECT)
 }

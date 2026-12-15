@@ -209,24 +209,14 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     fn safepoint(&mut self, stage: &mut Guided<S>, proof: S::Proof) -> Option<()> {
         self.inner.safepoint(stage.inner(), proof)
     }
-    fn invalidation(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.invalidation(stage.inner()).map(top::<S>)
-    }
     fn realm_globals(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.realm_globals(stage.inner()).map(top::<S>)
     }
     fn count_edge(&mut self, stage: &mut Guided<S>) -> Option<()> {
         self.inner.count_edge(stage.inner())
     }
-    fn heap_records(
-        &mut self,
-        stage: &mut Guided<S>,
-    ) -> Option<(GuidedWord<S>, GuidedWord<S>, GuidedWord<S>)> {
-        let (table, objects, epoch) = self.inner.heap_records(stage.inner())?;
-        Some((top::<S>(table), top::<S>(objects), top::<S>(epoch)))
-    }
-    fn object_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.object_records(stage.inner()).map(top::<S>)
+    fn for_in_valid_flags(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
+        self.inner.for_in_valid_flags(stage.inner()).map(top::<S>)
     }
     fn index_set_helper(
         &mut self,
@@ -319,9 +309,10 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         depth: u16,
         slot: u16,
         value: GuidedWord<S>,
+        fact: Self::Fact,
     ) -> Option<()> {
         self.inner
-            .store_capture(stage.inner(), depth, slot, value.0)
+            .store_capture(stage.inner(), depth, slot, value.0, fact)
     }
     fn instance_of(
         &mut self,

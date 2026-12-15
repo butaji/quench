@@ -39,6 +39,12 @@ impl Family {
     }
 }
 
+/// The record index a direct reference names: its low word. Every family reads its index this way.
+#[inline(always)]
+pub(crate) const fn record_index(raw: u64) -> u32 {
+    raw as u32
+}
+
 const fn family_mask(family: Family) -> u16 {
     1_u16 << ((family.handle_bits() >> FAMILY_BIT_SHIFT) as u32)
 }
@@ -53,7 +59,7 @@ const OBJECT_FAMILY_MASK: u16 = family_mask(Family::Object)
 /// The record index a direct reference of `family` names (its low word), `None` for any other word.
 #[inline(always)]
 pub fn direct_index(raw: u64, family: Family) -> Option<u32> {
-    (raw & HEAP_FAMILY_MASK == (TAG_HEAP | family.handle_bits())).then_some(raw as u32)
+    (raw & HEAP_FAMILY_MASK == (TAG_HEAP | family.handle_bits())).then_some(record_index(raw))
 }
 
 /// Whether `raw` names a direct record of an object family: an object, array, function, promise,

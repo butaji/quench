@@ -2,7 +2,6 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
-use super::super::Stage;
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};
@@ -147,7 +146,7 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
 /// compared once with the id the loader resolved, which proves the shape, the form and the link
 /// together, and the proof is kept under `id`.
 #[inline(always)]
-pub(in crate::staged) fn guard_receiver_layout<S: Stage, F: PropertyFrame<S>>(
+pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),

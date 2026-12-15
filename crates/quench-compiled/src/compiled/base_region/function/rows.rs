@@ -59,7 +59,7 @@ fn called(
         returning,
         ..CallShape::of(pc, instruction, form)
     });
-    Decoded::step(Step::Call(shape), Some(shape.result))
+    super::calls::called_row(sites, pc, shape)
 }
 
 /// The register a `Return` without result flags returns, where it is one of the function's own.
@@ -100,7 +100,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     }
     // An array literal's element define (`base_body::define_element_step`).
     if staged::meaning_facts::define_element_parts(
-        staged::Operation::<(), ()>::decode_literal(instruction, ()).as_ref(),
+        staged::Operation::<(), ()>::decode_literal(instruction, || ()).as_ref(),
     )
     .is_some()
     {
@@ -224,8 +224,8 @@ pub fn decode_facts(
 
 /// The row of `instruction` at `pc` where a fold of its type or branch decides it.
 fn folded_row(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
-    super::declared::typeof_fold(sites.function, instruction).or_else(|| {
-        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
+    super::declared::typeof_fold(sites.known.guards, instruction).or_else(|| {
+        super::declared::branch_fold(sites.known.guards, sites.known.constants, pc, instruction)
     })
 }
 
@@ -303,11 +303,11 @@ pub fn row_kinds(
         .map(|origin| match origin {
             Origin::Caller(pc) => specializations
                 .get((*pc - region.header) as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
             Origin::Inlined { frame, pc } => frames[*frame]
                 .kinds
                 .get(*pc as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
         })
         .collect()
 }

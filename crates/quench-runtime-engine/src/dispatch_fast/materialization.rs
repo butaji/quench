@@ -253,7 +253,8 @@ impl Vm {
         let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
         // Native callbacks and job roots finish in the general loop; a body's callee does not.
         if !returns_to_native(&activation) {
-            pend_materialized_call(pending, &ret, completion, call_guard, caller_program);
+            let callee = self.live_frame(ret.caller + 1);
+            pend_materialized_call(pending, &ret, callee, completion, call_guard, caller_program);
         }
         run.caller = ret.caller.wrapping_add(1);
     }
@@ -350,18 +351,22 @@ fn returns_to_native(activation: &Activation) -> bool {
 fn pend_materialized_call(
     pending: &mut Vec<PendingGeneralCall>,
     ret: &ReturnRecord,
+    callee: FrameHandle<Live>,
     completion: CallCompletion,
     call_guard: Option<quench_runtime::stack::GuestCallGuard>,
     caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
 ) {
     pending.push(PendingGeneralCall {
-        caller: ret.caller,
-        caller_cursor: None,
-        call_pc: ret.call_pc as u32,
-        destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
-        completion,
-        returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
-        call_guard,
-        caller_program,
+        callee,
+        record: CallRecord {
+            caller: ret.caller,
+            caller_cursor: None,
+            call_pc: ret.call_pc as u32,
+            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+            completion,
+            returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
+            call_guard,
+            caller_program,
+        },
     });
 }

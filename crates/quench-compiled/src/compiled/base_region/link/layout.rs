@@ -24,9 +24,6 @@ pub struct Layout<'a> {
     pub copies: &'a [Vec<(Register, Register)>],
     /// The first row of each caller PC of the span (`Stitched::entries`), by PC.
     pub entries: &'a [(u32, u32)],
-    /// The address of the invalidation word the code reads before each row that holds a Stable fact a
-    /// call may have changed (`Decoded::holds_stable`): a body that folds one and makes a call.
-    pub invalidation: Option<usize>,
     /// The realm the entry proves active, where the code inlines callees.
     pub realm: Option<RealmProof>,
     /// Per row, whether a proof the body established reaches it (`Decoded::relies`): no resume stub enters there.
@@ -35,22 +32,16 @@ pub struct Layout<'a> {
     /// Per row, whether its checked operand is a Number on every path into it, so its number guard is redundant
     /// (`numbers::proven_operands`).
     pub number_held: &'a BitSet,
-    /// The rows no call may have run before since entry (`numbers::facts_fresh`): their Stable facts need no `Heap::Live` check.
-    pub facts_fresh: &'a BitSet,
     /// Per caller PC, the mask of the call's arguments proven Numbers (bit `k`: argument `k`, `call_args::proven_arguments`);
     /// empty where none is proven.
     pub proven_args: &'a super::call_args::ProvenArgs<'a>,
     /// The Number guards a Mem slot's entry keeps, by row (`numbers::entry_reads`).
     pub entry_reads: &'a super::numbers::EntryReads,
-    /// The entry tests of the declared parameters the function never writes (`declared::entry_guards`).
-    pub guards: Vec<EntryGuard>,
     /// The declared Number parameters the function never writes, which the entry's Number guards prove
     /// (`declared::entry_numbers`).
     pub numbers: Vec<Register>,
-    /// The facts the body's callers prove of its arguments: the key this variant was compiled for (`BodySpec::key`). The body's
-    /// entry drops the tests the key guarantees (`entry::guard_object_rows`), at its own entry only.
-    pub key: super::arg_facts::ArgFacts,
-    /// The class-typed parameters the function never writes, with the prototype each entry checks (`declared::class_prototypes`).
+    /// The class-typed parameters the function never writes and its key guarantees, with the prototype the proofs seed
+    /// (`declared::class_prototypes`); no entry row tests them.
     pub prototypes: Vec<super::function::ClassProto>,
     /// The loop-invariant receivers whose exact shape the entry checks, and the proofs seed (`Known::shapes`, `Heap::Shape`).
     pub shapes: Vec<super::function::ShapeProto>,
@@ -66,9 +57,25 @@ pub struct Layout<'a> {
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
     /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
     pub keyed: &'a super::keyed_calls::KeyedCalls,
+    /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
+    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    /// The body's entry facts, which its entry's arguments prove (`entry::key_facts`).
+    pub key: quench_runtime::vm::engine_types::FrameFacts,
+    /// The argument facts the body is keyed by: the object tests and Number guards of its entry they may drop.
+    pub arg_key: super::arg_facts::ArgFacts,
+    /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 impl Layout<'_> {
+    /// The argument observation of the call at caller PC `pc`, where the registry holds one (`ArgFacts::with_seen`).
+    pub fn observed(&self, pc: u32) -> Option<&quench_rows::specialization::Specialization> {
+        self.observed_args
+            .iter()
+            .find(|(site, _)| *site == pc)
+            .map(|(_, observation)| observation)
+    }
+
     /// What the call at caller PC `pc` recorded of each callee it reached, latest first.
     pub fn callees(&self, pc: u32) -> &[DirectFacts] {
         self.callees.get(pc as usize).map_or(&[], Vec::as_slice)

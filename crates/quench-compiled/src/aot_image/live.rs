@@ -419,7 +419,7 @@ fn resolve(
             value_symbol_address(image, places, symbol)
         }
         Symbol::Invalidation => Some(places.invalidation as u64),
-        Symbol::NarrowUpperWords => Some(quench_runtime::value::NarrowLayout::upper_words() as u64),
+        Symbol::NarrowUpperWords => Some(quench_runtime::value::narrow_upper_words() as u64),
         Symbol::Attention => Some(quench_runtime::execution_interrupt::attention_address()),
         Symbol::BasePc { function, pc } => base_pc(image, places.bases, function, pc),
         // A guard's shape is the immediate it compares (`object_slots::emit`), resolved in this VM.

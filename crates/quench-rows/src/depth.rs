@@ -5,6 +5,8 @@
 //! (AOT, `quench compile`). A `DepthCap` is the maximum depth a run may use; the cost layer chooses the depth of
 //! each function at or below it. A cap is a maximum, never a separate code path.
 
+use crate::lattice::Lattice;
+
 /// A depth of specialization, from no facts to the closed world. Ordered: a deeper depth has more facts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Depth {
@@ -21,6 +23,20 @@ pub enum Depth {
 /// The maximum depth a run may use. The only input of the cost layer's depth choice that is a mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DepthCap(pub Depth);
+
+/// The depths form a chain: `join` is the deeper, `meet` the shallower.
+impl Lattice for Depth {
+    const TOP: Self = Depth::Closed;
+    const BOTTOM: Self = Depth::Zero;
+
+    fn join(self, other: Self) -> Self {
+        self.max(other)
+    }
+
+    fn meet(self, other: Self) -> Self {
+        self.min(other)
+    }
+}
 
 impl DepthCap {
     /// `--no-jit`: the executor alone.
@@ -49,6 +65,12 @@ impl Default for DepthCap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lattice::assert_laws;
+
+    #[test]
+    fn depths_are_a_chain_lattice() {
+        assert_laws(&[Depth::Zero, Depth::Stencil, Depth::Full, Depth::Closed]);
+    }
 
     #[test]
     fn a_cap_allows_every_depth_up_to_itself() {

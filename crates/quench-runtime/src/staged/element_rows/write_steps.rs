@@ -6,7 +6,7 @@ use super::*;
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
 #[inline(always)]
-pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
+pub fn write_typed<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: TypedView<S::Word>,
@@ -35,7 +35,7 @@ pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
 /// Replacement and addition have the same owner and value. Prove the barrier
 /// once before branching since neither path can call into the VM between stores.
 #[inline(always)]
-fn admit_store<S: NumericStage, F: ElementFrame<S>>(
+fn admit_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fact: Type,
@@ -58,24 +58,31 @@ fn admit_store<S: NumericStage, F: ElementFrame<S>>(
 fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, key, tagged_key): (Register, Operand, S::Word),
+    (base, tagged_key): (Register, S::Word),
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
     let (view, index) = match frame.proved_view(stage, (base, object), true) {
         Some(view) => span_access(stage, view, tagged_key),
-        None => {
-            let view = dense_view(stage, frame, object, true, general)?;
-            let index = frame.index_key(stage, key, general)?;
-            (view, stage.uextend32(index))
-        }
+        None => decline(stage, general)?,
     };
     replace_present(stage, view, index, word, general)
 }
 
+/// Leaves at `miss` unconditionally: a store that no proof of its array's storage gives takes the general step, which
+/// checks the array's integrity itself. Nothing past it runs, so the result is `None`.
+#[inline(always)]
+fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
+    let zero = stage.constant(0);
+    let taken = stage.ne_imm(zero, 0u32);
+    stage.guard(taken, miss)?;
+    None
+}
+
 /// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at
 /// the length appended, in place, under the held index-free chain proof and the array's write
-/// barrier; any other store leaves at `miss` for the VM.
+/// barrier; any other store leaves at `miss` for the VM. An addition needs the ordinary-elements
+/// proof the row rests on (`rests_on_ordinary`), which stands for the array's extensibility.
 #[inline(always)]
 fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
@@ -83,9 +90,12 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (object, key, word): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
-    let records = frame.addition_records(stage)?;
+    if !frame.rests_on_ordinary() {
+        return decline(stage, miss);
+    }
+    frame.addition_records(stage)?;
     let chain = frame.index_free_chain(stage)?;
-    super::super::elements::store_added(stage, records, chain, (object, key, word), miss)
+    super::super::elements::store_added(stage, chain, (object, key, word), miss)
 }
 
 /// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves
@@ -139,7 +149,7 @@ pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     // both paths dominate.
     let tagged_key = frame.key_word(stage, key)?;
     admit_store(stage, frame, fact, object, word, miss)?;
-    let access = (base, key, tagged_key);
+    let access = (base, tagged_key);
     frame.stored(
         stage,
         Owner::Register(base),

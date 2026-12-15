@@ -4,7 +4,8 @@
 //! the prototype's shape, which a write retires at the write (`prototype_values::retire`, which the hint's record subscribes to).
 
 /// The row is defined with the inline caches' ops (`IcOp::Held`), whose home is `ic`.
-pub(crate) use super::ic::holder_read;
+#[cfg(not(stencil_build))]
+use super::ic::holder_read;
 
 #[cfg(not(stencil_build))]
 /// The interpreter's reading of `holder_read`.

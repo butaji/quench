@@ -42,7 +42,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
-use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
+use quench_runtime::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall};
 use quench_runtime::vm::engine_types::{
     ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
     CallbackHeader, CallbackTrampoline, CalleeLeave, Completion, EMPTY_SCRIPT_CALL_TARGET,
@@ -69,6 +69,7 @@ use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
 pub(crate) mod proof;
+pub(crate) mod edge_reads;
 pub(crate) mod rewrite;
 use rewrite::{requicken, requicken_at};
 use closure_targets::target_entry;
@@ -108,6 +109,7 @@ use unary_values::{unary_value, unary_values};
 #[path = "dispatch_fast/primitive_bench/activations.rs"]
 pub(crate) mod activation_primitives;
 pub(crate) mod body_calls;
+pub(crate) mod helper_return;
 pub(crate) mod body_forms;
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/commutative_reads.rs"]
@@ -161,7 +163,7 @@ pub(crate) mod loop_resume;
 use lane_frame::{
     FLAG_LOOP, FLAG_NAME_GLOBAL, FLAG_NAME_GLOBAL_SCOPED, FLAG_NAME_INTRINSIC, FLAG_NAME_LEXICAL,
     FLAG_NAME_NATIVE, FLAG_NAME_UNDEFINED, FLAG_ROOT, FLAG_SCOPE, FLAG_SET, FLAG_UNREAD,
-    FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
+    FLAG_ORDINARY, FLAG_WINDOW, admits_row, is_row, jump_row, jumps_by_row, name_row, operator_row, plain_row,
     operator_int32_key, protocol_family, protocol_handler, returning_operator_miss,
     returning_operator_row, row_near,
     row_produces,
@@ -282,6 +284,7 @@ mod field_activations;
 #[allow(unused_imports)]
 pub use field_activations::*;
 mod loop_native_runs;
+pub(crate) use loop_native_runs::relink_refused_jumps;
 #[allow(unused_imports)]
 pub use loop_native_runs::*;
 mod loop_regions;

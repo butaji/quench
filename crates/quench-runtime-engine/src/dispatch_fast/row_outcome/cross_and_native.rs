@@ -38,7 +38,8 @@ pub(crate) fn resolve_script_call_cross_miss(
     let plain = target.entry == CallEntry::Activates
         && !i.returns_from_frame()
         && argc <= FIXED_ARGUMENT_COPIES
-        && admits_window_in_lane(vm, target, argc);
+        && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc))
+        && activation_room_in_lane(vm, target);
     if plain {
         return cross_plain_activation(cx, r, ip, i, target, this, argc);
     }
@@ -76,8 +77,8 @@ fn cross_plain_activation(
     argc: u16,
 ) -> RowOutcome {
     // SAFETY: `ip` is this call record of the running region.
-    let proof = unsafe { proof::calls::plain_link(cx, ip, i) };
-    requicken(cx, ip, cross_plain_handler(argc), Why::quicken(proof));
+    unsafe { proof::calls::plain_link(cx, ip, i) };
+    requicken(cx, ip, cross_plain_handler(argc), Why::INSTALL);
     let arguments = ImmediateLayout::call_window_base(i.imm());
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };

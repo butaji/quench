@@ -4,7 +4,29 @@
 
 use super::*;
 use crate::dispatch_fast::leaf_calls::{leaf_this_in_lane, lane_run_leaf, other_leaf_form};
+use crate::dispatch_fast::lane_native_calls::call_window_in_lane;
 use crate::dispatch_fast::proof::{self, Why};
+use crate::dispatch_fast::script_call_entries::retire_linked_calls;
+use crate::dispatch_fast::this_trust::record_pc;
+use quench_facts::call_facts::ArgFactBits;
+
+/// Notes the kinds the arguments of the call record `ip` hold at its miss: the call site's observation
+/// (`Vm::observe_call_arguments`) widens through the registry, which retires the compiled callers keyed by it. A widened
+/// observation also retires the lane's linked calls, whose keyed callees' facts no longer hold.
+///
+/// # Safety
+/// `cx` is the running lane's context and `ip` a record of its view, with `r` the registers `i` belongs to.
+unsafe fn note_call_arguments(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
+    let words: Vec<u64> = unsafe { call_window_in_lane(r, i) }.iter().map(|value| value.to_bits()).collect();
+    let seen = ArgFactBits::of_words(&words);
+    let pc = unsafe { record_pc(cx, ip) } as u32;
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    // SAFETY: the context's VM is the running lane's; the retirement reads only the lane's linked calls.
+    let vm = unsafe { vm(cx) };
+    if vm.observe_call_arguments(function, pc, seen) {
+        retire_linked_calls(&mut vm.lane_stack.resolved.linked_calls);
+    }
+}
 
 /// `script_call_prove_miss`: the decision for a call record whose link is unproved or unlinked.
 pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>(
@@ -16,6 +38,8 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     if !unsafe { hosts_script_calls_in_lane(cx) } {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
+    // SAFETY: `ip` is the running record of `r`'s registers (`resolve_script_call_prove_miss`'s callers).
+    unsafe { note_call_arguments(cx, r, ip, i) };
     let vm = unsafe { vm(cx) };
     let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
         return match resolved_call_form(cx, ip, i, r.get(i.b)) {
@@ -28,6 +52,7 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     let argc = call_argument_count::<ARGC>(i);
     let returns = i.returns_from_frame();
     if let Some((form, proof)) = proof::calls::entry_form(target, argc, returns) {
+        hold_linked_call(cx, ip, script_call_row(argc, PLAIN, returns));
         return RowOutcome::Requicken(form, Why::quicken(proof), Then::Sibling(form));
     }
     if returns && !returning_call_admitted(cx) {
@@ -112,6 +137,7 @@ fn full_form_of(
     if let Some(proof) = proof::calls::environment_entry(target) {
         // The site calls its environment target's form directly from now on.
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
+        hold_linked_call(cx, ip, script_call_row(ImmediateLayout::argument_count(i.imm()), false, i.returns_from_frame()));
         return RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(lane_row!(script_call_environment_miss)));
     }
     if target.settles() {
@@ -174,6 +200,7 @@ fn activation_in_place(
         return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     }
     if let Some((row, proof)) = proof::calls::forwarding_simplified(vm, target, i, argc, returns) {
+        hold_linked_call(cx, ip, script_call_row(argc, false, returns));
         requicken(cx, ip, row, Why::quicken(proof));
     }
     // SAFETY: the call's window of `r` holds its `argc` values.
@@ -307,13 +334,18 @@ fn leaf_other_form<const ARGC: u16>(
     i: &LaneInstruction,
     target: &ScriptCallTarget,
 ) -> RowOutcome {
-    if target.entry == CallEntry::Activates {
-        return match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
-            Some(resumed) => RowOutcome::Resume(resumed),
-            None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
-        };
+    if target.entry != CallEntry::Activates {
+        return RowOutcome::Sibling(other_leaf_form::<ARGC>(target.entry));
     }
-    RowOutcome::Sibling(other_leaf_form::<ARGC>(target.entry))
+    // The argument count is the record's, so the fit is tested per call here, not in the direct form.
+    let fits = quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(call_argument_count::<ARGC>(i)));
+    if !fits {
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
+    }
+    match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
+        Some(resumed) => RowOutcome::Resume(resumed),
+        None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
+    }
 }
 
 /// The proof of a leaf site's entry: its `Admission::UNPROVEN` clears.

@@ -193,8 +193,6 @@ mod allocation;
 #[path = "../../quench-runtime/src/staged/native_call.rs"]
 mod native_call;
 pub(crate) use allocation::Allocation;
-#[path = "../../quench-runtime/src/staged/effects.rs"]
-pub(crate) mod effects;
 #[path = "../../quench-runtime/src/staged/flow.rs"]
 pub(crate) mod flow;
 #[path = "../../quench-runtime/src/staged/poll.rs"]
@@ -202,6 +200,6 @@ pub(crate) mod poll;
 #[path = "../../quench-runtime/src/staged/edge.rs"]
 mod edge;
 pub(crate) use edge::Edge;
-#[path = "../../quench-runtime/src/staged/fact_edge.rs"]
+#[path = "../../quench-facts/src/fact_edge.rs"]
 mod fact_edge;
 pub(crate) use fact_edge::{EdgeEvent, FactEdge};

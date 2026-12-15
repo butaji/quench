@@ -92,11 +92,10 @@ pub enum Operation<W, P> {
     },
     /// Store `value` at dense array element `index`, under `proof`.
     IndexWrite { index: W, value: W, proof: P },
-    /// A property add of `value` to the object at the record table `records`, through a site's transition `edge` (and the
+    /// A property add of `value` to the object, through a site's transition `edge` (and the
     /// prototype `link` a chained site must hold), storing it in `form` (`add::site_add`). The tier names the object and
     /// site words, so one variant serves both add rows. Leaves at the miss edge where the add declines.
     AddSite {
-        records: W,
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,
@@ -106,7 +105,6 @@ pub enum Operation<W, P> {
     /// A function's inferred name `name` written to the empty name slot of function word `function`, through a site's
     /// naming edge (`naming::site_name`, the `(edge, empty)` pair). Leaves at the miss edge where the naming declines.
     NamingSite {
-        records: W,
         function: W,
         naming: (add::Edge<W>, W),
         form: Form,
@@ -156,26 +154,22 @@ pub enum Operation<W, P> {
     Safepoint { proof: P },
     /// Continue where the word `source` holds exactly `expected`, bit for bit (`guard::identity`).
     GuardIdentity { source: W, expected: u64 },
-    /// Continue where the code's invalidation word is zero (`guard::live`, `Frame::invalidation`).
-    GuardLive,
     /// Continue where the active realm's global object word is `expected` (`guard::realm`).
     GuardRealm { expected: u64 },
     /// Continue where the language bits the tag of `source` decides meet `mask` (`guard::declared`).
     GuardDeclared { source: W, mask: u64 },
     /// Continue where `source` is a direct object of exact `shape` whose prototype link is `link`, its record found in
-    /// the object record table `records` (`guard::prototype`, `entry::shape_link_matches`).
+    /// the object records (`guard::prototype`, `entry::shape_link_matches`).
     GuardPrototype {
         source: W,
-        records: W,
         shape: u64,
         link: u64,
     },
-    /// Continue where `source` is a direct object of exact `shape`, its record found in the object record table `records`,
+    /// Continue where `source` is a direct object of exact `shape`, its record found in the object records,
     /// in the storage `form` the entry expects (`guard::shape`): a region's entry test of a loop-invariant receiver whose
     /// shape and form its accesses keep (`base_region::proofs`).
     GuardShape {
         source: W,
-        records: W,
         shape: u64,
         form: object::Form,
     },

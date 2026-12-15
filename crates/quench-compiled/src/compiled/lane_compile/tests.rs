@@ -56,7 +56,6 @@ use crate::compiled::object_slots::NativeFieldLoad;
 use crate::compiled::code_heap::CodeMemory;
 use crate::compiled::direct_callee::{DirectCallee, DirectCandidates, frames_window, window_width};
 use crate::compiled::lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
-use crate::compiled::direct_call::direct_call;
 use crate::compiled::eager::compile_eager_native;
 use crate::compiled::wasm_callouts::*;
 use crate::compiled::wasm_compile::*;
@@ -118,7 +117,6 @@ use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
 use quench_emit::jit_backend::NativeCompileRejection;
-use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
 use quench_runtime::vm::engine_types::LaneMethod;
@@ -130,7 +128,6 @@ use crate::compiled::js_step_state::*;
 use quench_runtime::vm::engine_types::StaticJsOperation;
 use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 use quench_bjit::call_record::NATIVE_JS_STOPPED;
-use crate::compiled::js_function_ext::*;
 use crate::compiled::region_core::*;
 use crate::compiled::guard_setup::*;
 use crate::compiled::js_tier_methods::*;
@@ -164,7 +161,7 @@ use quench_runtime::vm::engine_types::{BodyEntry, LaneExit};
     // SAFETY: the stub reads none of its arguments.
     let returned = unsafe { stub(std::ptr::null_mut(), 0, 0, std::ptr::null()) };
     assert_eq!(returned.status, LANE_BODY_NOT_ENTERED);
-    let exit = LaneExit::read(returned.status, returned.value, || {
+    let exit = LaneExit::read(crate::compiled::entry_protocol::entry_call(0), returned.status, returned.value, || {
         unreachable!("a stub does not complete")
     });
     assert_eq!(exit, LaneExit::Stub);

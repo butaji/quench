@@ -183,6 +183,7 @@ impl Vm {
             _ => unreachable!("DefineOwnProperty receives a property key"),
         };
         if let PropertyKey::String(atom) = property {
+            self.retire_on_integrity_break(object, atom, &descriptor);
             if let Some(defined) = self.define_exotic_index(p, object, atom, descriptor)? {
                 return Ok(defined);
             }
@@ -194,6 +195,27 @@ impl Vm {
         }
         self.materialize_watched_member(p, object, property, descriptor)?;
         self.define_ordinary_property_key(object, property, descriptor)
+    }
+
+    /// A definition that breaks the array-integrity fact (`code_dependencies::space::INTEGRITY`): a
+    /// non-writable `length` of an array, or an index made an accessor or setter on any object (an
+    /// index accessor on `Array.prototype` or `Object.prototype`, or anywhere in an array's chain).
+    /// It retires the readers before the definition is applied; a refused one over-retires, which
+    /// is safe.
+    fn retire_on_integrity_break(
+        &self,
+        object: Value,
+        atom: Atom,
+        descriptor: &DescriptorFields<Value>,
+    ) {
+        let read_only_length = atom == self.atom.length
+            && descriptor.writable == Some(false)
+            && self.heap.array(object).is_some();
+        let indexed_accessor = (descriptor.get.is_some() || descriptor.set.is_some())
+            && super::object_static::array_index(self.atom_name(atom)).is_some();
+        if read_only_length || indexed_accessor {
+            crate::code_dependencies::retire_integrity();
+        }
     }
 
     /// The answer of a string key that the array's length, an array index or a module

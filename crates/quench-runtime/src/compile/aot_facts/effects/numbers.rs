@@ -1,5 +1,6 @@
 //! The facts of the Numbers and of the `Binary` operators an instruction defines.
 
+use quench_edge::Lattice;
 use super::*;
 use crate::bytecode::OperandRef;
 use crate::bytecode::Operand;

@@ -20,7 +20,9 @@ pub(super) fn loop_run_in_lane(
         Ok(code) => code,
         Err(continuation) => return continuation,
     };
-    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, from);
+    // The interpreter's frame holds no facts, so the run enters the checked entry.
+    let held = quench_runtime::vm::engine_types::FrameFacts::default();
+    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, (from, &held));
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
 }
 
@@ -41,8 +43,7 @@ pub(super) fn loop_ready_in_lane(
             return Err(site.declined(RegionDecline::Views));
         }
         loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
-        tier.code
-            .as_ref()
+        tier.code()
             .and_then(|publication| publication.lease())
             .expect("compiled above")
     };
@@ -76,7 +77,7 @@ fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
     site.declined(reason)
 }
 
-/// Compiles the region of `site` into `tier` when it has no published code.
+/// Compiles the region of `site` into `tier` when it has no published code and its memo decides the compile.
 /// Returns `Compiling` where the code it starts has not published yet.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
@@ -90,9 +91,12 @@ fn loop_tier_ready_in_lane(
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
             return Err(site.declined(RegionDecline::NoCompile));
         }
-        loop_compile_in_lane(cx, r, site, region, tier);
+        let Some(promotion) = tier.decide(site) else {
+            return Err(site.declined(RegionDecline::NoCompile));
+        };
+        loop_compile_in_lane(cx, r, site, region, tier, promotion);
         if !tier.is_published() {
-            if tier.pending.is_none() {
+            if !matches!(tier.memo.state(), quench_runtime::vm::memo_entry::DepthState::Compiling(_)) {
                 return Err(site.declined(RegionDecline::NoCompile));
             }
             site.count_decline(RegionDecline::Compiling);
@@ -111,7 +115,7 @@ pub(super) fn loop_native_run_in_lane(
     region: &crate::compiled::LoopRegion,
     entry: &mut crate::compiled::LoopEntry,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
-    from: u32,
+    (from, held): (u32, &quench_runtime::vm::engine_types::FrameFacts),
 ) -> crate::compiled::RegionRun {
     let (machine, program, interrupt) = region_probe_pointers(cx);
     // SAFETY: `r` and `machine` are the running lane activation's storage and VM; the callback executes no guest code.
@@ -121,7 +125,7 @@ pub(super) fn loop_native_run_in_lane(
             r,
             entry,
             (&**code, region),
-            (site.function, from),
+            (site.function, from, held),
             (machine, program, interrupt),
         )
     }
@@ -199,18 +203,14 @@ fn loop_exit_in_lane(
 ) -> LoopContinuation {
     use crate::compiled::LaneExit;
     match exit {
-        LaneExit::At(pc) if region.holds_exit(exit) => LoopContinuation::Exit(pc as u32),
-        LaneExit::At(pc) => LoopContinuation::Resume(pc as u32),
         LaneExit::Inlined { frame, pc } => {
             inlined_continuation_in_lane(cx, r, (region, code), (frame, pc))
         }
-        // The call made the callee's activation, whose own records the lane runs next.
-        LaneExit::Callee => LoopContinuation::Callee,
-        LaneExit::Returned { pc, value } => LoopContinuation::Completed(pc as u32, value),
-        LaneExit::Threw { pc } => LoopContinuation::Threw(pc as u32),
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }
+        // A callee's activation is run next by the lane, and a guard or a completed activation is the run's exit.
+        exit => LoopContinuation::Exit(exit),
     }
 }
 
@@ -227,7 +227,7 @@ pub(super) unsafe fn region_run_in_lane(
         &crate::compiled::CompiledOsrRegion,
         &crate::compiled::LoopRegion,
     ),
-    (function, from): (u32, u32),
+    (function, from, held): (u32, u32, &quench_runtime::vm::engine_types::FrameFacts),
     (machine, program, interrupt): (*mut Vm, ProgramId, *const ExecutionInterrupt),
 ) -> crate::compiled::RegionRun {
     // SAFETY: the caller's contract.
@@ -242,7 +242,7 @@ pub(super) unsafe fn region_run_in_lane(
             (*cx).frame(),
             interrupt,
             (cx as usize, direct_calls_in_lane(cx)),
-            from,
+            (from, held),
         )
     }
 }

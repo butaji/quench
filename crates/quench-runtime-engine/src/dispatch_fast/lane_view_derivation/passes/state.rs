@@ -29,6 +29,7 @@ pub(super) struct Specialized {
     pub(super) int_kinds: Option<int_kinds::IntKinds>,
     pub(super) int_speculating: Vec<(u32, LaneRow, LaneRow)>,
     pub(super) allocations: Vec<(u32, [LaneRow; quench_runtime::vm::allocation_forms::ALLOCATION_FORMS])>,
+    pub(super) placements: Vec<(u32, quench_runtime::staged::lifetime::Placed)>,
     pub(super) entries: Box<[u64]>,
     pub(super) returns_from_entry: bool,
 }

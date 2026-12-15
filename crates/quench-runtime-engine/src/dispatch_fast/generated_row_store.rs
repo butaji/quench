@@ -14,7 +14,6 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
             if general { sibling!(general_step_in_lane, $r, $ip, Carried::script_in(script, $view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
-            let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
             // `this` as the VM's own-field hit resolves it (`fixed_this_in_lane`), so a fixed one stores;
             // a plain own-field store row keeps the record's `this` and no call on its path.
             if $this_store {
@@ -29,16 +28,16 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
             $frame.plan = Some(if const { $flag == crate::dispatch_fast::ADD_SITE } {
                 RecordPlan::own_add()
             } else if const { $flag == crate::dispatch_fast::GENERAL_SITE } {
-                RecordPlan::general_store(records)
+                RecordPlan::general_store()
             } else if const { $flag == crate::dispatch_fast::POLY_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_polymorphic(hint.receiver, hint.slot, records)
+                RecordPlan::own_polymorphic(hint.receiver, hint.slot)
             } else if const { $flag == crate::dispatch_fast::CELL_STORE_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::cell_store(hint.receiver, hint.slot, records, std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
+                RecordPlan::cell_store(hint.receiver, hint.slot, std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
             } else if const { $flag == crate::dispatch_fast::TRACKED_SITE || $flag == crate::dispatch_fast::NARROW_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_hinted(hint.receiver, hint.slot, records, const { $flag == crate::dispatch_fast::NARROW_SITE })
+                RecordPlan::own_hinted(hint.receiver, hint.slot, const { $flag == crate::dispatch_fast::NARROW_SITE })
             } else {
                 let hint = $i.field_hint();
                 // A store instance's form is its hint layout's own: the requicken that chose the row proved it
@@ -49,7 +48,7 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
                     }
                     unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == const { crate::dispatch_fast::own_site_form($flag) }) }
                 }
-                RecordPlan::own_store(hint.receiver, hint.slot, records)
+                RecordPlan::own_store(hint.receiver, hint.slot)
             });
 }} }
 
@@ -73,7 +72,7 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     if const { $flag == FLAG_UNREAD || $flag == crate::dispatch_fast::NARROW_SITE } && !unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
                         let narrow = quench_runtime::tier_surface::layouts::auxiliary(hint.receiver) & quench_runtime::value_vec::STORAGE_FORM == quench_runtime::value_vec::NARROW_FORM;
                         if const { $flag == FLAG_UNREAD } {
-                            if let Some(proof) = crate::dispatch_fast::proof::sites::prove_narrow_layout(hint.receiver) { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof)); }
+                            if let Some(proof) = crate::dispatch_fast::proof::sites::prove_narrow_layout(unsafe { vm($cx) }, hint.receiver) { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof)); }
                         } else if !narrow {
                             requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD, TYPED), crate::dispatch_fast::rewrite::Why::WIDEN);
                         }

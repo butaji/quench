@@ -191,21 +191,17 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     }
     let mut stage = StencilStage::with_payload(0, payload as u64);
     let base = frame.read(&mut stage, LEFT);
-    let records = (
-        word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-        string_bases(payload),
-    );
     deliver::<D>(
         frame.s,
         need!(
             frame.s,
-            string_length::length_of(&mut stage, records, base, ())
+            string_length::length_of(&mut stage, base, ())
         ),
     )
 }
 
-/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable
-/// and its capacity word has room (`Places::heap_array_append`); a hit continues at TAKEN.
+/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable and has room
+/// (`Places::heap_array_append`, the staged `store_added` path); a hit continues at TAKEN.
 #[inline(always)]
 fn append_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);

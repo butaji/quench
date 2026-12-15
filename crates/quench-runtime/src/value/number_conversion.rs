@@ -1,13 +1,6 @@
 //! Number to 32-bit integer conversions: ToUint32 and the truncation the value encoding uses.
 
-#[cfg(not(stencil_build))]
 use crate::float_layout::{BINARY64, binary64_parts};
-// The stencil build mounts the same file (`float_layout.rs`), which the runtime's root names `crate::float_layout`.
-#[cfg(stencil_build)]
-#[path = "../float_layout.rs"]
-mod float_layout;
-#[cfg(stencil_build)]
-use float_layout::{BINARY64, binary64_parts};
 
 /// `value` truncated toward zero when it fits `i32`; any other result is some `i32` whose
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN

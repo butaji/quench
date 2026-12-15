@@ -179,7 +179,7 @@ fn value_heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericF
 /// `StringCaseIndex`: the frame's case-table index of `source` among the constants `start..start + count`,
 /// defined into `destination`; a frame with no case table leaves it to the general step.
 #[inline(always)]
-fn string_case_index<S: NumericStage, F: NumericFrame<S>>(
+fn string_case_index<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -199,7 +199,7 @@ fn string_case_index<S: NumericStage, F: NumericFrame<S>>(
 /// LoadCallee of `destination`: the frame's function word and fact; where the frame does not hold
 /// it, leave at the miss edge, where the VM reads it.
 #[inline(always)]
-pub(super) fn load_callee<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn load_callee<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -214,7 +214,7 @@ pub(super) fn load_callee<S: NumericStage, F: NumericFrame<S>>(
 /// RequireObjectCoercible of `register`: its tagged word where it is neither `null` nor
 /// `undefined`; those leave at the frame's miss edge.
 #[inline(always)]
-pub(super) fn require_object_coercible<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn require_object_coercible<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,

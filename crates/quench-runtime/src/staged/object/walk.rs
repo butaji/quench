@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::staged::{ArenaStage};
+use super::{family_base, ObjectRecords};
 
 /// The record's encoded prototype link (`Object::proto_link`).
 #[inline(always)]
@@ -59,18 +60,17 @@ pub(super) const WALK_HOLDS: u64 = 1;
 pub(super) const WALK_UNDECIDED: u64 = 2;
 
 /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain of
-/// the object record `object` (`records` is the object record table's base), as `(decided, holds)`.
+/// the object record `object`, as `(decided, holds)`.
 /// At most `links` links past the first are followed, each a nested conditional, so a stage that
 /// knows its conditions runs the one arm taken and a specializer emits one block per link.
 #[inline(always)]
 pub fn walk_prototypes<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     object: S::Word,
     target: S::Word,
     links: u32,
 ) -> (S::Cond, S::Cond) {
-    let answer = walk_from(stage, records, object, target, links);
+    let answer = walk_from(stage, object, target, links);
     let undecided = stage.eq_imm(answer, WALK_UNDECIDED);
     let decided = stage.not(undecided);
     (decided, stage.eq_imm(answer, WALK_HOLDS))
@@ -80,7 +80,6 @@ pub fn walk_prototypes<S: ArenaStage>(
 #[inline(always)]
 fn walk_from<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     record: S::Word,
     target: S::Word,
     links: u32,
@@ -98,7 +97,7 @@ fn walk_from<S: ArenaStage>(
                 #[inline(always)]
                 |stage| stage.constant(WALK_FAILS),
                 #[inline(always)]
-                |stage| walk_on(stage, records, link, target, links),
+                |stage| walk_on(stage, link, target, links),
             )
         },
     )
@@ -116,16 +115,15 @@ fn link_decision<S: Stage>(stage: &mut S, link: S::Word, target: S::Word) -> (S:
 
 /// The object record the walk goes on into past `link`, which names one (`proto_names_record`).
 #[inline(always)]
-fn next_record<S: Stage>(stage: &mut S, records: S::Word, link: S::Word) -> S::Word {
+fn next_record<S: ArenaStage>(stage: &mut S, link: S::Word) -> S::Word {
     let id = proto_record_id(stage, link);
-    object_record_at(stage, records, id)
+    object_record_at(stage, id)
 }
 
 /// The walk past `link`, which is neither the target nor `null`: into the object record it names.
 #[inline(always)]
 fn walk_on<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     link: S::Word,
     target: S::Word,
     links: u32,
@@ -138,8 +136,8 @@ fn walk_on<S: ArenaStage>(
         names,
         #[inline(always)]
         |stage| {
-            let next = next_record(stage, records, link);
-            walk_from(stage, records, next, target, rest)
+            let next = next_record(stage, link);
+            walk_from(stage, next, target, rest)
         },
         #[inline(always)]
         |stage| stage.constant(WALK_UNDECIDED),
@@ -151,7 +149,6 @@ fn walk_on<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn walk_prototypes_loop<S: ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    records: u64,
     object: u64,
     target: u64,
     links: u32,
@@ -169,7 +166,7 @@ pub(crate) fn walk_prototypes_loop<S: ArenaStage<Word = u64, Cond = bool>>(
         if !proto_names_record(stage, link) {
             break;
         }
-        record = next_record(stage, records, link);
+        record = next_record(stage, link);
     }
     (false, false)
 }
@@ -179,22 +176,22 @@ pub(crate) fn walk_prototypes_loop<S: ArenaStage<Word = u64, Cond = bool>>(
 pub(crate) const INSTANCEOF_WALK_LINKS: u32 = 16;
 
 /// Whether `value instanceof` a constructor whose `prototype` is the encoded link `target` holds, by the
-/// words of `value` alone (`records` is the object record table's base; that the constructor is steady
-/// and its `prototype` is `target` is the caller's proof): a primitive, an immediate or a string, is no
+/// words of `value` alone (that the constructor is steady and its `prototype` is `target` is the
+/// caller's proof): a primitive, an immediate or a string, is no
 /// instance, as the algorithm decides it before it reads `prototype`; a direct object's record is walked
 /// (`Stage::walk_prototypes`). Any other cell (an array, a function, a proxy), a chain the walk does not
 /// decide, or an absent record table leaves at `miss`.
 #[inline(always)]
 pub(crate) fn instanceof_by_words<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     value: S::Word,
     target: S::Word,
     miss: S::Miss,
 ) -> Option<S::Cond> {
-    let present = stage.ne_imm(records, 0u32);
+    let present = family_base::<S, ObjectRecords>(stage);
+    let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
-    let (decided, holds) = instance_decision(stage, records, value, target);
+    let (decided, holds) = instance_decision(stage, value, target);
     stage.guard(decided, miss)?;
     Some(holds)
 }
@@ -204,11 +201,10 @@ pub(crate) fn instanceof_by_words<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn instance_decision<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     value: S::Word,
     target: S::Word,
 ) -> (S::Cond, S::Cond) {
-    let answer = instance_answer(stage, records, value, target);
+    let answer = instance_answer(stage, value, target);
     let undecided = stage.eq_imm(answer, WALK_UNDECIDED);
     (stage.not(undecided), stage.eq_imm(answer, WALK_HOLDS))
 }

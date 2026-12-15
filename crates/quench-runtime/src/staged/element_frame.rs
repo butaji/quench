@@ -4,17 +4,16 @@
 
 use super::element_rows::ElementView;
 use super::elements::DenseView;
-use super::{ArithFrame, KeyedStore, PropertyFrame, Stage, value};
+use super::{ArenaStage, ArithFrame, KeyedStore, PropertyFrame, value};
 use crate::bytecode::{Operand, Register};
 
-/// The element frame's contract for a stencil. The only method a stencil frame must override is
-/// `array_records`; every other element method refuses by default (`None`, the row's miss edge):
+/// The element frame's contract for a stencil. Every element method refuses by default (`None`, the row's miss edge):
 /// `kept_view`, `array_store_gate`, `index_free_chain` and `proved_view`/`keep_view`. `index_key`,
 /// `index_offset` and `element_probed` carry the stage logic every frame shares (an int32 guard and
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
 /// which this trait extends, and refuses there (`None`); `stored` is the same fast-then-slow join as
 /// `element_probed`. Neither is redeclared here, since a second declaration would make the call ambiguous.
-pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
+pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
     /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
     /// that keeps declining answers `false`, and the row stays unresolved.
     #[inline]
@@ -109,24 +108,26 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
-    /// The base of the array record table, which an element access addresses.
+    /// The array records the element rows address (`elements::ArrayRecords`, resolved through the
+    /// stage's arenas): a frame binds its stage to them, and `None` where it answers no element read.
     #[inline]
-    fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+    fn array_records(&mut self, _stage: &mut S) -> Option<()> {
         None
     }
 
-    /// An addition needs the live length and prototype even when a span proves
-    /// replacement. A frame can supply these records without rebuilding a view.
+    /// An addition needs the live length and prototype even when a span proves replacement: the
+    /// array records the frame binds for the addition.
     #[inline(always)]
-    fn addition_records(&mut self, stage: &mut S) -> Option<S::Word> {
+    fn addition_records(&mut self, stage: &mut S) -> Option<()> {
         self.array_records(stage)
     }
 
-    /// The base of the object record table, where an element read finds a direct object's indexed
-    /// store (`elements::indexed_header`): the frame's object records.
+    /// Whether the row rests on the ordinary-elements proof of its array (`Heap::holds_ordinary_elements`,
+    /// a `space::INTEGRITY` dependency): a write through a backing reads no integrity bit, so an addition
+    /// (`elements::store_added`) is made only under it. A frame that rests on none leaves additions.
     #[inline(always)]
-    fn indexed_object_records(&mut self, stage: &mut S) -> Option<S::Word> {
-        self.object_records(stage)
+    fn rests_on_ordinary(&self) -> bool {
+        false
     }
 
     /// A wrapping element consumes only ToInt32 of the value. A frame

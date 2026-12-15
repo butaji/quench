@@ -4,7 +4,7 @@
 use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::AllocationFrame;
-use quench_runtime::staged::lifetime::Placement;
+use quench_runtime::staged::lifetime::Placed;
 
 /// The `Frame` steps of a value frame (`LiteralFrame`, `OperatorFrame`): a value carries no `this`, its fact is
 /// boxed, and its constants, branches and booleans are the row's own. Each frame names its `read` and `truthiness`.
@@ -56,20 +56,20 @@ macro_rules! value_frame_steps {
     };
 }
 
-/// `value`, an object a row of `FLAG` allocated, under the placement its form names: the activation's region or
-/// static data. The placement is the row's constant, so a row of any other form places nothing.
+/// The proof of the allocation the running record `ip` makes: the running function's view's own copy, by the record's pc
+/// (`LaneView::placed_at`). `None`, the collector's arena, where the view holds none.
 ///
 /// # Safety
-/// `cx` is the running lane's context.
+/// `cx` is the running lane's context and `ip` a record of its running view.
 #[inline(always)]
-unsafe fn placed_allocation<const FLAG: u8>(cx: *mut LaneContext, value: Value) -> Value {
-    let placement = match FLAG {
-        FLAG_ACTIVATION_FRAME => Placement::ActivationFrame,
-        FLAG_STATIC_DATA => Placement::StaticData,
-        _ => return value,
-    };
-    // SAFETY: the context's VM outlives the lane run.
-    unsafe { vm(cx) }.place_allocated(placement, value)
+unsafe fn allocation_placed<'a>(cx: *mut LaneContext, ip: super::super::Ip) -> Option<&'a Placed> {
+    let function = super::super::running_function_in_lane(cx);
+    // SAFETY: the context's views outlive the lane run.
+    let view = unsafe { super::super::own_view_in_lane(cx, function) }?;
+    // SAFETY: `ip` is a record of the running view.
+    let pc = unsafe { super::super::record_pc(cx, ip) } as u32;
+    // SAFETY: no publication runs during a lane run, so the view's proofs hold.
+    unsafe { view.placed_at(pc) }
 }
 
 /// The frame a literal row steps over (`literal_step`): the allocation capability the literal step names
@@ -145,8 +145,11 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for Litera
         let scope = scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip });
         // SAFETY: the lane context is the running row's, and the scope was read for its record.
         let value = unsafe { allocation_value(scope, self.cx, self.registers, allocation) }?;
+        // Only the placed form looks its proof up; the collector's form places nothing.
+        // SAFETY: the lane context and record are the running row's.
+        let placed = if FLAG == super::FLAG_PLACED { unsafe { allocation_placed(self.cx, self.ip) } } else { None };
         // SAFETY: the lane context is the running row's.
-        let value = unsafe { placed_allocation::<FLAG>(self.cx, value) };
+        let value = unsafe { vm(self.cx) }.place_allocated(placed, value);
         self.registers.set(destination, value);
         Some(value.to_bits())
     }

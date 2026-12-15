@@ -7,6 +7,8 @@
 //! with its reason: nothing here lowers an instruction by hand.
 //!
 //! Owner: the AOT projection driver (TOD-2740).
+#[path = "projection/files.rs"]
+mod files;
 #[path = "projection/function.rs"]
 mod function;
 #[path = "projection/homes.rs"]
@@ -15,28 +17,34 @@ mod homes;
 mod module;
 #[path = "projection/refusal.rs"]
 mod refusal;
+#[path = "projection/statics.rs"]
+mod statics;
+#[path = "projection/temperature.rs"]
+mod temperature;
 #[path = "projection/tier.rs"]
 mod tier;
 
+use super::DependencyGraph;
+use files::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
-use std::path::Path;
-use quench_runtime::staged::abstract_stage::Abstract;
+use crate::host::shared_vm::commonjs::is_builtin_specifier;
+use std::path::{Path, PathBuf};
+use quench_runtime::ResidualProgram;
+use quench_runtime::staged::closed_world::Stage;
 use refusal::{ProgramRefusal, Rule};
 
 /// Select the embedding with the front end, before path canonicalization.
 /// Inspecting source for dynamic code never needs to instantiate a realm.
-type Realm = fn(&str) -> Abstract;
+type Realm = fn(&str) -> Stage;
 
-fn node_realm(_: &str) -> Abstract {
-    let mut stage = Abstract::default();
+fn node_realm(_: &str) -> Stage {
     let host = crate::host::NodeHost::with_capabilities(Vec::new(), crate::host::HostCapabilities::all());
-    stage.close_host(quench_runtime::Runtime::new(host).global_names());
-    stage
+    Stage::closed_host(quench_runtime::Runtime::new(host).global_names())
 }
 
-fn lua_realm(path: &str) -> Abstract {
+fn lua_realm(path: &str) -> Stage {
     let host = quench_lua::stdlib::LuaHost::new(path, Vec::new());
-    Abstract::bare_host(&host, quench_lua::compiler::GLOBAL_ENV_NAME)
+    Stage::bare_host(&host, quench_lua::compiler::GLOBAL_ENV_NAME)
 }
 
 /// Whether this compiler's support object starts the process itself (`replay_support/bare.rs`), with no C
@@ -57,33 +65,50 @@ pub(super) enum ProjectionScope {
     Offline,
 }
 
-/// The object of the script `entry` lowered for `target`.
+/// The object of the files `specs` lowered for `target`, or why the projection refuses them.
 fn program_object(
-    entry: &Path,
+    specs: &[FileSpec],
     target: &quench_runtime::vm::native_code::NativeTarget,
     scope: ProjectionScope,
 ) -> Built {
     if !BARE {
         return Err(ProgramRefusal::Program(Rule::NoBareSupport));
     }
-    let (program, realm) = specialized(entry)?;
-    if matches!(scope, ProjectionScope::Online)
-        && (0..program.function_count())
-            .flat_map(|index| program.function(index).instructions())
-            .nth(JS_COMPILED_MAX_INSTRUCTIONS)
-            .is_some()
-    {
-        return Err(Rule::OverOnlineBudget.into());
+    let closed = files::lower(specs)?;
+    if matches!(scope, ProjectionScope::Online) {
+        if let Some(rule) = closed.files().iter().find_map(|file| online_refusal(&file.program)) {
+            return Err(rule.into());
+        }
     }
-    let contract = tier::contract(&program)?;
-    let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
-    quench_rows::lifecycle::specialize(&program, &contract, &mut aot).map_err(|decline| match decline {
+    let contract = tier::contract(&closed)?;
+    let mut aot = tier::Aot { target };
+    quench_rows::lifecycle::specialize(&closed, &contract, &mut aot).map_err(|decline| match decline {
         quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
         quench_rows::lifecycle::Decline::NothingToSpecialize => {
             ProgramRefusal::Program(Rule::NoFactToSpecialize)
         }
     })
+}
+
+/// Whether `program` holds more instructions than an online projection takes.
+fn over_budget(program: &ResidualProgram) -> bool {
+    (0..program.function_count())
+        .flat_map(|index| program.function(index).instructions())
+        .nth(JS_COMPILED_MAX_INSTRUCTIONS)
+        .is_some()
+}
+
+/// Why an online projection refuses `program`: it is over the budget, or it imports a file. An online run has no module
+/// graph, so it cannot initialize the imported file's body before `program`'s.
+fn online_refusal(program: &ResidualProgram) -> Option<Rule> {
+    if over_budget(program) {
+        return Some(Rule::OverOnlineBudget);
+    }
+    program
+        .module_requests()
+        .iter()
+        .find(|request| !is_builtin_specifier(&request.source))
+        .map(|request| Rule::Link(format!("imports {}: an online projection has no module graph", request.source)))
 }
 
 /// Project on the compiler stack for both compilation and cached execution.
@@ -92,11 +117,29 @@ pub(super) fn project(
     target: &quench_runtime::vm::native_code::NativeTarget,
     scope: ProjectionScope,
 ) -> Result<std::thread::JoinHandle<Built>, String> {
-    let (entry, target) = (entry.to_path_buf(), target.clone());
+    spawn(vec![FileSpec::alone(entry)], target, scope)
+}
+
+/// Project a module graph's files, in `order` (initialization order, the entry last), as one image.
+pub(super) fn project_graph(
+    order: &[PathBuf],
+    graph: &DependencyGraph,
+    target: &quench_runtime::vm::native_code::NativeTarget,
+    scope: ProjectionScope,
+) -> Result<std::thread::JoinHandle<Built>, String> {
+    spawn(FileSpec::of_graph(order, graph), target, scope)
+}
+
+fn spawn(
+    specs: Vec<FileSpec>,
+    target: &quench_runtime::vm::native_code::NativeTarget,
+    scope: ProjectionScope,
+) -> Result<std::thread::JoinHandle<Built>, String> {
+    let target = target.clone();
     std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || program_object(&entry, &target, scope))
+        .spawn(move || program_object(&specs, &target, scope))
         .map_err(|error| error.to_string())
 }
 

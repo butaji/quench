@@ -86,7 +86,6 @@ fn instanceof_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let words = HeldInstanceOf {
-        records: frame.object_records(),
         value: word_at(frame.s.frame, value as usize),
         constructor: word_at(frame.s.frame, (constructor & u64::from(u32::MAX)) as usize),
         held: hole64::<HOLE_B>(),

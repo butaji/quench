@@ -7,6 +7,7 @@ use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
+use super::lifetime::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;
@@ -36,9 +37,15 @@ pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     let plan = plans.store_plan(site);
     match plan {
         Some(StorePlan::Sealed(place)) => {
-            return sealed_store(stage, frame, (value, base), place, miss);
+            let proof = plans.stored_proof(site)?;
+            return sealed_store(stage, frame, (value, base), (place, proof), miss);
         }
         Some(StorePlan::Folded) => return Some(stage.constant(0)),
+        Some(StorePlan::Variable) => {
+            let proof = plans.stored_proof(site)?;
+            frame.variable_store(stage, value, proof)?;
+            return Some(stage.constant(0));
+        }
         _ => {}
     }
     let fact = frame.value_fact(value);
@@ -63,14 +70,15 @@ pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
 }
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
-/// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`).
+/// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`), with
+/// the proof its lifetime carries (`StoredProof`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn sealed_store<S: Stage, F: PropertyFrame<S>>(
+fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    place: super::sealed::Place,
+    (place, proof): (super::sealed::Place, StoredProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = base_word(
@@ -86,8 +94,20 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
             frame.read(stage, value)
         }
     };
-    super::sealed::write(stage, record, place, word);
-    Some(word)
+    Some(emit_sealed_store(stage, record, place, StoredValue::with(word, proof)))
+}
+
+/// The one write of a sealed record's field: the only emitter a sealed store goes through, and it takes the value as
+/// a `StoredValue`, so a record's word reaches memory only with the proof `StoredValue::with` took.
+fn emit_sealed_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    place: super::sealed::Place,
+    value: StoredValue<S::Word>,
+) -> S::Word {
+    let word = value.word();
+    super::sealed::write(stage, record, place, value);
+    word
 }
 
 /// Each plan's route. The host completion reads the same word that an
@@ -124,7 +144,7 @@ fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
         StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
         StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
         // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
-        StorePlan::Sealed(_) => None,
+        StorePlan::Sealed(_) | StorePlan::Variable => None,
         StorePlan::Folded => Some(stage.constant(0)),
     }
 }
@@ -132,7 +152,7 @@ fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
 /// The store through the slot a loop's entry projected (`StorePlan::Entry`): the VM's completion
 /// reads the tagged word.
 #[inline(always)]
-fn entry_store<S: Stage, F: PropertyFrame<S>>(
+fn entry_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (_, (_, site), value, miss): Operands<S::Word, S::Miss>,
@@ -171,7 +191,7 @@ fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
 /// The store of a hinted site (`StorePlan::Hinted`): the record's own hint stores in place, and a
 /// refusal leaves to the VM's own-field store.
 #[inline(always)]
-fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn hinted_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -192,7 +212,7 @@ fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a polymorphic site (`StorePlan::Polymorphic`): the record's own hint, the site's
 /// polymorphic entries or the proved add completes it, and a refusal leaves at the miss edge.
 #[inline(always)]
-fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn polymorphic_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -261,7 +281,7 @@ fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The owner and word of the receiver a store addresses: `this`, or the register `base` names.
 #[inline(always)]
-fn receiver_at<S: Stage, F: PropertyFrame<S>>(
+fn receiver_at<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -329,13 +349,13 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     frame.store_admitted(stage, miss)?;
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(stage, at.record, record_id, id, true, slot, value, miss)
+    own_store(stage, at.record, record_id, id, true, slot, (value, Type::ANY), miss)
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot
 /// first where the plan says the entry bound one, or its adding entries.
 #[inline(always)]
-fn vm_store<S: Stage, F: PropertyFrame<S>>(
+fn vm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     join: StoreJoin,

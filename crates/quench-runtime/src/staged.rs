@@ -36,7 +36,17 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod declared_checks;
+#[cfg(not(stencil_build))]
+pub mod edge_checks;
+#[cfg(not(stencil_build))]
+pub mod abstract_modules;
+#[cfg(not(stencil_build))]
 pub mod exits;
+pub mod host_edges;
+pub mod thrown;
+mod thrown_kind;
+pub mod error_class;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
@@ -52,8 +62,19 @@ pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
+mod abstract_errors;
+pub mod program_set;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
+/// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
+#[cfg(not(stencil_build))]
+pub mod proofs;
+/// The closed program's solve, sealed: the one solve, its placements and its storage (`ClosedWorld`).
+#[cfg(not(stencil_build))]
+pub mod closed_world;
+/// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
+#[cfg(not(stencil_build))]
+pub mod storage_facts;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;
@@ -79,8 +100,8 @@ pub use proof::{
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
 pub mod field_cache_layout;
-/// The head of the dispatch payload, which the runtime embeds and the stencils take offsets from.
-pub mod js_step_head;
+/// Shared head/object/string/value layouts from the zero-dependency `quench-layout` crate.
+pub use quench_layout::{js_step_head, object_encoding, string_layout, value_encoding};
 /// The const checks of `layout_offsets` against the runtime's own layouts.
 #[cfg(not(stencil_build))]
 mod layout_offset_checks;
@@ -88,8 +109,6 @@ mod layout_offset_checks;
 pub mod layout_offsets;
 /// The native record layouts `layout_offsets` re-exports, shared with the stencils.
 pub mod native_record_layouts;
-/// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
-pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
 pub(crate) mod element_run_layout;
@@ -98,8 +117,6 @@ pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
-/// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
-pub mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]
@@ -107,8 +124,6 @@ pub mod typed_array_catalog;
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod typed_array_catalog;
-/// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
-pub mod value_encoding;
 /// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
 /// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
@@ -162,8 +177,6 @@ mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::Edge;
-mod fact_edge;
-pub use fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;
@@ -370,12 +383,12 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
-pub use effects::{Effects, Region, RegionSet};
+pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,
-    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_read,
+    concrete_site_store,
 };
 #[allow(unused_imports)]
 pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
@@ -384,9 +397,10 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ArenaStage, ImageWord, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    ArenaStage, ImageWord, LoadCell, family_base, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
     fill_by_rows, word_bytes, word_offset,
 };
+pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]

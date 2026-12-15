@@ -77,24 +77,24 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlNumberFormat, global, global);
-        self.realm
-            .intrinsics
-            .intl_number_format_constructors
-            .insert(global, constructor);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::NumberFormatConstructor,
+            constructor,
+        );
         self.set_builtin_function_name(constructor, "NumberFormat")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_number_format_prototypes
-            .insert(global, prototype);
-        let fallback_symbol =
-            self.allocate_symbol(Some(
-                "IntlLegacyConstructedSymbol",
-            ));
-        self.realm
-            .intrinsics
-            .intl_number_format_fallback_symbols
-            .insert(global, fallback_symbol);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::NumberFormatPrototype,
+            prototype,
+        );
+        let fallback_symbol = self.allocate_symbol(Some("IntlLegacyConstructedSymbol"));
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::NumberFormatFallbackSymbol,
+            fallback_symbol,
+        );
         self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.NumberFormat")?;
         self.install_number_format_methods(global, prototype)?;
@@ -176,8 +176,8 @@ impl Vm {
         if self
             .realm
             .intrinsics
-            .intl_number_format_constructors
-            .contains_key(&global)
+            .intl(global, IntlIntrinsic::NumberFormatConstructor)
+            .is_some()
         {
             return Ok(());
         }
@@ -186,8 +186,8 @@ impl Vm {
         if self
             .realm
             .intrinsics
-            .intl_number_format_constructors
-            .contains_key(&global)
+            .intl(global, IntlIntrinsic::NumberFormatConstructor)
+            .is_some()
         {
             return Ok(());
         }
@@ -238,8 +238,7 @@ impl Vm {
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_locale_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::LocalePrototype, prototype);
         self.set_builtin_function_name(locale, "Locale")?;
         self.link_constructor(locale, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Locale")?;
@@ -312,10 +311,9 @@ impl Vm {
         // for it until then.
         self.ensure_realm_intl_intrinsics(p, realm)?;
         let fallback = self.realm_object_prototype(realm);
-        let prototypes = self
-            .intl_constructor_prototypes(constructor)
+        let prototype_slot = Self::intl_constructor_prototype(constructor)
             .ok_or_else(|| JsError("invalid Intl constructor prototype request".into()))?;
-        Ok(prototypes.get(&realm).copied().unwrap_or(fallback))
+        Ok(self.realm.intrinsics.intl(realm, prototype_slot).unwrap_or(fallback))
     }
 
     pub(super) fn get_options_object(

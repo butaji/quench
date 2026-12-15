@@ -234,7 +234,7 @@ macro_rules! opcodes {
             }
 
             /// Whether the opcode's step may allocate or call guest code, so a collection may be due
-            /// after it (`Effects::MAY_ALLOC`).
+            /// after it (`Effects::ALLOCATES`).
             #[inline(always)] pub const fn may_allocate(self) -> bool {
                 self.effect().may_alloc()
             }
@@ -371,6 +371,9 @@ pub use operand_layouts::*;
 
 #[path = "bytecode/opcode_rows.rs"]
 mod opcode_rows;
+#[path = "bytecode/operator_rows.rs"]
+mod operator_rows;
+pub use operator_rows::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY};
 pub use opcode_rows::*;
 
 #[path = "bytecode/declarations.rs"]

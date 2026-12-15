@@ -108,7 +108,7 @@ fn decodes_method_call_row() {
 fn decodes_define_element_row() {
     assert!(
         matches!(
-            Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, ()),
+            Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, || ()),
             Some(Operation::DefineElement {
                 array: 2,
                 index: 3,

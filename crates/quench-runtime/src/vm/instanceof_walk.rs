@@ -41,11 +41,9 @@ impl Vm {
     /// longer chain to the walk.
     #[inline(always)]
     fn instanceof_by_words(&self, value: Value, target: ProtoLink) -> Option<bool> {
-        let records = self.heap.object_record_base()? as u64;
         let mut stage = crate::staged::Concrete::reading(&self.heap);
         crate::staged::object::instanceof_by_words(
             &mut stage,
-            records,
             value.to_bits(),
             u64::from(target.bits()),
             (),

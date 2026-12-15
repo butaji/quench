@@ -78,10 +78,6 @@ impl Vm {
             && let Some(published) =
                 self.install_ahead_body(unit, program, function, entry, &generic)
         {
-            crate::compiled::lane_interface::lane_view_note_compile_level(caller,
-                true,
-                super::ahead_images::ahead_quick_ir(self.programs.tiers(), program, function),
-            );
             return LaneBodyOutcome::Published(published);
         }
         LaneBodyOutcome::Base

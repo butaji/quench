@@ -4,6 +4,7 @@
 //! constructor register against the hinted identity each run, so a hint that is wrong (another path reaches the
 //! register, a name another scope binds) costs the row's fast arm and nothing else.
 
+use super::steps::Step;
 use super::*;
 use quench_runtime::bytecode::OperandRef;
 use quench_runtime::vm::Vm;
@@ -142,6 +143,23 @@ pub fn held_instanceofs(decoded: &[Decoded]) -> Box<[InstanceofFact]> {
             .iter()
             .filter_map(|row| row.instanceof.map(|(_, fact)| fact)),
     )
+}
+
+/// Whether the rows may write or add an element under the ordinary-elements fact (`ElementFrame::rests_on_ordinary`
+/// answers true in every stencil body): an element store, a typed store or an append row, or a call or helper step,
+/// which may run `push`, `pop`, `fill` or a store past the end. A break of `code_dependencies::space::INTEGRITY`
+/// retires such code (`StableFacts::integrity`); enrolling a body that writes none only retires it more often.
+pub fn held_integrity(decoded: &[Decoded]) -> bool {
+    decoded.iter().any(|row| {
+        row.makes_calls()
+            || matches!(
+                row.step,
+                Some(
+                    Step::Fast(Heap::Store | Heap::TypedStore(_) | Heap::Append)
+                        | Step::Guard(Heap::Store | Heap::TypedStore(_) | Heap::Append)
+                )
+            )
+    })
 }
 
 /// The constructors whose identity the rows' `instanceof`s name (`Decoded::instanceof`): the code holds each

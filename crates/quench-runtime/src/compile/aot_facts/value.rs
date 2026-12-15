@@ -1,6 +1,7 @@
 //! The facts the closed-world analyses carry: what a register holds, and which binding a write
 //! reaches.
 
+use quench_edge::Lattice;
 use crate::typed_ir::{Representation, Type};
 
 /// A binding: a global name (by atom), or a slot of the environment or frame of `owner`.

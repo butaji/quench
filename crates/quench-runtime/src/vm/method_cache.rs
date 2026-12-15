@@ -2,6 +2,8 @@ use super::*;
 mod retain;
 mod table;
 use retain::retain_entries;
+use super::cache_dependents::{ClearOnRetire, hold_values};
+use crate::code_dependencies::DependentCode;
 #[quench_macros::test_visible]
 pub(super) use table::MethodCacheTable;
 
@@ -212,8 +214,7 @@ impl Vm {
 
     /// Records the method a refill read found on `holder`, when it is a callable target whose
     /// owner can hold a fact: the owner is marked (a prototype, or the receiver as an own
-    /// constant) so a write to its values or a change of its layout retires the entry's watch,
-    /// and the prototypes between keep a chain cell that their layout changes retire.
+    /// constant), and the entry rests on the dependent of its values and of the chain between.
     fn record_method_refill(
         &mut self,
         cache_site: usize,
@@ -249,7 +250,8 @@ impl Vm {
     }
 
     /// The edge fact of a method `owner` holds at `depth` above a receiver whose prototype is
-    /// `proto`: the watch on the owner and the cell of the prototypes between. `None` where
+    /// `proto`: the owner is marked, and the entry rests on the dependent of the owner's shape
+    /// values and of the chain of prototypes between (`MethodSites::dependent_of`). `None` where
     /// either cannot be held.
     fn method_fact(
         &mut self,
@@ -258,49 +260,27 @@ impl Vm {
         proto: Value,
         site: usize,
     ) -> Option<MethodFact> {
-        let watch = self.method_owner_watch(owner, depth, site)?;
-        let chain = self.method_chain(proto, depth)?;
-        Some(MethodFact {
-            owner,
-            depth,
-            watch: Some(watch),
-            chain,
-        })
-    }
-
-    /// The cell of the prototypes between the receiver's prototype `proto` and the owner at
-    /// `depth`, which a shadowing add or a relink on any of them retires: `Some(None)` where
-    /// none lies between, `None` where the chain has no cell.
-    fn method_chain(&mut self, proto: Value, depth: u16) -> Option<Option<crate::heap::ChainCell>> {
-        match depth.checked_sub(1) {
-            None | Some(0) => Some(None),
-            Some(between) => self
-                .chain_cell(proto, u8::try_from(between).ok()?)
-                .map(Some),
-        }
-    }
-
-    /// The watch on `owner`'s values and own layout, the holder at `depth` of a method read,
-    /// marked first so its writes retire it; `None` where the reader table is full.
-    fn method_owner_watch(
-        &mut self,
-        owner: Value,
-        depth: u16,
-        site: usize,
-    ) -> Option<Rc<method_dependents::MethodOwner>> {
         if depth == 0 {
             self.heap.mark_own_constant(owner)?;
         } else {
             self.heap.mark_prototype(owner);
         }
-        let shape = self.heap.object(owner)?.exact_shape();
-        let watch = self.method.owner_of(shape)?;
-        watch.note_site(site);
-        Some(watch)
+        let key = (self.heap.object(owner)?.exact_shape(), proto);
+        let dependent = self.method.dependent_of(key)?;
+        if let Some(between) = depth.checked_sub(1).filter(|between| *between > 0) {
+            let between = u8::try_from(between).ok()?;
+            if !self.hold_chain(proto, between, &dependent) {
+                return None;
+            }
+        }
+        self.method.note_site(key, site);
+        Some(MethodFact {
+            owner,
+            depth,
+            resting: Some(key),
+        })
     }
-}
 
-impl Vm {
     /// The callee a method site's miss reads, with the holder that caches it when one exists. A
     /// specialized site takes a single walk (`method_cache_lookup`), which yields the holder and
     /// the value together. The walk comes after `prepare_named_function_info_lookup`, which the
@@ -333,7 +313,7 @@ impl Vm {
 
     /// The method of `this` the caches of `cache_site` serve for `atom` under `key` (its shape and
     /// prototype), with its call target and the cache tier that served it (the inline ways, then
-    /// the megamorphic set): the entry whose fact still holds. `specialized` is
+    /// the megamorphic set): the entry the caches hold, since a write that breaks it emptied it. `specialized` is
     /// whether the program and the VM use the caches at all.
     fn cached_method(
         &self,
@@ -394,10 +374,70 @@ impl Vm {
     }
 }
 
+/// The key a method entry's fact rests on: the holder shape's values, and the receiver's prototype, which fixes
+/// the chain of prototypes between it and the holder.
+pub(super) type MethodKey = (u32, Value);
+
+impl MethodSites {
+    /// The live dependent of `key`, subscribed at its first fill and again after a write retired it: it retires
+    /// with the values of its holder shape, and with the chain its fill held (`Vm::hold_chain`). Its clear empties
+    /// the entries resting on `key` at the sites that recorded them. `None` where the reader table is full.
+    pub(super) fn dependent_of(&self, key: MethodKey) -> Option<Rc<ClearOnRetire>> {
+        if let Some(dependent) = self.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
+            return Some(Rc::clone(dependent));
+        }
+        let (caches, megamorphic, resting) = (Rc::clone(&self.caches), Rc::clone(&self.megamorphic), Rc::clone(&self.resting));
+        let dependent = ClearOnRetire::new(move || forget_resting_on(&caches, &megamorphic, &resting, key));
+        if !hold_values(&dependent, key.0) {
+            return None;
+        }
+        self.owners.borrow_mut().insert(key, Rc::clone(&dependent));
+        Some(dependent)
+    }
+
+    /// Records that `site` holds an entry resting on `key`, once.
+    pub(super) fn note_site(&self, key: MethodKey, site: usize) {
+        let mut resting = self.resting.borrow_mut();
+        let sites = resting.entry(key).or_default();
+        if !sites.contains(&site) {
+            sites.push(site);
+        }
+    }
+}
+
+/// Empties the entries resting on `key` at the sites that recorded one (`MethodSites::note_site`): the ways of each
+/// site and its megamorphic set. The sites are taken, since the dependent of `key` retires once.
+fn forget_resting_on(
+    caches: &std::cell::RefCell<table::MethodCacheTable>,
+    megamorphic: &std::cell::RefCell<Vec<MethodCacheSet>>,
+    resting: &std::cell::RefCell<FxHashMap<MethodKey, Vec<usize>>>,
+    key: MethodKey,
+) {
+    let sites = resting.borrow_mut().remove(&key).unwrap_or_default();
+    let mut caches = caches.borrow_mut();
+    let mut megamorphic = megamorphic.borrow_mut();
+    for site in sites {
+        if let Some(ways) = caches.recorded_ways_mut(site) {
+            forget_resting(ways, key);
+        }
+        if let Some(set) = caches.megamorphic_index(site).and_then(|index| megamorphic.get_mut(index)) {
+            let len = usize::from(set.len);
+            forget_resting(&mut set.entries[..len], key);
+        }
+    }
+}
+
+/// Empties the entries of `entries` that rest on `key`.
+fn forget_resting(entries: &mut [MethodCache], key: MethodKey) {
+    for entry in entries.iter_mut().filter(|entry| entry.fact.rests_on(key)) {
+        *entry = EMPTY_METHOD_CACHE;
+    }
+}
+
 impl MethodCache {
-    /// Whether the way can take a new entry: it holds none, or its chain changed.
+    /// Whether the way can take a new entry: a write that breaks its fact has emptied it.
     fn is_free(&self) -> bool {
-        self.target.is_none() || !self.fact.holds()
+        self.target.is_none()
     }
 
     /// Whether this entry records the same lookup and callee as `other`.
@@ -415,7 +455,6 @@ impl MethodCache {
         self.shape == shape
             && self.atom == atom
             && (self.proto == proto || self.proto == this)
-            && self.fact.holds()
     }
 }
 

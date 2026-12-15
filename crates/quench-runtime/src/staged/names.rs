@@ -319,7 +319,7 @@ fn iteration_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame
 /// `step_of` for the iterator cleanup stack; an operation no route names goes to the delegated
 /// rows.
 #[inline(always)]
-fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn cleanup_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -345,7 +345,7 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The spread, super and capture operations, which have modules of their own.
 #[inline(always)]
-fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn delegated_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -378,7 +378,7 @@ fn delegated_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// Define `destination` with a callout's word and fact.
 #[inline(always)]
-fn defined<S: NumericStage, F: NumericFrame<S>>(
+fn defined<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,

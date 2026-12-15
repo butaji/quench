@@ -1,6 +1,7 @@
 //! The type lattice the facts analysis joins over: joining rows of register types, relations between registers, and the operand and operator queries the transfer function asks.
 
 use super::*;
+use quench_runtime::typed_ir::Lattice;
 use quench_runtime::bytecode::OperandRef;
 
 /// Joins the `incoming` types into the `known` row, widening a range that grows where `widening`;

@@ -11,7 +11,8 @@ use crate::dispatch_fast::lane_frame::{
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
-use quench_runtime::staged::{EdgeEvent, FactEdge, NumberOperation, Step};
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+use quench_runtime::staged::{NumberOperation, Step};
 
 /// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
 /// form from the record's own operand kinds.
@@ -104,10 +105,8 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
     // SAFETY: as the note's.
     // SAFETY: as the note's.
-    if let Some(proof) = unsafe {
-        proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general })
-    } {
-        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::quicken(proof));
+    if unsafe { proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general }) } {
+        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::INSTALL);
     }
 }
 

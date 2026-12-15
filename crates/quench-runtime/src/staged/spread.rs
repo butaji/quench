@@ -5,7 +5,7 @@
 //! definition every tier runs (`HostStepFrame::gathered_call`).
 
 use super::callout::defining;
-use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
+use super::{ArenaStage, Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ConstructArguments, Op, WideInstruction};
@@ -179,7 +179,7 @@ fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

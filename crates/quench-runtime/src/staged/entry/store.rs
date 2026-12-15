@@ -5,7 +5,7 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Representation, Type};
 #[cfg(stencil_build)]
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
@@ -31,12 +31,15 @@ fn plain_store<S: ArenaStage>(
     );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
+    // The slot is the entry's, read at run time: no shape's recorded type is known to the row, so the
+    // value's fact is `Type::ANY` (the staged row's proof is the entry's, not the slot's type).
     store_slot(
         stage,
         record,
         payload,
         slot,
         Form::Either,
+        Type::ANY,
         (value, Representation::Tagged),
         miss,
     )
@@ -66,7 +69,7 @@ fn proven_shape_matches<S: ArenaStage>(
     stage.guard(same, miss)
 }
 
-/// A store of `value` through the own cache entry `offset` bytes into the table of `tables`: the
+/// A store of `value` through the own cache entry `offset` bytes into the table `entries`: the
 /// record's shape is the entry's, the gate admits the write where it is `gated`, and the slot is
 /// plain. A value the caller proved immediate and of the slot's observed type is not `gated`: it
 /// needs no barrier log and widens no observation (`slot_store::gate_open`).
@@ -80,13 +83,13 @@ fn proven_shape_matches<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     offset: S::Imm,
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    BoundSites::bind(stage, tables, miss)?.own_store(
+    BoundSites::bind_own(stage, entries, miss)?.own_store(
         object,
         offset,
         #[inline(always)]
@@ -102,7 +105,7 @@ pub(crate) fn site_store<S: ArenaStage>(
 }
 
 /// A store of `value` through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names in the record table at `records`: where the entry is an own entry
+/// of the object `object` names: where the entry is an own entry
 /// for the record's exact shape, its values are plain and the store gate admits the write, the
 /// value goes to the entry's slot (`plain_store`). `None` (leaving at `miss`) otherwise, or where
 /// either table is absent or the word is no direct object, nothing written. Whether the program

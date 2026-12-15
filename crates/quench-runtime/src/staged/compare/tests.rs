@@ -25,7 +25,6 @@ struct Probe {
     html_dda: bool,
     /// The object record table the frame walks prototypes in, and the constructor `prototype` link
     /// it holds as a Stable fact.
-    records: Option<u64>,
     prototype: Option<u64>,
 }
 
@@ -40,7 +39,6 @@ impl Probe {
             types: Vec::new(),
             refined: Vec::new(),
             html_dda: true,
-            records: None,
             prototype: None,
         }
     }
@@ -88,9 +86,6 @@ impl Frame<Concrete<Arenas>> for Probe {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    fn object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        self.records
-    }
 }
 
 impl crate::staged::HostStepFrame<Concrete<Arenas>> for Probe {}
@@ -144,9 +139,9 @@ impl ArithFrame<Concrete<Arenas>> for Probe {
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        use crate::staged::{EdgeEvent, FactEdge, Float64};
+        use crate::staged::Float64;
         let value = Value::from_bits(self.registers[usize::from(operand.register_index()?)]);
-        Float64::checked(value, &FactEdge::at(EdgeEvent::Miss))
+        Float64::checked(value, &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss))
     }
     fn tagged_number_fact(&self) -> Option<()> {
         Some(())

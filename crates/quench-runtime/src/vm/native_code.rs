@@ -5,7 +5,7 @@
 
 pub mod isa;
 pub mod relocatable_code;
-pub mod site_layout;
+pub use quench_layout::site_layout;
 pub mod worker;
 
 pub use isa::{IsaBaseline, NativeTarget};

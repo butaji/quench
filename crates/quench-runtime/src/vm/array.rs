@@ -15,11 +15,12 @@ mod values;
 /// `ArrayConstructor` fuse holds for `prototype` its slot still holds that constructor, so a
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
     shape: u32,
     prototype: Value,
-    constructor: Option<Value>,
+    /// The constructor `prototype` holds, with the dependent that clears the proof when a fuse breaks
+    /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
+    constructor: Option<(Value, std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>)>,
 }
 
 impl Vm {

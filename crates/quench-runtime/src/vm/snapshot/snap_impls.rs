@@ -134,6 +134,15 @@ crate::snapshot::snap_struct!(RuntimeAtoms {
     copy_within,
     proxy_traps,
 });
+impl Snap for IntlRealmIntrinsics {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        self.0.snap(writer)
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        Ok(Self(Snap::unsnap(reader)?))
+    }
+}
+
 crate::snapshot::snap_struct!(RealmIntrinsics {
     arguments_objects,
     iterator_prototypes,
@@ -142,26 +151,7 @@ crate::snapshot::snap_struct!(RealmIntrinsics {
     promise_constructors,
     error_intrinsics,
     regexp_intrinsics,
-    intl_number_format_constructors,
-    intl_number_format_prototypes,
-    intl_number_format_fallback_symbols,
-    intl_collator_constructors,
-    intl_collator_prototypes,
-    intl_plural_rules_prototypes,
-    intl_datetime_format_constructors,
-    intl_datetime_format_prototypes,
-    intl_datetime_format_fallback_symbols,
-    intl_display_names_constructors,
-    intl_display_names_prototypes,
-    intl_duration_format_constructors,
-    intl_duration_format_prototypes,
-    intl_list_format_constructors,
-    intl_list_format_prototypes,
-    intl_relative_time_format_prototypes,
-    intl_segmenter_prototypes,
-    intl_segment_iterator_prototypes,
-    intl_segments_prototypes,
-    intl_locale_prototypes,
+    intl,
 });
 
 crate::snapshot::snapshot_enum!(dictionary_trigger: DictionaryTrigger {

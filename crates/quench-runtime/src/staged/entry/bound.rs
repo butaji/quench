@@ -1,11 +1,12 @@
 //! The only path from a live cache site to a slot. Binding checks table presence
 //! once per sequence. Each link proves the current receiver before branching.
 use super::*;
+use crate::heap::NATIVE_FUNCTION_LAYOUT as FUNCTION;
 
 pub(super) struct BoundSites<'a, S: ArenaStage> {
     stage: &'a mut S,
     entries: S::Word,
-    records: S::Word,
+    functions: S::Word,
     miss: S::Miss,
 }
 
@@ -20,24 +21,29 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
     #[inline(always)]
     pub(super) fn bind(
         stage: &'a mut S,
-        (entries, records): (S::Word, S::Word),
+        (entries, functions): (S::Word, S::Word),
         miss: S::Miss,
     ) -> Option<Self> {
-        for base in [entries, records] {
-            let present = stage.ne_imm(base, 0u32);
-            stage.guard(present, miss)?;
-        }
+        let present = stage.ne_imm(entries, 0u32);
+        stage.guard(present, miss)?;
         Some(Self {
             stage,
             entries,
-            records,
+            functions,
             miss,
         })
     }
 
+    /// Binds the own sites alone: no function record table, so a read of a function's own field misses.
+    #[inline(always)]
+    pub(super) fn bind_own(stage: &'a mut S, entries: S::Word, miss: S::Miss) -> Option<Self> {
+        let functions = stage.constant(0);
+        Self::bind(stage, (entries, functions), miss)
+    }
+
     #[inline(always)]
     fn resolve(&mut self, object: S::Word, offset: S::Imm) -> Option<Matched<S::Word>> {
-        let (id, record) = direct_record(self.stage, self.records, object, self.miss)?;
+        let (id, record) = readable_record(self.stage, self.functions, object, self.miss)?;
         let entry = self.stage.add_imm(self.entries, offset);
         let record = receiver_matches(self.stage, record, entry, self.miss)?;
         Some(Matched { id, record, entry })
@@ -81,7 +87,8 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         )
     }
 
-    /// An own write additionally needs the record id for its barrier.
+    /// An own write additionally needs the record id for its barrier, so the object must be a
+    /// direct object: a function's record has no object record id of its own.
     #[inline(always)]
     pub(super) fn own_store(
         mut self,
@@ -89,14 +96,19 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
         offset: S::Imm,
         write: impl FnOnce(&mut S, S::Word, S::Word, S::Word) -> Option<()>,
     ) -> Option<()> {
+        let direct = super::super::value::is_kind(
+            self.stage,
+            object,
+            super::super::value::Kind::DirectObject,
+        );
+        self.stage.guard(direct, self.miss)?;
         let matched = self.resolve(object, offset)?;
         self.require_own(&matched)?;
         let slot = entry_slot(self.stage, matched.entry);
         write(self.stage, matched.id, matched.record.record(), slot)
     }
 
-    #[cfg(any(stencil_build, test))]
-    #[inline(always)]
+        #[inline(always)]
     pub(super) fn lookup<const N: usize>(
         self,
         object: S::Word,
@@ -114,11 +126,54 @@ impl<'a, S: ArenaStage> BoundSites<'a, S> {
                     #[inline(always)]
                     |stage| own_entry_value(stage, record, entry, sites.miss),
                     #[inline(always)]
-                    |stage| holder_entry_value(stage, sites.records, record, entry, sites.miss),
+                    |stage| holder_entry_value(stage, record, entry, sites.miss),
                 )
             },
         )
     }
+}
+
+/// The id and record whose own properties a read of `object` takes: a direct object's in the object
+/// record table, or, where the function record table `functions` is present, a function's `Object`
+/// (`FUNCTION.object_offset`), which a cache entry keys by its shape as any object's. `None`
+/// (leaving at `miss`) for any other word.
+#[inline(always)]
+fn readable_record<S: ArenaStage>(
+    stage: &mut S,
+    functions: S::Word,
+    object: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
+    let direct = super::super::value::is_kind(stage, object, super::super::value::Kind::DirectObject);
+    let id = super::super::value::direct_object_id(stage, object);
+    let record = stage.choose_leaving(
+        direct,
+        #[inline(always)]
+        |stage| Some(super::super::object::object_record_at(stage, id)),
+        #[inline(always)]
+        |stage| function_record(stage, functions, object, id, miss),
+    )?;
+    Some((id, record))
+}
+
+/// The `Object` of the function `object` names, whose id is `id`, in the function record table
+/// `functions`: `None` (leaving at `miss`) where `object` is no function or the table is absent.
+#[inline(always)]
+fn function_record<S: ArenaStage>(
+    stage: &mut S,
+    functions: S::Word,
+    object: S::Word,
+    id: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let function =
+        super::super::value::is_kind(stage, object, super::super::value::Kind::DirectFunction);
+    stage.guard(function, miss)?;
+    let present = stage.ne_imm(functions, 0u32);
+    stage.guard(present, miss)?;
+    let offset = stage.mul_imm(id, FUNCTION.record_size as u64);
+    let record = stage.add(functions, offset);
+    Some(stage.add_imm(record, FUNCTION.object_offset as u64))
 }
 
 /// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
@@ -194,17 +249,15 @@ fn own_entry_value<S: ArenaStage>(
 /// entry's slot. `None` (leaving at `miss`) for any other receiver, link or holder, so a changed
 /// prototype is a miss.
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 fn holder_entry_value<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     shaped: Shaped<S::Word>,
     entry: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let link = crate::staged::object::proto_link(stage, shaped.record());
     let id = crate::staged::object::proto_object_record_id(stage, link, miss)?;
-    let holder = crate::staged::object::object_record_at(stage, records, id);
+    let holder = crate::staged::object::object_record_at(stage, id);
     let holder = shape_matches(
         stage,
         holder,

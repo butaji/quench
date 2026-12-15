@@ -361,13 +361,12 @@ impl ArenaStage for Emit<'_, '_> {
     /// residual.
     fn walk_prototypes(
         &mut self,
-        records: ir::Value,
         object: ir::Value,
         target: ir::Value,
         max_depth: u32,
     ) -> (ir::Value, ir::Value) {
         let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
-        quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
+        quench_runtime::staged::object::walk_prototypes(self, object, target, links)
     }
 
     fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
@@ -378,6 +377,14 @@ impl ArenaStage for Emit<'_, '_> {
                     super::super::super::emit_js_property_values(self.builder, payload).0
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
+            },
+            Table::ObjectRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the object records has its payload"),
+            },
+            Table::ArrayRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the array records has its payload"),
             },
             Table::ExtrasRecords => match self.payload {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
@@ -390,6 +397,14 @@ impl ArenaStage for Emit<'_, '_> {
             Table::EnvironmentRuns => match self.payload {
                 Some(payload) => super::super::super::emit_js_environment_run_base(self.builder, payload),
                 None => panic!("an operation addressing the environment runs has its payload"),
+            },
+            Table::FunctionRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the function records has its payload"),
+            },
+            Table::StringRecords | Table::IteratorRecords | Table::CollectionRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing a heap arena has its payload"),
             },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {

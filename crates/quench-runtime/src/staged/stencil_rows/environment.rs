@@ -102,7 +102,6 @@ pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
 pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    records: S::Word,
     object: S::Word,
     edge: Edge<S::Word>,
     link: Option<S::Word>,
@@ -110,7 +109,6 @@ pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage + crate::staged:
     value: S::Word,
 ) -> bool {
     let operation = Operation::AddSite {
-        records,
         object,
         edge,
         link,
@@ -129,14 +127,12 @@ pub(crate) fn step_add_site_of<const KIND: u16, S: NumericStage + crate::staged:
 pub(crate) fn step_naming_site_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    records: S::Word,
     function: S::Word,
     naming: (Edge<S::Word>, S::Word),
     form: Form,
     name: S::Word,
 ) -> bool {
     let operation = Operation::NamingSite {
-        records,
         function,
         naming,
         form,

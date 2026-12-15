@@ -1,0 +1,106 @@
+//! The thrown values a solved block leaves to its handlers or out of the function: what each raise and each throwing
+//! call joins into the block's handlers (`Flow::caught`, `Flow::caught_kinds`), what the function throws out of itself,
+//! and the kinds each handler binds (`Flow::caught_targets`).
+use super::*;
+use crate::staged::thrown::{Caught, Thrown};
+
+impl Flow<'_> {
+    /// Joins what the call at `pc` throws out of this block: what its callee throws out of itself, or the host edge's
+    /// declared throws (`host_edges::throws`), and the TypeError of a failed edge test (`escape_edge_test`). A host
+    /// edge's row completes normally, so only its declaration says what it throws.
+    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
+        if !call {
+            return;
+        }
+        let effect = self.effect_at(pc);
+        if let Some(declared) = effect.and_then(crate::staged::host_edges::throws) {
+            if !declared.is_empty() {
+                self.escape_kinds(block, Slot::ANY, declared);
+            }
+            return;
+        }
+        if effect.and_then(Effect::normal_results).is_some() {
+            return;
+        }
+        let (thrown, kinds) = match (self.program.as_ref(), self.callee_body(pc)) {
+            (Some((_, _, calls)), Some(body)) => {
+                (calls.abrupt[body as usize], calls.abrupt_kinds[body as usize])
+            }
+            _ => (Slot::ANY, Caught::ALL),
+        };
+        self.escape_kinds(block, thrown, kinds);
+        self.escape_edge_test(block, pc);
+    }
+
+    /// Joins the TypeError a failed edge test of the call at `pc` raises into this block: the type-error edge throws an
+    /// Error record (`quench_type_error`), so the test's kind is `ErrorRecord`. The solve tests the call only where its
+    /// argument may fail the declared type (`EdgeCheck`, recorded for this body by `realize_effect`), and such a test is
+    /// never `Holds`. The thrown value is an object, which the solve does not type further.
+    fn escape_edge_test(&mut self, block: usize, pc: usize) {
+        let Some((_, _, calls)) = self.program.as_ref() else {
+            return;
+        };
+        if !calls.tests_edge(self.entry.at.0, pc) {
+            return;
+        }
+        let record = Slot::of_type(crate::typed_ir::Type::language(crate::ValueType::Object));
+        self.escape_kinds(block, record, Caught::of(Thrown::ErrorRecord));
+    }
+
+    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
+    /// row always raises (`Effect::Abrupt`).
+    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+        if let Some(AbstractControl::Raise(register)) = control {
+            self.escape(block, frame.slot(register));
+        }
+        if matches!(frame.effect, Some(Effect::Abrupt)) {
+            self.escape(block, Slot::ANY);
+        }
+    }
+
+    /// Joins the raise of `thrown`, whose kinds are those `Caught::raised` names, into this block (`escape_kinds`).
+    fn escape(&mut self, block: usize, thrown: Slot) {
+        let kinds = Caught::raised(self.stage.get_mut(), thrown);
+        self.escape_kinds(block, thrown, kinds);
+    }
+
+    /// Joins `thrown`, of the kinds `kinds`, into what this function throws out of itself, unless a handler of `block`
+    /// catches it, in which case it joins what the block's handlers bind (`Flow::caught`, `Flow::caught_kinds`).
+    fn escape_kinds(&mut self, block: usize, thrown: Slot, kinds: Caught) {
+        let caught = self.blocks.targets[block]
+            .iter()
+            .zip(&self.blocks.kinds[block])
+            .any(|(_, kind)| *kind == ControlEdge::Handler);
+        if caught {
+            self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
+            self.caught_kinds[block] = self.caught_kinds[block].join(kinds);
+        } else {
+            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
+            self.thrown_kinds = self.thrown_kinds.join(kinds);
+        }
+    }
+
+    /// The kind each handler binds: the join of the kinds of the raises of every block whose handler edges enter it,
+    /// keyed by the handler's target pc (`Solved::caught`).
+    pub(super) fn caught_targets(&self) -> Vec<(u32, Caught)> {
+        let mut targets: Vec<(u32, Caught)> = Vec::new();
+        for (block, &kind) in self.caught_kinds.iter().enumerate() {
+            if kind.is_empty() {
+                continue;
+            }
+            let handlers = self.blocks.targets[block]
+                .iter()
+                .zip(&self.blocks.kinds[block])
+                .filter(|(_, kind)| **kind == ControlEdge::Handler)
+                .map(|(&target, _)| target);
+            for target in handlers {
+                let at = self.blocks.ranges[target].start as u32;
+                match targets.iter().position(|(pc, _)| *pc == at) {
+                    Some(slot) => targets[slot].1 = targets[slot].1.join(kind),
+                    None => targets.push((at, kind)),
+                }
+            }
+        }
+        targets
+    }
+}

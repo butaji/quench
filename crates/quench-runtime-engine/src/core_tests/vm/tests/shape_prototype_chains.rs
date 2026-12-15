@@ -57,9 +57,9 @@ fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
 
 #[test]
 fn inherited_field_proofs_retire_when_a_prototype_on_the_chain_changes() {
-    // An inherited read proved through `B.prototype` to `A.prototype` (`Dependencies::
-    // prove_inherited`) must see a property `B.prototype` gains, and a new prototype it
-    // takes, each of which retires the proof held across the warm loop.
+    // An inherited read recorded through `B.prototype` to `A.prototype` (`Vm::record_inherited_field`)
+    // must see a property `B.prototype` gains, and a new prototype it takes, each of which retires
+    // the entry held across the warm loop.
     let source = r#"
 (function () {
 function A() {} A.prototype.m = function () { return 1; };

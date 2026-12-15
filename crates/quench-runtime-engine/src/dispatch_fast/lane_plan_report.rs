@@ -118,7 +118,7 @@ impl Vm {
                     proper_tail_calls,
                     typed,
                     self.programs.tiers(),
-                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                    &|_| None,
                     &|_| {},
                 )
             })

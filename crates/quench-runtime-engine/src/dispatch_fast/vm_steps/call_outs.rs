@@ -22,7 +22,10 @@ pub(crate) unsafe extern "C" fn vm_operation_step(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    unsafe { stepped(context, |cx| vm_operation_step_in(cx, call_pc)) }
+    // SAFETY: the caller's contract.
+    crate::dispatch_fast::helper_return::complete(context, call_pc, || unsafe {
+        stepped(context, |cx| vm_operation_step_in(cx, call_pc))
+    })
 }
 /// `vm_operation_step` with the context of the running body, which a native callee's frame made the
 /// innermost (`native_frames::in_innermost_frame`).

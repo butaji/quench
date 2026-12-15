@@ -2,6 +2,7 @@
 //! from the image's recipes in the VM that runs it.
 
 use super::*;
+use quench_runtime::typed_ir::Lattice;
 
 /// The bits of a guard key below its recipe (`guard_key`): the access, then the slot.
 pub(super) const GUARD_SLOT_BITS: u32 = 12;

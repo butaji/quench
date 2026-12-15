@@ -71,7 +71,7 @@ fn shaped_arm_store<S: ArenaStage, F: PropertyFrame<S>>(
 /// The flat run a read of `owner`'s object of `arm`'s shape proved and the frame kept, where it
 /// holds `arm`'s slot: a store through it needs neither the storage form nor the run tested again.
 #[inline(always)]
-fn kept_flat<S: Stage, F: PropertyFrame<S>>(
+fn kept_flat<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &F,
     owner: Owner,
     arm: StoreArm,

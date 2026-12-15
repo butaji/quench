@@ -289,6 +289,7 @@ impl LaneStack {
         // The row named the header's caller window; a trampoline's header names its scratch
         // window, its record the real one, which the next plain activation's walk starts from.
         self.plain.registers.set(returned.caller_registers().0);
+        self.clear_top_invalidation();
         self.pop_plain_side(side);
         returned
     }
@@ -391,6 +392,7 @@ impl LaneStack {
         // SAFETY: the caller's contract: the records hold the innermost activation.
         unsafe { records.discard_top() };
         let _ = self.pop_record_side(&top);
+        self.clear_top_invalidation();
         self.unseal_plain();
     }
 

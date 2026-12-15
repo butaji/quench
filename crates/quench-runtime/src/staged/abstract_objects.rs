@@ -5,7 +5,9 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use quench_edge::Lattice;
 use super::abstract_program::Location;
+use super::abstract_errors::ErrorRecord;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use super::{Allocation, Constant, Frame, NamedStore};
@@ -86,14 +88,21 @@ pub struct Objects {
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
     callbacks: crate::bitset::BitSet,
-    /// Slots initialized at every creation of a function's closures.
-    initialized: Vec<Option<crate::bitset::BitSet>>,
+    /// The one-instance cells initialized at every creation of a function's closures.
+    initialized: Vec<Option<Vec<super::abstract_bindings::Stored>>>,
     captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,
+    /// The sites whose values left the activation that made them: handed to a call, returned, or
+    /// written to a cell (`Abstract::leak`). Their closures prove nothing about their activation.
+    pub(super) leaked: crate::bitset::BitSet,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
-    /// Pool index to named property, excluding keys that may alias elements.
+    /// Global text id to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<u32>>,
+    /// The set's global text table, by global text id (`ProgramSet::text_of`).
+    pub(super) texts: Vec<Option<std::rc::Rc<str>>>,
     pub(super) prototype: u32,
+    /// The atom `__proto__`: a store of it replaces a record's chain (`redirected`).
+    pub(super) proto_atom: u32,
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [u32; 2],
     pub(super) length: u32,
@@ -101,6 +110,12 @@ pub struct Objects {
     pub(super) value_of: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
+    /// The atom `message`: the own field an Error record holds its message at (`abstract_errors`).
+    pub(super) message: u32,
+    /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
+    pub(super) errors: BTreeMap<Site, ErrorRecord>,
+    /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
+    pub(super) empty: Option<crate::staged::program_set::TextId>,
 }
 
 pub(super) fn undefined() -> Slot {
@@ -174,12 +189,19 @@ impl Abstract {
             return Some(Slot::ANY);
         }
         let site = self.holder_site(holder.1);
-        Some(self.site_load(site, atom, &mut Vec::new()))
+        Some(self.site_load(site, atom, &mut Vec::new(), &[]))
     }
 
-    /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
+    /// The read of `atom` from the records of `site`: its own cell, then what its link reads. A
+    /// cell `stored` proves present is the whole read.
     #[cold]
-    pub(super) fn site_load(&mut self, site: Site, atom: u32, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(
+        &mut self,
+        site: Site,
+        atom: u32,
+        seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
+    ) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }
@@ -189,21 +211,24 @@ impl Abstract {
         }
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
-        if self.objects.definite.contains(&(site, atom)) {
+        if self.objects.definite.contains(&(site, atom))
+            || self.proven_field(site, atom, stored)
+            || self.messageless(site, atom)
+        {
             return own;
         }
         let inherited = match self.objects.links.get(&site).copied() {
             Some(link) if records(self, link) => {
                 let links = self.sites(link.value).to_vec();
                 links.into_iter().fold(Slot::UNSET, |read, at| {
-                    let one = self.site_load(at, atom, seen);
+                    let one = self.site_load(at, atom, seen, stored);
                     read.join(self, one)
                 })
             }
             // No value reached the link yet: nothing is read through it yet either.
             Some(link) if link.ty == Type::NEVER => Slot::UNSET,
             Some(_) => Slot::ANY,
-            None => self.chain_end(site, (position, allocation), atom, seen),
+            None => self.chain_end(site, (position, allocation), atom, seen, stored),
         };
         own.join(self, inherited)
     }
@@ -253,7 +278,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+    pub fn dense_at(&self, site: Site) -> Option<u32> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }
@@ -324,11 +349,11 @@ impl Abstract {
 
 impl AbstractFrame {
     /// The base a named read's lookup reads from: a register, `this`, or a local slot.
-    fn base(&self, stage: &mut Abstract, base: FieldBase) -> Slot {
+    fn base(&mut self, stage: &mut Abstract, base: FieldBase) -> Slot {
         match (base.register_index(), base.local_index()) {
             (Some(register), _) => self.slot(register),
             _ if base == FieldBase::THIS => self.this,
-            (None, Some(slot)) => self.local(stage, slot),
+            (None, Some(slot)) => self.local_read(stage, slot),
             (None, None) => Slot::ANY,
         }
     }
@@ -419,8 +444,12 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             _ => Type::language(ValueType::Object),
         };
         let empty = self.fill(stage, Slot { value, ty }, allocation);
-        if let &[site] = stage.sites(value) && (empty || stage.static_descriptor(site)) {
-            self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+        if let &[site] = stage.sites(value) {
+            if empty || stage.static_descriptor(site) {
+                self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+            } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
+                self.effect = Some(super::abstract_frame::Effect::Allocated(site));
+            }
         }
         self.write(stage, destination, value, ty);
         Some(value)
@@ -442,6 +471,11 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             value: array,
             ty: Type::language(ValueType::Object),
         };
+        self.effect = Some(super::abstract_frame::Effect::Element {
+            base: array,
+            bounded: true,
+            write: Some(value),
+        });
         stage.store_property(array, ELEMENTS, value, true);
         Some(())
     }

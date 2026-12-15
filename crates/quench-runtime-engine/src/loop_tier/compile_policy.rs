@@ -42,17 +42,20 @@ fn entry_types(
     types
 }
 
-/// Starts compiling `site`'s region over the tier's element views from the running activation,
-/// and looks for its code at once: a code generator without its own thread has it ready.
+/// Starts compiling `site`'s region over the tier's element views from the running activation, the compile
+/// `promotion` decided, and looks for its code at once: a code generator without its own thread has it ready.
 pub(crate) fn loop_compile_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     tier: &mut LoopTier,
+    promotion: Promotion<LoopResidual>,
 ) {
     if !cfg!(feature = "jit") {
-        return; // no run-time compile without the JIT: the loop stays on its image body or the lane
+        // no run-time compile without the JIT: the loop stays on its image body or the lane
+        tier.memo = promotion.abandon();
+        return;
     }
     count_compilation(tier);
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
@@ -72,7 +75,7 @@ pub(crate) fn loop_compile_in_lane(
         machine.programs.note_pending_native_calls(&watch, callees);
     }
     machine.host.after_native_compilation();
-    tier.start(started, machine, site);
+    tier.start(promotion, started, machine, site);
 }
 
 /// The facts of the running activation a region's compile starts from, observed for `function`:

@@ -201,7 +201,7 @@ impl Vm {
             self.lane.spare_stacks.push(Pinned::from(stack));
         }
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
     }
 
     /// The context of a lane run that starts as `start` says; its other state starts empty.
@@ -229,6 +229,7 @@ impl Vm {
             resumed_acc: Slot::of(Value::UNDEFINED),
             callee: NO_CALLEE_LEAVE,
             callee_warming: false,
+            running_invalidation: 0,
             leaf: NO_LEAF_CALL,
             proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
             region_payload: 0,
@@ -301,11 +302,11 @@ impl Vm {
     ) -> Ip {
         self.lane_stack.refresh_activation_limit();
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
         self.lane_stack
             .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
-        let epoch = self.cache_epochs.gc;
+        let uncollected = quench_runtime::code_dependencies::Validity::until_collection();
         let cx: *mut LaneContext = context;
         // The lane's admission takes the run's script-host condition; the outer run's resumes after this one.
         let outer_conditions = self.lane_stack.script_host_condition();
@@ -322,7 +323,7 @@ impl Vm {
         unsafe { self.materialize_lane_exit(cx) };
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
-        retire_outer_binding(outer, self.cache_epochs.gc != epoch);
+        retire_outer_binding(outer, !uncollected.is_valid());
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_host_condition(outer_conditions);
         ip

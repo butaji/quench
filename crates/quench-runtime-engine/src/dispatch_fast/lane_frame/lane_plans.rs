@@ -12,7 +12,6 @@ impl RecordPlan {
         first: (u32, u16, Form),
         second: (u32, u16, Form),
         base: quench_runtime::bytecode::FieldBase,
-        records: u64,
     ) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let none = IcOp::GuardLayout(first.0);
@@ -23,7 +22,6 @@ impl RecordPlan {
         Self {
             ops: [none, none],
             len: 0,
-            records,
             other: None,
             word: false,
             store: None,
@@ -43,7 +41,6 @@ impl RecordPlan {
         first: (u32, u16, Form),
         (layout, slot, form): (u32, u16, Form),
         base: quench_runtime::bytecode::FieldBase,
-        records: u64,
     ) -> Self {
         use quench_runtime::{staged::ic::IcOp, value_vec::INLINE_FORM};
         let none = IcOp::GuardLayout(first.0);
@@ -64,7 +61,6 @@ impl RecordPlan {
         Self {
             ops: [none, none],
             len: 0,
-            records,
             other: None,
             word: false,
             store: None,
@@ -84,7 +80,6 @@ impl RecordPlan {
         Self {
             ops: [none, none],
             len: 0,
-            records: 0,
             other: None,
             word: false,
             store: None,

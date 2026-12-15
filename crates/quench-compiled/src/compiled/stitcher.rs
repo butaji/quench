@@ -8,7 +8,10 @@
 
 use quench_bjit::{HOLES, Row, Stencil};
 
-/// A local row survives every projection. Only the external destination changes phase.
+mod algebra;
+pub use algebra::{Fragment, Piece, straight};
+
+/// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
 pub enum Exit<T = usize> {
     External(T),

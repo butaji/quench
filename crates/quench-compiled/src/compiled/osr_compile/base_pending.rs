@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
-use crate::compiled::base_region::arg_facts::ArgFacts;
+use crate::compiled::base_region::arg_facts::{ArgFacts, Forget};
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
@@ -75,7 +75,6 @@ fn known_pending(
         reads,
         adds: None,
         names: None,
-        invalidation: Some(facts.invalidation.address()),
         constants: &facts.constants,
         typeof_names: &[],
         instanceofs: None,
@@ -84,6 +83,7 @@ fn known_pending(
         globals: facts.globals.as_ref(),
         stitch: &input.tiers.stitch,
         classes: &[],
+        guards: &[],
         shapes: &facts.shapes,
     };
     let _unit_calls = std::mem::take(&mut input.calls.direct);
@@ -161,12 +161,14 @@ fn base_body(
         known,
         realm: Some(calls.realm),
         // A loop region is no function's entry: no caller's proof keys it, so it is always the generic body.
-        key: ArgFacts::UNKNOWN,
+        key: ArgFacts::forget(Forget::Entry),
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.
         widened: &[],
         seen: &observation.entry_types,
         kinds: &observation.operand_specializations,
         typed: &observation.typed_rows,
+        observed_args: &[],
+        param_registers: &[],
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
     unsafe { build_region(region, &spec, views, &calls.callees, helpers) }
@@ -206,6 +208,8 @@ fn base_pending(
             super::super::Crossing::Lean
         },
         resumes: body.resumes,
+        entry_facts: body.entry,
+        proven_entry: body.proven_entry,
         facts,
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),

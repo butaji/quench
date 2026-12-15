@@ -21,7 +21,7 @@ pub(super) fn make_allocation(
         }
         Allocation::ArrayOf { .. } => return None,
         Allocation::ConstArray { constant, count } => {
-            const_array_allocation(vm, program_id, constant, count)
+            const_array_allocation(vm, program_id, constant.index(), count)
         }
         Allocation::Closure { function } => {
             closure_allocation(vm, program, call_site, frame, function)

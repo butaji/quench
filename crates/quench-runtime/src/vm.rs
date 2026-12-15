@@ -1,5 +1,5 @@
 pub mod builtin_table;
-mod placements;
+pub mod placements;
 pub mod allocation_forms;
 pub mod engine_types;
 pub mod rewrite;
@@ -51,6 +51,7 @@ pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
 pub mod switches;
+pub mod memo_entry;
 pub mod tier_events;
 pub mod tier_machine;
 pub mod wasm;
@@ -200,7 +201,6 @@ pub mod var_owner;
 #[quench_macros::test_visible]
 use group_by::GroupByKind;
 use property_definition::PropertyDefinitionKind;
-pub mod cache_epochs;
 #[cfg(test)]
 mod call_out_tests;
 pub mod enumerable_key_memo;
@@ -211,7 +211,6 @@ pub mod json;
 #[cfg(test)]
 mod lane_native_callback_tests;
 pub mod method_cache;
-mod method_dependents;
 pub mod module;
 pub mod name_atom_memo;
 pub mod number;
@@ -237,7 +236,8 @@ mod shape_attribute_tests;
 pub mod shape_memo;
 pub mod symbol_load_proof;
 pub mod symbol_write_proof;
-mod cache_dependents;
+pub mod cache_dependents;
+pub mod for_in_valid;
 use call_arguments::CallArguments;
 pub(crate) use json::json_literal_length;
 use object::AtomClass;
@@ -443,10 +443,6 @@ pub struct Vm {
     pub programs: ProgramStore,
     /// Module resolutions, module functions and the WebAssembly JS API state.
     module: ModuleState,
-    /// The VM's invalidation counters (`cache_epochs`): the collection count caches key on, and
-    /// the field cache table's moves (`CacheEpochs::field_entries`), which a run that kept a
-    /// pointer into the table across code that may install a program compares.
-    pub cache_epochs: cache_epochs::CacheEpochs,
     shapes: Vec<Shape>,
     /// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
     shape: ShapeLayouts,

@@ -165,7 +165,7 @@ pub(crate) const GEOMETRY_SITE: u8 = own_site(false, OWN_FORMS.len() + 21);
 pub(crate) const NUMBER_SITE: u8 = own_site(false, OWN_FORMS.len() + 14);
 
 /// The site facts of a read that met a getter whose hint returns an own field of the receiver
-/// (`IcOp::GetterOwn`, `Vm::getter_hint_operands`), of `this` and of a register; a miss takes the
+/// (`IcOp::GetterOwn`, baked by `bake_hint_answer`), of `this` and of a register; a miss takes the
 /// getter's refresh, which makes the hint (`row_get_field_getter_refresh`).
 pub(crate) const GETTER_THIS: u8 = own_site(true, OWN_FORMS.len() + 15);
 

@@ -91,7 +91,7 @@ fn the_store_leaves_its_operands_as_holes_not_trace() {
     let run = |shape: u32, slot: u16| {
         let mut stage = crate::staged::trace::Trace::default();
         let (record, id, value) = (stage.constant(0), stage.constant(1), stage.constant(2));
-        own_store(&mut stage, record, id, shape, false, slot, value, ());
+        own_store(&mut stage, record, id, shape, false, slot, (value, crate::typed_ir::Type::ANY), ());
         (stage.ops, stage.holes)
     };
     let (first, holes) = run(3, 1);

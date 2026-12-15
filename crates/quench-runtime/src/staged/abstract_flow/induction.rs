@@ -1,7 +1,8 @@
 //! A straight-line loop with a unit counter c and constant steps s has
 //! x = x₀ + s * iterations. Keep entry intervals separate from the widened
 //! header and use the staged test to bound iterations on each outgoing edge.
-use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction, decoded};
+use super::rows::decoded;
+use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction};
 use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Register};
 use crate::staged::NumberOperation;
@@ -166,7 +167,7 @@ fn update(
     context: DecodeContext<'_>,
     constants: &Constants,
 ) -> Option<Update> {
-    let Operation::Number(row) = decoded((code[0], &code[1..]), context, false)? else {
+    let Operation::Number(row) = decoded((code[0], &code[1..]), context, false, None)? else {
         return None;
     };
     let (register, result, step) = match row {
@@ -183,7 +184,7 @@ fn update(
         _ => return None,
     };
     if result != register
-        && !matches!(decoded((*code.get(1)?, &code[2..]), context, false),
+        && !matches!(decoded((*code.get(1)?, &code[2..]), context, false, None),
         Some(Operation::Move { source, destination }) if source == result && destination == register)
     {
         return None;

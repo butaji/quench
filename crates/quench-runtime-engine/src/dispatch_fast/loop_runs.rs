@@ -3,10 +3,8 @@
 
 use crate::ext_traits::*;
 
-/// How much a refused re-ask's wait doubles per refusal under one epoch (`refuse_warming`).
-const REASK_GROWTH: u32 = 2;
 use crate::compiled::loop_model;
-use quench_rows::cost::{CostKind, executed_ir};
+use quench_rows::cost::{CostKind, Runs, executed_ir};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
@@ -15,12 +13,6 @@ use crate::compiled::tier_policy::MAX_ENTRY_BACKOFF;
 fn backoff(declines: u8) -> u32 {
     (1u32 << u32::from(declines).min(MAX_ENTRY_BACKOFF)) - 1
 }
-
-/// The widest wait between a refused loop's re-asks, in back edges.
-const MAX_REASK_WAIT: u32 = 1 << 16;
-
-/// The epoch no body state carries: a site with no refusal holds it.
-pub(crate) const NO_REFUSAL: u32 = u32::MAX;
 
 #[quench_macros::ext(LoopSiteRunsOps)]
 impl super::LoopSite {
@@ -33,7 +25,7 @@ impl super::LoopSite {
     pub(crate) fn note_run(&self, backedges: u64) {
         self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
-        note_executed(self.tiers.priors.costs.get(CostKind::RegionEntry));
+        note_executed(self.tiers.priors.costs.ir(CostKind::RegionEntry));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
         self.settle(&mut tier);
@@ -41,7 +33,7 @@ impl super::LoopSite {
 
     /// Counts the Ir that `trips` trips of this site's span execute at `depth` (`cost_facts`'s executed total).
     fn note_span_trips(&self, depth: Depth, trips: u64) {
-        note_executed(executed_ir(&self.tiers.priors.costs, depth, self.span(), trips));
+        note_executed(executed_ir(&self.tiers.priors.costs, depth, self.span(), Runs::measured(trips)));
     }
 
     /// Weighs an entry the guards declined: an entry paid for no iteration. The `k`th decline in
@@ -122,10 +114,10 @@ impl super::LoopSite {
     pub(crate) fn body_waits(&self) -> bool {
         self.body_seen.set(self.body_seen.get().saturating_add(1));
         let wait = self.body_wait.get();
-        if wait == 0 {
+        if wait == Runs::ZERO {
             return false;
         }
-        self.body_wait.set(wait - 1);
+        self.body_wait.set(wait - Runs::ONE);
         true
     }
 
@@ -170,41 +162,15 @@ impl super::LoopSite {
         true
     }
 
-    /// Refuses the site's compile while its function's body state is `epoch`: its back edges
-    /// are plain jumps until the wait (back edges, doubling per refusal under one epoch) runs
-    /// out, and the first refusal under a new epoch waits the warm-up's worth of jumps.
-    pub(crate) fn refuse_warming(&self, own: &super::LaneView, warmup: u32) {
-        let epoch = own.body_epoch();
-        let same = self.refusal.epoch.get() == epoch;
-        let span = if same {
-            self.refusal
-                .span
-                .get()
-                .saturating_mul(REASK_GROWTH)
-                .min(MAX_REASK_WAIT)
-        } else {
-            warmup.max(1)
-        };
-        self.refusal.view.set(std::ptr::from_ref(own));
-        self.refusal.epoch.set(epoch);
-        self.refusal.span.set(span);
-        self.refusal.wait.set(span);
+    /// Refuses the site's compile: a loop whose body is still warming after its trips asked for one has no compile
+    /// that pays (`Pays::No`, `LoopTier::refuse`), so its back edges stay plain jumps.
+    pub(crate) fn refuse_warming(&self) {
+        self.tier.borrow_mut().refuse();
     }
 
-    /// Whether this back edge is a refused site's plain jump: one compare of the body epoch
-    /// and, while the wait lasts, one decrement.
+    /// Whether this back edge is a refused site's plain jump (`Pays::No`).
     #[inline(always)]
     pub(crate) fn refused_now(&self) -> bool {
-        let refused = self.refusal.epoch.get();
-        // SAFETY: a refused site lies in the view that refused it, which outlives the site's runs.
-        if refused == NO_REFUSAL || refused != unsafe { (*self.refusal.view.get()).body_epoch() } {
-            return false;
-        }
-        let wait = self.refusal.wait.get();
-        if wait == 0 {
-            return false;
-        }
-        self.refusal.wait.set(wait - 1);
-        true
+        self.tier.borrow().memo.is_refused()
     }
 }

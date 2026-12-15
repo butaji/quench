@@ -80,7 +80,7 @@ pub mod dataflow;
 pub mod dense_map;
 pub mod fibonacci;
 #[doc(hidden)]
-pub mod float_layout;
+pub use quench_layout::float_layout;
 pub mod fnv;
 #[doc(hidden)]
 pub mod folded_roots;
@@ -107,18 +107,11 @@ mod const_text;
 pub mod host;
 #[doc(hidden)]
 pub mod integer_conversion;
-mod line_terminators;
 #[doc(hidden)]
 pub mod module_identity;
-/// `toFixed` and `toPrecision` text, shared with the AOT image.
-mod number_format;
+/// `toFixed` and `toPrecision` text, shared with `quench-layout` and the AOT image.
+pub(crate) use quench_layout::{line_terminators, number_format, number_radix, number_shortest};
 pub use number_format::inspect_number;
-/// `Number::toString(number, radix)` text, shared with the AOT image.
-mod number_radix;
-/// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
-/// Ryu instead (faster, and a crate the image cannot link): its tests check the two agree.
-#[cfg_attr(not(test), allow(dead_code))]
-mod number_shortest;
 #[doc(hidden)]
 pub mod number_to_string;
 #[doc(hidden)]

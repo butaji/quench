@@ -5,7 +5,7 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::helpers::requicken::{LaneRecord, Requicken};
 pub(crate) use quench_runtime::vm::rewrite::{
-    detached, draft, every_view, live, loop_header, loop_header_take, region,
+    Rule, detached, draft, every_view, live, loop_header, loop_header_take, region,
 };
 pub(crate) use super::proof::Why;
 

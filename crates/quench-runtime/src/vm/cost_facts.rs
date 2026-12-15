@@ -2,7 +2,7 @@
 //! process totals. T is the executed Ir (each run's ops at their depth's `e`), M the resident bytes at the last GC
 //! epoch, and p the share of specializations invalidated, per dependency class. The totals are per thread, as the VM is.
 
-use quench_rows::cost::{DependencyClass, PER_MILLE, Prices};
+use quench_rows::cost::{Bytes, DependencyClass, Ir, IrPerByte, PER_MILLE, Prices};
 use std::cell::RefCell;
 
 /// λ before the first GC epoch, in Ir per resident byte: the prior the rule starts from.
@@ -16,11 +16,11 @@ pub const STARTUP_PRIOR_MU: u64 = 2;
 #[derive(Default)]
 struct Totals {
     /// T: executed Ir, each run's op at its depth's `e` (the runs the tiers count, times `e`).
-    executed_ir: u64,
+    executed_ir: Ir,
     /// Whether the program has produced its first result (`note_startup`).
     first_result: bool,
     /// M: live heap bytes at the last GC epoch, `None` before the first.
-    resident_bytes: Option<u64>,
+    resident_bytes: Option<Bytes>,
     specializations: u64,
     /// The invalidations of each dependency class: the numerators of its p.
     invalidations: [u64; DependencyClass::COUNT],
@@ -35,8 +35,8 @@ fn with<R>(read: impl FnOnce(&mut Totals) -> R) -> R {
 }
 
 /// Adds `ir` executed instructions to T.
-pub fn note_executed(ir: u64) {
-    with(|totals| totals.executed_ir = totals.executed_ir.saturating_add(ir));
+pub fn note_executed(ir: Ir) {
+    with(|totals| totals.executed_ir = totals.executed_ir.plus(ir));
 }
 
 /// The program produced its first result: its startup work is over, and μ is 1 from here on.
@@ -45,7 +45,7 @@ pub fn note_startup() {
 }
 
 /// A GC epoch ended with `resident_bytes` live: M is now that, and λ = T/M from here on.
-pub fn note_epoch(resident_bytes: u64) {
+pub fn note_epoch(resident_bytes: Bytes) {
     with(|totals| totals.resident_bytes = Some(resident_bytes));
 }
 
@@ -75,10 +75,10 @@ fn ratio_milli(numerator: u64, denominator: u64) -> u64 {
 /// p per class as its invalidated share of the specializations, capped at one.
 pub fn prices() -> Prices {
     with(|totals| Prices {
-        lambda_milli: match totals.resident_bytes.filter(|&bytes| bytes > 0) {
-            Some(bytes) => ratio_milli(totals.executed_ir, bytes),
-            None => LAMBDA_PRIOR * PER_MILLE,
-        },
+        lambda: totals
+            .resident_bytes
+            .and_then(|bytes| IrPerByte::of(totals.executed_ir, bytes))
+            .unwrap_or(IrPerByte::measured_milli(LAMBDA_PRIOR * PER_MILLE)),
         mu_milli: match totals.first_result {
             true => PER_MILLE,
             false => STARTUP_PRIOR_MU * PER_MILLE,

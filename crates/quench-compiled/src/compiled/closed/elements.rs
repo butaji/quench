@@ -41,11 +41,9 @@ fn element_or_absent(
     absent: Absent,
     load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
 ) -> ir::Value {
-    let (loaded, missing, join) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
+    let loaded = stage.builder.create_block();
+    let missing = closed_code::cold_block(stage.builder);
+    let join = stage.builder.create_block();
     let word = stage.builder.append_block_param(join, absent.ty());
     quench_runtime::staged::emitted_words::branch_if(stage.machine(), present, (loaded, &[]), (missing, &[]));
     stage.builder.switch_to_block(loaded);
@@ -60,19 +58,7 @@ fn element_or_absent(
     stage.builder.seal_block(join);
     word
 }
-impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    fn index_key(&mut self, stage: &mut Emit<'_, '_>, key: Operand, _miss: ir::Block) -> Option<ir::Value> {
-        self.plans.local_element?;
-        self.local_index(stage, key)
-    }
-
-    fn wrapping_element(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
-        let slot = self.homes.slot(operand.register_index()?);
-        let truncated = slot.ty.is_int32() || slot.value.reals().truncated().is_some();
-        let held = self.operand(stage, operand)?;
-        int32_word(stage, truncated, held)
-    }
-
+impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
         &mut self,
@@ -135,7 +121,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn literal_store(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -154,11 +140,13 @@ impl<H: Homes> ClosedFrame<'_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
+        let proof = self.plans.proofs.stored.mint(store.store);
+        let stored = staged::lifetime::StoredValue::with(word, proof);
         if let Some(step) = store.step {
-            return self.stepped_store(stage, step, store.place, word);
+            return self.stepped_store(stage, step, store.place, stored);
         }
         match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, stored),
             None => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
                     return None;
@@ -167,14 +155,14 @@ impl<H: Homes> ClosedFrame<'_, H> {
                     Some(register) => self.homes.grown_values(stage.builder, register),
                     None => array,
                 };
-                write_element(stage, elements, index, store.place, word);
+                write_element(stage, elements, index, store.place, stored);
             }
         }
         Some(word)
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The element of the literal at `base` that `place` names (`ElementAt::Sealed`).
     fn sealed_read(
         &mut self,
@@ -225,9 +213,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Plans = ClosedPlans;
-    fn plans(&self) -> ClosedPlans {
+impl<'p, H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, 'p, H> {
+    type Plans = &'p ClosedPlans;
+    fn plans(&self) -> &'p ClosedPlans {
         self.plans
     }
     /// A closed function's `this` is bound by its Static fact: no test.
@@ -269,6 +257,23 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
+    /// A register-kept field's store (`StorePlan::Variable`): its variable takes the register's word converted to the
+    /// representation the field keeps, held only under the proof its lifetime gave the store (`StoredValue::with`).
+    fn variable_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        proof: staged::lifetime::StoredProof,
+    ) -> Option<()> {
+        let Some(StoreAt::Variable { variable, rep, .. }) = self.plans.store else {
+            return None;
+        };
+        let (word, held) = self.operand(stage, Operand::register(register))?;
+        let converted = convert(stage.builder, word, held, rep).ok()?;
+        let value = staged::lifetime::StoredValue::with(converted, proof);
+        stage.builder.def_var(variable, value.word());
+        Some(())
+    }
     fn stored_optional(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -277,7 +282,8 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let (word, rep) = self.operand(stage, Operand::register(register))?;
         super::representation::convert(stage.builder, word, rep, Rep::Optional).ok()
     }
-    /// A binary64 place takes the Number word of an int32 or binary64 register.
+    /// A binary64 place takes the Number word of an int32 or binary64 register, and the Number-or-undefined binary64 of
+    /// a value that may be `undefined` (an int32-or-absent word, `undefined`'s word), which keeps it apart from NaN.
     fn stored_number(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -285,9 +291,11 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         miss: ir::Block,
     ) -> Option<ir::Value> {
         use staged::ArithFrame as _;
-        Some(
-            self.number_operand(stage, Operand::register(register), miss)?
-                .word(),
-        )
+        match self.operand(stage, Operand::register(register))? {
+            (word, rep @ (Rep::MaybeNumber | Rep::Optional | Rep::Word)) => {
+                convert(stage.builder, word, rep, Rep::MaybeNumber).ok()
+            }
+            _ => Some(self.number_operand(stage, Operand::register(register), miss)?.word()),
+        }
     }
 }

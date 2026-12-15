@@ -1,5 +1,6 @@
 //! The operand helpers over a register frame: each reads or writes a register or local through
 //! `Frame`'s methods, and returns the word or the step its instruction produced.
+use quench_edge::Lattice;
 use super::{EnvironmentFrame, Frame, Stage, Step, WasmFrame, WasmRep};
 use crate::bytecode::Register;
 

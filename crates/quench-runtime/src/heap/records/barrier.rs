@@ -30,9 +30,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// store passes the barrier without effect.
     #[inline(always)]
     pub(in crate::heap) fn store_logs(&self, id: RecordId, stored: Value) -> bool {
-        if stored.heap_index().is_none() {
-            return false;
-        }
+        stored.heap_index().is_some() && self.store_logs_reference(id)
+    }
+
+    /// `store_logs` of a store whose value is a heap reference, by the value's proof: only the
+    /// record's mark bit is asked (`Proven<SlotClass>` with `may_reference`).
+    #[inline(always)]
+    pub(in crate::heap) fn store_logs_reference(&self, id: RecordId) -> bool {
         self.barrier_marked(id)
     }
 

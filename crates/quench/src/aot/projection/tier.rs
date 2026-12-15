@@ -4,9 +4,9 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
+use super::files::Closed;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The fact every AOT residual assumes (`quench_edge::ClosedWorld`): the program is the whole world (no `eval`, no code
@@ -17,32 +17,39 @@ pub(super) const CLOSED_WORLD: u32 = 0;
 /// changed script, never patched).
 const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
 
+/// The snapshot an image is specialized against: the image contract, proven of every file's program at the edge, or
+/// why a file is outside it.
+///
 /// The image contract: all an AOT residual may assume, and nothing more. An image is the program and the support
 /// object (`replay_support`) alone, so it assumes that
 /// - the program is the whole world: it constructs no code at run time (`eval`, `new Function`, `with`; the engine
 ///   image runs those, behind `--engine-for-dynamic-code`), so every fact the closed solve proves of it holds on
-///   every run (`CLOSED_WORLD`);
+///   every run (`CLOSED_WORLD`, proven by `quench_edge::prove_closed_world`);
 /// - values cross to the support object in the one value encoding (`staged::value_encoding::ValueLayout`), which
 ///   both include from one file;
 /// - the target is the one it is projected for (`NativeTarget`).
 ///
 /// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
-/// environment, standard input and the clock. The contract is the one fact an edge proves of the program
-/// (`contract`); the projection takes no other.
-///
-/// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
-/// program is outside the contract.
-pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
+/// environment, standard input and the clock. The contract is the one fact an edge proves of the program; the
+/// projection takes no other.
+pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let open_because = program.dynamic_code();
-    match quench_edge::prove_closed_world(open_because) {
-        Some(proven) => {
-            let proof = Proof::new(CLOSED_WORLD, proven, stamp);
-            Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
+    let proofs = closed
+        .files()
+        .iter()
+        .map(|file| {
+            quench_edge::prove_closed_world(file.program.dynamic_code())
+                .map(|proven| Proof::new(CLOSED_WORLD, proven, stamp))
+        })
+        .collect::<Option<Vec<Proof>>>();
+    match proofs {
+        Some(proofs) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), proofs)),
+        None => {
+            let construct = closed.files().iter().find_map(|file| file.program.dynamic_code());
+            Err(Rule::DynamicCode(construct.unwrap_or_default().to_string()))
         }
-        None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),
     }
 }
 
@@ -68,18 +75,16 @@ impl ResidualExits for Object {
     }
 }
 
-/// The AOT projection of `program`, for `target`, its entry script named `path`.
+/// The AOT projection of a closed world, for `target`.
 pub(super) struct Aot<'a> {
     pub(super) target: &'a NativeTarget,
-    pub(super) path: String,
-    pub(super) realm: super::Realm,
 }
 
 quench_stack::projection!([] Aot<'_> => Emit);
 
 impl Projection for Aot<'_> {
     const TIER: Tier = Tier::Aot;
-    type Program = ResidualProgram;
+    type Program = Closed;
     /// The relocatable object of the closed program, certified Jones-optimal before `image_link` links it.
     type Residual = JonesOptimal<Object>;
     /// Why the projection refuses the program: a whole-program rule, or the functions whose rows refuse.
@@ -95,13 +100,13 @@ impl Projection for Aot<'_> {
 
     fn project_program(
         &mut self,
-        program: &Self::Program,
+        closed: &Closed,
         facts: &impl quench_rows::projection::Facts,
     ) -> Result<Self::Residual, ProgramRefusal> {
         if !facts.holds(CLOSED_WORLD) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        let object = super::module::object(closed, self.target)?;
         certify(Object(object))
             .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }

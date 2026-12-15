@@ -387,7 +387,7 @@ impl Vm {
         self.program.free_cache_layouts.clear();
         self.field.clear_all();
         self.field.holder_hints.probes.clear();
-        self.field.accessors.clear();
+        self.field.clear_fact_entries();
         self.method.caches.borrow_mut().clear();
         self.shape.object.clear();
         self.field.cache_writes = Some(Vec::new());

@@ -4,9 +4,11 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+use crate::staged::Frame;
 use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
+use crate::staged::program_set::TextId;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -45,7 +47,7 @@ pub enum Count {
 pub enum Extra {
     Integer(i32),
     Boolean(bool),
-    Text(u32),
+    Text(TextId),
     Nil,
 }
 
@@ -97,14 +99,14 @@ impl Flow<'_> {
         let original = frame.effect.take();
         let call = self.arguments(pc, frame, original);
         let effect = match (call, self.program.as_mut()) {
-            (Some(Effect::Call(site, array)), Some((program, caller, calls))) => Some(realize(
+            (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(
                 (self.stage.get_mut(), calls),
-                (program, self.context),
+                set,
                 (*caller, frame),
                 (site, array),
             )),
             // An open world's callee is the rest of the program's: it returns any word.
-            (Some(Effect::Call(site, _)), None) => {
+            (Some(Effect::Call(site, _) | Effect::SuperCall(site)), None) => {
                 frame.write(
                     self.stage.get_mut(),
                     site.result,
@@ -113,6 +115,12 @@ impl Flow<'_> {
                 );
                 None
             }
+            (Some(Effect::SuperCall(site)), Some((set, caller, calls))) => Some(realize_super(
+                (self.stage.get_mut(), calls),
+                set,
+                (*caller, frame),
+                site,
+            )),
             (effect, _) => effect,
         };
         let effect = self.observed(pc, frame, effect);
@@ -125,8 +133,8 @@ impl Flow<'_> {
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((program, ..)) = self.program.as_ref() else { return false };
-        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
+        let Some((set, ..)) = self.program.as_ref() else { return false };
+        if !set.record(source).handlers.is_empty() || self.code[pc].returns_from_frame() {
             return false;
         }
         for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
@@ -179,66 +187,31 @@ impl Flow<'_> {
     /// A projected call names its body. A whole-function solve retains
     /// the callee value and can use the same summary for a unique closure.
     pub(super) fn resume(&self, pc: usize, frame: &mut AbstractFrame) -> bool {
-        let Some((program, _, calls)) = self.program.as_ref() else {
+        let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
         if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else { return true };
-        let function = program.function(calls.source(body) as usize);
+        let function = set.record(calls.source(body));
         function.is_async || function.is_generator || calls.resume(body, frame)
     }
 
     /// The effect the row at `pc` proved. Only a program's solve records effects (`before`).
-    fn effect_at(&self, pc: usize) -> Option<Effect> {
+    pub(super) fn effect_at(&self, pc: usize) -> Option<Effect> {
         self.before.get(pc)?.as_ref()?.effect
     }
 
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
-    fn callee_body(&self, pc: usize) -> Option<u32> {
+    pub(super) fn callee_body(&self, pc: usize) -> Option<u32> {
         match self.effect_at(pc)? {
-            Effect::Direct(body) => Some(body),
+            Effect::Direct(body) | Effect::Super(body) => Some(body),
             Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
             _ => None,
         }
     }
 
-    /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    /// A completely projected call has only its normal results. An
-    /// unresolved callee may throw any word.
-    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
-        if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
-            return;
-        }
-        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
-            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
-            _ => Slot::ANY,
-        };
-        self.escape(block, thrown);
-    }
-
-    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
-    /// row always raises (`Effect::Abrupt`).
-    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
-        if let Some(AbstractControl::Raise(register)) = control {
-            self.escape(block, frame.slot(register));
-        }
-        if matches!(frame.effect, Some(Effect::Abrupt)) {
-            self.escape(block, Slot::ANY);
-        }
-    }
-
-    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it.
-    fn escape(&mut self, block: usize, thrown: Slot) {
-        let caught = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block])
-            .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if !caught {
-            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
-        }
-    }
 
     #[cold]
     pub(super) fn record_return(&mut self, frame: &AbstractFrame, register: Register) {
@@ -284,6 +257,8 @@ impl Flow<'_> {
         };
         match row.effect {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
+            // A `super(...)` answers its `this` once, whatever the parent returns.
+            Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
@@ -429,17 +404,18 @@ impl Flow<'_> {
     /// solve lazily and keep its answer for the remaining calls of this body.
     #[cold]
     fn dead_after(&mut self, source: u32, pc: usize, temp: Register) -> bool {
-        let Some((program, _, _)) = self.program.as_ref() else {
+        let Some((set, _, _)) = self.program.as_ref() else {
             return false;
         };
-        if let Some(masks) = program.register_root_masks(source) {
+        let (program, local) = set.function(source);
+        if let Some(masks) = program.register_root_masks(local) {
             return !masks.is_live(pc, temp);
         }
         self.masks
             .get_or_init(|| {
                 RegisterMasks::of(
-                    program.function(source as usize),
-                    *program,
+                    set.record(source),
+                    program,
                     &program.field_sites,
                     &program.superinstructions,
                 )

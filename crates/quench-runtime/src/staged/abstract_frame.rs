@@ -5,6 +5,7 @@
 //! are the facts that frame is given. The frame only records: the control a row ends in and the
 //! refinements it proves for each edge are the driver's to apply.
 
+use quench_edge::Lattice;
 use super::abstract_stage::{Abstract, AbstractValue};
 use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};
@@ -201,9 +202,9 @@ impl AbstractFrame {
 
     /// An operand's slot: a register's or a constant's (`operand_slot`), or a local slot's as the
     /// stage binds it.
-    pub(super) fn operand_in(&self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
+    pub(super) fn operand_in(&mut self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
         match operand.decode()? {
-            OperandRef::Local(slot) => Some(self.local(stage, slot)),
+            OperandRef::Local(slot) => Some(self.local_read(stage, slot)),
             _ => self.operand_slot(operand),
         }
     }
@@ -334,6 +335,7 @@ impl Frame<Abstract> for AbstractFrame {
         depth: u16,
         slot: u16,
         value: AbstractValue,
+        _fact: Type,
     ) -> Option<()> {
         self.capture_store(stage, (depth, slot), value)
     }
@@ -343,7 +345,7 @@ impl Frame<Abstract> for AbstractFrame {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(AbstractValue, Type)> {
-        let read = self.local(stage, slot);
+        let read = self.local_read(stage, slot);
         self.time_copy(stage, read);
         Some((read.value, read.ty))
     }

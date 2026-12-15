@@ -12,7 +12,6 @@ fn words(heap: &Heap, value: Value, prototype: Value) -> Option<bool> {
     let mut stage = Concrete::reading(heap);
     object::instanceof_by_words(
         &mut stage,
-        records,
         value.to_bits(),
         u64::from(ProtoLink::of(prototype).bits()),
         (),

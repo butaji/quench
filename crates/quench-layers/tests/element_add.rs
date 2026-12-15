@@ -7,19 +7,12 @@ use quench_runtime::staged::{Concrete, elements};
 use quench_runtime::vm::Vm;
 
 fn fill(heap: &mut Heap, array: Value, index: i32) -> Option<()> {
-    let records = heap.array_record_base()? as u64;
     let words = (
         array.to_bits(),
         Value::integer(index).to_bits(),
         Value::TRUE.to_bits(),
     );
-    elements::store_added(
-        &mut Concrete::reading(heap),
-        records,
-        0,
-        words,
-        (),
-    )
+    elements::store_added(&mut Concrete::reading(heap), 0, words, ())
 }
 
 #[test]

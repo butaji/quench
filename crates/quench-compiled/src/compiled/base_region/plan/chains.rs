@@ -89,7 +89,7 @@ pub fn method_read(
     };
     let (dst_hole, a_hole) = (u64::from(scratch) * SLOT, u64::from(receiver) * SLOT);
     let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
-    let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
+    let upper = quench_runtime::value::narrow_upper_words() as u64;
     let entry = super::decode::site_read_row(receiver, cache, scratch).hole;
     Ok((
         base_rows::stencil(row)?,

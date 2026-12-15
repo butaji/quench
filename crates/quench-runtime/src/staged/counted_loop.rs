@@ -10,6 +10,7 @@
 //! with an unsigned count of any size, and the row's boxed words are exact only inside the `i32` range.
 //! A `static_range` prepare (the front end proved its bounds are small integers) skips that operand check.
 
+use crate::staged::ArenaStage;
 use super::math::FloatUnary;
 use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Step};
@@ -92,7 +93,7 @@ impl<W, P> super::Operation<W, P> {
 /// The counted loop row `phase` runs over the window at `window`, defining the visible register `register` where
 /// it steps. Its edge is the frame's (`branch`): the skip of `Prep`, the head of `Step`, both the instruction's target.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     phase: LoopPhase,
@@ -109,7 +110,7 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
 
 /// The Number `register` holds, read at the frame's `miss` edge; `None` where it is no Number.
 #[inline(always)]
-fn number<S: NumericStage, F: NumericFrame<S>>(
+fn number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -122,7 +123,7 @@ fn number<S: NumericStage, F: NumericFrame<S>>(
 
 /// Whether the counter and step of the window are both integers, which Lua runs as a counted loop.
 #[inline(always)]
-fn integer_loop<S: NumericStage, F: NumericFrame<S>>(
+fn integer_loop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     window: Window,
@@ -137,7 +138,7 @@ fn integer_loop<S: NumericStage, F: NumericFrame<S>>(
 /// Keep the representation and its write fact together. A tagged frame consumes
 /// the boxed Lua value unchanged. A numeric frame consumes the raw binary64.
 #[inline(always)]
-fn loop_number<S: NumericStage, F: NumericFrame<S>>(
+fn loop_number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &F,
     counted: S::Cond,
@@ -232,7 +233,7 @@ fn remaining_count<S: NumericStage>(
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
 /// skip target where the loop runs no iteration. A `static_range` prepare skips the operand check.
 #[inline(always)]
-fn prepare<S: NumericStage, F: NumericFrame<S>>(
+fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     window: Window,
@@ -284,7 +285,7 @@ fn any_not_a_number<S: NumericStage>(stage: &mut S, [counter, bound, step]: [S::
 /// `CountedLoopStep`: advances the window's counter by its step and its count by one, defines the visible
 /// register with the new counter, and continues at the head where the loop runs on.
 #[inline(always)]
-fn advance<S: NumericStage, F: NumericFrame<S>>(
+fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,

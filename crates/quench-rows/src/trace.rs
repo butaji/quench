@@ -13,12 +13,14 @@ pub enum Step {
     Loop(Effects),
     /// A call: one opaque step, its effects those of a call.
     Opaque(Effects),
+    /// A branch whose arms may both run: the union of their effects. Only a branch with no exit arm keeps its order.
+    Branch(Effects),
 }
 
 impl Step {
     pub const fn effects(self) -> Effects {
         match self {
-            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) => effects,
+            Step::Atom(effects) | Step::Loop(effects) | Step::Opaque(effects) | Step::Branch(effects) => effects,
         }
     }
 }
@@ -46,26 +48,11 @@ impl Trace {
     }
     /// The union of the steps' effects: a derived helper that forgets the order.
     pub fn summary(&self) -> Effects {
-        let mut effects = Effects::PURE;
-        effects.extend(self.0.iter().copied());
-        effects
+        self.0.iter().fold(Effects::PURE, |all, step| all | step.effects())
     }
     /// Whether reordering this trace with `other` is unobservable. Decided on the summaries: a conflict between any
     /// step of one and any step of the other is a conflict of the unions, since the predicate is an existential.
     pub fn commutes_with(&self, other: &Trace) -> bool {
         self.summary().commutes_with(other.summary())
-    }
-}
-
-impl Extend<Step> for Trace {
-    fn extend<I: IntoIterator<Item = Step>>(&mut self, steps: I) {
-        self.0.extend(steps);
-    }
-}
-
-/// Forget order at the consumer. A summary needs no intermediate trace or storage.
-impl Extend<Step> for Effects {
-    fn extend<I: IntoIterator<Item = Step>>(&mut self, steps: I) {
-        *self = steps.into_iter().fold(*self, |all, step| all | step.effects());
     }
 }

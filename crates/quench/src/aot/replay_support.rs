@@ -39,10 +39,10 @@ mod readline_rules;
 mod edges;
 #[path = "replay_support/frames.rs"]
 mod frames;
-#[path = "../../../quench-runtime/src/number_shortest.rs"]
+#[path = "../../../quench-layout/src/number_shortest.rs"]
 mod number_shortest;
 /// The value encoding, the rows' own (`staged::value_encoding::ValueLayout`). It reads `crate::float_layout` below.
-#[path = "../../../quench-runtime/src/staged/value_encoding.rs"]
+#[path = "../../../quench-layout/src/value_encoding.rs"]
 #[allow(dead_code)]
 mod value_encoding;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
@@ -56,7 +56,7 @@ mod input;
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-#[path = "../../../quench-runtime/src/line_terminators.rs"]
+#[path = "../../../quench-layout/src/line_terminators.rs"]
 mod line_terminators;
 /// Layout shared by the text encoder and the optional input decoder.
 mod utf8 {
@@ -72,25 +72,33 @@ mod utf8 {
 mod number_text;
 
 /// The words of the site table the build writes (one definition with the build's).
-#[path = "../../../quench-runtime/src/vm/native_code/site_layout.rs"]
+#[path = "../../../quench-layout/src/site_layout.rs"]
 mod site_layout;
+/// The kinds a thrown value takes, the throw edge's kind argument (one definition with the driver's `Thrown`).
+#[path = "../../../quench-runtime/src/staged/thrown_kind.rs"]
+#[allow(dead_code)]
+mod thrown_kind;
 /// Where a throw resumes (one definition with the process's own residual run).
+/// The Error classes and the record layout (one definition with the solver's `staged::error_class`).
+#[path = "../../../quench-runtime/src/staged/error_class.rs"]
+#[allow(dead_code)]
+mod error_class;
 #[path = "unwind.rs"]
 #[allow(dead_code)]
 mod unwind;
 
 /// The engine's Math bodies, which the edge rows run as they are (one definition of each).
-#[path = "../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
+#[path = "../../../quench-layout/src/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
-#[path = "../../../quench-runtime/src/number_radix.rs"]
+#[path = "../../../quench-layout/src/number_radix.rs"]
 mod number_radix;
 /// The binary64 layout `number_format.rs` decodes by (one definition with the engine's).
-#[path = "../../../quench-runtime/src/float_layout.rs"]
+#[path = "../../../quench-layout/src/float_layout.rs"]
 #[allow(dead_code)]
 mod float_layout;
-#[path = "../../../quench-runtime/src/number_format.rs"]
+#[path = "../../../quench-layout/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;
 
@@ -140,29 +148,50 @@ extern "C" fn null_fault(_signal: i32, info: *const u8, context: *mut u8) {
         if unsafe { unwind::resume_fault(context, error) } {
             return;
         }
-        uncaught(error);
+        uncaught(error, thrown_kind::ERROR_RECORD);
     }
     system::on_fault(SIG_DFL);
 }
 
-/// Ends the run with the uncaught error record `error`: its class name and message on standard error, as a line.
-fn uncaught(error: usize) -> ! {
-    // SAFETY: a thrown value is an error record (`kinds::Val::Failure`).
-    let (name, message) = unsafe { unwind::describe(error) };
-    // SAFETY: each part is readable for its length.
-    unsafe {
-        quench_put(STDERR, name.as_ptr(), name.len());
-        if !message.is_empty() {
-            quench_put(STDERR, SEPARATOR.as_ptr(), SEPARATOR.len());
-            quench_put(STDERR, message.as_ptr(), message.len());
-        }
-        quench_put(STDERR, b"\n".as_ptr(), 1);
-    }
+/// Ends the run with the uncaught throw `error` of kind `kind` (`thrown_kind`): its line on standard error.
+fn uncaught(error: usize, kind: i32) -> ! {
+    // SAFETY: the throw passes the thrown word of its kind.
+    write_described(unsafe { unwind::describe(error, kind) });
+    put(b"\n");
     system::exit(unwind::UNCAUGHT_STATUS)
+}
+
+/// Writes what an uncaught throw prints: an error record's class name and message, a string's text, or `Uncaught` and a
+/// Number's text as the interpreter's uncaught line does.
+fn write_described(described: unwind::Described<'_>) {
+    match described {
+        unwind::Described::Record(name, message) => {
+            put(name);
+            if !message.is_empty() {
+                put(SEPARATOR);
+                put(message);
+            }
+        }
+        unwind::Described::Text(text) => put(text),
+        unwind::Described::Number(value) => {
+            let mut text = [0u8; number_format::FORMAT_BYTES];
+            let written = edges::to_string(value, &mut text);
+            put(UNCAUGHT_NUMBER);
+            put(text.get(..written).unwrap_or_default());
+        }
+    }
+}
+
+/// Writes `bytes` to standard error.
+fn put(bytes: &[u8]) {
+    // SAFETY: the slice is readable for its length.
+    unsafe { quench_put(STDERR, bytes.as_ptr(), bytes.len()) }
 }
 
 /// What separates an error's class name from its message where the run prints it.
 const SEPARATOR: &[u8] = b": ";
+/// What precedes a thrown Number's text where the run prints it, as the interpreter's uncaught line does.
+const UNCAUGHT_NUMBER: &[u8] = b"Uncaught ";
 
 /// The default disposition of a signal.
 const SIG_DFL: usize = 0;

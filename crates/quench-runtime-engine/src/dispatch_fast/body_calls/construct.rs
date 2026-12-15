@@ -16,8 +16,10 @@ pub(crate) unsafe extern "C" fn body_construct_helper(
 ) -> u64 {
     let cx = context as usize as *mut LaneContext;
     let mut moved = true;
-    let status = native_frames::in_innermost_frame(cx, || unsafe {
-        body_construct_in_lane(cx, call_pc, &mut moved)
+    let status = crate::dispatch_fast::helper_return::complete(context, call_pc, || {
+        native_frames::in_innermost_frame(cx, || unsafe {
+            body_construct_in_lane(cx, call_pc, &mut moved)
+        })
     });
     // A quick planned construction claims a free record of a block the bases already name and
     // makes no collection due, so it moves no base; anything else may have.

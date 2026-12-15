@@ -25,10 +25,10 @@ pub(super) fn write_element(
     elements: ir::Value,
     index: ir::Value,
     place: staged::sealed::Place,
-    word: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
     let address = staged::sealed::element(stage, elements, index);
-    staged::sealed::write_element(stage, address, place, word);
+    staged::sealed::write_element(stage, address, place, value);
 }
 
 /// A growing array's store of `word` at `grow`'s key, which lies past the length word where `grow` says: a key inside
@@ -42,19 +42,18 @@ pub(super) fn store_past_length<H: Homes>(
     homes: &mut H,
     grow: ElementGrow,
     place: staged::sealed::Place,
-    word: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
+    let word = value.word();
     let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
     let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
-    let (in_place, past, settled) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
+    let in_place = stage.builder.create_block();
+    let past = closed_code::cold_block(stage.builder);
+    let settled = stage.builder.create_block();
     branch(stage.builder, within, in_place, past);
     stage.builder.switch_to_block(in_place);
     let elements = homes.grown_values(stage.builder, grow.register);
-    write_element(stage, elements, index, place, word);
+    write_element(stage, elements, index, place, value);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(past);
     debug_assert_eq!(

@@ -35,7 +35,7 @@ impl Bench {
 }
 
 fn cost(ir: u64) -> String {
-    format!("quench_rows::cost::Cost::ir({ir})")
+    format!("quench_rows::cost::Ir::measured({ir})")
 }
 
 fn main() {

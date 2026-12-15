@@ -48,7 +48,7 @@ impl CodePublication {
         match self {
             #[cfg(feature = "jit")]
             Self::ExecutableMemory => &[("is_pic", "false")],
-            Self::RelocatableObject => &[("is_pic", "true")],
+            Self::RelocatableObject => &[("is_pic", "true"), ("preserve_frame_pointers", "true")],
             #[cfg(feature = "jit")]
             Self::Stencil => &[("is_pic", "false"), ("preserve_frame_pointers", "true")],
         }
@@ -139,7 +139,13 @@ fn target_isa_with(publication: CodePublication, level: CompileLevel) -> Option<
 
 /// The relocatable ISA of AOT code on `target`: its CPU baseline and triple, never the host's CPU.
 pub fn relocatable_isa(target: &NativeTarget) -> Result<Arc<TargetIsa>, String> {
-    build_isa(CodePublication::RelocatableObject, CompileLevel::Optimized, target)
+    relocatable_isa_level(target, CompileLevel::Optimized)
+}
+
+/// The relocatable ISA of AOT code on `target` at `level`. Cranelift's optimization is an ISA setting, so code of
+/// another level is compiled for its own ISA (`CompileLevel::Quick` for code that runs once).
+pub fn relocatable_isa_level(target: &NativeTarget, level: CompileLevel) -> Result<Arc<TargetIsa>, String> {
+    build_isa(CodePublication::RelocatableObject, level, target)
 }
 
 fn build_isa(

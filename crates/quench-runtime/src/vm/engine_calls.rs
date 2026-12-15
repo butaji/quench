@@ -95,10 +95,8 @@ define_engine_contract! {
                 safe fn running_owner => quench_engine_vm_running_owner() -> VarOwner;
                 safe fn offer_compiled => quench_engine_vm_offer_compiled(caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>>;
                 safe fn run_offered => quench_engine_vm_run_offered(compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: crate::bytecode::RegisterWindow) -> Option<Result<Value, JsError>>;
-                safe fn js_jit_compiled_call => quench_engine_vm_js_jit_compiled_call(program: &ResidualProgram, arg1: (ProgramId, u32), returns: bool, arguments: &[Value]) -> Option<Value>;
                 unsafe fn run_fast_lane => quench_engine_vm_run_fast_lane(code: &ResidualProgram, program: ProgramId, view: *const LaneView, frame: &mut usize, pc: usize, pending: &mut Vec<PendingGeneralCall>, executing: &mut crate::vm::dispatch_frame::ExecutingProgram, inline_calls: bool) -> usize;
-                safe fn js_tier_frame_entry => quench_engine_vm_js_tier_frame_entry(program: &ResidualProgram, frame: usize) -> Option<usize>;
-                safe fn trap_result_error => quench_engine_vm_trap_result_error(p: &ResidualProgram, pending: &PendingGeneralCall, frame: usize, value: Value) -> Option<(u32, JsError)>;
+                safe fn trap_result_error => quench_engine_vm_trap_result_error(p: &ResidualProgram, pending: &crate::vm::dispatch_frame::CallRecord, frame: usize, value: Value) -> Option<(u32, JsError)>;
                 safe fn record_native_execution_rejection => quench_engine_vm_record_native_execution_rejection() -> ();
                 safe fn wasm_table_step => quench_engine_vm_wasm_table_step(f: usize, i: WideInstruction) -> Result<(), super::JsError>;
                 safe fn stack_sites_in_lane => quench_engine_vm_lane_stack_sites() -> Option<LaneSites>;
@@ -157,8 +155,9 @@ define_engine_contract! {
         safe fn in_place_in_loop => quench_engine_fn_in_place_in_loop(native: Native) -> bool;
         safe fn note_int_speculation_retired => quench_engine_fn_note_int_speculation_retired() -> bool;
         safe fn retire_running_lane_context => quench_engine_fn_retire_running_lane_context() -> ();
+        safe fn retire_read_memos => quench_engine_fn_retire_read_memos(memos: &mut Vec<ReadMemo>) -> ();
+        safe fn retire_linked_calls => quench_engine_fn_retire_linked_calls(calls: &mut Vec<LinkedCall>) -> ();
         safe fn names_dead_callee => quench_engine_fn_names_dead_callee(inlined: &[InlinedCall], direct: &[DirectCallee], live: &dyn Fn(Value) -> bool) -> bool;
-        safe fn candidate_rejection_reason => quench_engine_fn_candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str;
         safe fn settle_name_record => quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> ();
         safe fn native_js_lane_helpers => quench_engine_fn_native_js_lane_helpers() -> *const ();
         safe fn native_js_operation_entry_for => quench_engine_fn_native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationEntry>;

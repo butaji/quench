@@ -10,6 +10,6 @@ pub mod machine;
 pub mod regions;
 pub mod types;
 
-pub use builder::Builder;
+pub use builder::{Builder, EXCEPTION_PAYLOADS};
 /// The SSA context a builder runs in, and the SSA variables a tier declares on it.
 pub use cranelift_frontend::{FunctionBuilderContext, Variable};

@@ -6,7 +6,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -268,15 +268,41 @@ impl Vm {
         Some((elements.as_mut_ptr(arena), elements.len(arena)))
     }
 
-    /// The elements of the record array `value` for an unlogged in-place store of `stored`, with
-    /// the element arena they live in (`Heap::unlogged_array_elements_mut`).
+    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
+    /// (`Heap::record_array_store_mut_unlogged`).
     #[inline(always)]
-    pub fn unlogged_array_elements_mut(
+    pub fn record_array_store_mut_unlogged(
         &mut self,
         value: Value,
         stored: Value,
-    ) -> Option<(&mut crate::heap::ArrayElements, &mut crate::heap::ElementArena)> {
-        self.heap.unlogged_array_elements_mut(value, stored)
+    ) -> Option<&mut ArrayObject> {
+        self.heap.record_array_store_mut_unlogged(value, stored)
+    }
+
+    /// Stores `value` at element `index` of the array `array` in place where its backing is its
+    /// alone (`Heap::unlogged_array_store_unique`).
+    #[inline(always)]
+    pub fn unlogged_array_store_unique(
+        &mut self,
+        array: Value,
+        index: usize,
+        value: Value,
+    ) -> Option<()> {
+        self.heap.unlogged_array_store_unique(array, index, value)
+    }
+
+    /// The first element, length and capacity of the backing of `array` for an in-place loop
+    /// store, where the backing is its alone (`Heap::unlogged_array_storage`).
+    #[inline(always)]
+    pub fn unlogged_array_storage(&mut self, array: Value) -> Option<(*mut Value, usize, usize)> {
+        self.heap.unlogged_array_storage(array)
+    }
+
+    /// Makes room for one more element of `array` in its backing where the backing is its alone,
+    /// returning the room (`Heap::unlogged_array_reserve_append`).
+    #[inline(always)]
+    pub fn unlogged_array_reserve_append(&mut self, array: Value) -> Option<usize> {
+        self.heap.unlogged_array_reserve_append(array)
     }
 
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).

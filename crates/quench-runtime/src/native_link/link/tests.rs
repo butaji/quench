@@ -24,7 +24,6 @@ fn interpreter_audit_preserves_native_frame_coordination_and_shared_validation()
         "quench_runtime::vm::dispatch_fast::derive_lane_view::<Host>",
         "quench_runtime::vm::compiled::js_step_callout::<Host>",
         "<quench_runtime::vm::Vm>::step_wasm",
-        "<quench_runtime::vm::Vm>::js_tier_frame_entry",
     ] {
         assert!(is_interpreter_symbol(symbol), "{symbol}");
     }

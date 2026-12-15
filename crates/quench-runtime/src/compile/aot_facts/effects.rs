@@ -55,7 +55,7 @@ pub(super) type Decoded = Option<Operation<(), ()>>;
 /// The staged operation of `instruction`, with no constants or sites resolved.
 pub(super) fn decoded(instruction: WideInstruction) -> Decoded {
     Operation::<(), ()>::decode_completed(instruction, DecodeContext::EMPTY)
-        .or_else(|| Operation::<(), ()>::decode_literal_completed_with(instruction, None, ()))
+        .or_else(|| Operation::<(), ()>::decode_literal_completed_with(instruction, None, || ()))
         .map(|(operation, _)| operation)
 }
 

@@ -5,13 +5,16 @@
 //! `Function::parent` links out, and a root slot the declaration projects is the global it names
 //! (`ResidualProgram::root_slot_rule`).
 
+use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::{Constant, GlobalName, HostStepFrame, LocalStep};
+use crate::bitset::BitSet;
 use crate::bytecode::{Atom, Register};
+use crate::staged::program_set::ProgramSet;
 use crate::typed_ir::Type;
-use crate::{ResidualProgram, Value};
+use crate::Value;
 use std::collections::HashMap;
 
 /// One binding: a function's environment slot, or a script's global name.
@@ -72,6 +75,7 @@ impl Stored {
 }
 
 mod activations;
+mod imports;
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
@@ -89,19 +93,22 @@ pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
     rounds: crate::dataflow::Widening<Binding>,
-    /// The function the solve enters once from its edge, while no call enters it again: its
-    /// environment's slots are one instance each, as a script's globals are.
-    pub(super) once: Option<u32>,
+    /// The functions the solve enters once, while no call enters them again: their environments'
+    /// slots are one instance each, as a script's globals are. One per file of a module solve.
+    pub(super) once: BitSet,
     bodies: Vec<activations::Body>,
+    /// Whether the solve stored to an import binding, which an ES module never does (`Abstract::import_stored`).
+    import_stored: bool,
 }
 
 impl Bindings {
-    /// The bindings of `program`, none stored yet.
+    /// The bindings of `set`, none stored yet.
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
+    pub fn of(set: &ProgramSet<'_>) -> Self {
         Self {
-            scopes: Scopes::of(program),
-            bodies: (0..program.functions.len()).map(|_| activations::Body::default()).collect(),
+            scopes: Scopes::of(set),
+            once: BitSet::new(set.function_count()),
+            bodies: (0..set.function_count()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
     }
@@ -109,9 +116,9 @@ impl Bindings {
 
 impl Abstract {
     /// Capture reads can refer to ancestors outside the entry's call graph.
-    pub(super) fn prepare_scope(&mut self, program: &ResidualProgram, index: usize) {
-        let external = self.bindings().once == Some(index as u32);
-        self.bindings_mut().scopes.prepare(program, index, external);
+    pub(super) fn prepare_scope(&mut self, set: &ProgramSet<'_>, index: usize) {
+        let external = self.bindings().once.contains(index);
+        self.bindings_mut().scopes.prepare(set, index, external);
     }
 
     /// Final contents of an environment parameter across all activations
@@ -145,7 +152,7 @@ impl Abstract {
     fn single(&self, binding: Binding) -> bool {
         match binding {
             Binding::Name(_) => true,
-            Binding::Slot { owner, .. } => self.bindings().once == Some(owner),
+            Binding::Slot { owner, .. } => self.bindings().once.contains(owner as usize),
         }
     }
 
@@ -184,6 +191,7 @@ impl Abstract {
     /// Joins `value` into `binding`: the program's store, so a growth re-runs its readers.
     #[cold]
     fn bind(&mut self, binding: Binding, value: Slot) {
+        self.leak([value]);
         let old = self
             .bindings()
             .cells
@@ -237,7 +245,7 @@ impl AbstractFrame {
 
     /// Only a binding with one instance has a program-wide address. Record the
     /// value the row actually transferred, before any successor joins.
-    fn environment_access(&mut self, stage: &Abstract, binding: Binding, value: Slot, write: bool) {
+    fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
         if let Binding::Slot { slot, .. } = binding
             && stage.single(binding)
         {
@@ -263,6 +271,13 @@ impl AbstractFrame {
         self.read(stage, binding)
     }
 
+    /// The running function's local `slot` as an operand or a plain load reads it: as `local`.
+    #[cold]
+    pub(super) fn local_read(&mut self, stage: &mut Abstract, slot: u16) -> Slot {
+        let binding = stage.bindings().scopes.slot(self.at.0, slot);
+        self.read(stage, binding)
+    }
+
     /// Stores `value` to the running function's local `slot`.
     #[cold]
     pub(super) fn local_store(&mut self, stage: &mut Abstract, slot: u16, value: AbstractValue) {
@@ -275,6 +290,7 @@ impl AbstractFrame {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let stored = self.tagged_slot(value);
         self.time_copy(stage, stored);
+        stage.import_store(self.at.0, slot);
         self.store(stage, binding, stored);
     }
 
@@ -289,6 +305,7 @@ impl AbstractFrame {
         let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
         let binding = stage.bindings().scopes.slot(owner, slot);
         let stored = self.tagged_slot(value);
+        stage.import_store(owner, slot);
         self.environment_access(stage, binding, stored, true);
         self.store(stage, binding, stored);
         Some(())

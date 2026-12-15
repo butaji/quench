@@ -2175,6 +2175,7 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
+ "quench-facts",
  "quench-stencils",
 ]
 
@@ -2191,6 +2192,7 @@ dependencies = [
  "quench-bjit",
  "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",
@@ -2203,6 +2205,9 @@ dependencies = [
 [[package]]
 name = "quench-edge"
 version = "0.1.0"
+dependencies = [
+ "quench-layout",
+]
 
 [[package]]
 name = "quench-emit"
@@ -2214,6 +2219,13 @@ dependencies = [
  "quench-macros",
  "quench-runtime",
  "smallvec",
+]
+
+[[package]]
+name = "quench-facts"
+version = "0.1.0"
+dependencies = [
+ "quench-edge",
 ]
 
 [[package]]
@@ -2255,6 +2267,10 @@ dependencies = [
  "quench-runtime-intl",
  "quench-stencils",
 ]
+
+[[package]]
+name = "quench-layout"
+version = "0.1.0"
 
 [[package]]
 name = "quench-lint"
@@ -2323,8 +2339,8 @@ dependencies = [
 name = "quench-rows"
 version = "0.1.0"
 dependencies = [
- "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-stack",
 ]
 
@@ -2355,7 +2371,9 @@ dependencies = [
  "quench-alloc",
  "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-intl",
+ "quench-layout",
  "quench-macros",
  "quench-regexp",
  "quench-rows",
@@ -2390,7 +2408,9 @@ dependencies = [
  "oxc_ast",
  "quench-bjit",
  "quench-compiled",
+ "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

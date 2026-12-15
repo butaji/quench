@@ -160,6 +160,7 @@ in_place_rows!(
 /// The steady call of builtin row `ROW` at `ip` (`builtin_miss`): the native's value completes the call in
 /// place, the record after it continuing. `None` where the call declines, which `native_call_miss` takes.
 fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    let receiver = r.get(i.c);
     let mut body = SteadyLane::<ROW> { cx, i, raised: None };
     let called = in_place_call(cx, r, i, ROW as usize, const { row_native(ROW) }, &mut body);
     let vm = unsafe { vm(cx) };
@@ -174,7 +175,92 @@ fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: I
         return None;
     }
     note_allocation(vm);
+    if const { matches!(row_native(ROW), Native::ArrayPush | Native::ArrayPop) } {
+        quicken_ordinary_native::<ROW>(cx, ip, receiver);
+    }
     Some(Resumed::At(r, following(ip), Carried::script(cx)))
+}
+
+/// Quickens the `Call` record at `ip`, which called the native of builtin row `ROW` on `receiver`, to its proved
+/// row once `receiver` proves ordinary elements (`prove_ordinary_elements`). The record rests on that fact: it
+/// subscribes to INTEGRITY (`subscribe_integrity`), and each edge that breaks the fact returns it to its builtin
+/// call row (`ordinary_elements_hint`).
+#[cold]
+#[inline(never)]
+fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver: Value) {
+    // SAFETY: `cx` is the running lane's context, whose views live for the run.
+    let (vm, views) = unsafe { (vm(cx), &*(*cx).views) };
+    let Some(proof) = crate::dispatch_fast::proof::sites::prove_ordinary_elements(vm, receiver) else {
+        return;
+    };
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    let Some(view) = views
+        .get(function as usize)
+        .and_then(crate::dispatch_fast::program_store::derived_lane_view)
+    else {
+        return;
+    };
+    // SAFETY: `ip` is a record of the running view.
+    let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, ip) } as u32;
+    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
+        view.ordinary_elements_hint(pc, builtin_handler(ROW));
+    if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
+        return;
+    }
+    requicken(
+        cx,
+        ip,
+        lane_row!(builtin_proved::<ROW>; ROW),
+        crate::dispatch_fast::rewrite::Why::quicken(proof),
+    );
+}
+
+/// The steady case of a proved builtin call (`builtin_proved`): `Vm::array_push_proved_dense` or `array_pop_proved`,
+/// which check no element, the receiver's ordinary-elements proof being the row's.
+struct ProvedLane<'a, const ROW: u8> {
+    cx: *mut LaneContext,
+    i: &'a LaneInstruction,
+}
+
+impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>> for ProvedLane<'_, ROW> {
+    #[inline(always)]
+    fn in_place_value(
+        &mut self,
+        _stage: &mut Concrete<Arenas>,
+        receiver: u64,
+        arguments: u64,
+        _miss: (),
+    ) -> Option<u64> {
+        let count = usize::from(ImmediateLayout::argument_count(self.i.imm()));
+        // SAFETY: `in_place_call`'s window; the running lane's context.
+        let (args, vm) = unsafe { (window_at(arguments, count), vm(self.cx)) };
+        let receiver = Value::from_bits(receiver);
+        match const { row_native(ROW) } {
+            Native::ArrayPush => vm.array_push_proved_dense(receiver, args),
+            Native::ArrayPop => vm.array_pop_proved(receiver),
+            _ => None,
+        }
+        .map(Value::to_bits)
+    }
+}
+
+/// The steady call of a proved builtin row `ROW` at `ip`: `ProvedLane`'s value in place, then the record after it.
+fn builtin_proved_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    let mut body = ProvedLane::<ROW> { cx, i };
+    in_place_call(cx, r, i, ROW as usize, const { row_native(ROW) }, &mut body)?;
+    // SAFETY: the running lane's context.
+    note_allocation(unsafe { vm(cx) });
+    Some(Resumed::At(r, following(ip), Carried::script(cx)))
+}
+
+miss_projection! { @script
+    /// A `Call` site whose native of builtin row `ROW` its receiver's ordinary-elements proof quickened
+    /// (`quicken_ordinary_native`): the proved steady call (`builtin_proved_resumed`). Any other case, a
+    /// receiver the proved call declines or a callee that is not the native, takes `builtin_miss`, the checked call.
+    pub(crate) fn builtin_proved<ROW: u8>(cx, r, ip, i, view) chain [
+        let Some(resumed) = builtin_proved_resumed::<ROW>(cx, r, ip, i), else sibling!(builtin_miss::<ROW>);
+        resume resumed
+    ]
 }
 
 miss_projection! { @script

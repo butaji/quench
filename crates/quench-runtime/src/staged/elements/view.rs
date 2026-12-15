@@ -36,29 +36,23 @@ pub struct DenseView<W> {
     pub origin: Option<W>,
 }
 
-/// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records
-/// at `records`, or a direct object among `object_records`), writable where `writable`
+/// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records,
+/// or a direct object), writable where `writable`
 /// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
-/// for any other value or a narrow backing.
+/// for any other value or a narrow backing. A writable view reads no integrity bit: the caller
+/// holds the ordinary-elements proof of `base` (`Heap::holds_ordinary_elements`), or checks it.
 #[inline(always)]
 pub(crate) fn prove_view<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
-    object_records: Option<S::Word>,
     base: S::Word,
     writable: bool,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
-    let (values, length) = match (writable, object_records) {
-        (false, _) => indexed_backing(stage, records, object_records, base, miss)?,
-        (true, None) => {
-            let backing = writable_array_backing(stage, records, base, miss)?;
-            (backing.values, backing.length)
-        }
-        (true, Some(objects)) => {
-            let header = writable_indexed_header(stage, records, objects, base, miss)?;
-            header_backing(stage, header)
-        }
+    let (values, length) = if writable {
+        let header = writable_indexed_header(stage, base, miss)?;
+        header_backing(stage, header)
+    } else {
+        indexed_backing(stage, base, miss)?
     };
     let (length, double, origin) = wide_or_double(stage, length, miss)?;
     Some(DenseView {
@@ -72,13 +66,11 @@ pub(crate) fn prove_view<S: ArenaStage>(
     })
 }
 
-/// The header of `base`'s indexed store where it may be written: a direct array's among `records`
-/// (`writable_array_backing`), or a direct object's among `objects` (`object_writable_header`).
+/// The header of `base`'s indexed store where it may be written: a direct array's among the array
+/// records (`writable_array_backing`), or a direct object's (`object_writable_header`).
 #[inline(always)]
 fn writable_indexed_header<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
-    objects: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -86,9 +78,9 @@ fn writable_indexed_header<S: ArenaStage>(
     stage.choose_leaving(
         is_array,
         #[inline(always)]
-        |stage| writable_array_backing(stage, records, base, miss).map(|backing| backing.header),
+        |stage| writable_array_backing(stage, base, miss).map(|backing| backing.header),
         #[inline(always)]
-        |stage| object_writable_header(stage, objects, base, miss),
+        |stage| object_writable_header(stage, base, miss),
     )
 }
 

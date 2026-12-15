@@ -196,6 +196,29 @@ impl Effects {
     pub const ANY: Self = Self(ALL_REGIONS | ALL_FLAGS);
 }
 
+/// The regions whose writes change an object's shape, form or prototype link, or the storage they point into: the
+/// layout word, the payload and records words, and array elements (their storage form).
+const SHAPE_REGIONS: RegionSet = RegionSet::of(Region::ShapeWord)
+    .with(Region::Payload)
+    .with(Region::Records)
+    .with(Region::Elements);
+
+/// The regions whose writes change a value a caller may have read: object slots, cells and elements.
+const SLOT_REGIONS: RegionSet = RegionSet::of(Region::ObjectSlots).with(Region::Cells).with(Region::Elements);
+
+/// What a call of a body whose rows sum to `effects` may do to a caller's proofs (`CallEffects`): guest code it may
+/// run is unknown, else the regions its writes reach decide.
+pub(crate) const fn call_effects(effects: Effects) -> quench_rows::effects::CallEffects {
+    if effects.may_call_js() {
+        return quench_rows::effects::CallEffects::UNKNOWN;
+    }
+    let written = effects.writes_set().0;
+    quench_rows::effects::CallEffects {
+        reshapes: written & SHAPE_REGIONS.0 != 0,
+        writes_slots: written & SLOT_REGIONS.0 != 0,
+    }
+}
+
 impl<W> CallOperation<W> {
     /// The effect row of a call-protocol step: the guards leave and write nothing, the window
     /// writes the callee's registers, and a site names a call, which may run anything.
@@ -276,7 +299,7 @@ effect_table! {
     Self::TypedLength { .. } | Self::ArrayAppend { .. } => Effects::ANY,
     #[cfg(not(stencil_build))]
     Self::SuperConstArrayObject2 { .. } => Effects::ANY,
-    Self::GuardIdentity { .. } | Self::GuardLive { .. } | Self::GuardRealm { .. } => Effects::ANY,
+    Self::GuardIdentity { .. } | Self::GuardRealm { .. } => Effects::ANY,
     Self::GuardDeclared { .. } | Self::GuardPrototype { .. } | Self::GuardShape { .. } => {
         Effects::ANY
     },

@@ -23,12 +23,6 @@ impl World {
         }
     }
 
-    fn records(&self) -> u64 {
-        self.heap
-            .object_record_base()
-            .expect("object records are reserved") as u64
-    }
-
     /// The address of the record of `object`.
     fn record(&self, object: Value) -> u64 {
         self.heap.object_record(object).expect("an object record") as *const crate::heap::Object
@@ -63,10 +57,9 @@ fn assert_unrolled_walk_matches_loop(world: &World) {
             for links in 0..6 {
                 let mut stage = Concrete::reading(&world.heap);
                 let looped =
-                    stage.walk_prototypes(world.records(), world.record(start), target, links);
+                    stage.walk_prototypes(world.record(start), target, links);
                 let unrolled = crate::staged::object::walk_prototypes(
                     &mut stage,
-                    world.records(),
                     world.record(start),
                     target,
                     links,
@@ -82,7 +75,6 @@ fn assert_walk_answers(world: &World) {
     let [leaf, middle, root, other] = world.objects;
     let walk = |stage: &mut Concrete<crate::staged::Arenas>, start, prototype, links| {
         stage.walk_prototypes(
-            world.records(),
             world.record(start),
             World::link(prototype),
             links,
@@ -138,7 +130,6 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
         (Value::TRUE, root, false),
     ] {
         let mut frame = Probe::of(&[value, Value::NULL]);
-        frame.records = Some(world.records());
         frame.prototype = Some(World::link(prototype));
         let step = run(&mut frame, Comparison::Instanceof, true);
         assert!(
@@ -149,7 +140,6 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
     }
     assert_cells_are_the_vms_decision(&world);
     let mut frame = Probe::of(&[leaf, Value::NULL]);
-    frame.records = Some(world.records());
     frame.answer = Some(false);
     run(&mut frame, Comparison::Instanceof, true);
     assert_eq!(frame.calls.len(), 1, "no Stable fact is the VM's decision");
@@ -160,7 +150,6 @@ fn assert_cells_are_the_vms_decision(world: &World) {
     let cell = Value::from_bits(crate::value::ValueLayout::HEAP_TAG | 1);
     for answer in [true, false] {
         let mut frame = Probe::of(&[cell, Value::NULL]);
-        frame.records = Some(world.records());
         frame.prototype = Some(World::link(root));
         frame.answer = Some(answer);
         let step = run(&mut frame, Comparison::Instanceof, true);

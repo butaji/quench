@@ -82,7 +82,9 @@ impl Event {
     pub fn ended(exit: LaneExit) -> Self {
         match exit {
             LaneExit::Returned { .. } | LaneExit::Threw { .. } => Self::Completed,
-            LaneExit::At(_) | LaneExit::Entry | LaneExit::Stub => Self::LeftAt,
+            LaneExit::At(_) | LaneExit::Entry | LaneExit::Stub | LaneExit::Retired { .. } => {
+                Self::LeftAt
+            }
             LaneExit::Inlined { .. } => Self::LeftInlined,
             LaneExit::Callee => Self::LeftInCallee,
             LaneExit::Terminated => Self::Terminated,

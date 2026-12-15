@@ -1,5 +1,6 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
+use quench_edge::class_of;
 use super::*;
 
 impl Heap {
@@ -244,7 +245,8 @@ impl Heap {
         values: [Value; INLINE_PROPERTY_COUNT],
     ) {
         for (slot, value) in values.into_iter().enumerate() {
-            self.note_value_slot(object, slot, value);
+            let class = class_of(value.to_bits());
+            self.note_value_slot(object, slot, &class, value);
         }
         // The barrier remembers the owner of any reference stored; one test covers each.
         let stored = values

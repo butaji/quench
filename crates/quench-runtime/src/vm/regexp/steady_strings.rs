@@ -1,6 +1,7 @@
 //! String methods that call a RegExp's well-known symbol (`match`, `replace`) made in place,
 //! in the lane, when the symbol method, `exec`, the flags and `lastIndex` are the builtins'.
 use super::ascii::AsciiReplace;
+use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::replacement::{ReplaceResult, has_substitution};
 use super::*;
 
@@ -110,8 +111,8 @@ impl Vm {
     }
 
     /// Whether the method for `symbol` and `exec` of a RegExp of `receiver_shape` and prototype
-    /// `proto` are the builtins': one flag read while the prototype-values watch the layout
-    /// holds is published, else both slots read, which restarts the watch. `None` where a shape
+    /// `proto` are the builtins': one flag read while the prototype-values hold of the layout
+    /// stands, else both slots read, which takes the hold again. `None` where a shape
     /// proof is not recorded.
     fn steady_layouts_proven(
         &mut self,
@@ -138,19 +139,15 @@ impl Vm {
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
         let layout = &self.regexp.symbol_layouts[position];
-        if layout
-            .steady
-            .as_ref()
-            .is_some_and(|watch| watch.is_published())
-        {
+        if layout.steady.as_ref().is_some_and(HeldCache::is_held) {
             return Some(true);
         }
         self.steady_layout_values_proven(proto, (receiver_shape, prototype_shape), position, native)
     }
 
     /// The values `steady_layouts_proven` checks where the layout at `position` holds no
-    /// published watch: the builtin method and exec of its recorded slots (`builtin_values_at`),
-    /// which a proof records with the prototype-values watch of `prototype_shape`.
+    /// held entry: the builtin method and exec of its recorded slots (`builtin_values_at`),
+    /// which a proof holds on the prototype-values of `prototype_shape`.
     fn steady_layout_values_proven(
         &mut self,
         proto: Value,
@@ -174,7 +171,7 @@ impl Vm {
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
             self.regexp.symbol_layouts[position].steady =
-                crate::heap::watch_prototype_values(prototype_shape);
+                HeldCache::hold((), |dependent| hold_values(dependent, prototype_shape));
         }
         Some(proven)
     }

@@ -29,7 +29,7 @@ pub(crate) fn watch_construct_plan(vm: &mut Vm, index: usize, objects: &[Value])
     let code: Rc<dyn DependentCode> = watch.clone();
     for &object in objects {
         // Marks every link, the object first, so the shape below is the one marked.
-        if !vm.hold_chain_layouts(object, &code) {
+        if !vm.hold_chain_to_end(object, &watch) {
             watch.retire();
             return;
         }

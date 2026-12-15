@@ -19,14 +19,13 @@ pub struct Resolve(());
 pub trait ArenaStage: Stage {
     /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
     /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
-    /// first are followed, in the object record table at `records`, and a link naming no object
+    /// first are followed, and a link naming no object
     /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
     /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
     /// specializer emits it; a stage that knows its words loops.
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
@@ -34,7 +33,7 @@ pub trait ArenaStage: Stage {
     where
         Self: Sized,
     {
-        super::super::object::walk_prototypes(self, records, object, target, max_depth)
+        super::super::object::walk_prototypes(self, object, target, max_depth)
     }
     /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
     /// code can make, so a table base is reached through a family's id and nowhere else.
@@ -62,9 +61,20 @@ impl<W: Copy, F: Family> Id<W, F> {
     #[inline(always)]
     pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
         let offset = stage.mul_imm(self.index, F::STRIDE);
-        let base = stage.table(F::TABLE, Resolve(()));
+        let base = family_base::<S, F>(stage);
         stage.add(base, offset)
     }
+
+    /// The index word, for a check against the family's own table (never an address).
+    pub(crate) fn index(self) -> W {
+        self.index
+    }
+}
+
+/// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.
+#[inline(always)]
+pub fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
+    stage.table(F::TABLE, Resolve(()))
 }
 
 /// A record field that holds an id of family `F` as a `u32`: its offset, readable only by

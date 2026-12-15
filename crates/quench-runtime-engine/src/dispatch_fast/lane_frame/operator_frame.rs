@@ -189,11 +189,6 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for OperatorFrame<ACC> {
             .instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 
-    /// The live object record table an `instanceof` walk addresses.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        self.decisions()?.records()
-    }
 }
 
 /// An element read plans no property access.
@@ -216,22 +211,15 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the running lane's context and heap, live for the row.
-        Some(super::bind_array_records(stage, unsafe { vm(self.cx) }))
+        Some(super::bind_arenas(stage, unsafe { vm(self.cx) }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
     #[inline(always)]
     fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(quench_runtime::tier_surface::index_free_chain_link())
-    }
-
-    /// The live object record table of the lane's heap, where a direct object's elements live.
-    #[inline(always)]
-    fn indexed_object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        // SAFETY: as in `array_records`.
-        Some(unsafe { vm(self.cx) }.heap_reads().live_object_records() as u64)
     }
 
     #[inline]

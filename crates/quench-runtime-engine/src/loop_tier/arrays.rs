@@ -131,6 +131,7 @@ pub(super) fn push_dense_array(
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
     }
-    let (ptr, len, capacity) = vm.record_array_wide_view(value)?;
-    entry.push_array(NonNull::new(ptr)?, len, capacity)
+    // A Number store logs nothing.
+    let (elements, len, capacity) = vm.unlogged_array_storage(value)?;
+    entry.push_array(NonNull::new(elements)?, len, capacity)
 }

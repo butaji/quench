@@ -47,8 +47,7 @@ pub fn solve_with_stage(source: &str, entry: Option<&str>, name: &str) -> (Abstr
 /// The program of `source`, the fact table of its solve, and every function's solve, the program entered at function
 /// `entry` (the script where none).
 pub fn solve_program(source: &str, entry: Option<&str>) -> (ResidualProgram, Abstract, Vec<Option<Solved>>) {
-    let program =
-        Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
+    let program = compile(source);
     let start = entry.map_or(0, |entry| named(&program, entry));
     let function = program.function(start);
     let mut frame = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
@@ -62,6 +61,11 @@ pub fn solve_program(source: &str, entry: Option<&str>) -> (ResidualProgram, Abs
     let functions =
         abstract_program::solve(&mut stage, &program, context, (start as u32, frame));
     (program, stage, functions)
+}
+
+/// The residual program of `source`, compiled as a file of its own.
+pub fn compile(source: &str) -> ResidualProgram {
+    Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"))
 }
 
 /// `name` in `source` returns one word: an int32 or a binary64 as the number `expected`.

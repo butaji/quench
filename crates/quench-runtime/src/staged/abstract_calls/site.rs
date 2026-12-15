@@ -1,11 +1,15 @@
 //! Bind a call site once, before its arguments and effects are specialized.
 use super::{Abstract, AbstractFrame, Call, Effect, Invocation, Made, Passed, Register, Slot};
-use crate::staged::{Callee, DecodeContext, Receiver, abstract_objects::undefined};
+use crate::staged::program_set::ProgramSet;
+use crate::staged::{Callee, Receiver, abstract_objects::undefined};
 
-impl<'a> Call<'a> {
+impl Call {
+    /// The fresh view a construction of a typed-array view constructor makes. Its source's constants are
+    /// typed under the files that hold them (`ProgramSet::constant_at`).
     pub(super) fn view(
         &self,
         stage: &mut Abstract,
+        set: &ProgramSet<'_>,
         site: &Invocation,
         array: Option<Register>,
         passed: &Passed,
@@ -13,7 +17,7 @@ impl<'a> Call<'a> {
         if self.this.is_some() || array.is_some() || site.forwards {
             return None;
         }
-        stage.new_view(self.context, self.at, self.callee, &passed.listed)
+        stage.new_view(set, self.at, self.callee, &passed.listed)
     }
 
     /// A native can invoke the callback repeatedly at one bytecode PC.
@@ -29,7 +33,6 @@ impl<'a> Call<'a> {
 
     pub(super) fn at(
         stage: &mut Abstract,
-        context: DecodeContext<'a>,
         (caller, frame): (u32, &AbstractFrame),
         site: &Invocation,
     ) -> Self {
@@ -37,14 +40,13 @@ impl<'a> Call<'a> {
             .then(|| receiver_slot(stage, frame, site.receiver));
         let (callee, known) = target(stage, frame, site.callee, this);
         Self {
-            context,
             caller,
             at: frame.at,
             entry_edge: stage.entry_edge(frame.at),
             callee,
             known,
             this,
-            stored: stage.call_bindings(callee, &frame.stored),
+            stored: stage.call_bindings(caller, callee, &frame.stored),
         }
     }
 }
@@ -92,6 +94,20 @@ pub(super) fn constructed_effect(
         && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
     {
         return Effect::TimeRecord(result);
+    }
+    // An Error record a construction makes is one fresh site, its message held at it (`Target::Allocated`).
+    if matches!(effect, Effect::Callee(slot) if matches!(stage.made(slot), Some(Made::Error(_))))
+        && let &[made] = stage.sites(result.value)
+        && stage.error_class(made).is_some()
+    {
+        return Effect::Allocated(made);
+    }
+    // An array a construction makes with a dense length is one fresh site, its elements held at it.
+    if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
+        && let &[made] = stage.sites(result.value)
+        && stage.dense_at(made).is_some()
+    {
+        return Effect::Allocated(made);
     }
     effect
 }

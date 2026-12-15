@@ -163,12 +163,6 @@ pub trait Frame<S: Stage> {
         Some(())
     }
 
-    /// The code's invalidation word (`code_dependencies::Invalidation`), zero while the facts it holds
-    /// still hold (`guard::live`); `None` where the frame has none to read.
-    fn invalidation(&mut self, _stage: &mut S) -> Option<S::Word> {
-        None
-    }
-
     /// The active realm's global object word the code folded facts of (`guard::realm`); `None` where the
     /// frame does not hold the realm.
     fn realm_globals(&mut self, _stage: &mut S) -> Option<S::Word> {
@@ -181,17 +175,10 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// The heap's array and object record tables and its collection epoch, where the frame reads
-    /// live records (the interpreter's lane); `None` where it does not, leaving a row that needs
-    /// them to its call-out.
+    /// The heap's for-in valid-flag table, where the frame reads its live for-in states (the
+    /// interpreter's lane); `None` where it does not, leaving a row that needs it to its call-out.
     #[inline]
-    fn heap_records(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word, S::Word)> {
-        None
-    }
-
-    /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
-    #[inline]
-    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+    fn for_in_valid_flags(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
@@ -328,8 +315,8 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// Store `value` to the capture `slot`, `depth` scopes out; `None` where the binding does
-    /// not take the direct store (a `const`, an uninitialized `let`).
+    /// Store `value`, carrying `fact` (the fact its tagged word holds, as `write` takes it), to the capture `slot`,
+    /// `depth` scopes out; `None` where the binding does not take the direct store (a `const`, an uninitialized `let`).
     #[inline]
     fn store_capture(
         &mut self,
@@ -337,6 +324,7 @@ pub trait Frame<S: Stage> {
         _depth: u16,
         _slot: u16,
         _value: S::Word,
+        _fact: Self::Fact,
     ) -> Option<()> {
         None
     }

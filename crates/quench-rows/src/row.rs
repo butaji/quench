@@ -2,7 +2,7 @@
 //! by. The row's body is the staged step itself (written once, generic over the stage); this crate names it and
 //! reads its cost and effects from the one table.
 
-use crate::{Cost, Effects};
+use crate::{Ir, Effects};
 
 /// One staged row with its const parameters: the leaf of every combinator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -21,12 +21,12 @@ impl RowRef {
 
 /// The one table of what each row costs and may do: derived from the staged rows (concept 6), never restated.
 pub trait RowTable {
-    fn cost(&self, row: RowRef) -> Cost;
+    fn cost(&self, row: RowRef) -> Ir;
     fn effects(&self, row: RowRef) -> Effects;
     /// What checking a fact costs where it is not proven (the guard of a quickened form).
-    fn guard_cost(&self, fact: u32) -> Cost;
+    fn guard_cost(&self, fact: u32) -> Ir;
     /// What a call costs apart from its callee's body (the frame, the arguments).
-    fn call_cost(&self) -> Cost {
-        Cost::ZERO
+    fn call_cost(&self) -> Ir {
+        Ir::ZERO
     }
 }

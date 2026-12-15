@@ -25,7 +25,7 @@ fn osr_publications_on_shape(
     {
         for site in &view.loops {
             let tier = site.tier.borrow();
-            if let Some(publication) = &tier.code
+            if let Some(publication) = tier.code()
                 && publication
                     .lease()
                     .is_some_and(|code| code.facts.shape_dependencies.contains(&shape))

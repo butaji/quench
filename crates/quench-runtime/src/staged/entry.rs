@@ -166,19 +166,18 @@ fn holder_run<S: ArenaStage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -
     )
 }
 
-/// The id and object record that `object` names in the record table at `records`, whose presence
-/// the caller proved: `None` (leaving at `miss`) where the word is no direct object.
+/// The id and object record that `object` names, `None` (leaving at `miss`) where the word is no
+/// direct object.
 #[inline(always)]
-pub(super) fn direct_record<S: Stage>(
+pub(super) fn direct_record<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = super::value::direct_object_id(stage, object);
-    Some((id, super::object::object_record_at(stage, records, id)))
+    Some((id, super::object::object_record_at(stage, id)))
 }
 
 /// The folded value of a prototype-held read (`PrototypeProof::Linked`): the receiver `record` has
@@ -216,33 +215,32 @@ pub(crate) fn shape_link_matches<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn site_own_read<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     offset: S::Imm,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    BoundSites::bind(stage, tables, miss)?.own_read(object, [offset])
+    BoundSites::bind_own(stage, entries, miss)?.own_read(object, [offset])
 }
 
 /// `site_chain` of own entries alone.
 #[inline(always)]
 pub(crate) fn site_own_chain<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     (first, second): (S::Imm, S::Imm),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    BoundSites::bind(stage, tables, miss)?.own_read(object, [first, second])
+    BoundSites::bind_own(stage, entries, miss)?.own_read(object, [first, second])
 }
 
 /// A field read through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names in the record table at `records`: the data value the entry
-/// holds (`BoundSites::lookup`), or `None` (leaving at `miss`) where either table is absent too. The
-/// offset is the row's only per-site operand, so a site is read as the interpreter's cached
-/// read reads it.
+/// of the object `object` names, in the record table or, where the function record table
+/// `functions` is present, a function's: the data value the entry holds (`BoundSites::lookup`),
+/// or `None` (leaving at `miss`) where either table is absent too. The offset is the row's only
+/// per-site operand, so a site is read as the interpreter's cached read reads it.
 #[inline(always)]
-#[cfg(any(stencil_build, test))]
 pub(crate) fn site_read<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
@@ -269,16 +267,8 @@ fn concrete_read_entry(
     object: crate::Value,
     entry: &[u32; 4],
 ) -> Option<crate::Value> {
-    let records = heap.object_record_base()? as u64;
     // SAFETY: a stored entry, and the heap's live record table and arena.
-    unsafe {
-        super::ic::concrete_site_read(
-            heap,
-            (entry.as_ptr() as u64, records),
-            object,
-            0,
-        )
-    }
+    unsafe { super::ic::concrete_site_read(heap, entry.as_ptr() as u64, object, 0) }
 }
 
 #[cfg(test)]

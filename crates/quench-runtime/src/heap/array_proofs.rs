@@ -416,6 +416,19 @@ pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
 }
 
+impl Heap {
+    /// Whether the array or object `value` names keeps ordinary elements (`Object::holds_ordinary_elements`):
+    /// the proof an element store row is made on, at its miss edge.
+    #[inline(always)]
+    pub fn holds_ordinary_elements(&self, value: Value) -> bool {
+        self.record_array(value)
+            .is_some_and(|array| array.holds_ordinary_elements(&self.extras_arena))
+            || self
+                .object_record(value)
+                .is_some_and(|object| object.holds_ordinary_elements(&self.extras_arena))
+    }
+}
+
 /// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to
 /// happen, or the lane run that made them enters a nested run or ends. Where no proof is
 /// held this only reads the thread's pointer.

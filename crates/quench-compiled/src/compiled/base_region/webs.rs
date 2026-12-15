@@ -349,6 +349,7 @@ impl Renamer<'_> {
             a,
             b,
             base,
+            leave: row.leave.clone(),
             ..*row
         }
     }

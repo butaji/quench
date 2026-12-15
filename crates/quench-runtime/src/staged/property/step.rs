@@ -101,7 +101,7 @@ fn set_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// The VM's named store of `value` to `atom` on `object` (`None` for `this`) through `site`.
 #[inline(always)]
-fn store_callout<S: NumericStage, F: NumericFrame<S>>(
+fn store_callout<S: NumericStage + ArenaStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: Option<Register>,
@@ -149,7 +149,7 @@ fn store_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>
 
 /// `FieldGetHost`: the VM's read of an object no register names.
 #[inline(always)]
-fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn host_get_step<const KIND: u16, S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -167,7 +167,7 @@ fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
 #[inline(always)]
-fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn add_step<const KIND: u16, S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -193,7 +193,7 @@ fn add_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// `IndexGetHost`: the VM's keyed read where no dense element read answers it.
 #[inline(always)]
-fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn index_step<const KIND: u16, S: NumericStage + ArenaStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

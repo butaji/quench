@@ -52,8 +52,6 @@ pub struct FrameRecord {
     suspension_live: Option<SuspensionLive>,
     /// What its windowed resumes derive once (`generator_windows::window_plan`).
     pub window_plan: Option<crate::vm::engine_types::WindowPlan>,
-    /// Skip one function-entry tier attempt when the frame runs again (`Frame::js_jit_skip_entry_once`).
-    pub(in crate::vm) js_jit_skip_entry_once: bool,
     /// An environment window follows the registers in the file's spare capacity while a lane
     /// activation runs the frame (`open_environment_window`): the locals and environment
     /// live there until the run ends (`close_environment_window`).
@@ -231,7 +229,6 @@ impl FrameRecord {
             suspension_live: None,
             suspended_epoch: 0,
             window_plan: None,
-            js_jit_skip_entry_once: false,
             environment_window: false,
             resuming_generator: std::ptr::null_mut(),
             fixed_this: false,
@@ -346,7 +343,6 @@ impl FrameRecord {
             locals: frame.locals,
             captured: frame.captured,
             active_iterators: frame.active_iterators,
-            js_jit_skip_entry_once: frame.js_jit_skip_entry_once,
             fixed_this: frame.fixed_this,
             ..Self::at_rest(frame.program, frame.function, frame.registers)
         })
@@ -375,7 +371,6 @@ impl FrameRecord {
             function: self.function,
             pc: self.pc,
             pc_is_resume: true,
-            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
             source_field: None,
             binding_site_pc: None,
             env: self.env,
@@ -389,7 +384,6 @@ impl FrameRecord {
             active_iterators: self.active_iterators,
             with_objects: cold.with_objects,
             with_base,
-            js_jit_interpreter_started: None,
             fixed_this: self.fixed_this,
             region_base,
         })

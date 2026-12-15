@@ -77,6 +77,7 @@ pub(super) fn place_linked(
         entries: linked_entries(layout, planned, starts, &offsets, g),
         symbols: sites,
         number_guards: proven.as_ref().map_or(u64::MAX, |_| guard_mask(entry)),
+        proven_entry: region_proven_offset(layout.ending),
         rows: row_map(layout, planned, labels, (&offsets, g), body),
     })
 }

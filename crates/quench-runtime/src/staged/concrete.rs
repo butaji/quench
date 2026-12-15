@@ -25,31 +25,50 @@ const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 const ARENA_PROPERTY_VALUES: usize = 0;
-const ARENA_EXTRAS_RECORDS: usize = 1;
-const ARENA_ELEMENT_RUNS: usize = 2;
-const ARENA_ENVIRONMENT_RUNS: usize = 3;
-const ARENA_COUNT: usize = 4;
+const ARENA_OBJECT_RECORDS: usize = 1;
+const ARENA_ARRAY_RECORDS: usize = 2;
+const ARENA_EXTRAS_RECORDS: usize = 3;
+const ARENA_ELEMENT_RUNS: usize = 4;
+const ARENA_ENVIRONMENT_RUNS: usize = 5;
+const ARENA_FUNCTION_RECORDS: usize = 6;
+const ARENA_STRING_RECORDS: usize = 7;
+const ARENA_ITERATOR_RECORDS: usize = 8;
+const ARENA_COLLECTION_RECORDS: usize = 9;
+const ARENA_COUNT: usize = 10;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// extras records, element runs and environment runs.
+/// object records, array records, extras records, element runs, environment runs, function records,
+/// string records, iterator records and collection records.
 #[derive(Clone, Copy)]
 pub struct Arenas([u64; ARENA_COUNT]);
 
 impl Arenas {
-    /// The four bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, extras records, element runs and environment runs.
+    /// The ten bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, object records, array records, extras records, element runs, environment runs,
+    /// function records, string records, iterator records and collection records (zero where the heap
+    /// has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
+        objects: u64,
+        arrays: u64,
         extras: &crate::heap::extras_arena::ExtrasArena,
         elements: &crate::heap::ElementArena,
         environment: &crate::heap::EnvironmentRuns,
+        functions: u64,
+        (strings, iterators, collections): (u64, u64, u64),
     ) -> Self {
         Self([
             values.values_base() as u64,
+            objects,
+            arrays,
             extras.records_base() as u64,
             elements.runs_base() as u64,
             environment.base() as u64,
+            functions,
+            strings,
+            iterators,
+            collections,
         ])
     }
 }
@@ -115,9 +134,17 @@ impl Concrete<Arenas> {
     pub fn reading(heap: &crate::heap::Heap) -> Self {
         Self::over(Arenas::of(
             &heap.properties,
+            heap.object_record_base().map_or(0, |base| base as u64),
+            heap.array_record_base().map_or(0, |base| base as u64),
             &heap.extras_arena,
             &heap.element_arena,
             &heap.environment_runs,
+            heap.function_record_base().map_or(0, |base| base as u64),
+            (
+                heap.string_record_base().map_or(0, |base| base as u64),
+                heap.iterator_record_base().map_or(0, |base| base as u64),
+                heap.collection_record_base().map_or(0, |base| base as u64),
+            ),
         ))
     }
 
@@ -158,21 +185,26 @@ impl ArenaStage for Concrete<Arenas> {
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
-        records: u64,
         object: u64,
         target: u64,
         max_depth: u32,
     ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
+        super::object::walk_prototypes_loop(self, object, target, max_depth)
     }
 
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             Table::PropertyValues => self.arenas.0[ARENA_PROPERTY_VALUES],
+            Table::ObjectRecords => self.arenas.0[ARENA_OBJECT_RECORDS],
+            Table::ArrayRecords => self.arenas.0[ARENA_ARRAY_RECORDS],
             Table::ExtrasRecords => self.arenas.0[ARENA_EXTRAS_RECORDS],
             Table::ElementRuns => self.arenas.0[ARENA_ELEMENT_RUNS],
             Table::EnvironmentRuns => self.arenas.0[ARENA_ENVIRONMENT_RUNS],
+            Table::FunctionRecords => self.arenas.0[ARENA_FUNCTION_RECORDS],
+            Table::StringRecords => self.arenas.0[ARENA_STRING_RECORDS],
+            Table::IteratorRecords => self.arenas.0[ARENA_ITERATOR_RECORDS],
+            Table::CollectionRecords => self.arenas.0[ARENA_COLLECTION_RECORDS],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

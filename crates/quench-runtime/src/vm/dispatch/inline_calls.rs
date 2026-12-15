@@ -52,8 +52,8 @@ impl Vm {
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)
     }
 
-    /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, run the
-    /// callee's compiled entry when it has one, else the frame is pushed (`push_user_call`).
+    /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, push the
+    /// callee's frame (`push_user_call`).
     fn push_in_loop_user_entry(
         &mut self,
         p: &ResidualProgram,
@@ -65,34 +65,14 @@ impl Vm {
         array_arguments: Option<Vec<Value>>,
     ) -> Option<Result<StepResult, JsError>> {
         let register_arguments: *const [Value] = self.register_window(f, i.call_window());
-        // SAFETY: the window lies in the caller frame, which the tier's direct call only reads.
+        // SAFETY: the window lies in the caller frame, which the push only reads.
         let arguments: &[Value] = array_arguments
             .as_deref()
             .unwrap_or_else(|| unsafe { &*register_arguments });
-        if let Some(result) = self.try_in_loop_jit_call(p, f, i, target, arguments) {
-            return Some(result);
-        }
         let this = self.read(f, i.register_c());
         self.push_user_call(
             p, f, pc, target, callee, this, arguments, i.result_register(), array_arguments.is_some(),
         )
-    }
-
-    fn try_in_loop_jit_call(
-        &mut self,
-        p: &ResidualProgram,
-        f: usize,
-        i: WideInstruction,
-        target: (ProgramId, u32, Value),
-        arguments: &[Value],
-    ) -> Option<Result<StepResult, JsError>> {
-        if !self.call.coroutines.active.is_empty() {
-            return None;
-        }
-        let value =
-            self.js_jit_compiled_call(p, (target.0, target.1), i.returns_from_frame(), arguments)?;
-        self.write(f, i.result_register(), value);
-        Some(Ok(StepResult::Continue))
     }
 
     /// The settling call of an in-loop entry: it consumes the ordinary register window, so a `CallArray` (whose

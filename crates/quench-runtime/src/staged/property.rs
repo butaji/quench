@@ -56,7 +56,6 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Arms(list) => {
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
             hold_arms(stage, frame, list, miss)?;
-            let records = frame.object_records(stage);
             let proven = frame.proven_shape(stage, owner);
             let hit = proven.and_then(|(shape, fact)| {
                 list.iter()
@@ -64,8 +63,8 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
                     .map(|arm| (arm, fact))
             });
             match hit {
-                Some((arm, fact)) => proven_arm(stage, arm, (at, fact), records, miss),
-                None => arms_at(stage, list, at, records, miss),
+                Some((arm, fact)) => proven_arm(stage, arm, (at, fact), miss),
+                None => arms_at(stage, list, at, miss),
             }
         }
         FieldPlan::Ops(_)

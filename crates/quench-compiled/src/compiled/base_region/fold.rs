@@ -5,7 +5,7 @@
 //! directly. The read plans no row (`What::Folded`), and the row leaves at the read's PC, where the interpreter redoes the read and the
 //! moves (a second run of them is the first, as they read nothing they write). The method's identity is held by the native holder's
 //! exact shape (`Decoded::holder`): a change of its values retires the code, and the row holds that Stable fact, so a call the code
-//! makes that changes it is read through the invalidation word.
+//! makes that changes it retires the body, whose return leaves it (`LaneStatus::Retired`).
 use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
 use super::*;
 

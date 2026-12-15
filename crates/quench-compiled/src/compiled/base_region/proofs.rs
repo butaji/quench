@@ -10,32 +10,44 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
-use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
+use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape, Forget};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
+use quench_runtime::staged::Form;
+use quench_runtime::staged::ic::{form_of_layout, layout_shape};
+use quench_runtime::typed_ir::LayoutSet;
+use quench_facts::call_facts::ReturnFact;
+use quench_rows::Lattice;
+
+mod keys;
+mod returns;
+mod witness;
+use keys::{frame_facts, object_fact};
+use witness::*;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
 /// defined the value (a copy's proof is its source's), the subset an access in the body proved (`established`,
 /// so `objects` minus `established` is the entry seed's alone), the copies still holding their source's value, and the
 /// class-typed receivers whose exact shape and prototype link hold here: the entry proved them, or a held read checked
-/// them, and no row since may change an object's shape (`may_reshape`). `flats`: the loop-invariant and class-typed receivers whose entry
-/// proved their exact shape in flat form too, held and killed with `shapes`. `loop_held`: every loop-invariant receiver whose
-/// entry checked its exact shape (`flats` among them), killed with `shapes`; the only shapes an access may leave unkilled
+/// them, and no row since may change an object's shape (`may_reshape`). `loop_held`: every loop-invariant receiver whose
+/// entry checked its exact shape, killed with `shapes`; the only shapes an access may leave unkilled
 /// (`shape_hit`). `stores`: the entry checked that the run stores
 /// specialized (`guard::stores`), and no row since has run code that could rewrite that word (`runs_code`): a store the
 /// proofs admit needs no test of its own. `released`: a call on some path cleared `stores`, and no store re-read the word
 /// since (`Decoded::recheck`).
-/// `layouts`: the direct objects whose layout a typed read of a slot whose every value has one proved (keyed by the
-/// register that holds the value, read through `layout`), which a site's expected layout (`Decoded::formed`) can match.
+/// `layouts`: the set of layouts each direct object holds, of a loop receiver the entry proved, a class receiver the entry
+/// proved, a typed read of a slot whose every value has one of the layouts proved, a call's return (`returns::called`) or an
+/// arena store's after layout (`relaid`), keyed by the register that holds the value and read through `layout`. A single
+/// layout is a set of one; a join of two paths holds their union (`meet_layouts`). A row is flat where every layout of its
+/// receiver's set places the read as its site expects (`flat_layouts`).
 #[derive(Clone, Default, PartialEq)]
 struct Proved {
     objects: Vec<Register>,
     established: Vec<Register>,
     copies: Vec<(Register, Register)>,
     shapes: Vec<Register>,
-    flats: Vec<Register>,
     loop_held: Vec<Register>,
-    layouts: Vec<(Register, u32)>,
+    layouts: Vec<(Register, LayoutSet)>,
     stores: bool,
     released: bool,
 }
@@ -53,13 +65,13 @@ impl Proved {
         self.objects.contains(&self.root(register))
     }
 
-    /// The layout of the direct object `register` holds, where a typed read proved one.
-    fn layout(&self, register: Register) -> Option<u32> {
+    /// The layouts the direct object `register` holds is one of, where a typed read or an entry proved them.
+    fn layout(&self, register: Register) -> Option<LayoutSet> {
         let root = self.root(register);
         self.layouts
             .iter()
             .find(|(held, _)| *held == root)
-            .map(|(_, layout)| *layout)
+            .map(|(_, layouts)| *layouts)
     }
 
     /// `register` written: its proof, its copy and the copies of its old value go.
@@ -67,7 +79,6 @@ impl Proved {
         self.objects.retain(|held| *held != register);
         self.established.retain(|held| *held != register);
         self.shapes.retain(|held| *held != register);
-        self.flats.retain(|held| *held != register);
         self.loop_held.retain(|held| *held != register);
         self.layouts.retain(|(held, _)| *held != register);
         self.copies
@@ -94,9 +105,11 @@ fn may_reshape(row: &Decoded) -> bool {
         )
     });
     (row.heap.is_some() && !reads_alone)
-        || row
-            .step
-            .is_some_and(|step| !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate))
+        || match row.step {
+            Some(Step::Call(_)) => row.call.reshapes,
+            Some(step) => !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate),
+            None => false,
+        }
         || row.add.is_some()
         || row.name.is_some()
         || row.instanceof.is_some()
@@ -106,14 +119,19 @@ fn may_reshape(row: &Decoded) -> bool {
         || row.checked
 }
 
-/// Whether `row` may rewrite the run's stores word: code that may run in a nested run (a call, a helper, an `instanceof`,
-/// a checked conversion, a declined store's step). An allocation runs no guest code and rewrites no object, so it clears
-/// nothing.
+/// Whether `row` runs code that may rewrite the run's stores word through a nested run: a call whose callee may write a
+/// slot (`Decoded::call`), or a helper step. An allocation runs no guest code and rewrites no object, so it clears nothing.
+fn runs_clearing_code(row: &Decoded) -> bool {
+    match row.step {
+        Some(Step::Call(_)) => row.call.writes_slots,
+        _ => row.makes_calls() && row.step != Some(Step::Allocate),
+    }
+}
+
+/// Whether `row` may rewrite the run's stores word: code that may run in a nested run (`runs_clearing_code`, an
+/// `instanceof`, a checked conversion, a declined store's step).
 fn clears_stores(row: &Decoded) -> bool {
-    (row.makes_calls() && row.step != Some(Step::Allocate))
-        || row.instanceof.is_some()
-        || row.checked
-        || row.declined.is_some()
+    runs_clearing_code(row) || row.instanceof.is_some() || row.checked || row.declined.is_some()
 }
 
 /// The receiver register an inline-cache access names.
@@ -159,7 +177,7 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
     }
     if clears_stores(row) {
         proved.stores = false;
-        proved.released |= row.makes_calls();
+        proved.released |= runs_clearing_code(row);
     }
     // A recheck re-reads the stores word before the store, so the flag holds after it.
     if recheck_store(row, before) {
@@ -173,6 +191,7 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
     }
     allocated(&mut proved, row);
     typed_object(&mut proved, row);
+    returns::called(&mut proved, row);
     if let (Some(dst), Some(source)) = (row.dst, source)
         && dst != source
     {
@@ -184,15 +203,39 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
 
 /// The shapes a row that may reshape an object leaves proved: all of them where its receiver's shape is not the one proved,
 /// and the class shapes where it stores (a store writes a slot a folded prototype read (`constant_read`) may hold, the loop
-/// receivers' flat shapes staying, the write changing no shape or form).
+/// receivers' layouts staying, the write changing no shape or form).
 fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
     if !shape_hit(row, before) {
         proved.shapes.clear();
-        proved.flats.clear();
         proved.loop_held.clear();
         proved.layouts.clear();
+        if let Some((object, layout)) = relaid(row, before) {
+            proved_object(proved, object);
+            proved.layouts.push((object, LayoutSet::one(layout)));
+        }
     } else if matches!(row.heap, Some(Heap::SiteStore)) {
         proved.shapes.clear();
+    }
+}
+
+/// The layout an add row leaves its receiver of: where the row is a store with no helper step behind it (`Step::Guard`, so
+/// its hit is the only way on) into arena form, the transition's after layout (`Add::site`), which a typed read of the
+/// receiver's layout proves as it would (`Proved::layouts`).
+fn relaid(row: &Decoded, before: &Proved) -> Option<(Register, u32)> {
+    let Some(Step::Guard(Heap::Add { .. })) = row.step else {
+        return None;
+    };
+    let add = row.add.filter(|add| add.form == Form::Arena)?;
+    Some((before.root(row.base?), add.site.transition.layouts[1]))
+}
+
+/// A register the body proved holds a direct object, by an access, an allocation or a typed read the body established.
+fn proved_object(proved: &mut Proved, register: Register) {
+    if !proved.objects.contains(&register) {
+        proved.objects.push(register);
+    }
+    if !proved.established.contains(&register) {
+        proved.established.push(register);
     }
 }
 
@@ -229,14 +272,9 @@ fn typed_object(proved: &mut Proved, row: &Decoded) {
     }) else {
         return;
     };
-    if !proved.objects.contains(&dst) {
-        proved.objects.push(dst);
-    }
-    if !proved.established.contains(&dst) {
-        proved.established.push(dst);
-    }
-    if let Some(layout) = row.typed.and_then(|dependency| dependency.layout) {
-        proved.layouts.push((dst, layout));
+    proved_object(proved, dst);
+    if let Some(layouts) = row.typed.and_then(|dependency| dependency.layout) {
+        proved.layouts.push((dst, layouts));
     }
 }
 
@@ -257,9 +295,8 @@ fn meet(a: &Proved, b: &Proved) -> Proved {
         established: held_in_both(&a.established, &b.established),
         copies: held_in_both(&a.copies, &b.copies),
         shapes: held_in_both(&a.shapes, &b.shapes),
-        flats: held_in_both(&a.flats, &b.flats),
         loop_held: held_in_both(&a.loop_held, &b.loop_held),
-        layouts: held_in_both(&a.layouts, &b.layouts),
+        layouts: meet_layouts(&a.layouts, &b.layouts),
         stores: a.stores && b.stores,
         released: a.released || b.released,
     }
@@ -268,6 +305,18 @@ fn meet(a: &Proved, b: &Proved) -> Proved {
 /// The entries of `a` that `b` also holds, in `a`'s order.
 fn held_in_both<T: Copy + PartialEq, C: FromIterator<T>>(a: &[T], b: &[T]) -> C {
     a.iter().filter(|held| b.contains(held)).copied().collect()
+}
+
+/// The layouts both paths hold a register's direct object of, joined: the register may be of either path's layout
+/// (`Lattice::join`), and it keeps a set only where the join names a layout (`Many` is unknown, so it is dropped).
+fn meet_layouts(a: &[(Register, LayoutSet)], b: &[(Register, LayoutSet)]) -> Vec<(Register, LayoutSet)> {
+    a.iter()
+        .filter_map(|&(register, layouts)| {
+            let (_, other) = b.iter().find(|(held, _)| *held == register)?;
+            let joined = layouts.join(*other);
+            (joined != LayoutSet::TOP).then_some((register, joined))
+        })
+        .collect()
 }
 
 /// Whether `row`, reached with `held`, is a store the inline-cache known-set row takes: its receiver `held` proves a direct
@@ -336,8 +385,10 @@ fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> BitSet 
 /// (`declared::exact_objects`): they are proved at every row, from the entry on, and a resume stub
 /// re-establishes them with the declared entry rows. `shaped` holds the class-typed receivers the entry checked for
 /// exact shape and prototype link (`declared::class_prototypes`): a held read of one becomes a constant load on every
-/// path where no row since may change the shape (`may_reshape`). `flat` holds the loop-invariant and class-typed receivers the entry checked
-/// in flat form too (`Known::shapes`): a proven access of one of them is `Decoded::flat`, with no compare. Each proven store the run-level stores test admits, with no
+/// path where no row since may change the shape (`may_reshape`). `layouts` holds the layout of each receiver whose entry
+/// proved one, the class-typed (`ClassProto::layout`) and the loop-invariant (`ShapeProto::layout`), which a call key carries
+/// to the callee (`keys::exact_shape`). A proven access whose site expects that layout is `Decoded::flat`, with no compare
+/// beyond the entry's. Each proven store the run-level stores test admits, with no
 /// call since the entry, is marked `Decoded::admitted`; a store a call cleared the test for re-reads the word (`Decoded::recheck`)
 /// where a proven store follows it before the next such clear.
 #[allow(clippy::too_many_arguments)]
@@ -348,26 +399,31 @@ pub fn prove(
     entry: &[Register],
     shaped: &[Register],
     loops: &[Register],
-    flat: &[Register],
+    layouts: &[(Register, u32)],
     exact: &[(Register, ExactShape)],
-) {
+) -> ReturnFact {
     let count = rows.len();
     // `None`: no path reaches the row yet (the top of the meet).
     let mut before: Vec<Option<Proved>> = vec![None; count];
     if count == 0 {
-        return;
+        return ReturnFact::forget(Forget::Unreached);
     }
     // The entry tests the run's stores (`Heap::Stores`) wherever a row is admitted, so the seed holds it.
     before[0] = Some(Proved {
         objects: entry.to_vec(),
         shapes: shaped.to_vec(),
-        flats: flat.to_vec(),
         loop_held: loops.to_vec(),
+        layouts: layouts
+            .iter()
+            .map(|&(register, layout)| (register, LayoutSet::one(layout)))
+            .collect(),
         stores: true,
         ..Proved::default()
     });
     propagate(rows, span, &mut before);
+    let returns = returns::fact(rows, reached, &before, exact);
     settle(rows, span, reached, &mut before, exact);
+    returns
 }
 
 /// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
@@ -397,6 +453,20 @@ fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
     }
 }
 
+/// Whether every layout of `layouts`, the layouts `row`'s receiver is proved of, places the read where the flat read expects:
+/// the site's own layout hint where it has one (`Decoded::formed`), else arena layouts of the row's exact shape. The shape is
+/// the low half of the inline-cache hole (`decode::fields::ic_hole`), and an arena layout of that shape reads the field at the
+/// hole's offset, so the set is flat as one; a member in another storage form or of another shape keeps the compare.
+fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
+    layouts.iter().all(|layout| match row.formed {
+        Some(formed) => layout == formed,
+        None => {
+            form_of_layout(layout) == Form::Arena
+                && row.ic.is_some_and(|hole| layout_shape(layout) == hole as u32)
+        }
+    })
+}
+
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its
 /// admission, and the constant reads the shapes settle.
 fn settle(
@@ -412,17 +482,17 @@ fn settle(
         if !reached.contains(k) {
             continue;
         }
+        row.leave = Some(frame_facts(&held, exact));
         row.relies = !held.established.is_empty();
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat = row.proven
-            && receiver(row).is_some_and(|register| {
-                held.flats.contains(&register)
-                    || row.formed.is_some_and(|formed| held.layout(register) == Some(formed))
-            });
+            && receiver(row)
+                .is_some_and(|register| held.layout(register).is_some_and(|layouts| flat_layouts(row, layouts)));
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
             row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
-                object_fact(&held, exact, register).map_or(ArgFact::UNKNOWN, arg_facts::direct_object)
+                object_fact(&held, exact, register)
+                    .map_or(ArgFact::forget(Forget::Unproved), arg_facts::direct_object)
             });
         }
         row.admitted =
@@ -436,65 +506,4 @@ fn settle(
             }
         }
     }
-}
-
-/// The exact shape `register` holds at a row `held` proves: the shape and link of a class-typed receiver (`Proved::shapes`,
-/// the link only where it holds), or the shape of a loop receiver (`Proved::loop_held`), in flat form where `Proved::flats`
-/// says so. `exact` names the shape the entry checked for each receiver.
-fn exact_shape(held: &Proved, exact: &[(Register, ExactShape)], register: Register) -> Option<ExactShape> {
-    let root = held.root(register);
-    let linked = held.shapes.contains(&root);
-    if !linked && !held.loop_held.contains(&root) {
-        return None;
-    }
-    let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
-    Some(ExactShape {
-        link: shape.link.filter(|_| linked),
-        flat: held.flats.contains(&root),
-        ..*shape
-    })
-}
-
-/// The object proof of `register` a call's argument key takes (`ArgFacts::of_call`): a direct object `held` holds, with the
-/// exact shape `exact_shape` gives it.
-fn object_fact(
-    held: &Proved,
-    exact: &[(Register, ExactShape)],
-    register: Register,
-) -> Option<Option<ExactShape>> {
-    held.holds(register)
-        .then(|| exact_shape(held, exact, register))
-}
-
-/// A receiver's shape at a site, as the proofs settle it: `Proved` where the residual assumes the shape (`Proved::shapes`),
-/// so the held read's shape check is not emitted; `Unproved` where nothing assumes it, so the check is emitted with the
-/// token `Assumes::check` mints.
-enum ShapeWitness {
-    Proved(Assumes<Cons<Shape, Nil>>),
-    Unproved(Assumes<Nil>),
-}
-
-impl ShapeWitness {
-    fn of(proven: bool) -> Self {
-        if proven {
-            Self::Proved(Assumes::NONE.assume::<Shape>())
-        } else {
-            Self::Unproved(Assumes::NONE)
-        }
-    }
-}
-
-/// A class receiver's held read whose shape and link hold at the row (`Proved::shapes`): the prototype's value as a
-/// constant load of its tagged word. The residual assumes the shape there (`Assumes<Cons<Shape, Nil>>`), so the held
-/// read's shape check (`Assumes::check`, which the held read needs `Lacks<Shape>` for) is not emitted. A Number value keeps
-/// the held read, a constant Number being no tagged word a row writes as it is.
-fn constant_read(row: &mut Decoded, _shape: Assumes<Cons<Shape, Nil>>) {
-    if Value::from_bits(row.hole).as_number().is_some() {
-        return;
-    }
-    let value = std::mem::take(&mut row.hole);
-    row.heap = None;
-    row.kind = Kind::Move;
-    row.a = Some(Source::Value(value));
-    row.class_read = false;
 }

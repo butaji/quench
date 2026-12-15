@@ -43,11 +43,6 @@ fn guard_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<
             &[super::op_kind::GUARD_IDENTITY],
             super::guard::identity(stage, source, expected, miss)
         ),
-        Operation::GuardLive => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_LIVE],
-            super::guard::live(stage, frame, miss)
-        ),
         rest => guard_realm_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
 }
@@ -86,23 +81,21 @@ fn guard_shape_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
     match operation {
         Operation::GuardPrototype {
             source,
-            records,
             shape,
             link,
         } => admitted_arm!(
             KIND,
             &[super::op_kind::GUARD_PROTOTYPE],
-            super::guard::prototype(stage, records, source, (shape, link), miss).map(drop)
+            super::guard::prototype(stage, source, (shape, link), miss).map(drop)
         ),
         Operation::GuardShape {
             source,
-            records,
             shape,
             form,
         } => admitted_arm!(
             KIND,
             &[super::op_kind::GUARD_SHAPE],
-            super::guard::shape(stage, records, source, (shape, form), miss).map(drop)
+            super::guard::shape(stage, source, (shape, form), miss).map(drop)
         ),
         rest => guard_stores_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
@@ -110,7 +103,7 @@ fn guard_shape_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: Numeric
 
 /// The store-set guard and the back edge of `guard_step_of`; any other operation is unresolved.
 #[inline(always)]
-fn guard_stores_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_stores_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

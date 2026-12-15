@@ -1,5 +1,6 @@
 //! The fact of the value an instruction defines, read from the facts before it.
 
+use quench_edge::Lattice;
 use super::numbers::{binary_value, number_value, operand_fact};
 use super::*;
 use crate::bytecode::{FieldBase, Traits};

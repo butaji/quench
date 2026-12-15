@@ -45,11 +45,11 @@ fn js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs() {
     vm.execute(&program).unwrap();
 
     for function in [1, 2, 3, 4] {
-        assert!(matches!(
+        assert!(
             vm.programs
-                .js_tier(quench_runtime::vm::program_store::ProgramId::MAIN, function),
-            Some(quench_runtime::vm::program_store::JsTierState::Compiled(_))
-        ));
+                .js_tier_ref(quench_runtime::vm::program_store::ProgramId::MAIN, function)
+                .is_some_and(|memo| memo.is_installed())
+        );
     }
 }
 
@@ -78,11 +78,11 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
     let mask = function_named(&program, "mask") as u32;
-    assert!(matches!(
+    assert!(
         vm.programs
-            .js_tier(quench_runtime::vm::program_store::ProgramId::MAIN, mask),
-        Some(quench_runtime::vm::program_store::JsTierState::Compiled(_))
-    ));
+            .js_tier_ref(quench_runtime::vm::program_store::ProgramId::MAIN, mask)
+            .is_some_and(|memo| memo.is_installed())
+    );
 }
 
 #[test]

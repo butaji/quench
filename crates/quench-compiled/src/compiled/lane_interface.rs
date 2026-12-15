@@ -126,12 +126,12 @@ unsafe extern "Rust" {
     pub safe fn lane_context_frame(cx: &LaneContext) -> usize;
     #[link_name = "quench_lane_region_operand_specializations"]
     pub safe fn region_operand_specializations(vm: &Vm, program: ProgramId, function: u32, pcs: RangeInclusive<usize>) -> Vec<Specialization>;
+    #[link_name = "quench_lane_call_argument_observations"]
+    pub safe fn call_argument_observations(vm: &Vm, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, Specialization)>;
     #[link_name = "quench_lane_proven_callee"]
     pub safe fn proven_callee(vm: &Vm, program: &ResidualProgram, site: (u32, u32), callee: u32) -> Option<DirectCallee>;
     #[link_name = "quench_lane_lane_view_optimize_due"]
     pub safe fn lane_view_optimize_due(view: &LaneView) -> bool;
-    #[link_name = "quench_lane_lane_view_note_compile_level"]
-    pub safe fn lane_view_note_compile_level(view: &LaneView, quick: bool, ir: usize);
     #[link_name = "quench_lane_lane_view_note_caller"]
     pub safe fn lane_view_note_caller(view: &LaneView, caller: &LaneView);
     #[link_name = "quench_lane_lane_view_loop_work"]

@@ -50,7 +50,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     /// immutable value, a cell a code dependency holds, a frozen program's value); `Dynamic`
     /// where nothing is, which the interpreter's frames always answer.
     #[inline]
-    fn global_binding(&mut self, _proof: S::Proof) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &S::Proof) -> GlobalBinding {
         GlobalBinding::Dynamic
     }
 
