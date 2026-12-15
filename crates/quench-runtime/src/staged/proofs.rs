@@ -100,17 +100,27 @@ pub struct StoredImport {
     _sealed: (),
 }
 
+/// A row has one receiver effect. Its sites borrow the solve for the duration of the query.
+#[must_use]
+#[derive(Debug)]
+pub enum Property<'a> {
+    /// A named access, including one whose receiver still needs a record check.
+    Field(Field<'a>),
+    /// An indexed access proved within bounds.
+    Element(Element<'a>),
+}
+
 /// A field access the solve proves, with its receiver's sites. Linear: a fresh answer per query.
 #[must_use]
 #[derive(Debug)]
-pub struct Field {
+pub struct Field<'a> {
     atom: Atom,
     access: Access,
-    sites: Vec<Site>,
+    sites: &'a [Site],
     records: bool,
 }
 
-impl Field {
+impl Field<'_> {
     /// The property atom the access names.
     pub fn atom(&self) -> Atom {
         self.atom
@@ -123,7 +133,7 @@ impl Field {
 
     /// The receiver's one site, if the receiver names exactly one.
     pub fn sole_site(&self) -> Option<Site> {
-        match self.sites.as_slice() {
+        match self.sites {
             &[site] => Some(site),
             _ => None,
         }
@@ -132,7 +142,7 @@ impl Field {
     /// The receiver's sites, where the solve proves the receiver a record; else the atom, which no record names.
     pub fn record_sites(&self) -> Result<&[Site], Atom> {
         match self.records {
-            true => Ok(self.sites.as_slice()),
+            true => Ok(self.sites),
             false => Err(self.atom),
         }
     }
@@ -141,15 +151,15 @@ impl Field {
 /// An indexed access the solve bounds within its records' fixed elements. Linear: a fresh answer per query.
 #[must_use]
 #[derive(Debug)]
-pub struct Element {
-    sites: Vec<Site>,
+pub struct Element<'a> {
+    sites: &'a [Site],
     write: Option<RepResult>,
 }
 
-impl Element {
+impl Element<'_> {
     /// The sites of the array the access indexes.
     pub fn sites(&self) -> &[Site] {
-        &self.sites
+        self.sites
     }
 
     /// The representation of the value an element store or a literal's definition stores; `None` for a read.
@@ -243,27 +253,22 @@ impl<'a> Proofs<'a> {
         }
     }
 
-    /// The field access `pc` of `function` makes, with its receiver's sites and whether the receiver is a record.
-    pub fn field_at(&self, function: u32, pc: usize) -> Option<Field> {
-        let Effect::Field { base, atom, access } = self.effect(function, pc)? else {
-            return None;
-        };
-        let records = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
-        Some(Field {
-            atom,
-            access,
-            sites: self.stage.sites(base.value).to_vec(),
-            records: base.ty.is_subtype(records),
-        })
-    }
-
-    /// The indexed access `pc` of `function` makes, where the solve bounds it within its records' fixed elements.
-    pub fn element_at(&self, function: u32, pc: usize) -> Option<Element> {
+    /// Project the row's receiver once, without copying its points-to set.
+    pub fn property_at(&self, function: u32, pc: usize) -> Option<Property<'_>> {
         match self.effect(function, pc)? {
-            Effect::Element { base, bounded: true, write } => Some(Element {
-                sites: self.stage.sites(base.value).to_vec(),
+            Effect::Field { base, atom, access } => {
+                let records = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
+                Some(Property::Field(Field {
+                    atom,
+                    access,
+                    sites: self.stage.sites(base.value),
+                    records: base.ty.is_subtype(records),
+                }))
+            }
+            Effect::Element { base, bounded: true, write } => Some(Property::Element(Element {
+                sites: self.stage.sites(base.value),
                 write: write.map(|slot| rep_of_slot(self.stage, slot)),
-            }),
+            })),
             _ => None,
         }
     }

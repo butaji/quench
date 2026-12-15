@@ -137,12 +137,11 @@ impl Storage {
     }
 
     /// The places of `site`'s named fields that keep a word, by atom: the variables of a record kept in registers.
-    pub fn field_places(&self, site: Site) -> Vec<(Atom, Place)> {
+    pub fn field_places(&self, site: Site) -> impl Iterator<Item = (Atom, Place)> + '_ {
         self.fields_of(site)
             .unwrap_or_default()
             .iter()
             .filter_map(|&(atom, place)| Some((atom, place?)))
-            .collect()
     }
 
     /// The class of the Error record `site` names, where it is one.

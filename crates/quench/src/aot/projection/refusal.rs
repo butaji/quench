@@ -56,7 +56,6 @@ pub enum Missing {
     /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`) in a test the closed
     /// word encoding does not make yet (a record's class, a static value), or in a representation with no word.
     UntestedEdge { argument: u16 },
-    /// A line's argument of a representation the line cannot write.
     /// An operand no word holds.
     NoWordOperand,
     /// A register with no home for a value of representation `rep`.
@@ -121,10 +120,10 @@ impl fmt::Display for Missing {
                 write!(f, "argument {argument} of a call tested against its declared type by no closed test")
             }
             Self::NoWordOperand => f.write_str("an operand no word holds"),
-            Self::NoHome { register, rep } => write!(f, "register {register} has no home for a {rep:?}"),
+            Self::NoHome { register, rep } => write!(f, "register {} has no home for a {rep:?}", register.raw()),
             Self::Conversion { held, rep } => write!(f, "a {held:?} value with no conversion to {rep:?}"),
             Self::HomeClash { register, held, rep } => {
-                write!(f, "register {register} holds {held:?}, written {rep:?}")
+                write!(f, "register {} holds {held:?}, written {rep:?}", register.raw())
             }
             Self::GrowingArray => f.write_str("a growing array"),
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),

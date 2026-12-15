@@ -101,7 +101,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     }
     /// The atom the caller proved the key names (`ClosedPlans::named`).
     fn named_key(&self, _key: Operand) -> Option<quench_runtime::bytecode::Atom> {
-        self.plans.named.map(quench_runtime::bytecode::Atom::from_raw)
+        self.plans.named
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
     /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A

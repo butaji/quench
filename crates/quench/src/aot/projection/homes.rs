@@ -200,7 +200,12 @@ impl Registers<'_> {
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names.
-    fn home(&self, register: Register) -> Option<(Variable, Rep)> {
+    fn facts(&self, register: Register) -> RegisterFacts {
+        let (function, pc) = self.at;
+        self.module.world.proven(|proofs| proofs.register_facts(function, pc, register))
+    }
+
+    fn home(&self, register: Register, facts: &RegisterFacts) -> Option<(Variable, Rep)> {
         let at = register.index();
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
@@ -213,37 +218,6 @@ impl Registers<'_> {
     }
 
     /// The representation of `register`'s home, given its `facts`: `Static` where it has none.
-    fn fact_of(&self, register: Register, facts: &RegisterFacts) -> Rep {
-        self.home(register, facts).map_or(Rep::Static, |(_, rep)| rep)
-    }
-
-    /// A read of `register` where the solve proves it holds a value the build holds whole while its home keeps words
-    /// of other definitions: `undefined`'s or `null`'s word, or no word (a closure or host object, which its readers
-    /// fold by fact). `None` where the register holds no such value here.
-    fn held(
-        &self,
-        builder: &mut Builder<'_>,
-        register: Register,
-        facts: &RegisterFacts,
-    ) -> Option<Option<(ir::Value, Rep)>> {
-        let home = self.fact(register);
-        let slot = *self.before.slots.get(register.index())?;
-        let constant = slot.value.word.as_constant().is_some();
-        let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
-        let objects = Type::language(quench_runtime::ValueType::Object)
-            .join(Type::language(quench_runtime::ValueType::Function));
-        let mut absent = |absent: Absent| Some(Some((code::absent(builder, absent), Rep::Word)));
-        match () {
-            _ if constant && words(quench_runtime::ValueType::Undefined) => absent(Absent::Undefined),
-            _ if constant && words(quench_runtime::ValueType::Null) => absent(Absent::Null),
-            _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
-                Some(None)
-            }
-            _ => None,
-        }
-        (home != Rep::Word && facts.object()).then_some(None)
-    }
-
     /// The word and representation of the constant `index` of the function's own file.
     fn constant(
         &self,
@@ -274,17 +248,13 @@ impl Homes for Registers<'_> {
     }
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
-        Some(self.module.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
-    }
-
-    fn proven_type(&self, register: Register) -> Option<Type> {
-        self.before.slots.get(register.index()).map(|slot| slot.ty)
+        Some(self.module.image.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
     }
 
     fn int32_home(&self, operand: Operand) -> bool {
         match operand.register_index() {
             Some(reg) => self.reps.get(reg.index()).and_then(Reps::one) == Some(Rep::Int32),
-            None => constant_is_int32(self.module.program, operand),
+            None => constant_is_int32(self.module.set.function(self.source).0, operand),
         }
     }
 
@@ -303,20 +273,12 @@ impl Homes for Registers<'_> {
     }
 
     fn fact(&self, register: Register) -> Rep {
-        self.fact_of(register, &self.facts(register))
+        self.home(register, &self.facts(register)).map_or(Rep::Static, |(_, rep)| rep)
     }
 
     fn fit(&self, register: Register) -> Fit {
         // A wrapped sum is the int32 of the exact sum's low 32 bits, which its readers alone read.
-        if self.wraps(register) {
-            return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
-        }
-        let rep = self.fact(register);
-        match self.before.slots.get(register.index()) {
-            Some(&slot) if slot != Slot::UNSET => fitted(slot, rep),
-            _ => rep_slot(rep, None),
-        }
-        fit_of(self.fact(register))
+        if self.wraps(register) { Fit::Wrapped } else { fit_of(self.fact(register)) }
     }
 
     fn read(
@@ -326,12 +288,15 @@ impl Homes for Registers<'_> {
     ) -> Option<(ir::Value, Rep)> {
         match operand.kind()? {
             OperandKind::Register => {
-                let register = operand.payload();
+                let register = operand.register_index()?;
                 let facts = self.facts(register);
-                if let Some(held) = self.held(builder, register, &facts) {
-                    return held;
+                if let Some(absent) = facts.absent() {
+                    return Some((code::absent(builder, absent), Rep::Word));
                 }
                 let (variable, rep) = self.home(register, &facts)?;
+                if rep != Rep::Word && facts.object() {
+                    return None;
+                }
                 Some((builder.use_var(variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),

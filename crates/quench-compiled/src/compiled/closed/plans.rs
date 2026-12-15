@@ -281,7 +281,7 @@ pub struct ClosedPlans {
     /// The atom an indexed access's key names, where the caller proved the key a Static string its program's key
     /// rule classifies named (`KeyRule::classify`): the access is the named read or store of that atom, by `field` or
     /// `store` (`ElementFrame::named_key`).
-    pub named: Option<u32>,
+    pub named: Option<quench_runtime::bytecode::Atom>,
     /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `general_binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
