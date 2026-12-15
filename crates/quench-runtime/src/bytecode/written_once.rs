@@ -48,7 +48,7 @@ impl RootSlotWrites {
 /// enters a handler placed past a store, whose code may run guest code before that store runs.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
     let effect = instruction.op().effect();
-    effect.may_call_js || (effect.may_throw && effect.control)
+    effect.may_call_js() || (effect.may_throw() && effect.is_control())
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.

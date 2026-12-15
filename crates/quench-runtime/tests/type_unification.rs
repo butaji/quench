@@ -4,16 +4,20 @@
 use std::collections::BTreeSet;
 use std::mem::size_of;
 
+use quench_rows::Effects as RowEffects;
 use quench_runtime::staged::{
-    FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies, Int32, IntFact,
-    Linked, NumberFact, ProofTag, Proved, ShapeFact, Shaped, Viewed, tag,
+    Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies, Int32, IntFact,
+    Linked, NumberFact, ProofTag, Proved, Region, ShapeFact, Shaped, Viewed, tag,
 };
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{
+    BindingTime, Division, Proof, Provenance, Representation, SiteProof, Type, VerifiedFact,
+};
 
 const SAMPLE_WORD: u64 = 42;
 const OTHER_WORD: u64 = 99;
 const SAMPLE_SHAPE: u32 = 9;
 const EXPECTED_FACT_SIZE: usize = 0;
+const LEGAL_PROVENANCE_COUNT: usize = 7;
 
 fn _weaken_to_shaped<W: Copy, T: Implies<tag::Shaped>>(proved: Proved<W, T>) -> Shaped<W> {
     proved.weaken()
@@ -42,6 +46,7 @@ fn proof_carriers_are_zero_cost() {
     assert_eq!(size_of::<ShapeFact>(), EXPECTED_FACT_SIZE);
     assert_eq!(size_of::<FactToken<tag::TypedView>>(), EXPECTED_FACT_SIZE);
     assert_eq!(size_of::<Viewed<u64>>(), size_of::<Viewed<u64>>());
+    assert_eq!(size_of::<Effects>(), size_of::<u64>());
 }
 
 #[test]
@@ -87,4 +92,99 @@ fn held_dependency_stores_mint_facts_and_drain_cleanly() {
     assert_eq!(size_of::<FactToken<tag::TypedView>>(), size_of_val(&view_fact));
     assert!(views.take());
     assert!(!views.take());
+}
+
+#[test]
+fn bit_packed_effects_algebra_and_row_projection() {
+    let frame_rw = Effects::reads(Region::Frame).union(Effects::writes(Region::Frame));
+    assert!(!frame_rw.reads_heap());
+    assert!(!frame_rw.writes_heap());
+    assert_eq!(frame_rw.row_effects(), RowEffects::PURE);
+
+    let call = Effects::HEAP_READ
+        .union(Effects::HEAP_WRITE)
+        .union(Effects::THROWS)
+        .union(Effects::CALLS_JS);
+    assert!(call.may_call_js());
+    assert!(call.writes_heap());
+    assert!(call.includes(Effects::HEAP_READ));
+
+    let closure = call.without_calls_js();
+    assert!(!closure.may_call_js());
+    assert!(closure.writes_heap());
+    assert!(!closure.includes(Effects::CALLS_JS));
+}
+
+#[test]
+fn staged_effects_project_to_row_effects() {
+    assert_eq!(Effects::NONE.row_effects(), RowEffects::PURE);
+    assert_eq!(Effects::HEAP_READ.row_effects(), RowEffects::READS_HEAP);
+    assert_eq!(Effects::HEAP_WRITE.row_effects(), RowEffects::WRITES_HEAP);
+    assert_eq!(Effects::MAY_ALLOC.row_effects(), RowEffects::ALLOCATES);
+    assert_eq!(Effects::COLLECTS.row_effects(), RowEffects::ALLOCATES);
+    assert_eq!(Effects::THROWS.row_effects(), RowEffects::MAY_THROW);
+    assert_eq!(Effects::CONTROL.row_effects(), RowEffects::CONTROL);
+    assert_eq!(
+        Effects::CALLS_JS.row_effects(),
+        RowEffects::MAY_THROW.union(RowEffects::CONTROL)
+    );
+    let combined = Effects::ELEMENT_READ.union(Effects::MAY_ALLOC);
+    assert!(combined.row_effects().contains(RowEffects::READS_HEAP));
+    assert!(combined.row_effects().contains(RowEffects::ALLOCATES));
+    assert!(combined.row_effects().contains(RowEffects::MAY_THROW));
+    assert!(combined.row_effects().contains(RowEffects::CONTROL));
+}
+
+#[test]
+fn provenance_enum_enumerates_exact_legal_pairs() {
+    let bindings = [
+        BindingTime::Static,
+        BindingTime::Location,
+        BindingTime::Stable,
+        BindingTime::Site,
+        BindingTime::Dynamic,
+    ];
+    let proofs = [
+        Proof::Static,
+        Proof::CanonicalValue,
+        Proof::EntryGuard,
+        Proof::Definition,
+        Proof::Dependency,
+    ];
+    let mut legal = 0;
+    for binding in bindings {
+        for proof in proofs {
+            if let Some(provenance) = Provenance::from_parts(binding, proof) {
+                legal += 1;
+                assert_eq!(provenance.binding_time(), binding);
+                assert_eq!(provenance.proof(), proof);
+            }
+        }
+    }
+    assert_eq!(legal, LEGAL_PROVENANCE_COUNT);
+    assert!(Provenance::Stable.folds_under(Division::Frozen));
+    assert!(!Provenance::Site(SiteProof::EntryGuard).folds_under(Division::Frozen));
+}
+
+#[test]
+fn verified_fact_smart_constructors_enforce_invariants() {
+    assert_eq!(
+        VerifiedFact::canonical_location().provenance(),
+        Provenance::Location(SiteProof::CanonicalValue)
+    );
+    assert_eq!(
+        VerifiedFact::canonical_site().provenance(),
+        Provenance::Site(SiteProof::CanonicalValue)
+    );
+    assert!(VerifiedFact::static_fact(Type::INT32, Representation::Int32).is_some());
+    assert!(VerifiedFact::guarded_location(Type::NUMBER, Representation::Float64).is_some());
+    assert!(VerifiedFact::guarded_site(Type::INT32, Representation::Int32).is_some());
+    assert!(VerifiedFact::dynamic(Type::ANY, Representation::Tagged).is_some());
+
+    let shaped = Type::direct_object(SAMPLE_SHAPE);
+    assert!(VerifiedFact::static_fact(shaped, Representation::Tagged).is_none());
+    let guarded = VerifiedFact::guarded_site(shaped, Representation::Tagged).unwrap();
+    assert_eq!(guarded.provenance(), Provenance::Site(SiteProof::EntryGuard));
+    let stable = VerifiedFact::stable(Type::INT32, Representation::Int32).unwrap();
+    assert_eq!(stable.provenance(), Provenance::Stable);
 }

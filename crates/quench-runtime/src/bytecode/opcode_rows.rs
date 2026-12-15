@@ -34,10 +34,7 @@ pub(super) const READ_THROW: Effects = Effects::HEAP_READ.union(Effects::THROWS)
 pub(super) const WRITE_THROW: Effects = Effects::HEAP_WRITE.union(Effects::THROWS).union(Effects::CALLS_JS);
 pub(super) const CALL_EFFECT: Effects = READ_THROW.union(Effects::HEAP_WRITE);
 /// A closure's construction: a call's reads and writes, but it runs no guest code.
-pub(super) const CLOSURE_EFFECT: Effects = Effects {
-    may_call_js: false,
-    ..CALL_EFFECT
-};
+pub(super) const CLOSURE_EFFECT: Effects = CALL_EFFECT.without_calls_js();
 
 opcodes!($;
     Nop => Effects::NONE; layout Scalar; meaning Unused; js Noop; class Nop; staged Flow; traits LEAF_VALUE SCALAR_REGION FRAME_ONLY NO_OP NO_STEP, @ Register, @ fields(Unused, Unused, Unused),
