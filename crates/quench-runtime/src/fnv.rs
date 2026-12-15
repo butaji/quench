@@ -29,11 +29,21 @@ pub const FNV128_PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
 
 /// `hash` folded over `bytes` (128-bit FNV-1a).
 #[allow(dead_code)] // The engine's build script hashes 64 bits only.
-pub const fn fnv128_bytes(mut hash: u128, bytes: &[u8]) -> u128 {
-    let mut i = 0;
-    while i < bytes.len() {
-        hash = (hash ^ bytes[i] as u128).wrapping_mul(FNV128_PRIME);
-        i += 1;
+pub const fn fnv128_bytes(mut hash: u128, mut bytes: &[u8]) -> u128 {
+    // The build script runs without LLVM optimization. One slice match
+    // proves all eight bytes are present while retaining the serial FNV fold.
+    macro_rules! fold {
+        ($($byte:ident),+) => {
+            $(hash = (hash ^ *$byte as u128).wrapping_mul(FNV128_PRIME);)+
+        };
+    }
+    while let [a, b, c, d, e, f, g, h, rest @ ..] = bytes {
+        fold!(a, b, c, d, e, f, g, h);
+        bytes = rest;
+    }
+    while let [byte, rest @ ..] = bytes {
+        fold!(byte);
+        bytes = rest;
     }
     hash
 }
