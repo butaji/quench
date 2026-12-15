@@ -8,7 +8,7 @@ mod iterable_open;
 mod plain_open;
 
 use super::{
-    array_length, call_primordial, function_base, get, is_error, iterator_braces, number_option,
+    array_length, call_primordial, function_base, get, is_error, iterator_braces,
     prefix, primitive_text, primordial, type_of, typed_array_name, Context, Extras, Formatter,
     Inspector,
 };

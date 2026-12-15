@@ -33,7 +33,6 @@ use quench_runtime::{RootId, RootedError};
 pub(crate) use quench_runtime::units::MAX_SAFE_INTEGER;
 
 pub(crate) use crate::modules::js::{get_slot, put_slot};
-pub(crate) use crate::modules::js::first_args as arguments;
 
 /// `util.format(template, ...values)`, as Node's error messages format their arguments.
 pub(crate) fn format(
