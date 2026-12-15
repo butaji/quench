@@ -8,8 +8,7 @@ use crate::codes::{
     THIS_STORE_ROW,
 };
 use crate::layout::{CONTEXT_THIS, JS_STEP_VM};
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
-use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
+use crate::places::{DEST, LEFT, Places, deliver, finish, settle, site_object, stage, tagged_place};
 use crate::places_property::{Callout, HeldRead, PlannedPlaces, planned_frame};
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
@@ -17,7 +16,7 @@ use crate::staged::stencil_rows::{
     step_host_read_of, step_host_store_of,
 };
 use crate::staged::{self, Step, op_kind};
-use crate::words::{HOLE_FOURTH, LAST_HOLE, context_word, hole, hole64};
+use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word, hole, hole64};
 
 /// A field read of the loop entry's record (`FIELD_ROW`): the entry record's word, its byte offset
 /// in hole 1.

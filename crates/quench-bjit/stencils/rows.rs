@@ -113,11 +113,14 @@ macro_rules! modules {
 
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 modules!(
-    numeric, places, places_call, places_environment, places_guard, places_heap, places_names,
+    places, places_call, places_environment, places_guard, places_heap, places_names,
     places_property, places_proof, places_view, stage,
 );
 
-#[cfg(stencil_family = "js")]
+#[cfg(stencil_family = "numeric")]
+mod numeric;
+
+#[cfg(stencil_family = "heap")]
 modules!(
     environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows, staged_rows,
 );

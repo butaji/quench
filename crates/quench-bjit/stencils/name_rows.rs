@@ -10,13 +10,12 @@ use crate::codes::{
     THIS_ADD_PACKED_ROW, site_edge,
 };
 use crate::layout::CONTEXT_THIS;
-use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{step_add_site_of, step_naming_site_of};
 use crate::staged::{Frame, add, op_kind};
-use crate::words::{context_word, hole64, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, context_word, hole64, word_at};
 
 /// The add row of `form`: the value operand (hole 1) is added to `object` by the transition hole 0
 /// (before-shape below `ADD_AFTER_AT`, after-shape above) and hole 2 (slot, and with `CHAINED` the

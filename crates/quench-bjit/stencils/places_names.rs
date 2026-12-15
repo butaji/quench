@@ -8,12 +8,11 @@
 use crate::layout::{
     JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
 };
-use crate::numeric::HOLE_B;
 use crate::places::Places;
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
 use crate::typed_ir::Representation;
-use crate::words::{hole64, payload, word_at};
+use crate::words::{HOLE_B, hole64, payload, word_at};
 
 impl Places {
     /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
