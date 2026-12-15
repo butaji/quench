@@ -208,19 +208,24 @@ impl Lowering<'_> {
                 Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedStructDeclaration)
             })?;
         for field in fields {
-            self.check_constructed_field(field, mode.defaulted())?;
+            self.check_constructed_value(
+                field.element_type,
+                mode.defaulted(),
+                WasmUnsupported::UnsupportedStructField,
+            )?;
         }
         Ok(fields.len())
     }
 
-    /// A field a constructor stores must have a value type the lowering can hold, and a
-    /// defaulted constructor needs a defaultable one.
-    fn check_constructed_field(
+    /// A value a constructor stores must have a type the lowering can hold, and a defaulted
+    /// constructor needs a defaultable one.
+    fn check_constructed_value(
         &self,
-        field: &FieldType,
+        element: StorageType,
         defaulted: bool,
+        unsupported: WasmUnsupported,
     ) -> Result<(), Diagnostic> {
-        if let wasmparser::StorageType::Val(ty) = field.element_type
+        if let StorageType::Val(ty) = element
             && (self
                 .signatures
                 .declarations
@@ -228,12 +233,26 @@ impl Lowering<'_> {
                 .is_none()
                 || defaulted && !ty.is_defaultable())
         {
-            return Err(Diagnostic::unsupported(
-                self.name,
-                WasmUnsupported::UnsupportedStructField,
-            ));
+            return Err(Diagnostic::unsupported(self.name, unsupported));
         }
         Ok(())
+    }
+
+    /// Takes the top `count` registers as an operand window and returns its base, which must lie
+    /// above the control base; the stack then ends at the base.
+    fn take_operand_window(
+        &mut self,
+        count: u16,
+        missing: WasmUnsupported,
+    ) -> Result<Register, Diagnostic> {
+        let base = self
+            .depth
+            .checked_sub(count)
+            .filter(|&base| base >= self.control_base().raw())
+            .map(Register::from_raw)
+            .ok_or_else(|| Diagnostic::unsupported(self.name, missing))?;
+        self.depth = base.raw();
+        Ok(base)
     }
 
     fn struct_constructor(
@@ -282,13 +301,7 @@ impl Lowering<'_> {
         field_count: usize,
     ) -> Result<(), Diagnostic> {
         let inputs = self.struct_inputs(mode, field_count)?;
-        let base = self
-            .depth
-            .checked_sub(inputs)
-            .filter(|&base| base >= self.control_base().raw())
-            .map(Register::from_raw)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::MissingStructFields))?;
-        self.depth = base.raw();
+        let base = self.take_operand_window(inputs, WasmUnsupported::MissingStructFields)?;
         let result = self.push()?;
         self.emit_emission(WideInstruction::new(
             GcStep::StructNew {

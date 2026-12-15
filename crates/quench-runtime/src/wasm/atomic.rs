@@ -3,6 +3,7 @@
 use crate::wasm::unsupported::WasmUnsupported;
 use crate::bytecode::Register;
 use super::memory::{MemoryLoad, MemoryStorage, MemoryStore};
+use super::numeric::select_tag;
 use super::{WasmTrap, WasmType, WasmValue};
 use crate::shared_backing::memory_order;
 use crate::staged::wasm_emit;
@@ -60,7 +61,7 @@ macro_rules! atomic_accesses {
         pub(crate) enum AtomicOperator { $($name,)+ }
         impl AtomicOperator {
             const ALL: &'static [Self] = &[$(Self::$name,)+];
-            pub(crate) fn from_tag(tag: u32) -> Option<Self> { Self::ALL.get(tag as usize).copied() }
+            pub(crate) fn from_tag(tag: u32) -> Option<Self> { select_tag(Self::ALL, tag) }
             fn from_wasm(op: &wasmparser::Operator<'_>) -> Option<(Self, wasmparser::MemArg)> {
                 match op { $(wasmparser::Operator::$name { memarg } => Some((Self::$name, *memarg)),)+ _ => None }
             }

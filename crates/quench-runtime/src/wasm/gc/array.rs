@@ -150,20 +150,11 @@ impl Lowering<'_> {
             .ok_or_else(|| {
                 Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedArrayDeclaration)
             })?;
-        if let StorageType::Val(ty) = field.element_type
-            && (self
-                .signatures
-                .declarations
-                .callable_value_type(ty)
-                .is_none()
-                || construction == ArrayConstruction::Default && !ty.is_defaultable())
-        {
-            return Err(Diagnostic::unsupported(
-                self.name,
-                WasmUnsupported::UnsupportedArrayElement,
-            ));
-        }
-        Ok(())
+        self.check_constructed_value(
+            field.element_type,
+            construction == ArrayConstruction::Default,
+            WasmUnsupported::UnsupportedArrayElement,
+        )
     }
 
     /// The operand window of a constructor: its base register and its operand count. A fixed
@@ -181,15 +172,8 @@ impl Lowering<'_> {
                         WasmUnsupported::FixedArrayWindowOverflow,
                     )
                 })?;
-                let base = self
-                    .depth
-                    .checked_sub(count)
-                    .filter(|&base| base >= self.control_base().raw())
-                    .map(Register::from_raw)
-                    .ok_or_else(|| {
-                        Diagnostic::unsupported(self.name, WasmUnsupported::MissingFixedArrayElements)
-                    })?;
-                self.depth = base.raw();
+                let base =
+                    self.take_operand_window(count, WasmUnsupported::MissingFixedArrayElements)?;
                 Ok((base, Register::from_raw(count)))
             }
             None => {
