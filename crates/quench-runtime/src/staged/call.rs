@@ -2,6 +2,7 @@
 //! interpreter's lane call, the u-jit's native call and the b-jit's call stencil) and the
 //! admission a native call makes through it.
 
+use super::concrete_projection::concrete_projection;
 use super::Stage;
 use super::region::Region;
 
@@ -115,18 +116,12 @@ pub fn admit_room<S: Stage>(
     stage.guard(holds, miss)
 }
 
-/// `fits` on machine words, for the interpreter's own admission of a call: the same row the
-/// native tiers emit.
-#[inline(always)]
-pub fn concrete_fits(limit: u64, needed: u64) -> bool {
-    admit_room(
-        &mut super::Concrete::new(),
-        limit,
-        needed,
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `fits` on machine words, for the interpreter's own admission of a call: the same row the
+    /// native tiers emit.
+    #[inline(always)]
+    pub fn concrete_fits(limit: u64, needed: u64) -> bool => admit_room, admitted
+);
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// The facts word as fields: what a publish writes and a planner reads back (the packing above,

@@ -96,6 +96,7 @@ pub mod sem_fold;
 pub mod int32_facts;
 pub mod region_facts;
 mod concrete;
+mod concrete_projection;
 pub mod numeric;
 pub mod proof;
 #[cfg(not(stencil_build))]
