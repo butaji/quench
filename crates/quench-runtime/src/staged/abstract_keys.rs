@@ -257,7 +257,7 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
         let stage = stage.abstract_half();
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
-        let (read, named) = stage.read_key(base, key, &self.stored);
+        let (read, named) = stage.reading(self.at.1, |s| s.read_key(base, key, &self.stored));
         let read = if let Some(atom) = named {
             self.named_result(stage, base, atom, destination, read)
         } else {

@@ -120,3 +120,44 @@ fn closed_motion_provisions_every_dispatch_version_and_preserves_calls() {
     assert!(versions.len() >= 2);
     assert!(versions.is_subset(&held_fields));
 }
+
+fn record_initializer(source: &str) -> (Vec<Value>, bool) {
+    let bodies = project(source);
+    let constants = super::effects(bodies[0].as_ref().unwrap())
+        .filter_map(|effect| match effect {
+            Effect::Constant(value) => Some(value),
+            _ => None,
+        })
+        .collect();
+    let empty = super::effects(bodies[1].as_ref().unwrap())
+        .any(|effect| matches!(effect, Effect::EmptyRecord(_)));
+    (constants, empty)
+}
+
+#[test]
+fn private_record_initializer_flows_through_named_and_indexed_reads() {
+    for read in ["v.n", "v['n']", "v[key]"] {
+        let source = format!(
+            "local function make(n) return {{n=n}} end
+             local v=make(4) local key='n' print({read})"
+        );
+        assert_eq!(record_initializer(&source), (vec![Value::number(4.0)], true), "{read}");
+    }
+}
+
+#[test]
+fn private_record_initializer_cannot_hide_a_write_or_an_unknown_observer() {
+    for change in ["v.n=9", "v[arg[1]]=9", "local a=v a.n=9"] {
+        let source = format!(
+            "local function make(n) return {{n=n}} end
+             local v=make(4) {change} print(v.n)"
+        );
+        let (values, _) = record_initializer(&source);
+        assert!(!values.contains(&Value::number(4.0)), "{change}");
+    }
+    let (_, empty) = record_initializer(
+        "local function make(n) return {n=n} end
+         local v=make(4) print(v.n) print(v[arg[1]])",
+    );
+    assert!(!empty);
+}

@@ -127,6 +127,7 @@ pub(super) fn unobserved(
     super::observers::discard(stage, program, solution);
     unread_stores(context, solution);
     unused_reads(stage, program, solution);
+    literal_reads(stage, solution);
     unread_literals(stage, solution);
 }
 
@@ -219,7 +220,7 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
             let Some(row) = &mut body.before[pc] else {
                 continue;
             };
-            let Some((site, atom, reg)) = private_read(stage, row) else {
+            let Some(PrivateRead { site, atom, reg }) = PrivateRead::of(stage, row) else {
                 continue;
             };
             if pair[1].register_a() == reg
@@ -233,26 +234,50 @@ fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut supe
     }
 }
 
-fn private_read(
-    stage: &Abstract,
-    row: &Snapshot,
-) -> Option<(
-    crate::staged::abstract_stage::Site,
-    crate::bytecode::Atom,
-    crate::bytecode::Register,
-)> {
-    use crate::staged::abstract_frame::Access;
-    let Effect::Field {
-        base,
-        atom,
-        access: Access::Read(reg, _),
-    } = row.effect?
-    else {
-        return None;
-    };
-    let site = super::views::single(stage, base)?;
-    stage.private_literal(site)?;
-    (!stage.objects.links.contains_key(&site)).then_some((site, atom, reg))
+/// A plain own lookup on a private literal. Neither a prototype nor an
+/// escaped alias can redirect it to user code.
+struct PrivateRead {
+    site: crate::staged::abstract_stage::Site,
+    atom: crate::bytecode::Atom,
+    reg: crate::bytecode::Register,
+}
+
+impl PrivateRead {
+    fn of(stage: &Abstract, row: &Snapshot) -> Option<Self> {
+        use crate::staged::abstract_frame::Access;
+        let Effect::Field { base, atom, access: Access::Read(reg, _) } = row.effect? else {
+            return None;
+        };
+        let site = super::views::single(stage, base)?;
+        stage.private_literal(site)?;
+        (!stage.objects.links.contains_key(&site)).then_some(Self { site, atom, reg })
+    }
+
+    /// Only a definite initializer whose value agrees across every instance
+    /// can replace the read. A later store, including an unknown key, revokes it.
+    fn initializer(&self, stage: &Abstract) -> Option<crate::Value> {
+        let key = (self.site, self.atom);
+        if stage.objects.modified.contains(self.site as usize) || !stage.objects.definite.contains(&key) {
+            return None;
+        }
+        crate::staged::abstract_host::numbers::exact_number(*stage.objects.cells.get(&key)?)
+    }
+}
+
+/// Consume the converged cell before testing which initializers are still
+/// observed. Both named and indexed reads carry the same field proof.
+#[cold]
+fn literal_reads(stage: &Abstract, solution: &mut super::Solution) {
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        for (pc, row) in body.before.iter_mut().enumerate() {
+            let Some(row) = row else { continue };
+            let Some(read) = PrivateRead::of(stage, row) else { continue };
+            let Some(value) = read.initializer(stage) else { continue };
+            row.effect = Some(Effect::Constant(value));
+            solution.readers.retire_read(read.site, read.atom, (index, pc));
+        }
+    }
 }
 
 /// A direct call only transfers the primary result to its destination.
