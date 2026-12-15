@@ -1059,10 +1059,7 @@ mod tests {
         match verify_function(&func, &flags) {
             Ok(()) => {}
             Err(_errors) => {
-                #[cfg(feature = "std")]
                 panic!("{}", _errors);
-                #[cfg(not(feature = "std"))]
-                panic!("function failed to verify");
             }
         }
     }
@@ -1249,10 +1246,7 @@ mod tests {
         match verify_function(&func, &flags) {
             Ok(()) => {}
             Err(_errors) => {
-                #[cfg(feature = "std")]
                 panic!("{}", _errors);
-                #[cfg(not(feature = "std"))]
-                panic!("function failed to verify");
             }
         }
     }
@@ -1312,10 +1306,7 @@ mod tests {
         match verify_function(&func, &flags) {
             Ok(()) => {}
             Err(_errors) => {
-                #[cfg(feature = "std")]
                 panic!("{}", _errors);
-                #[cfg(not(feature = "std"))]
-                panic!("function failed to verify");
             }
         }
     }
