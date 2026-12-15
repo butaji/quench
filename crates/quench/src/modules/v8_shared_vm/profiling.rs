@@ -1,7 +1,8 @@
 //! `node:v8` GC profiler: its lifecycle state and the profile it reports.
 
+use crate::modules::host_members::define_data;
 use super::put_number;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -46,13 +47,7 @@ pub(crate) fn gc_profiler(
     let key = profiler_key(c)?;
     let state = c.null_object_rooted()?;
     put_number(c, state, profiler::STATE, profiler::INITIALIZED)?;
-    install_members(
-        c,
-        receiver,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[state],
-    )?;
+    define_data(c, receiver, &[(Key::Rooted(key), state)], Attrs::of(&[]))?;
     Ok(receiver)
 }
 
