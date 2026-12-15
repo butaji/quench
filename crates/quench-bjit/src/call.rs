@@ -2,8 +2,11 @@
 //! The contracts (registers, stack, holes, successors) are the doc of `call_rows.rs`; the
 //! record the direct rows read is `call_record::CallRecord`.
 
-use crate::{Stencil, call_name};
+use crate::Stencil;
+#[cfg(test)]
 use quench_facts::call_facts::MAX_DIRECT_ARGC;
+use crate::DirectArgs;
+pub use crate::call_name::ThisRow;
 use crate::numeric::Place;
 use std::sync::OnceLock;
 
@@ -36,15 +39,6 @@ pub enum CallRow {
     Here,
 }
 
-/// How a direct row binds the callee's `this`: the receiver as it is (strict), boxed or the
-/// global for nullish (sloppy), or none for an arrow, whose body reads its environment's (lexical).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ThisRow {
-    Strict,
-    Sloppy,
-    Lexical,
-}
-
 /// The routine a leave through a (status, word) pair ends in (`stencils/call_rows.rs`).
 pub const LEAVE_STATUS: &str = "leave_status";
 
@@ -71,17 +65,17 @@ impl CallRow {
                 this,
                 checked,
                 pinned,
-            } if usize::from(argc) <= MAX_DIRECT_ARGC => {
-                let window = !pinned && argc > 0;
-                Ok(call_name::direct(
-                    usize::from(argc),
-                    call_name::MODES[this as usize],
-                    checked,
-                    window,
-                ))
-            }
+            } => DirectArgs::new(argc, pinned)
+                .map(|args| {
+                    let mut symbol = String::with_capacity(
+                        "call_direct_a255_lexical_unchecked_window".len(),
+                    );
+                    this.write_symbol(&mut symbol, args, checked);
+                    symbol
+                })
+                .ok_or_else(|| format!("no call row {self:?}")),
             CallRow::Reload(place @ (Place::Pin(_) | Place::PinF(_))) => {
-                Ok(call_name::reload(place.code()))
+                Ok(crate::call_name::reload(place.code()))
             }
             other => Err(format!("no call row {other:?}")),
         }

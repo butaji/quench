@@ -68,7 +68,7 @@ impl Row {
             Self::Sequence([left, right]) => left.needs().join(right.needs()),
             Self::Wasm(_) => Needs::ordinary(Family::Wasm),
             Self::Regexp(_) => Needs::ordinary(Family::Regexp),
-            Self::Call(call_rows::Call::Direct(_)) => Needs::DIRECT_CALL,
+            Self::Call(call_rows::Call::Direct { .. }) => Needs::DIRECT_CALL,
             Self::Call(call_rows::Call::Reload(_)) => Needs::RELOAD,
         };
         Instance { body: self, needs }
