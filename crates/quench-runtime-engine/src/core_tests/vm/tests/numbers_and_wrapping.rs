@@ -95,23 +95,6 @@ fn a_deletion_keeps_a_shared_shape_until_vacated_slots_outnumber_properties() {
     assert_eq!(output.borrow().as_slice(), ["14 false a,c"]);
 }
 
-#[test]
-fn dynamic_function_canonical_source_and_wrapper_origins_match_in_both_modes() {
-    let source = r#"
-Error.prepareStackTrace=(_,frames)=>frames;
-const fn=Function(' \n return new Error().stack[0];\n '),frame=fn();
-if(frame.getLineNumber()!==4||frame.getColumnNumber()!==9)throw Error('body position');
-if(fn.toString()!=='function anonymous(\n) {\n \n return new Error().stack[0];\n \n}')throw Error('body source');
-const parameter=Function('p = new Error().stack[0]','return p;')();
-if(parameter.getLineNumber()!==1||parameter.getColumnNumber()!==25)throw Error('parameter position');
-if(Function('return typeof anonymous')()!=='undefined')throw Error('synthetic self binding');
-if(Function('anonymous=17','return anonymous')()!==17)throw Error('parameter shadow');
-let threw=false;try{Function('"use strict";return anonymous')()}catch(error){threw=error instanceof ReferenceError}
-if(!threw)throw Error('strict synthetic self binding');
-"#;
-    printed_runs(source, "dynamic-function-source.js", &[Form::Specialized]);
-}
-
 fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {
     (r##"
 const out = [];

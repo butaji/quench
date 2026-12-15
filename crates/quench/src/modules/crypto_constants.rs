@@ -4,7 +4,7 @@
 use crate::modules::event_target_shared_vm::{
     Attr, Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{memo, node_state};
+use crate::modules::js::{node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 // node_constants.cc retains this historical ABI when OpenSSL removes its macro.
 const RSA_SSLV23_PADDING: i32 = 2;
@@ -164,9 +164,7 @@ const CONSTANTS: &[Member] = &[
     Member::Data(Key::Name("POINT_CONVERSION_HYBRID"), DataValue::Number(PointConversion::Hybrid as u32 as f64)),
 ];
 
-pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    memo(c, CACHE, build_binding)
-}
+crate::modules::js::memo_binding!(NativeContext, CACHE, build_binding);
 
 fn build_binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let object = c.null_object_rooted()?;

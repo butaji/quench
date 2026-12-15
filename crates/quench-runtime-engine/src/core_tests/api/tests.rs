@@ -3,7 +3,7 @@
 use super::*;
 use crate::ext_traits::*;
 
-use crate::test_oracle::{BOTH_FORMS, Form, PROGRAM_FORMS, assert_output, binary_round_trip};
+use crate::test_oracle::{BOTH_FORMS, Form, assert_output, binary_round_trip};
 use quench_runtime::test_host::TestHost;
 
 #[path = "api_tests/class_eval.rs"]
@@ -12,22 +12,16 @@ mod class_eval;
 mod constructors;
 #[path = "api_tests/dates.rs"]
 mod dates;
-#[path = "api_tests/descriptors.rs"]
-mod descriptors;
 #[path = "api_tests/errors.rs"]
 mod errors;
 #[path = "api_tests/gc_roots.rs"]
 mod gc_roots;
-#[path = "api_tests/generators.rs"]
-mod generators;
 #[path = "api_tests/modules.rs"]
 mod modules;
 #[path = "api_tests/scopes.rs"]
 mod scopes;
 #[path = "api_tests/stack_limits.rs"]
 mod stack_limits;
-#[path = "api_tests/strings.rs"]
-mod strings;
 #[path = "api_tests/typed_arrays.rs"]
 mod typed_arrays;
 
@@ -60,68 +54,30 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
     assert_output(source, "regression.js", expected, BOTH_FORMS);
 }
 
-/// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
-/// `// form: program` or `// form: vm` first line checks that form instead of the execution modes.
-/// A `// prelude: <name>` line prepends `fixtures/output/preludes/<name>.js` to the source.
+/// Checks every `fixtures/output` file prints its expected lines, in the `Form`s its `// forms:`
+/// line names (default: both compile forms).
 #[test]
 fn output_fixtures_print_their_expected_lines() {
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect();
-    paths.sort();
-    let mut failures = Vec::new();
-    for path in paths {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let (body, expected) = split_output_fixture(&text);
-        let source = match text.lines().find_map(|line| line.strip_prefix("// prelude: ")) {
-            Some(prelude) => {
-                let file = dir.join("preludes").join(format!("{prelude}.js"));
-                std::fs::read_to_string(file).unwrap() + &body
+    // The subset fixtures are sized for the runtime's worker stack, not the test thread's.
+    quench_runtime::test_host::on_worker_stack(|| {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
+        let mut failures = Vec::new();
+        for fixture in quench_runtime::test_host::fixtures(dir) {
+            let forms: Vec<Form> = match fixture.forms() {
+                Some(names) => names
+                    .into_iter()
+                    .map(|name| Form::named(name).unwrap())
+                    .collect(),
+                None => BOTH_FORMS.to_vec(),
+            };
+            let expected: Vec<&str> = fixture.expected.iter().map(String::as_str).collect();
+            let check = || assert_output(&fixture.source, &fixture.name, &expected, &forms);
+            if std::panic::catch_unwind(check).is_err() {
+                failures.push(fixture.name);
             }
-            None => body,
-        };
-        let form = text.lines().next().unwrap_or_default();
-        let passed = std::panic::catch_unwind(|| match form {
-            "// form: program" => assert_output(&source, &name, &expected, PROGRAM_FORMS),
-            "// form: vm" => assert_output(&source, &name, &expected, &[Form::Specialized]),
-            _ => assert_output_in_execution_modes(&source, &expected),
-        })
-        .is_ok();
-        if !passed {
-            failures.push(name);
         }
-    }
-    assert!(failures.is_empty(), "failing fixtures: {failures:?}");
-}
-
-/// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`
-/// lines) and the lines they expect, a repeat line standing for N copies of its value.
-fn split_output_fixture(text: &str) -> (String, Vec<&str>) {
-    const PREFIX: &str = "// expect:";
-    const REPEAT: &str = "// repeat: ";
-    let is_expectation = |line: &str| line.starts_with(PREFIX) || line.starts_with(REPEAT);
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').collect();
-    let start = lines
-        .iter()
-        .rposition(|&line| !is_expectation(line))
-        .map_or(0, |i| i + 1);
-    let source = lines[..start].join("\n");
-    let mut expected = Vec::new();
-    for &line in &lines[start..] {
-        if let Some(repeat) = line.strip_prefix(REPEAT) {
-            let (count, value) = repeat.split_once(' ').unwrap();
-            expected.extend(std::iter::repeat_n(value, count.parse().unwrap()));
-        } else {
-            let value = &line[PREFIX.len()..];
-            expected.push(value.strip_prefix(' ').unwrap_or(value));
-        }
-    }
-    (source, expected)
+        assert!(failures.is_empty(), "failing fixtures: {failures:?}");
+    });
 }
 
 /// Runs `program` in a fresh runtime and checks the lines it printed.

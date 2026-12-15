@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 const out = [];
 const log = (...a) => out.push(a.join(","));
 class A { constructor(){ this.f = 0; } get v(){ return this.f; } set v(x){ this.f = x + 1; } }

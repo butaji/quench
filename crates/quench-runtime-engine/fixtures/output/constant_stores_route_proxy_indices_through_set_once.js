@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
         function store(a, n) { for (let i = 0; i < n; ++i) a[i] = true; }
         function strict(a, n) { 'use strict'; for (let i = 0; i < n; ++i) a[i] = false; }

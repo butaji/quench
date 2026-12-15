@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Closures of one site take their named shape from a memo, which collections that
 // renumber shapes clear; names, descriptors and a later rename stay exact.
 

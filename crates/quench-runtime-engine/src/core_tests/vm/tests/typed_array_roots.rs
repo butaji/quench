@@ -343,41 +343,6 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
 }
 
 #[test]
-fn typed_array_getter_diagnostics_do_not_observe_guest_conversion_hooks() {
-    let source = r#"
-      let hooks=0;const object={toString(){hooks++;throw Error('guest hook');},[Symbol.toStringTag]:'Special'};
-      for(const property of ['length','byteLength','byteOffset','buffer']) {
-        const getter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),property).get;
-        const accessor={};Object.defineProperty(accessor,'toString',{get(){hooks++;throw Error('getter');}});
-        const tagged={toString(){hooks++;throw Error('conversion');}};Object.defineProperty(tagged,Symbol.toStringTag,{get(){hooks++;throw Error('tag');}});
-        for(const [value,label] of [[null,'null'],[undefined,'undefined'],[{},'#<Object>'],[object,'[object Special]'],[Object.create(Uint8Array.prototype),'[object Object]'],[Object.create(null),'[object Object]'],[accessor,'[object Object]'],[tagged,'[object Object]'],[new DataView(new ArrayBuffer(0)),'#<DataView>']]) {
-          try { getter.call(value);throw Error('accepted invalid receiver'); }
-          catch(error) { if(!(error instanceof TypeError)||error.message!==`Method get TypedArray.prototype.${property} called on incompatible receiver ${label}`)throw error; }
-        }
-      }
-      if(hooks!==0)throw Error('diagnostics invoked guest conversion');
-    "#;
-    printed_runs(source, "typed-getter-diagnostics.js", &[Form::Specialized]);
-}
-
-#[test]
-fn nullish_property_diagnostics_include_original_property_names() {
-    let source = r#"
-      let hooks=0;const key={toString(){hooks++;throw Error('key hook');}};
-      for(const value of [null,undefined]) {
-        for(const property of ['length',1,Symbol('x')]) {
-          try { value[property]; throw Error('accepted nullish receiver'); }
-          catch(error) { if(!(error instanceof TypeError)||error.message!==`Cannot read properties of ${value} (reading '${String(property)}')`)throw error; }
-        }
-        try { value[key]; throw Error('accepted object key'); }
-        catch(error) { if(!(error instanceof TypeError)||error.message!==`Cannot read properties of ${value}`)throw error; }
-      }
-      if(hooks!==0)throw Error('rejected base invoked key conversion');
-    "#;
-    printed_runs(source, "nullish-property-errors.js", &[Form::Specialized]);
-}
-
-#[test]
 fn typed_array_offset_and_content_errors_preserve_numeric_hooks_and_targets() {
     let source = r#"
 const ab=new ArrayBuffer(5),calls=[];
@@ -411,31 +376,4 @@ for(const [target,source] of [[new Uint8Array(2),new BigInt64Array(1)],[new BigI
             ]
         );
     }
-}
-
-#[test]
-fn typed_array_base_methods_validate_backing_before_arguments_with_node_diagnostics() {
-    let source = r#"
-      for(const name of ['includes','indexOf','join','reverse','fill','copyWithin','slice','keys','values','entries']) {
-        for(const detached of [false,true]) {
-          const buffer=new ArrayBuffer(8,{maxByteLength:16}),view=new Uint8Array(buffer,4,2);
-          if(detached)buffer.transfer();else buffer.resize(2);
-          let called=false;
-          const argument={valueOf(){called=true;throw Error('argument coercion');},toString(){called=true;throw Error('argument coercion');}};
-          try{Uint8Array.prototype[name].call(view,argument);throw Error('accepted invalid backing');}
-          catch(error){
-            const state=name==='keys'?'detached':'detached or out-of-bounds';
-            if(!(error instanceof TypeError)||error.message!==`Cannot perform %TypedArray%.prototype.${name} on a ${state} ArrayBuffer`)throw error;
-          }
-          if(called)throw Error('converted argument before validating receiver');
-        }
-        const value={toString(){throw Error('public conversion');}};
-        try{Uint8Array.prototype[name].call(value);throw Error('accepted invalid brand');}
-        catch(error){
-          const expected=name==='join'||name==='slice'?`Method %TypedArray%.prototype.${name} called on incompatible receiver [object Object]`:'this is not a typed array.';
-          if(!(error instanceof TypeError)||error.message!==expected)throw error;
-        }
-      }
-    "#;
-    printed_runs(source, "typed-method-diagnostics.js", &[Form::Specialized]);
 }

@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A direct eval's `var` may not redeclare its caller's lexical binding (ECMA-262
 // EvalDeclarationInstantiation step 3), including a name a nested rest element binds.
 

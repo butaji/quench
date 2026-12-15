@@ -4,15 +4,7 @@ use super::*;
 
 #[test]
 fn util_text_codec_aliases_capture_initialized_global_constructors() {
-    const SOURCE: &str = r#"
-const util=require('util'),result=[],encoder=util.TextEncoder,decoder=util.TextDecoder;
-result.push(typeof encoder,typeof decoder,encoder===globalThis.TextEncoder,decoder===globalThis.TextDecoder,encoder.name,decoder.name);
-globalThis.TextEncoder=function replacedEncoder(){};globalThis.TextDecoder=function replacedDecoder(){};
-result.push(require('util')===util,util.TextEncoder===encoder,util.TextDecoder===decoder);
-const bytes=new encoder().encode('A€𤭢');result.push(Array.from(bytes),new decoder().decode(bytes));
-console.log(JSON.stringify(result));
-"#;
-    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
+    let observations = compare_node_source(child_source!("util_text_codec_aliases_capture_initialized_global_constructors.js"), &[], Duration::from_secs(5));
     assert!(observations.iter().all(|observation| !observation.stdout.is_empty()));
 }
 

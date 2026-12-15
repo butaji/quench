@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 const out = [];
 const log = (...a) => out.push(a.join(","));
 function read(o, n) { let s = 0; for (let i = 0; i < n; i++) s += o.v; return s; }

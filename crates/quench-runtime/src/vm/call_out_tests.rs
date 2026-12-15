@@ -2,32 +2,7 @@
 //! by words and calls the VM's own operation for the rest, so every program prints what the
 //! interpreter prints, including the slow cases: string and BigInt equality, a symbol or
 //! object property key, and the iterator protocol over a generator.
-use super::*;
-use crate::Engine;
-use crate::test_host::TestHost;
-use std::{cell::RefCell, rc::Rc};
-
-/// What `source` prints in `mode`, its hot functions compiled to lane bodies where the mode compiles.
-fn printed(source: &str, mode: crate::ExecutionMode) -> Vec<String> {
-    let program = Engine::specialize(source, "call-out.js").unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_memory_policy(crate::MemoryPolicy::Throughput);
-    vm.set_execution_mode(mode);
-    if matches!(mode, crate::ExecutionMode::Compiled) {
-        vm.programs.enable_js_lane_methods();
-    }
-    vm.execute(&program).unwrap();
-
-    output.borrow().clone()
-}
-
-/// The program's output in both modes, which must agree.
-fn in_both_modes(source: &str) -> Vec<String> {
-    let interpreted = printed(source, crate::ExecutionMode::Interpreted);
-    assert_eq!(printed(source, crate::ExecutionMode::Compiled), interpreted);
-    interpreted
-}
+use crate::fixture_tests::in_both_modes;
 
 #[test]
 fn equality_of_strings_bigints_and_conversions_matches_the_interpreter() {
@@ -75,48 +50,6 @@ fn property_keys_of_symbols_numbers_and_objects_match_the_interpreter() {
 }
 
 #[test]
-fn the_iterator_protocol_over_a_generator_matches_the_interpreter() {
-    let output = in_both_modes(
-        r#"
-      function* count(n) { try { for (let i = 0; i < n; i++) yield i; } finally { closed += 1; } }
-      let closed = 0;
-      function total(n) { let t = 0; for (const v of count(n)) t += v; return t; }
-      function head(n) { const [first, second] = count(n); return first * 10 + second; }
-      function spread(n) { return [...count(n), 100].length; }
-      function keys(o) { let k = ""; for (const key in o) k += key; return k; }
-      let answer = "";
-      for (let repeat = 0; repeat < 600; repeat++) {
-        answer = total(6) + "," + head(5) + "," + spread(4) + "," + keys({ x: 1, y: 2, 3: 3 });
-      }
-      print(answer);
-      print(closed);
-    "#,
-    );
-    assert_eq!(output[0], "15,1,5,3xy");
-    assert_eq!(
-        output[1], "1800",
-        "each loop, destructuring and spread closes its generator once"
-    );
-}
-
-#[test]
-fn a_call_out_that_throws_raises_the_interpreters_error_from_the_compiled_body() {
-    let output = in_both_modes(
-        r#"
-      function bump(target, key) { target[key] += 1; return 0; }
-      const poisoned = { toString() { throw new RangeError("no key"); } };
-      let seen = "";
-      for (let repeat = 0; repeat < 800; repeat++) {
-        for (const key of ["a", 1]) bump({ a: 1, 1: 2 }, key);
-        try { bump({}, poisoned); } catch (error) { seen = error.name + ":" + error.message; }
-      }
-      print(seen);
-    "#,
-    );
-    assert_eq!(output[0], "RangeError:no key");
-}
-
-#[test]
 fn relations_bigint_operators_instanceof_and_in_match_the_interpreter() {
     let output = in_both_modes(
         r#"
@@ -138,25 +71,6 @@ fn relations_bigint_operators_instanceof_and_in_match_the_interpreter() {
     "#,
     );
     assert!(output[0].ends_with("10,21,4,343213"), "{}", output[0]);
-}
-
-#[test]
-fn global_names_environment_locals_and_arguments_match_the_interpreter() {
-    let output = in_both_modes(
-        r#"
-      function names(first, second) {
-        written = (typeof missing === "undefined" ? 1 : 0) + arguments.length;
-        const held = first + second;
-        return () => held + written;
-      }
-      var written;
-      let last = 0;
-      for (let repeat = 0; repeat < 800; repeat++) last = names(repeat, 1, 2)();
-      print(last);
-      print(typeof written + typeof absent);
-    "#,
-    );
-    assert_eq!(output, ["804", "numberundefined"]);
 }
 
 /// The program's output in both modes, with the global-name call-outs the compiled run made and
@@ -187,92 +101,5 @@ fn a_hot_global_counter_is_written_directly_and_not_by_call_outs() {
     assert!(
         call_outs < 10_000,
         "{call_outs} global call-outs of 100000 stores"
-    );
-}
-
-#[test]
-fn typeof_of_declared_and_undeclared_globals_follows_every_redefinition() {
-    let output = in_both_modes(
-        r#"
-      globalThis.tracked = 1;
-      function probe() { let s = ""; for (let i = 0; i < 300; i++) s = typeof tracked + "," + typeof untracked; return s; }
-      const seen = [];
-      for (let round = 0; round < 3; round++) probe();
-      seen.push(probe());
-      globalThis.untracked = "text";
-      seen.push(probe());
-      globalThis.tracked = "now text";
-      seen.push(probe());
-      Object.defineProperty(globalThis, "tracked", { get() { return true; }, configurable: true });
-      seen.push(probe());
-      delete globalThis.tracked;
-      seen.push(probe());
-      print(seen.join(" "));
-    "#,
-    );
-    assert_eq!(
-        output[0],
-        "number,undefined number,string string,string boolean,string undefined,string"
-    );
-}
-
-#[test]
-fn a_global_redefined_as_an_accessor_mid_run_retires_the_direct_store() {
-    let output = in_both_modes(
-        r#"
-      globalThis.target = 0;
-      var hits = 0;
-      function writer(n) { for (var i = 0; i < n; i++) target = i; return target; }
-      for (var round = 0; round < 300; round++) writer(100);
-      print(writer(100));
-      Object.defineProperty(globalThis, "target", { set(value) { hits += 1; }, get() { return 7; }, configurable: true });
-      print(writer(100));
-      print(hits);
-      Object.defineProperty(globalThis, "target", { value: 0, writable: true, enumerable: true, configurable: true });
-      print(writer(100));
-      Object.defineProperty(globalThis, "target", { writable: false });
-      print(writer(100));
-      delete globalThis.target;
-      print(typeof target);
-      print((function () { "use strict"; try { target = 1; } catch (error) { return error.constructor.name; } return "none"; })());
-    "#,
-    );
-    assert_eq!(
-        output,
-        ["99", "7", "100", "99", "99", "undefined", "ReferenceError"]
-    );
-}
-
-#[test]
-fn arguments_length_in_a_compiled_function_matches_the_interpreter() {
-    let output = in_both_modes(
-        r#"
-      function count() { return arguments.length; }
-      function forward() { return count.apply(null, arguments) + arguments.length; }
-      let total = 0;
-      for (let repeat = 0; repeat < 1000; repeat++) total += count(repeat, 1) + count() + count(1, 2, 3) + forward(1, 2);
-      print(total);
-    "#,
-    );
-    assert_eq!(output[0], "9000");
-}
-
-#[test]
-fn spread_and_super_calls_match_the_interpreter() {
-    let output = in_both_modes(
-        r#"
-      class Base { constructor(...parts) { this.total = parts.reduce((sum, part) => sum + part, 0); } }
-      class Derived extends Base { constructor(first, ...rest) { super(first, ...rest); this.count = rest.length + 1; } }
-      function sum() { let total = 0; for (let i = 0; i < arguments.length; i++) total += arguments[i]; return total; }
-      function spread(values) { return sum(...values) + new Derived(...values).total; }
-      let last = 0;
-      for (let repeat = 0; repeat < 400; repeat++) last = spread([repeat, 2, 3]);
-      const lazy = { *[Symbol.iterator]() { yield 4; yield 5; } };
-      print(last + " " + spread(lazy) + " " + new Derived(1, 2, 3).count);
-    "#,
-    );
-    assert_eq!(
-        output[0], "808 18 3",
-        "a spread of an array, of a generator, and a super call with a spread"
     );
 }

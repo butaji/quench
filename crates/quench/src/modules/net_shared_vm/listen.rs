@@ -1,7 +1,7 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
 use super::*;
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::handle_state::RefState;
 use crate::host::shared_vm::operation;
 
@@ -420,9 +420,8 @@ fn define_pipe_error_fields(
     path: &str,
 ) -> Result<(), RootedError> {
     for (name, text) in [("syscall", "listen"), ("address", path)] {
-        let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, error, name, value, Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
         let value = context.number(errno);

@@ -1,9 +1,9 @@
 //! Lua 5.4 vararg `select` and dynamic chunk loading (`load`, `loadfile`, `dofile`).
 
-use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, opt_float_arg};
+use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, is_nil, opt_float_arg};
 use crate::compiler::{compile_chunk, compile_chunk_with_custom_env};
 use quench_runtime::staged::host_rows::rest_window_start;
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use quench_runtime::{NativeContext, RootId, RootedError};
 
 const ARG_LOAD_ENV: usize = 3;
 
@@ -124,10 +124,7 @@ pub(crate) fn host_dofile(
     let undef = cx.undefined();
     let loaded = host_loadfile(cx, undef, args)?;
     let extra = cx.take_extra_returns();
-    if matches!(
-        cx.value_type_rooted(loaded),
-        None | Some(ValueType::Undefined | ValueType::Null)
-    ) && let Some(&err) = extra.first()
+    if is_nil(cx, loaded) && let Some(&err) = extra.first()
     {
         return Err(cx.throw(err));
     }

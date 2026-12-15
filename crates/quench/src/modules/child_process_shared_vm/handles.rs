@@ -1,8 +1,8 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
 use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use super::*;
 use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
 use crate::modules::handle_state::{has_ref, set_ref};
@@ -38,9 +38,8 @@ fn install_reference_methods(
             operation!("childProcessHandleReference"),
             data,
         )?;
-        let key = context.string_rooted("name");
         let name_root = context.string_rooted(name);
-        define_data(context, method, &[(Key::Rooted(key), name_root)], Attrs::CONFIGURABLE)?;
+        define_value(context, method, "name", name_root, Attrs::CONFIGURABLE)?;
         set_checked(context, handle, name, method, CHILD_RESULT_OWNER)?;
     }
     Ok(())
@@ -59,9 +58,8 @@ pub(super) fn install_process_handle(
         operation!("childProcessHandleHasRef"),
         data,
     )?;
-    let key = context.string_rooted("name");
     let name = context.string_rooted("hasRef");
-    define_data(context, has_ref, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
+    define_value(context, has_ref, "name", name, Attrs::CONFIGURABLE)?;
     set_checked(context, handle, "hasRef", has_ref, CHILD_RESULT_OWNER)?;
     let pid = property(context, child, "pid")?;
     set_checked(context, handle, "pid", pid, CHILD_RESULT_OWNER)?;

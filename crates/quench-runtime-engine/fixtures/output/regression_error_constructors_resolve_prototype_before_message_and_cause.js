@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 var constructors=[Error,EvalError,RangeError,ReferenceError,SyntaxError,TypeError,URIError,SuppressedError,AggregateError];
 function argumentsFor(C, message, options, errors){return C===AggregateError?[errors,message,options]:C===SuppressedError?[17,19,message,options]:[message,options];}
 for(var C of constructors){

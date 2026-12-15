@@ -246,23 +246,6 @@ fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collecti
 }
 
 #[test]
-fn function_native_info_lookup_transitions_match_in_both_execution_modes() {
-    let source = r#"
-Error.prepareStackTrace=(_,frames)=>frames;
-const changes={name:f=>f.name,length:f=>f.length,reflect:f=>Reflect.get(f,'name'),computed:(f,k)=>f[k]};
-for(const [kind,read] of Object.entries(changes)) {
- const fn=Function('return new Error().stack[0]');Object.setPrototypeOf({},fn);
- if(fn().getFunctionName()!=='anonymous')throw Error('setup '+kind);
- read(fn,'name');const expected=kind==='name'||kind==='length'?'eval':'anonymous';
- if(fn().getFunctionName()!==expected)throw Error('lookup '+kind);
-}
-const fn=Function('return new Error().stack[0]');delete fn.length;Object.setPrototypeOf({},fn);void fn.name;
-if(fn().getFunctionName()!=='anonymous')throw Error('deleted length layout');
-"#;
-    printed_runs(source, "function-info-lookup.js", &[Form::Specialized]);
-}
-
-#[test]
 fn synthesized_throws_class_setup_and_using_use_the_realm_intrinsics() {
     // The compiler's own TypeError and ReferenceError throws, class prototype setup and
     // `using` declarations call the realm's intrinsics, not whatever binding of the same name

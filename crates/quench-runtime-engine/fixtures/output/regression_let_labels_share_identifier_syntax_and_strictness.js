@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 for(var label of ['let','l\\u0065t','l\\u{65}t']){
   var block=label+':{marker=43;break '+label+';marker=99;}';
   print(Function('var marker=0;'+block+'return marker;')()===43);

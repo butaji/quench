@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A store site past one shape writes each recorded shape's slot in the lane; a receiver
 // that gains the property, a frozen one and an accessor still take the general store.
 

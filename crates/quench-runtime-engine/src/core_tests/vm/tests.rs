@@ -5,8 +5,7 @@ use super::{
 };
 use crate::ext_traits::*;
 use crate::test_oracle::{
-    BOTH_FORMS, BOTH_MODES, Expect, Form, PROGRAM_FORMS, Tier, assert_outcomes_agree_after,
-    assert_output, assert_tier_agrees, printed_runs,
+    Expect, Form, Tier, assert_outcomes_agree_after, assert_tier_agrees, printed_runs,
 };
 use quench_runtime::test_host::{TestHost, printed, printed_program};
 use quench_runtime::vm::tier_events::Event;
@@ -64,7 +63,6 @@ mod lane_loop_records;
 mod lane_number_relations;
 mod lane_private_and_classes;
 mod lane_static_and_length_reads;
-mod lane_typed_views;
 mod lexical_binding_scopes;
 mod loop_iteration_bindings;
 mod method_site_caches;
@@ -145,12 +143,6 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     vm.to_string(&program, value).unwrap()
 }
 
-/// Runs `source` interpreted and then compiled, each printing into its own buffer: each run must
-/// print `expected`.
-fn assert_output_in_both_modes(source: &str, file: &str, expected: &[&str]) {
-    assert_output(source, file, expected, BOTH_MODES);
-}
-
 /// Runs `source` interpreted and compiled, lane bodies on (hot functions reach them through the
 /// tier gate), each in a fresh VM; returns what `read` takes from each VM once its run finishes.
 fn run_in_both_modes<T>(source: &str, file: &str, read: impl Fn(&mut Vm) -> T) -> [T; 2] {
@@ -165,16 +157,6 @@ fn run_in_both_modes<T>(source: &str, file: &str, read: impl Fn(&mut Vm) -> T) -
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         read(&mut vm)
-    })
-}
-
-/// The number each of the interpreted and the compiled runs of `source` (lane bodies on)
-/// leaves in `globalThis.answer`.
-fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
-    run_in_both_modes(source, file, |vm| {
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        vm.own_property(global, atom).and_then(Value::as_number)
     })
 }
 
@@ -196,10 +178,7 @@ fn assert_compiled_matches_interpreted(
         assert_eq!(interpreted_output.borrow().as_slice(), expected);
     }
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, compiled_output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
         assert_eq!(
             compiled_output.borrow().as_slice(),
@@ -208,6 +187,22 @@ fn assert_compiled_matches_interpreted(
         );
     }
     interpreted_output.take()
+}
+
+/// A VM that runs compiled under `policy`, printing into the returned buffer, with JIT
+/// diagnostics on when `diagnostics`.
+fn compiled_vm(
+    policy: quench_runtime::MemoryPolicy,
+    diagnostics: bool,
+) -> (Vm, Rc<RefCell<Vec<String>>>) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_memory_policy(policy);
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    if diagnostics {
+        vm.programs.enable_js_jit_diagnostics();
+    }
+    (vm, output)
 }
 
 /// What `program` prints run in `mode` under `policy` with JIT diagnostics on, and its VM.
@@ -366,11 +361,7 @@ fn compiled_loop_diagnostics(
         .into_iter()
         .filter(|policy| crate::compiled::loop_tier_compiles(*policy))
     {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
+        let (mut compiled, output) = compiled_vm(policy, true);
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled

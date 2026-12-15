@@ -3,11 +3,10 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{Context, THIRD_ARGUMENT, get, memo};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get};
 use quench_runtime::{BuiltinData, RootId, RootedError};
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, "\0binding:encoding", |c| c.with_startup_intrinsics(build_binding))
-}
+crate::modules::js::memo_binding!(Context, "\0binding:encoding", |c| c
+    .with_startup_intrinsics(build_binding));
 
 /// The counts an `encodeIntoResults` array holds: the code units read and the bytes written.
 const ENCODE_INTO_RESULTS_LENGTH: f64 = 2.0;

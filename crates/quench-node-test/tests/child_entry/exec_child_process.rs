@@ -31,15 +31,8 @@ regression!(shell_argument_deprecation_is_shared_and_emitted_once);
 
 #[test]
 fn child_stdout_without_newline_is_visible_before_stdin_response() {
-    const SOURCE: &str = r#"
-const {spawn}=require('child_process');const assert=require('assert');
-const source="const timer=setInterval(()=>{},1000);process.stdin.on('data',chunk=>{clearInterval(timer);console.log('ack:'+chunk.toString())});process.stdout.write('ready');";
-const child=spawn(process.execPath,['-e',source]);let output='',replied=false;
-child.stdout.on('data',chunk=>{output+=chunk;if(!replied&&output==='ready'){replied=true;assert.strictEqual(child.kill(0),true);child.stdin.end('input')}});
-child.on('error',error=>{throw error});child.on('close',(code,signal)=>{assert.strictEqual(code,0);assert.strictEqual(signal,null);assert.strictEqual(replied,true);assert.strictEqual(output,'readyack:input\n');console.log('complete')});
-"#;
     assert_eq!(
-        compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout,
+        compare_node_source(child_source!("child_stdout_without_newline_is_visible_before_stdin_response.js"), &[], Duration::from_secs(5))[0].stdout,
         b"complete\n"
     );
 }

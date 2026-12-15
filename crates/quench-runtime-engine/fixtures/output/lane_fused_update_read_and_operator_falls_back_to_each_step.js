@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `t + x[++k]` runs as one record (`lane_update_get_index_operator`); a hole, an
 // inherited element, a non-array, a string, a BigInt and a sum past int32 each
 // leave it to the read or operator record, with Node's results.

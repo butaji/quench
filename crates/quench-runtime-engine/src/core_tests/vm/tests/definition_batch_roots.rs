@@ -350,26 +350,3 @@ fn lane_define_property_record_matches_interpreter_across_gc_and_throw() {
     );
     assert_eq!(compiled_output.borrow().as_slice(), ["17991950 true"]);
 }
-
-#[test]
-fn define_property_keeps_its_values_through_collections_its_conversions_run() {
-    let source = r#"
-      const churn = () => { let keep = []; for (let i = 0; i < 8000; i++) keep.push({ i, s: 'x' + i }); return keep.length; };
-      const results = [];
-      for (let round = 0; round < 6; round++) {
-        const key = { toString() { churn(); return 'k' + round; } };
-        const descriptor = {
-          get enumerable() { churn(); return true; },
-          get get() { churn(); const marker = { round }; return () => marker.round; },
-        };
-        const target = Object.defineProperty({}, key, descriptor);
-        results.push(target['k' + round]);
-        if (!Object.getOwnPropertyDescriptor(target, 'k' + round).enumerable) throw Error('enumerable lost');
-        const reflected = {};
-        if (!Reflect.defineProperty(reflected, key, { get value() { churn(); return [round]; }, writable: true })) throw Error('reflect');
-        if (reflected['k' + round][0] !== round) throw Error('value lost');
-      }
-      if (results.join() !== Array.from({ length: 6 }, (_, i) => i).join()) throw Error('getter results ' + results);
-    "#;
-    printed_runs(source, "define-roots.js", &[Form::Specialized]);
-}

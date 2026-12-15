@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Closures a lane makes promote their frame's environment once: siblings share it,
 // later writes are seen, and per-iteration bindings stay distinct.
 

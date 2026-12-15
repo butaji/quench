@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A frameless activation that calls a native becomes a VM frame, in which the lane goes
 // on: the general steps it then runs in place (computed keys, spreads, object literals)
 // read and write that frame's registers, not its caller's.

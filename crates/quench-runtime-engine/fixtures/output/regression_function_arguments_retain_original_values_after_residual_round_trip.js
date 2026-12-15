@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 function plain(a,b) {
   var first=plain.arguments, second=plain.arguments;
   print(first !== second); print(first.length === 4); print(first[0] === 7); print(first[1] === undefined); print(first[2] === 9); print(first[3] === 11);

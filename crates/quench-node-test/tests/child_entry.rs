@@ -7,6 +7,17 @@ use node_pair::{
 #[macro_use]
 #[path = "support/fixture.rs"]
 mod fixture;
+
+/// The guest source `tests/fixtures/child_entry/<name>` as a `&'static str`.
+macro_rules! child_source {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/child_entry/",
+            $name
+        ))
+    };
+}
 #[path = "child_entry/abort_signals.rs"]
 mod abort_signals;
 #[path = "child_entry/assertions_gc.rs"]
@@ -112,15 +123,7 @@ mod tracing;
 #[path = "child_entry/zlib_streams.rs"]
 mod zlib_streams;
 
-fn compare_node_stream_source(source: &str) -> NodePair {
-    compare_node_source_with_args(source, &[])
-}
-
-fn compare_node_source_with_args(source: &str, flags: &[&str]) -> NodePair {
-    compare_node_source_within(source, flags, Duration::from_secs(15))
-}
-
-fn compare_node_source_within(source: &str, flags: &[&str], timeout: Duration) -> NodePair {
+fn compare_node_source(source: &str, flags: &[&str], timeout: Duration) -> NodePair {
     compare_node_command(
         |command| {
             command.args(flags).args(["-e", source]);
@@ -194,24 +197,6 @@ fn tls_peer_first_line(
     (stdout, line)
 }
 
-#[cfg(target_os = "linux")]
-const PROCESS_MEMORY_SOURCE: &str = r#"
-const fs=require('node:fs'),os=require('node:os'),assert=require('node:assert'),processModule=require('node:process'),out=[];
-const physical=os.totalmem();
-for(const name of ['availableMemory','constrainedMemory']){
- const fn=processModule[name],descriptor=Object.getOwnPropertyDescriptor(processModule,name);
- out.push([name,fn.name,fn.length,Object.getOwnPropertyNames(fn),descriptor.writable,descriptor.enumerable,descriptor.configurable]);
- const value=Reflect.apply(fn,{unrelated:true},[{valueOf(){throw Error('argument coercion')}}]);
- assert(Number.isFinite(value)&&value>=0);
- if(name==='availableMemory')assert(value<=physical);
- else out.push(['constraint',value]);
- assert.throws(()=>Reflect.construct(fn,[]),TypeError);
-}
-const original=fs.readFileSync;fs.readFileSync=()=>{throw Error('public fs hook')};
-try{assert.strictEqual(typeof processModule.availableMemory(),'number');assert.strictEqual(typeof processModule.constrainedMemory(),'number');out.push('native facts')}finally{fs.readFileSync=original}
-console.log(JSON.stringify(out));
-"#;
-
 fn compare_node_file_source_with_args(source: &str, flags: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let fixture = directory.path().join("test.cjs");
@@ -224,73 +209,9 @@ fn compare_node_file_source_with_args(source: &str, flags: &[&str]) {
     );
 }
 
-/// The buffer/library ordering parity script: each case reads files before anything
-/// touches `Buffer`, then observes the result.
-const BUFFER_PARITY_SCRIPT: &str = r#"// Usage: node parity.cjs <case>. Each case reads files before touching Buffer, then observes.
-const fs = require('fs');
-const path = require('path');
-const dir = __dirname;
-const out = [];
-const log = (...a) => out.push(a.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join(' '));
-const desc = (o, k) => { const d = Object.getOwnPropertyDescriptor(o, k); return d && ['value' in d ? 'data' : 'acc', d.enumerable, d.configurable, d.writable].join(','); };
-const c = process.argv[2];
-// Node's library loads internal/buffer.js without buffer.js for streams and encodings.
-if (c === 'stream-first') require('stream');
-const a = fs.readFileSync(path.join(dir, 'small.bin'));
-const b = fs.readFileSync(path.join(dir, 'big.bin'));
-const t = fs.readFileSync(path.join(dir, 'tiny.bin'));
-const p = Object.getPrototypeOf(a);
-if (c === 'keys') {
-  log('ownKeys', Reflect.ownKeys(p).map(String));
-  log('keys', Object.keys(p));
-} else if (c === 'proto') {
-  log(p === Object.getPrototypeOf(b), p === Object.getPrototypeOf(t), Object.getPrototypeOf(p) === Uint8Array.prototype);
-  log(p === Buffer.prototype, a instanceof Buffer, a.constructor === Buffer);
-} else if (c === 'ctor-first') {
-  log(a.constructor === Buffer, a.constructor.name, p.constructor.name);
-} else if (c === 'pool') {
-  log(a.byteLength, a.buffer.byteLength, a.byteOffset % 8, b.buffer.byteLength, b.byteOffset, t.buffer.byteLength);
-  log(a.buffer === t.buffer, (t.byteOffset - a.byteOffset));
-  const x = Buffer.allocUnsafe(10);
-  log(x.buffer === a.buffer, x.byteOffset - t.byteOffset);
-  try { a.buffer.transfer(); log('transferred'); } catch (e) { log('transfer', e.name); }
-} else if (c === 'inspect') {
-  log(require('util').inspect(t).slice(0, 12));
-  log(t.toString('hex').length, desc(p, 'parent'), desc(p, 'toString'), desc(p, 'constructor'));
-} else if (c === 'desc-first') {
-  log(desc(p, 'parent'), desc(p, 'offset'), desc(p, 'readUInt8'), desc(p, Symbol.for('nodejs.util.inspect.custom')));
-  log(Reflect.ownKeys(p).length);
-} else if (c === 'write-first') {
-  p.toString = function () { return 'mine'; };
-  log(a.toString(), Buffer.from('x').toString(), Object.keys(p).indexOf('toString'));
-} else if (c === 'delete-first') {
-  delete p.toString;
-  log(typeof a.toString, Object.keys(p).includes('toString'), String(Object.getOwnPropertyNames(p).length));
-} else if (c === 'define-first') {
-  Object.defineProperty(p, 'swap16', { value: 1, writable: false, enumerable: false, configurable: true });
-  log(desc(p, 'swap16'), Buffer.prototype.swap16, Object.keys(p).length);
-} else if (c === 'buffer-first') {
-  log(typeof Buffer.alloc, Buffer.prototype === p, Reflect.ownKeys(p).length, a.readUInt8(0) === a[0]);
-} else if (c === 'parent') {
-  log(a.parent === a.buffer, b.offset === b.byteOffset);
-} else if (c === 'freeze') {
-  Object.freeze(p);
-  log(Object.isFrozen(p), typeof p.toString, Reflect.ownKeys(p).length);
-} else if (c === 'forin') {
-  const ks = []; for (const k in t) if (!/^\d+$/.test(k)) ks.push(k);
-  log(ks.length, ks.slice(0, 3), ks.slice(-3));
-} else if (c === 'stream-first') {
-  log(typeof a.readUInt8, a.toString('hex', 0, 4), p === Buffer.prototype, Reflect.ownKeys(p).length);
-} else if (c === 'sym') {
-  const s = Symbol.for('nodejs.util.inspect.custom');
-  log(typeof t[s], s in p, Object.getOwnPropertySymbols(p).map(String));
-}
-console.log(out.join('\n'));
-"#;
-
 fn buffer_parity_directory() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("parity.cjs"), BUFFER_PARITY_SCRIPT).unwrap();
+    std::fs::write(directory.path().join("parity.cjs"), child_source!("buffer_parity.cjs")).unwrap();
     // Below Node's unpooled size, above it, and within the heap-buffer size.
     let pattern =
         |length: u32, modulus: u32| (0..length).map(|i| (i % modulus) as u8).collect::<Vec<_>>();

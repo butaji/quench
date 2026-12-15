@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Map and Set methods run in the lane; `get`/`has` look up in place. SameValueZero keys,
 // subclasses, wrong receivers, mutation during a run and a replaced method stay exact.
 

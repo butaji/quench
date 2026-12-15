@@ -7,9 +7,7 @@ use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
 
-pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(context, "\0binding:messaging", build)
-}
+crate::modules::js::memo_binding!(Context, "\0binding:messaging", build);
 
 fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;

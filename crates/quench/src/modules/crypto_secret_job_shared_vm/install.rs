@@ -190,9 +190,8 @@ fn install_job_class(
     operation: quench_runtime::HostFunctionId,
 ) -> Result<(), RootedError> {
     let constructor = c.host_constructor(operation)?;
-    let key = c.string_rooted("name");
     let name_value = c.string_rooted(name);
-    define_data(c, constructor, &[(Key::Rooted(key), name_value)], Attrs::CONFIGURABLE)?;
+    define_value(c, constructor, "name", name_value, Attrs::CONFIGURABLE)?;
     let zero = c.number(0.0);
     define_value(c, constructor, "length", zero, Attrs::CONFIGURABLE)?;
     let prototype = get(c, constructor, "prototype")?;

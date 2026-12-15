@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `void` of a literal, `!` of a literal and the sign of a number fold at compile time;
 // signed zero, NaN, BigInt operands and string coercions keep their run-time results.
 

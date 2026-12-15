@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `return new V(…)` of forwarding constructors whose initializers are stores, from
 // activations and from the frame's own return, before and after the initializer is
 // replaced. Expected values are Node's (v26).

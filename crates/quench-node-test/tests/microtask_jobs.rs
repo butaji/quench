@@ -2,21 +2,7 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
-use support::{observe_node_source, observe_source};
-
-fn assert_matches_node(source: &str) {
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(
-        quench.outcome(),
-        Verdict::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
-}
+use support::matches_node;
 
 /// `queueMicrotask` takes Node's fast path (the callback is the microtask, with no
 /// `AsyncResource`) while no store is visible and no hook is enabled, and its `AsyncResource`
@@ -24,7 +10,7 @@ fn assert_matches_node(source: &str) {
 /// an `AsyncLocalStorage` store carried through the queue all match Node.
 #[test]
 fn queue_microtask_fast_path_and_resource_path_match_node() {
-    assert_matches_node(include_str!("fixtures/queue_microtask.js"));
+    matches_node(include_str!("fixtures/queue_microtask.js"));
 }
 
 /// Promise combinators and capabilities (`all`, `race`, `allSettled`, `any`, `withResolvers`,
@@ -32,5 +18,5 @@ fn queue_microtask_fast_path_and_resource_path_match_node() {
 /// settle in Node's job order, whether the intrinsic fast paths or the general protocol runs.
 #[test]
 fn promise_combinators_keep_job_order_like_node() {
-    assert_matches_node(include_str!("fixtures/promise_combinators.js"));
+    matches_node(include_str!("fixtures/promise_combinators.js"));
 }

@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Hole reads and stores consult a proof that the chain holds no index
 // (`chain_holds_no_index`); every mutation below must retire or bypass it. Expected
 // output is Node's (v22).

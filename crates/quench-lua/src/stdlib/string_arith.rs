@@ -1,5 +1,6 @@
 //! Lua 5.4 string arithmetic coercion metamethods (`__add`, `__sub`, `__mul`, `__div`, `__idiv`, `__mod`, `__pow`, `__unm`).
 
+use super::registry::METAMETHOD_NAMES;
 use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberArithmeticStage, NumberF64Stage};
 use quench_runtime::vm::{floor_div_f64, floor_div_i64, floor_rem_f64, floor_rem_i64};
@@ -55,39 +56,27 @@ impl StrArithOp {
     const fn hook(self) -> MetaHook {
         self.meta().0
     }
-
-    /// The metamethod field name, for argument errors.
-    const fn meta_name(self) -> &'static str {
-        self.meta().1
-    }
 }
 
-pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Add))
+/// Declares the binary string-arithmetic metamethods, each naming its operator.
+macro_rules! str_arith_binary {
+    ($($host:ident => $op:expr;)*) => {
+        $(
+            pub(crate) fn $host(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+                str_arith_bin(cx, args, $op)
+            }
+        )*
+    };
 }
 
-pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Subtract))
-}
-
-pub(crate) fn host_str_mul(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Multiply))
-}
-
-pub(crate) fn host_str_div(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Divide))
-}
-
-pub(crate) fn host_str_idiv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Idiv)
-}
-
-pub(crate) fn host_str_mod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mod)
-}
-
-pub(crate) fn host_str_pow(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Pow)
+str_arith_binary! {
+    host_str_add => StrArithOp::Arith(NumberArithmetic::Add);
+    host_str_sub => StrArithOp::Arith(NumberArithmetic::Subtract);
+    host_str_mul => StrArithOp::Arith(NumberArithmetic::Multiply);
+    host_str_div => StrArithOp::Arith(NumberArithmetic::Divide);
+    host_str_idiv => StrArithOp::Idiv;
+    host_str_mod => StrArithOp::Mod;
+    host_str_pow => StrArithOp::Pow;
 }
 
 pub(crate) fn host_str_unm(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -104,7 +93,7 @@ fn str_arith_bin(
     args: &[RootId],
     op: StrArithOp,
 ) -> Result<RootId, RootedError> {
-    let mm_name = op.meta_name();
+    let mm_name = METAMETHOD_NAMES[op.hook() as usize];
     let a = check_arg(args, cx, mm_name, 1)?;
     let b = check_arg(args, cx, mm_name, super::helpers::ARG_2)?;
     let (Some(na), Some(nb)) = (opt_lua_num(cx, a)?, opt_lua_num(cx, b)?) else {

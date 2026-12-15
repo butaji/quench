@@ -254,11 +254,8 @@ pub(super) fn direct_access_memory(
     memories: &[WasmMemory],
     operator: &wasmparser::Operator<'_>,
 ) -> Option<usize> {
-    let index = MemoryLoad::from_wasm(operator)
-        .map(|(_, memarg)| memarg)
-        .or_else(|| MemoryStore::from_wasm(operator).map(|(_, memarg)| memarg))
-        .or_else(|| simd_lane_access(operator).map(|(_, _, memarg, _, _)| memarg))
-        .map(|memarg| memarg.memory)
+    let index = access_operator(operator)
+        .map(|(_, _, memarg, _)| memarg.memory)
         .or(match operator {
             wasmparser::Operator::MemorySize { mem }
             | wasmparser::Operator::MemoryGrow { mem }

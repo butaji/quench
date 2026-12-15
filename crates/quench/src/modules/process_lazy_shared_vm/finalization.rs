@@ -47,8 +47,7 @@ pub(crate) fn finalization_get(
     let state = c.null_object_rooted()?;
     for (event, listener) in FINALIZATION_EVENTS {
         let entries = c.array_rooted(&[])?;
-        let install_key = c.string_rooted(event);
-        define_data(c, state, &[(Key::Rooted(install_key), entries)], Attrs::ENUMERABLE)?;
+        define_value(c, state, event, entries, Attrs::ENUMERABLE)?;
         let name = c.string_rooted(event);
         let data = c.array_rooted(&[state, name])?;
         let function = c.host_function_named_with_data(

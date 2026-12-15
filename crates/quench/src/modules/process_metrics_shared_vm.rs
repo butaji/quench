@@ -14,13 +14,7 @@ pub(crate) use cpu_usage::*;
 mod execve_validation;
 pub(crate) use execve_validation::*;
 
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        c,
-        "\0binding:process_methods",
-        create_binding,
-    )
-}
+crate::modules::js::memo_binding!(Context, "\0binding:process_methods", create_binding);
 fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;

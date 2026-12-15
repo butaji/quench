@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A for-of step of an intrinsic generator `next` resumes the generator in place with a
 // reused result (the general step): delegation passes its inner result on, a throw
 // and a break close as before, a patched `next`, a running generator and a done one take

@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Exec calls made from frameless activations: a global pattern advances `lastIndex`,
 // an object `lastIndex` is still converted exactly once per call, and a frozen global
 // pattern still throws when exec writes `lastIndex`.

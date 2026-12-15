@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // An integer constant operand is proved once (`lane_operator_integer_constant`), an `i32`
 // overflow boxes its double inline (`Value::overflowed_integer`), and a loop's counter
 // test reads the update's integer (`lane_inc_dec_loop` of `COUNTER`): signed zero, the

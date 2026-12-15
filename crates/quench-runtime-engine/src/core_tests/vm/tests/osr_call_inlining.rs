@@ -197,11 +197,7 @@ fn compiled_run_under_policy(
     program: &quench_runtime::ResidualProgram,
     policy: quench_runtime::MemoryPolicy,
 ) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-    compiled.set_memory_policy(policy);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
+    let (mut compiled, output) = compiled_vm(policy, true);
     compiled.execute(program).unwrap();
     (compiled, output)
 }

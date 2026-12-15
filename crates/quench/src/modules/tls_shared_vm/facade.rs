@@ -1,6 +1,6 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use crate::host::shared_vm::{marked_operation, operation};
@@ -25,9 +25,8 @@ fn name_function(
     function: RootId,
     name: &str,
 ) -> Result<(), RootedError> {
-    let key = context.string_rooted("name");
     let text = context.string_rooted(name);
-    define_data(context, function, &[(Key::Rooted(key), text)], Attrs::CONFIGURABLE)?;
+    define_value(context, function, "name", text, Attrs::CONFIGURABLE)?;
     Ok(())
 }
 /// The `crypto` internal binding: SecureContext and the native crypto operations.

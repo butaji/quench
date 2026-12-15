@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // ASCII concatenation builds short results inline and longer ones in one buffer.
 
       const out = [];

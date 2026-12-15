@@ -1,4 +1,4 @@
-// form: program
+// forms: Specialized, Unspecialized, BinaryRoundTrip
 for(var value of [NaN,Infinity,-Infinity,2,-2,1+Number.EPSILON,-1-Number.EPSILON,undefined])print(Number.isNaN(Math.atanh(value)));
 print(Object.is(Math.atanh(0),0));print(Object.is(Math.atanh(-0),-0));print(Math.atanh(1)===Infinity);print(Math.atanh(-1)===-Infinity);
 for(var value of [Number.MIN_VALUE,-Number.MIN_VALUE,1e-300,-1e-300,1e-30,-1e-30])print(Object.is(Math.atanh(value),value));

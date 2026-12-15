@@ -49,9 +49,8 @@ fn function(
     } else {
         c.host_function_with_data(operation!("cryptoKeySlots"), data)?
     };
-    let key = c.string_rooted("name");
     let display = c.string_rooted(display);
-    define_data(c, function, &[(Key::Rooted(key), display)], Attrs::CONFIGURABLE)?;
+    define_value(c, function, "name", display, Attrs::CONFIGURABLE)?;
     if matches!(op, "getKeyObjectHandle" | "getKeyObjectType") {
         let length = c.number(1.0);
         define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;

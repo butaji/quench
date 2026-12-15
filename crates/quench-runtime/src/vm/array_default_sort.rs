@@ -75,7 +75,3 @@ fn int_string_key(value: i32) -> u64 {
     let scaled = magnitude * TEXT_RADIX.pow(INT_DIGITS - digits);
     (u64::from(value >= 0) << SIGN_BIT) | (scaled << DIGIT_COUNT_BITS) | u64::from(digits)
 }
-
-#[cfg(test)]
-#[path = "array_default_sort_tests.rs"]
-mod tests;

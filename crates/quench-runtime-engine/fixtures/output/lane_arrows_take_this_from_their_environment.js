@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // Arrows called as frameless activations read `this` from the environment they
 // closed over: call/apply/bind receivers are ignored, a derived constructor's
 // arrow throws before `super()` and sees the object after, and strict and

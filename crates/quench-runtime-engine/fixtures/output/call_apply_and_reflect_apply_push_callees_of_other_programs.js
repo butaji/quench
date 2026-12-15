@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const out = [];
 const other = new Function('a', 'b', '"use strict"; return [this === undefined ? "u" : typeof this, a, b, arguments.length].join(":");');

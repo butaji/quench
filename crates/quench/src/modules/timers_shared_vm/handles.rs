@@ -1,6 +1,6 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::handle_state::RefState;
 use crate::modules::weak_entries;
@@ -99,9 +99,8 @@ pub(super) fn bind_handle(
     refed: bool,
 ) -> Result<(), RootedError> {
     let identity = context.host_weak_root(handle)?;
-    let key = context.string_rooted(id_key(kind));
     let value = context.string_rooted(&id.to_string());
-    define_data(context, handle, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_value(context, handle, id_key(kind), value, Attrs::ENUMERABLE)?;
     node_state(context).borrow_mut().timer_handles.insert(
         kind,
         id,

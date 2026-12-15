@@ -48,23 +48,6 @@ fn private_data_fields_keep_distinct_homes_and_duplicate_values_in_both_modes() 
     }
 }
 
-#[test]
-fn private_brands_follow_field_initialization_in_original_and_decoded_programs() {
-    let source = r#"
-class Instance {#field=1;#method(){}get #accessor(){return 2}static has(object){return [#field in object,#method in object,#accessor in object]}}
-if(Instance.has(Instance.prototype).join(',')!=='false,false,false')throw Error('prototype branded');
-if(Instance.has(new Instance()).join(',')!=='true,true,true')throw Error('instance missing brand');
-class Static {static before=[#field in this,#method in this,#accessor in this];static #field=1;static #method(){}static get #accessor(){return 2}static after=[#field in this,#method in this,#accessor in this]}
-if(Static.before.join(',')!=='false,true,true'||Static.after.join(',')!=='true,true,true')throw Error('static ordering');
-class Base {constructor(object){return object}}
-class Stamp extends Base {#x=7;static has(object){return #x in object}static read(object){return object.#x}}
-if(Stamp.has(Stamp.prototype))throw Error('prototype already stamped');
-new Stamp(Stamp.prototype);
-if(!Stamp.has(Stamp.prototype)||Stamp.read(Stamp.prototype)!==7)throw Error('prototype stamp missing');
-"#;
-    printed_runs(source, "private-brand-initialization.js", PROGRAM_FORMS);
-}
-
 const PRIVATE_FACTORIES_SOURCE: &str = r#"
       const out = [];
       class Solo {

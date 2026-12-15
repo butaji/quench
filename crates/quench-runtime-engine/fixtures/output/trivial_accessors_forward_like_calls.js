@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const o = [];
 class P { constructor(x) { this._x = x; } get x() { return this._x; } set x(v) { this._x = v; } get k() { return 7; } get self() { return this; } }

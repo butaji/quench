@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A static global read of `undefined` answers its value in the lane, while a direct
 // eval's `var undefined` and a `with` object's property still shadow it, and neither an
 // eval's own `let` nor a write to the global changes it.

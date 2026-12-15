@@ -1,8 +1,8 @@
 //! The `Url` class (lib/url.js): made once per realm, with its prototype methods, and the
 //! constructor that writes an empty `Url` object.
-use crate::modules::host_members::{define_data, define_value};
+use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::js::memo;
 use crate::host::shared_vm::operation;
 
@@ -37,9 +37,8 @@ fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<()
         ("parseHost", operation!("urlLegacyParseHostMethod"), 0.0),
     ] {
         let function = c.host_function_named(operation_name, name)?;
-        let key = c.string_rooted("length");
         let length = c.number(length);
-        define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+        define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
         define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(())

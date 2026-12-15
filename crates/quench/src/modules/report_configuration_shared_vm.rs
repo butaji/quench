@@ -276,13 +276,7 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(report)
 }
 
-pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        context,
-        "\0binding:report",
-        create_binding,
-    )
-}
+crate::modules::js::memo_binding!(Context, "\0binding:report", create_binding);
 fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     functions(

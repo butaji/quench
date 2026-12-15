@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
       const out = [];
       function counter() { let n = 0; return { inc: () => ++n, get: () => n }; }

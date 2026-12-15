@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const o = []; const log = [];
 const t = { a: 1, b: 2, get g() { return this === p ? "recv" : "target"; } };

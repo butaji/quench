@@ -183,3 +183,8 @@ pub(crate) fn host_append_spread(cx: &mut NativeContext<'_>, _this: RootId, args
     Ok(cx.undefined())
 }
 
+
+/// Whether a value is absent: no value, `undefined` or `null`.
+pub(crate) fn is_nil(cx: &NativeContext<'_>, val: RootId) -> bool {
+    matches!(cx.value_type_rooted(val), None | Some(ValueType::Undefined | ValueType::Null))
+}

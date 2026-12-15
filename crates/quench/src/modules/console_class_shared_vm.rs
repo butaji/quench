@@ -332,120 +332,39 @@ fn noop_named(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
     c.host_function_named(operation!("consoleNoop"), name)
 }
 
+/// A no-op `console` method: the operation every inspector console member calls.
+macro_rules! noop_methods {
+    ($($name:literal),* $(,)?) => {
+        [$(Member::method($name, marked_operation!("consoleNoop"), MethodData::Plain)),*]
+    };
+}
+
 /// The members of an inspector console context, which write only to an inspector session. Each is
 /// a no-op named after its key.
-const CONTEXT_MEMBERS: [Member; 22] = [
-    Member::method(
-        "dir",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "dirXml",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "table",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "groupEnd",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "clear",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "count",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "countReset",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "profile",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "profileEnd",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeLog",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "debug",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "error",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "info",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "log",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "warn",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "trace",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "group",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "groupCollapsed",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "assert",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "time",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeEnd",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-    Member::method(
-        "timeStamp",
-        marked_operation!("consoleNoop"),
-        MethodData::Plain,
-    ),
-];
+const CONTEXT_MEMBERS: [Member; 22] = noop_methods!(
+    "dir",
+    "dirXml",
+    "table",
+    "groupEnd",
+    "clear",
+    "count",
+    "countReset",
+    "profile",
+    "profileEnd",
+    "timeLog",
+    "debug",
+    "error",
+    "info",
+    "log",
+    "warn",
+    "trace",
+    "group",
+    "groupCollapsed",
+    "assert",
+    "time",
+    "timeEnd",
+    "timeStamp",
+);
 
 /// `console.context(name)`: a console of no-op methods.
 pub(crate) fn context(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

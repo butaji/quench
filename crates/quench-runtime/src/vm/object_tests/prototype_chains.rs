@@ -3,30 +3,6 @@
 use super::*;
 
 #[test]
-fn custom_prototype_fallback_tracks_changes_and_rejects_cycles() {
-    let source = r#"
-      var first = { value: 1 };
-      var second = { value: 2 };
-      var receiver = Object.create(first);
-      function readValue(value) { return value.value; }
-      print(readValue(receiver));
-      print(readValue(receiver));
-      Object.setPrototypeOf(receiver, second);
-      print(readValue(receiver));
-      try { Object.setPrototypeOf(receiver, receiver); print("cycle-accepted"); }
-      catch (error) { print("cycle-rejected"); }
-      print(Object.getPrototypeOf(receiver) === second);
-    "#;
-    assert_output_in_both_modes(
-        source,
-        "field-cache-prototype.js",
-        std::convert::identity,
-        &["1", "1", "2", "cycle-rejected", "true"],
-        |_, _| {},
-    );
-}
-
-#[test]
 fn inherited_field_cache_reads_live_object_prototype_data() {
     let source = r#"
       Object.prototype.cacheValue = 1;
@@ -139,39 +115,6 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
 
 }
 
-#[test]
-fn custom_prototype_fallback_reads_live_data_and_keeps_accessor_fallback() {
-    let source = r#"
-      var getterCalls = 0;
-      var prototype = { value: 1 };
-      var receiver = Object.create(prototype);
-      function readValue(value) { return value.value; }
-      print(readValue(receiver));
-      print(readValue(receiver));
-      prototype.value = 2;
-      print(readValue(receiver));
-      Object.defineProperty(prototype, "value", {
-        get: function() { getterCalls += 1; return this === receiver ? getterCalls + 2 : -1; },
-        configurable: true
-      });
-      print(readValue(receiver));
-      print(readValue(receiver));
-      print(getterCalls);
-      var nextPrototype = { value: 8 };
-      Object.setPrototypeOf(receiver, nextPrototype);
-      print(readValue(receiver));
-      receiver.value = 9;
-      print(readValue(receiver));
-    "#;
-    assert_output_in_both_modes(
-        source,
-        "inherited-field-cache.js",
-        std::convert::identity,
-        &["1", "1", "2", "3", "4", "2", "8", "9"],
-        |_, _| {},
-    );
-}
-
 /// The `source` text of `inherited_builtin_fields_cache_array_and_object_prototypes`.
 const INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE: &str = r#"
       var array = [];
@@ -213,32 +156,6 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
                 );
             }
         },
-    );
-}
-
-#[test]
-fn assign_rechecks_the_chain_after_a_warm_copy() {
-    let source = r#"
-      var src = { assignKey: 7 }, seen = 0;
-      function copy() { return Object.assign({}, src); }
-      for (var i = 0; i < 64; ++i) copy();
-      print(copy().assignKey);
-      Object.defineProperty(Object.prototype, "assignKey", {
-        configurable: true, set: function (x) { seen += x; }
-      });
-      var intercepted = copy();
-      print(seen);
-      print(intercepted.hasOwnProperty("assignKey"));
-      delete Object.prototype.assignKey;
-      src.assignKey = "again";
-      print(copy().assignKey);
-    "#;
-    assert_output_in_both_modes(
-        source,
-        "assign-retire.js",
-        std::convert::identity,
-        &["7", "7", "false", "again"],
-        |_, _| {},
     );
 }
 

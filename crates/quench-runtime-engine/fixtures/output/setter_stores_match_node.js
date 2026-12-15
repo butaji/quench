@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 
 const o = []; let log = [];
 class Box { constructor() { this._v = 0; } get v() { return this._v; } set v(x) { this._v = x & 0xff; return "ignored"; } }

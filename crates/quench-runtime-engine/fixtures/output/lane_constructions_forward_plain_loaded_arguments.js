@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A loop the lane runs constructs through a forwarding constructor
 // (`this.initialize.apply(this, arguments)`): its frameless activation reads the
 // unmaterialized `arguments`, never a local of the frame the lane runs in.

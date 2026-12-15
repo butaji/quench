@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // A string's `length` read in the lane answers its own length, whatever its chain holds,
 // while other receivers at the same site read theirs; a site past its inline shapes
 // answers own and prototype fields from its hashed entries and sees a prototype change.

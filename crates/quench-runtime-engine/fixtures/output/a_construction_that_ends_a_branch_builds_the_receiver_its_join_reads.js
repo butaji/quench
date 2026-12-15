@@ -1,4 +1,4 @@
-// form: vm
+// forms: Specialized
 // `inner = new P(..)` as the last instruction of a branch, joined with `inner = null`,
 // then passed on (JetStream earley-boyer's `rewrite_args_nboyer`): the join reads the
 // object the construction made, never a receiver kept as its fields.

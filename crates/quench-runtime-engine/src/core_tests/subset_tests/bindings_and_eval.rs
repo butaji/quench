@@ -27,48 +27,12 @@ fn global_function_calls_remain_generic_without_a_static_binding_proof() {
 }
 
 #[test]
-fn with_body_names_reach_enclosing_function_vars() {
-    assert_eq!(
-        output(
-            "function f(o) { var x = 42; function inner(o) { with (o) { return x; } } return inner(o); } print(f({})); print(f({ x: 7 }));"
-        ),
-        ["42", "7"]
-    );
-}
-
-#[test]
-fn direct_eval_expressions_resolve_caller_bindings() {
-    assert_eq!(
-        output(
-            "function local() { var q = 2; return eval('typeof q'); } print(local()); function declared() { eval('var C = function () { this.a = 1; }'); return eval('new C().a'); } print(declared()); function nested() { return eval(\"eval('var r = 2;'); typeof r\"); } print(nested());"
-        ),
-        ["number", "1", "number"]
-    );
-}
-
-#[test]
 fn direct_eval_binary_split_respects_looser_operators() {
     assert_eq!(
         output(
             "function f() { var q = 2; return [eval(\"q === 2 ? 'y' : 'n'\"), eval(\"q === 2, 'last'\"), eval(\"null ?? q === 2\")].join(); } print(f());"
         ),
         ["y,last,true"]
-    );
-}
-
-/// A `var` read before any write is `undefined`, even when its frame slot moved into a
-/// register of a reused frame (TOD-140: TypeScript's `(function (E) {...})(E || (E = {}))`).
-#[test]
-fn locals_read_before_their_first_write_are_undefined_in_reused_frames() {
-    assert_eq!(
-        output(
-            "function junk() { var a = 'j1', b = 'j2', c = 'j3', d = 'j4', e = 'j5', h = 'j6', i = 'j7', k = 'j8', m = 'j9'; return [a, b, c, d, e, h, i, k, m].join(); }
-             function g() { var A, B; f(A || (A = 1)); function f(x) { return x; } return [A, B, typeof B].join(); }
-             function maybe() { var x; if (junk() === '') x = 1; return typeof x; }
-             function assigned() { var y; y = 2; return y; }
-             junk(); print(g()); junk(); print(maybe()); print(assigned());"
-        ),
-        ["1,,undefined", "undefined", "2"]
     );
 }
 
@@ -155,32 +119,3 @@ fn own_name_reads_load_the_callee() {
     assert_eq!(output(source), ["{\"value\":2,\"same\":true}|function:_parse:0|{\"value\":3,\"same\":true}|function:_parse:1|{\"value\":4,\"same\":true}|function:_parse:2|counter1|counter2|function5|function|TypeError|function,4|{\"value\":8,\"same\":true}|2,3".to_string()]);
 }
 
-#[test]
-fn function_information_reads_through_prototype_chains_keep_their_values() {
-    // `name` and `length` read through chains of plain objects skip the function-information
-    // walk (`chain_reaches_function`), while a chain that reaches a function, directly or
-    // past plain objects, still reads its own `name` and `length`, renamed or not. Node 26
-    // prints the same.
-    let source = r#"
-(function () {
-const out = [];
-function foo(a, b) {}
-const viaFn = Object.create(foo);
-const viaObj = Object.create(Object.create(foo));
-const plain = { name: "p", length: 3 };
-const bare = {};
-let s = "";
-for (let i = 0; i < 2000; i++) { const o = [viaFn, viaObj, plain, bare][i % 4]; s = String(o.name) + o.length; }
-out.push(s, viaFn.name + viaFn.length, viaObj.name + viaObj.length, plain.name + plain.length, String(bare.name) + bare.length);
-class K { static m() {} }
-out.push(Object.create(K).name, Object.create(K.m).name, Object.create(K.m).length);
-Object.defineProperty(foo, "name", { value: "renamed" });
-out.push(viaObj.name, Object.create(Object.create(Object.create(foo))).name);
-print(out.join(" "));
-})();
-"#;
-    assert_eq!(
-        output(source),
-        ["undefinedundefined foo2 foo2 p3 undefinedundefined K m 0 renamed renamed"]
-    );
-}
