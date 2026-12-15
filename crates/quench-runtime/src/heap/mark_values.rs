@@ -17,7 +17,7 @@ impl Heap {
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_direct_object(value, id, ctx),
             HeapReference::ArrayRecord(id) => self.mark_direct_array(value, id, ctx),
-            HeapReference::FunctionRecord(id) => self.mark_direct_function(value, id, ctx),
+            HeapReference::FunctionRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
             HeapReference::StringRecord(id) => self.mark_direct_string(id, ctx.work),
             _ => self.mark_rare_value(value, reference, ctx),
         }
@@ -78,38 +78,6 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-    }
-
-    /// The visit of a direct function (`mark_value`): its children, its closure environment,
-    /// then its ephemerons.
-    #[inline]
-    pub(super) fn mark_direct_function<R>(
-        &mut self,
-        value: Value,
-        record_id: u32,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.function_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: a direct function Value names an initialized record.
-        let function = unsafe { self.function_records.get_live(record_id) };
-        Self::function_children(
-            value,
-            function,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        ctx.environments
-            .closure(function.env, &function.kind(), ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 

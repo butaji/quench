@@ -18,6 +18,9 @@ pub(crate) trait MarkVisitor {
     /// Whether the environment `record_id` of `function` is left whole to the collector's
     /// environment trace, which is then the visit (`EnvironmentTrace::whole`).
     fn environment(&mut self, value: Value, record_id: RecordId, function: u32) -> bool;
+    /// The closure environment edge of the newly marked function `id` (`EnvironmentTrace::closure`
+    /// serially; the parallel mark records it for the collector while the trace reads closures).
+    fn closure(&mut self, id: RecordId, function: &FunctionRecord);
 }
 
 /// The parts of a visitor a child walk writes to, borrowed apart from one another.
@@ -46,6 +49,8 @@ pub(crate) trait TraceSpace {
     fn mark_promise(&mut self, id: RecordId) -> bool;
     /// Marks an await state, answering whether it was newly marked.
     fn mark_await(&mut self, id: RecordId) -> bool;
+    /// Marks a function, answering whether it was newly marked.
+    fn mark_function(&mut self, id: RecordId) -> bool;
     /// Marks an environment, answering whether it was newly marked.
     fn mark_environment(&mut self, id: RecordId) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
@@ -57,6 +62,8 @@ pub(crate) trait TraceSpace {
     fn environment_runs(&self) -> &Self::Runs;
     /// The record of a marked Wasm GC object.
     fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord;
+    /// The record of a marked function.
+    fn function(&self, id: RecordId) -> &FunctionRecord;
     /// The record of a marked iterator.
     fn iterator(&self, id: RecordId) -> &IteratorRecord;
     /// The record of a marked collection.
@@ -94,6 +101,7 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::V128Record(id) => {
             space.mark_vector(id);
         }
+        HeapReference::FunctionRecord(id) => trace_function(space, value, id, v),
         HeapReference::IteratorRecord(id) => trace_iterator(space, value, id, v),
         HeapReference::CollectionRecord(id) => trace_collection(space, value, id, v),
         HeapReference::PromiseRecord(id) => trace_promise(space, value, id, v),
@@ -108,6 +116,31 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
 fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Value) {
     let marks = space.mark_test();
     v.weak_entry(value, None, &marks);
+}
+
+/// The walk of a direct function: its object children, its closure environment, then the weak
+/// entries.
+fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_function(id) {
+        return;
+    }
+    let space: &S = space;
+    let function = space.function(id);
+    v.with_parts(|parts| {
+        Heap::function_children(
+            value,
+            function,
+            space.properties(),
+            space.extras(),
+            space.elements(),
+            parts.work,
+            &mut parts.object_roots,
+            parts.trace_kind,
+            parts.last_proto,
+        );
+    });
+    v.closure(id, function);
+    notify_marked(space, v, value);
 }
 
 /// The object children of `owner` (`Heap::object_children`), into `parts`.
@@ -256,6 +289,15 @@ impl TraceSpace for Heap {
         self.iterator_records.mark(id)
     }
 
+    fn mark_function(&mut self, id: RecordId) -> bool {
+        self.function_records.mark(id)
+    }
+
+    fn function(&self, id: RecordId) -> &FunctionRecord {
+        // SAFETY: the caller marked this direct function Value, which names an initialized record.
+        unsafe { self.function_records.get_live(id) }
+    }
+
     fn mark_collection(&mut self, id: RecordId) -> bool {
         self.collection_records.mark(id)
     }
@@ -323,6 +365,10 @@ impl TraceSpace for Heap {
 }
 
 impl<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
+    fn closure(&mut self, _id: RecordId, function: &FunctionRecord) {
+        self.environments.closure(function.env, &function.kind(), self.work);
+    }
+
     fn environment(&mut self, value: Value, record_id: RecordId, function: u32) -> bool {
         self.environments.whole(value, record_id, function)
     }

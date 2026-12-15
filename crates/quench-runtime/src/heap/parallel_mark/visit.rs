@@ -2,7 +2,7 @@
 //! functions and strings), and the state a visit writes to (`Visit`).
 
 use super::*;
-use crate::heap::trace_walk::{MarkVisitor, VisitParts};
+use crate::heap::trace_walk::{self, MarkVisitor, VisitParts};
 use crate::heap::{small_strings, string_parts};
 
 /// What one value's visit writes to: the worklist, the batch the collector applies, the object
@@ -35,6 +35,14 @@ impl MarkVisitor for Visit<'_> {
     fn weak_entry(&mut self, value: Value, _cell: Option<&Cell>, _is_marked: &dyn Fn(Value) -> bool) {
         if self.ephemerons.awaits_key(value) {
             self.batch.ephemeron_owners.push(value);
+        }
+    }
+
+    fn closure(&mut self, id: RecordId, function: &FunctionRecord) {
+        if self.reads_closures {
+            self.batch.closures.push(id);
+        } else {
+            self.work.push(function.env);
         }
     }
 
@@ -73,7 +81,10 @@ impl<'heap> ParallelMarkView<'heap> {
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
             HeapReference::ArrayRecord(id) => self.mark_array(value, id, visit),
-            HeapReference::FunctionRecord(id) => self.mark_function(value, id, visit),
+            HeapReference::FunctionRecord(_) => {
+                let mut space = *self;
+                trace_walk::trace_kind(&mut space, value, reference, visit);
+            }
             HeapReference::StringRecord(id) => self.mark_string(id, visit.work),
             _ => self.mark_rare_value(value, reference, visit),
         }
@@ -143,37 +154,6 @@ impl<'heap> ParallelMarkView<'heap> {
                 visit.trace_kind,
                 visit.last_proto,
             );
-        }
-        self.note_marked_key(value, visit.batch);
-    }
-
-    /// The function kind of `mark_value`: marked if new, with its children, and its closure
-    /// environment followed by the round or by the collector.
-    fn mark_function(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.functions.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let function = unsafe { self.functions.get(id) };
-        {
-            let mut object_roots =
-                object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
-            Heap::function_children(
-                value,
-                function,
-                self.properties,
-                &self.extras,
-                &self.elements,
-                visit.work,
-                &mut object_roots,
-                visit.trace_kind,
-                visit.last_proto,
-            );
-        }
-        if self.reads_closures {
-            visit.batch.closures.push(id);
-        } else {
-            visit.work.push(function.env);
         }
         self.note_marked_key(value, visit.batch);
     }

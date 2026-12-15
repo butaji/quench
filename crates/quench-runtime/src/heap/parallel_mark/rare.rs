@@ -153,6 +153,15 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         |_| unreachable!("a parallel walk defers its weak entries to the collector")
     }
 
+    fn mark_function(&mut self, id: RecordId) -> bool {
+        self.functions.mark_if_new(id)
+    }
+
+    fn function(&self, id: RecordId) -> &FunctionRecord {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.functions.get(id) }
+    }
+
     fn mark_environment(&mut self, id: RecordId) -> bool {
         self.environments.mark_if_new(id)
     }
