@@ -5,9 +5,10 @@
 use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
-    Atom, Dataflow, FieldBase, FieldLookup, Op, ResidualProgram, Successors, WideInstruction,
-    arrow_chain_reads_implicit_bindings, solve,
+    Analysis, Atom, FieldBase, FieldLookup, Forward, Op, ResidualProgram, Successors,
+    WideInstruction, arrow_chain_reads_implicit_bindings, fold_cfg,
 };
+use quench_rows::Lattice;
 
 /// What an instruction does to the prefix.
 enum Effect {
@@ -106,9 +107,10 @@ pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<Atom> {
         .map(|&op| effect(program, op, context))
         .collect();
     let successors = Successors::of(function, &code);
-    let stored = solve(&code, &successors, MustStore { effects: &effects });
+    let stored =
+        fold_cfg::<Prefix, Forward, _, _>(&successors, &mut MustStore { effects: &effects });
     let mut observed = effects.iter().zip(&stored).filter_map(|(effect, entry)| {
-        let Prefix::Building(own) = entry.as_ref()? else {
+        let Prefix::Building(own) = entry else {
             return None;
         };
         effect.observes(own).then_some(own)
@@ -157,34 +159,61 @@ impl Prefix {
         }
         Self::Building(after)
     }
+}
 
-    fn intersect(&self, other: &Self) -> Self {
+/// The must-store lattice ordered by reverse inclusion of the atoms a path holds: a path that observes holds nothing
+/// more, so it is the bottom, and no path yet holds nothing, the top.
+impl Lattice for Prefix {
+    /// The fact nothing is guaranteed by: the atoms of no path.
+    const TOP: Self = Self::Building(Vec::new());
+    /// The fact of a path that observes, or that no path reaches: it constrains no join.
+    const BOTTOM: Self = Self::Observed;
+
+    /// The atoms both paths store; an observed path contributes nothing.
+    fn join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Building(a), Self::Building(b)) => {
-                Self::Building(a.iter().copied().filter(|atom| b.contains(atom)).collect())
+                Self::Building(a.into_iter().filter(|atom| b.contains(atom)).collect())
             }
-            (Self::Observed, live) | (live, Self::Observed) => live.clone(),
+            (Self::Observed, live) | (live, Self::Observed) => live,
+        }
+    }
+
+    /// The atoms either path stores; an observed path absorbs it.
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Building(mut a), Self::Building(b)) => {
+                for atom in b {
+                    if !a.contains(&atom) {
+                        a.push(atom);
+                    }
+                }
+                Self::Building(a)
+            }
+            (Self::Observed, _) | (_, Self::Observed) => Self::Observed,
         }
     }
 }
 
+/// The must-store problem: each instruction advances the prefix by its effect, and the entry holds nothing.
 struct MustStore<'a> {
     effects: &'a [Effect],
 }
 
-impl Dataflow for MustStore<'_> {
-    type Fact = Prefix;
-
-    fn entry(&self) -> Prefix {
-        Prefix::Building(Vec::new())
+impl Analysis<Prefix> for MustStore<'_> {
+    fn transfer(&mut self, pc: usize, state: &Prefix) -> Prefix {
+        match self.effects.get(pc) {
+            Some(effect) => state.advance(effect),
+            None => state.clone(),
+        }
     }
 
-    fn transfer(&mut self, pc: usize, _: &WideInstruction, before: &Prefix) -> Prefix {
-        before.advance(&self.effects[pc])
-    }
-
-    fn join(&self, a: &Prefix, b: &Prefix) -> Prefix {
-        a.intersect(b)
+    fn seed(&self, pc: usize) -> Prefix {
+        if pc == 0 {
+            Prefix::Building(Vec::new())
+        } else {
+            Prefix::BOTTOM
+        }
     }
 }
 
@@ -200,7 +229,7 @@ mod tests {
         let start = Prefix::Building(Vec::new());
         let left = start.advance(&Effect::Store(X)).advance(&Effect::Store(Y));
         let right = start.advance(&Effect::Store(Y));
-        let both = left.intersect(&right);
+        let both = left.join(right.clone());
         assert_eq!(both.advance(&Effect::Read(X)), Prefix::Observed);
         assert_eq!(both.advance(&Effect::Read(Y)), right);
         assert_eq!(both.advance(&Effect::Store(Y)), right);
@@ -211,8 +240,8 @@ mod tests {
         let building = Prefix::Building(vec![X]);
         let observed = building.advance(&Effect::Observes);
         assert_eq!(observed.advance(&Effect::Store(Y)), Prefix::Observed);
-        assert_eq!(observed.intersect(&building), building);
-        assert_eq!(building.intersect(&observed), building);
+        assert_eq!(observed.clone().join(building.clone()), building);
+        assert_eq!(building.clone().join(observed), building);
         assert_eq!(building.advance(&Effect::Quiet), building);
     }
 }
