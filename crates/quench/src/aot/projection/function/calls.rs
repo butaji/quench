@@ -141,18 +141,21 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Each argument register with the proof its value may be passed, in argument order: a refusal where one may not.
+    /// Argument `position` binds the callee's parameter `position + 1` (index 0 is `this`).
     fn passables(&self, registers: impl Iterator<Item = Register>) -> Result<Vec<Passed>, Missing> {
         let mut passed = Vec::new();
-        for register in registers {
-            passed.push((register, self.passable_at(register)?));
+        for (position, register) in registers.enumerate() {
+            passed.push((register, self.passable_at(position + 1, register)?));
         }
         Ok(passed)
     }
 
-    /// The proof that the value register `register` of the row being defined may be passed to a callee.
-    fn passable_at(&self, register: Register) -> Result<Passable, Missing> {
+    /// The proof that the value register `register` of the row being defined may be passed to parameter `index` of the
+    /// callee the row calls (index 0 is `this`): the solve's `Passable` for it, a refusal where it has none.
+    fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
         let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
-        held.passable().ok_or(Missing::Escapes { via: "a call argument", held })
+        self.proven(|proofs| proofs.passable_at(self.index, self.row, index, register))
+            .ok_or(Missing::Escapes { via: "a call argument", held })
     }
 
     /// The arguments of a call, passed by the callee's signature: the constructed or receiver `this`, then each
@@ -173,7 +176,7 @@ impl Definer<'_, '_, '_> {
                     passing(passable, record.word())
                 }
                 (Receiver::Register(register), _) => {
-                    let passable = self.passable_at(register)?;
+                    let passable = self.passable_at(0, register)?;
                     let word = self.operand(Operand::register(register), Rep::Word, before)?;
                     passing(passable, word)
                 }

@@ -13,10 +13,12 @@
 //! word from its own frame up to the residual entry's), so a word in a region's stack slot marks the object it names
 //! (`quench/src/aot/replay_support/collector.rs`, `Heap::mark_stack`), as it marks a value spilled to a register.
 
+mod confined;
 mod containment;
 mod held;
 mod register;
 
+pub use confined::{Confined, Evidence};
 pub use held::{HeldLifetime, Passable, Returnable, StoreProof};
 
 use super::Allocation;
@@ -26,6 +28,7 @@ use super::abstract_stage::{Abstract, Site};
 use super::program_set::ProgramSet;
 use register::{fields_only, is_object};
 use std::marker::PhantomData;
+use std::ops::Deref;
 
 mod sealed {
     pub trait Sealed {}
@@ -171,20 +174,46 @@ impl Placed {
     }
 }
 
+/// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
+/// proves of the closed program (`confined`, empty for an open solve).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plans {
+    placed: Vec<Placed>,
+    confined: Confined,
+}
+
+impl Plans {
+    /// The confinement facts `plans` proved.
+    pub fn confined(&self) -> &Confined {
+        &self.confined
+    }
+}
+
+impl Deref for Plans {
+    type Target = [Placed];
+
+    fn deref(&self) -> &[Placed] {
+        &self.placed
+    }
+}
+
 /// The placement proof of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives
 /// the field `atom` of `site`'s records a place, the one representation a `Register` field needs. `set` is the closed
-/// program set; an open solve passes `None` and proves no `Register` (its fields' uses outside the solve are unseen).
+/// program set; an open solve passes `None`, proves no `Register` (its fields' uses outside the solve are unseen), and
+/// proves no confinement.
 pub fn plans(
     set: Option<&ProgramSet<'_>>,
     stage: &Abstract,
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
-) -> Vec<Placed> {
+) -> Plans {
+    let confined = set.map_or_else(Confined::none, |set| Confined::compute(set, stage, solved));
     let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
-    let region = containment::region_sites(stage, solved, candidates);
-    (0..stage.sites.len())
+    let region = containment::region_sites(stage, solved, candidates, confined.escaped());
+    let proofs = (0..stage.sites.len())
         .map(|index| prove(stage, solved, (set, placed), &region, index as Site))
-        .collect()
+        .collect();
+    Plans { placed: proofs, confined }
 }
 
 /// The first rule `site`'s records satisfy, in the order `Static`, `Register`, `Region`, else `Heap`. `region` is the

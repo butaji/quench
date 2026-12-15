@@ -25,6 +25,10 @@
 //!
 //! Not a container: a site a call receives, even one of the same owner, since a recursive call's activation could
 //! store its own record into the container's words. This is why `H` must not be leaked.
+//!
+//! Escapes. Before the holders are read, every site an escape names (`Confined::escaped`: a pass to a callee whose
+//! parameter is not confined, a store into a home that is not a region of its own activation, a binding write, a
+//! return) is demoted. A pass to a confined parameter names no escape, so the site stays a region across it.
 
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_objects::Position;
@@ -33,10 +37,21 @@ use crate::staged::abstract_stage::{Abstract, AbstractValue, Site};
 /// A value a word of the solve holds, with the site whose word it is (`None` for a binding or a returned value).
 type Holder = (Option<Site>, AbstractValue);
 
-/// The sites of `candidate` (indexed by site) that keep `Placed::Region` after the containment fixpoint.
-pub(super) fn region_sites(stage: &Abstract, solved: &[Option<Solved>], candidate: Vec<bool>) -> Vec<bool> {
+/// The sites of `candidate` (indexed by site) that keep `Placed::Region` after the containment fixpoint. `escaped`
+/// are the sites an escape names; each is demoted before the holders are read.
+pub(super) fn region_sites(
+    stage: &Abstract,
+    solved: &[Option<Solved>],
+    candidate: Vec<bool>,
+    escaped: &[Site],
+) -> Vec<bool> {
     let holders = holders(stage, solved);
     let mut region = candidate;
+    for &site in escaped {
+        if let Some(flag) = region.get_mut(site as usize) {
+            *flag = false;
+        }
+    }
     while demote_once(stage, &holders, &mut region) {}
     region
 }

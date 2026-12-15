@@ -209,7 +209,8 @@ fn a_module_body_record_of_a_second_file_is_static() {
     let solved = solve_modules(&mut stage, &set, &[0, 1]);
     let body = set.global(1, 0);
     let placements: Vec<Placement> = plans(Some(&set), &stage, &solved, &every_field_placed)
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|plan| plan.origin().map(|(owner, _)| owner) == Some(body))
         .map(|plan| plan.placement())
         .collect();

@@ -8,7 +8,7 @@ mod common;
 use common::{named, solve_program};
 use quench_runtime::staged::Allocation;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{Placed, Placement, PlacementColumns, plans};
+use quench_runtime::staged::lifetime::{Placed, Placement, PlacementColumns, Plans, plans};
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::DecodeContext;
 
@@ -23,7 +23,7 @@ fn plans_of(
     source: &str,
     owner: Option<&str>,
     placed: &dyn Fn(Site, u32) -> bool,
-) -> (Vec<Placed>, Abstract, u32) {
+) -> (Plans, Abstract, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
     let set = ProgramSet::single(&program, DecodeContext::of(&program));
@@ -40,7 +40,8 @@ fn owner_of(plan: &Placed) -> Option<u32> {
 fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placement)> {
     let (plans, stage, index) = plans_of(source, owner, &placed);
     plans
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .filter(|(_, plan)| owner_of(plan) == Some(index))
         .map(|(site, plan)| (stage.allocation(site as u32), plan.placement()))
@@ -52,7 +53,8 @@ fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placemen
 fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> Vec<Placement> {
     let (plans, _, index) = plans_of(source, owner, placed);
     plans
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|plan| owner_of(plan) == Some(index))
         .map(|plan| plan.placement())
         .collect()

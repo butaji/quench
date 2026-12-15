@@ -7,7 +7,7 @@
 //! `Heap` (with `Static` below `Heap`), and `Region` and `Register` each join only with themselves. Any other join is
 //! `Mixed`, which no home or escape accepts.
 
-use super::Placed;
+use super::{Evidence, Placed};
 
 /// The lifetime a register's value may have: the join of its sites' lifetimes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +30,9 @@ pub enum HeldLifetime {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Returnable(HeldLifetime);
 
-/// The proof that a value may be passed to a callee. A `Region` record is not passed: the solve proves no per-parameter
-/// confinement, so no call receives one (`HeldLifetime::passable`).
+/// The proof that a value may be passed to a callee. A `Region` record is passed only with the evidence that every
+/// callee the call may enter confines the parameter it binds (`Passable::confined`); `HeldLifetime::passable` proves the
+/// rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Passable(HeldLifetime);
 
@@ -71,8 +72,8 @@ impl HeldLifetime {
         }
     }
 
-    /// The argument proof: a value a callee may receive. `Region` is refused, since no solver fact confines a region
-    /// record to its callee's parameter. `Register` has no word, and `Mixed` may hold one.
+    /// The argument proof: a value a callee may receive. `Region` is refused here, since only `Passable::confined`
+    /// proves its callee confines it. `Register` has no word, and `Mixed` may hold one.
     pub fn passable(self) -> Option<Passable> {
         match self {
             Self::Unallocated | Self::Static | Self::Heap => Some(Passable(self)),
@@ -103,6 +104,13 @@ impl Returnable {
 }
 
 impl Passable {
+    /// The argument proof for a region value, given the evidence that every callee the call may enter confines the
+    /// parameter the value is bound to (`Confined::evidence`). The region's activation outlives the call, and the
+    /// callee keeps no reference past it.
+    pub(in crate::staged) fn confined(_evidence: Evidence) -> Self {
+        Self(HeldLifetime::Region)
+    }
+
     /// The lifetime the passed value holds.
     pub fn held(self) -> HeldLifetime {
         self.0

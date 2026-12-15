@@ -7,7 +7,7 @@ use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Slot, Snapshot, text_word};
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
-use super::lifetime::{HeldLifetime, Placed, StoreProof};
+use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoreProof};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -30,7 +30,7 @@ use rep::held_class_of;
 pub struct Proofs<'a> {
     stage: &'a Abstract,
     bodies: &'a [Option<Solved>],
-    plans: &'a [Placed],
+    plans: &'a Plans,
 }
 
 /// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
@@ -159,7 +159,7 @@ impl<'a> Element<'a> {
 
 impl<'a> Proofs<'a> {
     /// The view of a program's solve: its stage, its bodies' solves in global function order, and its placements.
-    pub fn of(stage: &'a Abstract, bodies: &'a [Option<Solved>], plans: &'a [Placed]) -> Self {
+    pub fn of(stage: &'a Abstract, bodies: &'a [Option<Solved>], plans: &'a Plans) -> Self {
         Self { stage, bodies, plans }
     }
 
@@ -336,6 +336,29 @@ impl<'a> Proofs<'a> {
     /// reaches the row, since then the register holds nothing.
     pub fn lifetime_at(&self, function: u32, pc: usize, register: Register) -> HeldLifetime {
         self.slot(function, pc, register).map_or(HeldLifetime::Unallocated, |slot| self.sites_lifetime(self.stage.sites(slot.value)))
+    }
+
+    /// The proof that register `register`, before row `pc` of `function`, may be passed to parameter `index` of the
+    /// callee the row calls (index 0 is `this`, `k + 1` the positional `k`). A region value passes only where the
+    /// callee is one closed body whose parameter is confined (`Confined`).
+    pub fn passable_at(&self, function: u32, pc: usize, index: usize, register: Register) -> Option<Passable> {
+        let held = self.lifetime_at(function, pc, register);
+        if let Some(passable) = held.passable() {
+            return Some(passable);
+        }
+        if held != HeldLifetime::Region {
+            return None;
+        }
+        self.callee_confined(function, pc, index).map(Passable::confined)
+    }
+
+    /// The evidence that the call at `pc` of `function` confines its parameter `index`: its one callee does.
+    fn callee_confined(&self, function: u32, pc: usize, index: usize) -> Option<Evidence> {
+        let Target::Direct(body) = self.target_at(function, pc) else {
+            return None;
+        };
+        let callee = self.source_of(body)?;
+        self.plans.confined().evidence(callee, index)
     }
 
     /// The lifetime of the value `function` returns, over all its returns (`Solved::returned`).
