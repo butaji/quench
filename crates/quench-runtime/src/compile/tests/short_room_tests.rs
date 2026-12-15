@@ -115,6 +115,7 @@ fn an_evals_kept_records_take_their_rewrites_on_first_read_as_the_load_would_hav
     ];
     for source in sources {
         let deferred = eval_program(source);
+        assert_eq!(deferred.superinstructions.spare(), 0, "{source}");
         crate::compile::LOWER_AT_LOAD.with(|flag| flag.set(true));
         let at_load = std::panic::catch_unwind(|| eval_program(source));
         crate::compile::LOWER_AT_LOAD.with(|flag| flag.set(false));

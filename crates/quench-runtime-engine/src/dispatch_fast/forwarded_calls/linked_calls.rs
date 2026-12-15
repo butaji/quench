@@ -11,62 +11,66 @@ pub(in crate::dispatch_fast) enum LinkedCall<'a> {
     Window(LaneWindowCall<'a, false>),
 }
 
-/// `call_spread_miss` of a callee the site links: the elements of the intact `list`, `length`
-/// of them, passed as `passed_linked_binding_in_lane` passes values, read in place from a wide
-/// backing, decoded from a narrow one. `None` for any other call, which the general spread
-/// path makes.
-#[inline(always)]
-pub(in crate::dispatch_fast) fn spread_linked_binding_in_lane<'a>(
-    cx: *mut LaneContext,
-    (r, ip): (Registers, Ip),
-    i: &LaneInstruction,
-    (list, length): (Value, usize),
-    decoded: &'a mut [Value; INLINE_ARGUMENTS],
-    slot: &'a mut Option<ScriptCallTarget>,
-) -> Option<LinkedCall<'a>> {
-    let argc = u16::try_from(length).ok()?;
-    let elements = unsafe { vm(cx) }.heap_reads().array_elements(list)?;
-    let arena = unsafe { vm(cx) }.heap_reads().element_arena();
-    let (passed, valid) = match elements.wide_values(arena) {
-        Some(values) => (values.as_ptr(), argc),
-        None => {
-            let mut valid = 0;
-            for (slot, value) in decoded.iter_mut().zip(elements.iter(arena).take(length)) {
-                *slot = value;
-                valid += 1;
-            }
-            (decoded.as_ptr(), valid)
-        }
-    };
-    passed_linked_binding_in_lane(cx, (r, ip), i, (passed, argc, valid), slot)
+/// A register window is stable for the activation. An array's backing can only
+/// be borrowed after the callee has been resolved.
+pub(in crate::dispatch_fast) enum PassedValues<'a> {
+    Window(&'a [Value]),
+    Spread(Value, usize, &'a mut [Value; INLINE_ARGUMENTS]),
 }
 
-/// A spread call of a callee the site links (`Vm::linked_script_call_entry`, as a plain
-/// call's), passed the `argc` values at `passed`, of which the first `valid` may be read: a
-/// rest body that keeps nothing as a gathering window (`LaneWindowCall::gathering`), else a target
-/// keeping nothing (`ScriptCallTarget::forwards`) activated as a plain call is
-/// (`LanePlainEntry`), taking the values as its parameters or dropping those past them.
-/// `passed` stays valid until the activation is made: no collection runs inside it. `None`
-/// for any other call.
+impl PassedValues<'_> {
+    /// The pointer, argument count and readable prefix. A narrow spread may
+    /// only fit part of its elements in the decoding buffer.
+    #[inline(always)]
+    fn read(self, vm: &Vm) -> Option<(*const Value, u16, u16)> {
+        let (list, length, decoded) = match self {
+            Self::Window(values) => {
+                let count = u16::try_from(values.len()).ok()?;
+                return Some((values.as_ptr(), count, count));
+            }
+            Self::Spread(list, length, decoded) => (list, length, decoded),
+        };
+        let argc = u16::try_from(length).ok()?;
+        let elements = vm.heap_reads().array_elements(list)?;
+        let arena = vm.heap_reads().element_arena();
+        let (passed, valid) = match elements.wide_values(arena) {
+            Some(values) => (values.as_ptr(), argc),
+            None => {
+                let mut valid = 0;
+                for (slot, value) in decoded.iter_mut().zip(elements.iter(arena).take(length)) {
+                    *slot = value;
+                    valid += 1;
+                }
+                (decoded.as_ptr(), valid)
+            }
+        };
+        Some((passed, argc, valid))
+    }
+}
+
+/// Link the callee before borrowing array storage. A gathering entry binds
+/// its rest window, while a plain entry may drop unused arguments.
 #[inline(always)]
 pub(in crate::dispatch_fast) fn passed_linked_binding_in_lane<'a>(
     cx: *mut LaneContext,
     (r, ip): (Registers, Ip),
     i: &LaneInstruction,
-    (passed, argc, valid): (*const Value, u16, u16),
+    values: PassedValues<'a>,
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Option<LinkedCall<'a>> {
-    let vm = unsafe { vm(cx) };
+    let runtime = unsafe { vm(cx) };
     let callee = r.get(Register::from_raw(i.b));
-    if constructing_in_lane(vm, callee) {
+    if constructing_in_lane(runtime, callee) {
         return None;
     }
-    // SAFETY: as `Vm::script_call_entry`: read in place, not copied (64 bytes a call), since
-    // nothing before the activation is made resolves a target or collects; a gathering window
-    // that makes a rest array holds a copy in `slot` (`gathering_linked_binding_in_lane`).
-    let target = vm
-        .linked_script_call_entry(callee, &i.call_link)
-        .map(|target| unsafe { &*target })?;
+    let entry = match runtime.linked_script_call_entry(callee, &i.call_link) {
+        Some(entry) => entry,
+        None => link_passed_target(cx, callee, i)?,
+    };
+    // SAFETY: read only the final link. No resolution or collection occurs before
+    // activation. A gathering window that allocates first copies its target to slot.
+    let (passed, argc, valid) = values.read(unsafe { vm(cx) })?;
+    let target = unsafe { &*entry };
     if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
         return gathering_linked_binding_in_lane(
             cx,
@@ -78,6 +82,20 @@ pub(in crate::dispatch_fast) fn passed_linked_binding_in_lane<'a>(
         );
     }
     plain_linked_binding_in_lane(cx, (r, ip), i, target, (passed, argc, valid))
+}
+
+/// A callee reached only through argument windows has no ordinary call to seed
+/// its link. Use the same admission and warmup as a list call. Resolution can move
+/// the target cache, so acquire the site's link only after it succeeds.
+#[cold]
+#[inline(never)]
+fn link_passed_target(
+    cx: *mut LaneContext,
+    callee: Value,
+    i: &LaneInstruction,
+) -> Option<*const ScriptCallTarget> {
+    script_target_in_lane(cx, callee)?;
+    unsafe { vm(cx) }.linked_script_call_entry(callee, &i.call_link)
 }
 
 /// `passed_linked_binding_in_lane` of a rest-gathering target that keeps nothing: its rest array is

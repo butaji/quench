@@ -182,8 +182,8 @@ impl Compiler<'_> {
                 .into_headroom(room.regexp_literal_sites()),
             literal_templates: std::mem::take(&mut self.sites.literal_templates)
                 .into_headroom(room.literal_templates()),
-            superinstructions: std::mem::take(&mut self.sites.superinstructions)
-                .into_headroom(code / SUPERINSTRUCTION_WINDOW + 1),
+            // Rewrites read existing superinstructions but only append field sites.
+            superinstructions: std::mem::take(&mut self.sites.superinstructions).into_headroom(0),
             site_counts: crate::bytecode::SiteCount::with_capacity(
                 self.sites.cache_sites,
                 room.cache_capacity(self.sites.cache_sites),

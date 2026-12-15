@@ -82,7 +82,7 @@ fn spread_linked_or_native(
     let mut decoded = [Value::UNDEFINED; INLINE_ARGUMENTS];
     let mut slot = None;
     if let Some(call) =
-        spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
+        passed_linked_binding_in_lane(cx, (r, ip), i, PassedValues::Spread(list, length, &mut decoded), &mut slot)
         && let Some((registers, base)) = linked_step(cx, call)
     {
         return Some(Resumed::At(registers, base, Carried::script_in(cx, view)));
@@ -159,25 +159,23 @@ fn call_rest_resumed(
         return None;
     }
     let (argc, function) = unsafe { keeping_activation_in_lane(cx) }?;
-    let vm = unsafe { vm(cx) };
     let body = unsafe { &*(*cx).code }.function(function as usize);
     let fixed = body.params - 1;
     let count = argc.saturating_sub(fixed);
     // SAFETY: the keeping activation keeps its `argc` values after its registers.
-    let kept = unsafe {
-        r.0.add(usize::from(body.registers) + usize::from(fixed))
-            .cast_const()
+    let values = unsafe {
+        let kept = r.0.add(usize::from(body.registers) + usize::from(fixed));
+        std::slice::from_raw_parts(kept, usize::from(count))
     };
     let mut slot = None;
-    if vm.fresh_array_iteration_intact()
+    if unsafe { vm(cx) }.fresh_array_iteration_intact()
         && let Some(call) =
-            passed_linked_binding_in_lane(cx, (r, ip), i, (kept, count, count), &mut slot)
+            passed_linked_binding_in_lane(cx, (r, ip), i, PassedValues::Window(values), &mut slot)
         && let Some((registers, base)) = linked_step(cx, call)
     {
         return Some(Resumed::At(registers, base, Carried::script_in(cx, view)));
     }
-    let rest =
-        vm.rest_parameter_array(unsafe { std::slice::from_raw_parts(kept, usize::from(count)) });
+    let rest = unsafe { vm(cx) }.rest_parameter_array(values);
     r.set(window, rest);
     None
 }

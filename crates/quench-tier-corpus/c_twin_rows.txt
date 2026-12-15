@@ -32,7 +32,6 @@ Operation::TypeofTest typeof_op
 Operation::TypeofString typeof_op
 Operation::IndexWrite arr_store_int
 Operation::AddSite - stencil row only: no opcode decodes to it
-Operation::NamingSite - stencil row only: no opcode decodes to it
 Operation::InstanceOf v_instanceof
 Operation::DirectArray - stencil guard: its cost is the guarded operation's
 Operation::ArrayLength arr_length
@@ -43,13 +42,13 @@ Operation::SuperConstArrayObject2 - superinstruction: its parts' twins measure i
 Operation::DefineElement v_alloc_array4
 Operation::Safepoint empty
 Operation::GuardIdentity - stencil guard: its cost is the guarded operation's
-Operation::GuardLive - stencil guard: its cost is the guarded operation's
 Operation::GuardRealm - stencil guard: its cost is the guarded operation's
 Operation::GuardDeclared - stencil guard: its cost is the guarded operation's
 Operation::GuardPrototype - stencil guard: its cost is the guarded operation's
 Operation::GuardShape - stencil guard: its cost is the guarded operation's
 Operation::GuardStores - stencil guard: its cost is the guarded operation's
 Operation::BackEdge empty
+Operation::CountedLoop - counted loop: its phases run in the loop body, which the rows above measure
 Operation::IndexSetHelper - helper store: no benchmark op isolates it
 Operation::LoadName - lane_load_name_resolve runs inside the math_* ops, not as a twin
 Operation::Void - void: no benchmark op isolates it
@@ -121,7 +120,6 @@ heap::SITE_STORE_ROW field_store
 heap::THIS_SITE_ROW c_class_method
 heap::THIS_STORE_ROW c_class_ctor_fields
 heap::HELD_ROW v_proto_chain3_field
-heap::LIVE_ROW - entry guard: its cost is the guarded operation's, no kernel isolates it
 heap::OBJECT_ROW - iterator-result fast arm; no kernel isolates it
 heap::KEY_ROW - property-key fast arm; no kernel isolates it
 heap::TYPEOF_INDEX_ROW typeof_op
@@ -144,8 +142,6 @@ heap::THIS_ADD_PACKED_ROW v_new_point
 heap::THIS_ADD_ARENA_ROW v_new_point
 heap::THIS_ADD_EITHER_ROW v_new_point
 heap::FOR_IN_ROW v_for_in
-heap::NAME_EITHER_ROW - function naming; no kernel isolates it
-heap::NAME_ARENA_ROW - function naming; no kernel isolates it
 heap::IC_GET_ROW field_read
 heap::IC_GET_HOLDER_ROW v_proto_chain3_field
 heap::IC_SET_ROW field_store
@@ -246,3 +242,6 @@ number::NULLISH_EQ eq_undef_null
 number::NULLISH_NE eq_undef_null
 number::BOOL_TRUE c_bool_flag
 number::BOOL_FALSE c_bool_flag
+number::JUMP_TRUE_NF - no kernel tests nullish-or-false truth
+number::JUMP_FALSE_NF - no kernel tests nullish-or-false truth
+number::NOT_NF - no kernel negates nullish-or-false truth

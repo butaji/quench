@@ -53,7 +53,7 @@ fn forwarded_in(
         function,
         methods: &[] as &[MethodSiteSpec],
         field_sites: &mut SiteTable::default(),
-        superinstructions: &mut SiteTable::default(),
+        superinstructions: &[],
         current: None,
         scratch: &mut CompileScratch::default(),
     };
@@ -81,7 +81,7 @@ fn coalesced_in(
         function: &mut *function,
         methods: &[] as &[MethodSiteSpec],
         field_sites: &mut SiteTable::default(),
-        superinstructions: &mut SiteTable::default(),
+        superinstructions: &[],
         current: None,
         scratch: &mut CompileScratch::default(),
     }) {}

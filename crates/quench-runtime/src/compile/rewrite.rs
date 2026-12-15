@@ -17,7 +17,7 @@ mod once;
 pub(super) use crate::bytecode::OpSet;
 use coalesce::{coalesce_distant_producer_moves, parameter_storage};
 pub(super) use loop_constants::hoist_loop_constants;
-use once::{rewrite_once, rewrite_super_window};
+use once::rewrite_once;
 
 /// The one op each role names, derived from the catalog. The rewriter spells its ops by role,
 /// never by name: `NOP` is the filler of removed instructions, `MOVE` the register copy.
@@ -26,14 +26,6 @@ const MOVE: Op = the_op(Traits::REGISTER_COPY);
 const RETURN: Op = the_op(Traits::RETURN_VALUE);
 pub(super) const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
 const JUMP_BINARY_FALSE: Op = the_op(Traits::FUSED_BINARY_JUMP);
-/// The `[MakeConstArray, Binary, Binary, MakeObject2]` window the fused op `FUSED_CONST_ARRAY_OBJECT2` fuses,
-/// in order, each element named by its trait.
-pub(super) const CONST_ARRAY_OBJECT2: [Op; 4] = [
-    the_op(Traits::CONST_ARRAY_OBJECT2_HEAD),
-    the_op(Traits::CONST_ARRAY_OBJECT2_OPERAND),
-    the_op(Traits::CONST_ARRAY_OBJECT2_OPERAND),
-    the_op(Traits::CONST_ARRAY_OBJECT2_TAIL),
-];
 /// Each jump's opposite-polarity twin (`JumpTrue` and `JumpFalse`), and each sloppy property store's
 /// strict form, both derived from the rows' traits and encodings.
 const NEGATED_JUMPS: [Option<Op>; OPCODE_COUNT] = op_table!(None, op => negated_jump(op));
@@ -171,7 +163,7 @@ pub(super) struct RewriteCx<'c, 't, M: ?Sized> {
     pub(super) function: &'c mut BcFunction,
     pub(super) methods: &'c M,
     pub(super) field_sites: &'c mut SiteTable<'t, FieldSite>,
-    pub(super) superinstructions: &'c mut SiteTable<'t, Superinstruction>,
+    pub(super) superinstructions: &'c [Superinstruction],
     pub(super) current: Option<CodeFacts>,
     pub(super) scratch: &'c mut CompileScratch,
 }
@@ -183,20 +175,19 @@ impl<M: liveness::MethodArguments + ?Sized> RewriteCx<'_, '_, M> {
             instruction,
             self.methods,
             self.field_sites.as_slice(),
-            self.superinstructions.as_slice(),
+            self.superinstructions,
         )
     }
 
     /// The registers `instruction` writes.
     fn definitions(&self, instruction: WideInstruction) -> RegisterSet {
-        liveness::definitions(instruction, self.superinstructions.as_slice())
+        liveness::definitions(instruction, self.superinstructions)
     }
 }
 
 pub(super) fn apply(cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>) {
     thread_jumps(cx.function);
     invert_branches_over_jumps(cx.function);
-    while rewrite_super_window(cx.function, cx.superinstructions) {}
     // Each pass hands the liveness of the code it leaves unchanged to the next.
     coalesce_distant_producer_moves(cx);
     forward_move_sources(cx);
