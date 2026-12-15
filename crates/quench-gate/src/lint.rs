@@ -6,16 +6,13 @@
 use crate::{config::Config, process, step::Verdict};
 
 pub const LINT: &str = "quench-lint";
-const PACKING_REPORT: &str = "--packing";
-const PACKING_LINES: &str = "line-packing ";
-const PACKING_TOTAL: &str = "line-packing total ";
 const LOWERING_FLAG: &str = "--lower";
 /// The prefixes `quench-lint --lower` reports each edit of the list under.
 const EDITS: [&str; 2] = ["lowered ", "dropped "];
 
 pub fn run(config: &Config) -> Verdict {
     let lint = config.binary(LINT)?;
-    let finished = process::run(config.command(lint).args([LOWERING_FLAG, PACKING_REPORT]))?;
+    let finished = process::run(config.command(lint).args([LOWERING_FLAG]))?;
     if !finished.success {
         return Err(finished.excerpt());
     }
@@ -24,22 +21,7 @@ pub fn run(config: &Config) -> Verdict {
         .lines()
         .filter(|line| EDITS.iter().any(|edit| line.starts_with(edit)))
         .collect();
-    let total = finished
-        .stdout
-        .lines()
-        .find_map(|line| line.strip_prefix(PACKING_TOTAL))
-        .unwrap_or_default();
-    let mut report = vec![format!(
-        "ratchets hold, {} entries lowered; line-packing (reported, not gated): {total} packed lines",
-        edits.len()
-    )];
-    report.extend(
-        finished
-            .stdout
-            .lines()
-            .filter(|line| line.starts_with(PACKING_LINES) && !line.starts_with(PACKING_TOTAL))
-            .map(str::to_owned),
-    );
+    let mut report = vec![format!("ratchets hold, {} entries lowered", edits.len())];
     report.extend(edits.into_iter().map(str::to_owned));
     Ok(report.join("\n"))
 }
