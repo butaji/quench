@@ -283,6 +283,16 @@ impl Homes for Registers<'_> {
         self.this
     }
 
+    fn call_registers(&self, arguments: quench_runtime::staged::Arguments) -> Option<Vec<Register>> {
+        let (program, _) = self.module.set.function(self.source);
+        Some(arguments.registers(&program.method_arguments).collect())
+    }
+
+    fn text_held(&self, register: Register) -> bool {
+        let (function, pc) = self.at;
+        self.module.world.proven(|proofs| proofs.text_at(function, pc, register))
+    }
+
     fn fact(&self, register: Register) -> Rep {
         self.fact_of(register, self.facts(register))
     }

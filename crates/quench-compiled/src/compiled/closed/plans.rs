@@ -206,6 +206,15 @@ pub struct ClosedPlans {
     pub field: Option<FieldAt>,
     pub store: Option<StoreAt>,
     pub call: bool,
+    /// The call the row makes reads the clock (`Target::Clock`): the frame defines its reading as the call's result, by
+    /// its edges (`ClosedFrame::host_call`).
+    pub clock: bool,
+    /// The call the row makes writes a line of output (`Target::Line`): the frame writes it by its edges
+    /// (`ClosedFrame::host_call`).
+    pub line: bool,
+    /// The host step the row converts or concatenates a text by (`Host::TextNumber`, `Host::Concatenate`): the frame answers
+    /// it by its edges (`ClosedFrame::host_word`), where `host` holds no value for it.
+    pub text: Option<quench_runtime::staged::proofs::Host>,
     pub unobserved_return_count: bool,
     pub generic: bool,
     /// The proof at this row's pc (`Wraps::proof_at`), by ticket: a sum whose proof `wraps` is an `Overflow::Wrap`.

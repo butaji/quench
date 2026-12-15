@@ -30,7 +30,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
-use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site};
+use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site, Target};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -419,6 +419,8 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
         let mut tickets = ClosedProofs::default();
+        let target = self.proven(|proofs| proofs.target_at(self.index, pc));
+        let text = self.text_host(pc);
         let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
         let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets)?;
         let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
@@ -432,6 +434,9 @@ impl<'f> Definer<'_, '_, 'f> {
         let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
+            clock: matches!(target, Target::Clock),
+            line: matches!(target, Target::Line),
+            text,
             named,
             slot: environment,
             environment: true,
@@ -478,10 +483,11 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<Stepped, Missing> {
         let module = self.module;
         let (facts, context) = (module.world.facts(), module.set.context(self.source));
+        let edges: &dyn closed::EdgeEmitter = &host::RowEdges { image: module.image, catching: self.catching };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
-        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
+        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, Some(edges))
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);
