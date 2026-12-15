@@ -107,18 +107,6 @@ impl Vm {
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
 
-    /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    pub(crate) fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)
-    }
-
     fn install_number_format_getter(
         &mut self,
         global: Value,
