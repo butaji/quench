@@ -186,7 +186,7 @@ fn read_interned_names(
     let mut ids = Vec::with_capacity(count);
     for _ in 0..count {
         let len = input.u32()? as usize;
-        let name = std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
+        let name = std::str::from_utf8(input.wire.take(len)?).map_err(|_| "invalid residual string")?;
         ids.push(intern(name));
     }
     Ok(ids)
@@ -204,7 +204,7 @@ fn read_compact_names(
     let total = lengths
         .iter()
         .try_fold(0usize, |total, &len| total.checked_add(len));
-    let text = std::str::from_utf8(input.take(total.ok_or("invalid residual string")?)?)
+    let text = std::str::from_utf8(input.wire.take(total.ok_or("invalid residual string")?)?)
         .map_err(|_| "invalid residual string")?;
     let mut ids = Vec::with_capacity(count);
     let mut start = 0;
@@ -241,7 +241,7 @@ fn read_wasm_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant,
         return Ok(Constant::WasmBits64(input.u64()?));
     }
     Ok(Constant::WasmV128(
-        input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
+        input.wire.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
     ))
 }
 

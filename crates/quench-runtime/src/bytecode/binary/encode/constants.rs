@@ -14,7 +14,7 @@ fn write_constant(out: &mut BinaryWriter, value: &Constant) {
     match value {
         Constant::WasmV128(bits) => {
             out.u8(WASM_V128_TAG);
-            out.bytes.extend_from_slice(bits);
+            out.wire.raw(bits);
         }
         Constant::WasmBits64(bits) => {
             out.u8(WASM_BITS64_TAG);

@@ -2,10 +2,11 @@
 //! and instructions, as a body or a packed record writes them.
 
 use super::*;
+use crate::wire::WireWriter;
 use quench_layout::leb128;
 
 pub(crate) struct BinaryWriter {
-    pub(crate) bytes: Vec<u8>,
+    pub(crate) wire: WireWriter,
     pub(crate) atoms: AtomEncoding,
     /// LEB128 integers, for records kept in memory (`pack_unlowered`), not in the cache.
     pub(crate) packed: bool,
@@ -36,9 +37,9 @@ impl BinaryWriter {
     #[inline]
     pub(crate) fn new() -> Self { Self::with_atoms(AtomEncoding::Program) }
     #[inline]
-    pub(crate) fn with_atoms(atoms: AtomEncoding) -> Self { Self { bytes: Vec::new(), atoms, packed: false, unlowered: false } }
+    pub(crate) fn with_atoms(atoms: AtomEncoding) -> Self { Self { wire: WireWriter::new(), atoms, packed: false, unlowered: false } }
     #[inline]
-    pub(crate) fn leb(&mut self, value: u32) { leb128::put_uleb(&mut self.bytes, u64::from(value)); }
+    pub(crate) fn leb(&mut self, value: u32) { leb128::put_uleb(&mut self.wire.bytes, u64::from(value)); }
     #[inline]
     pub(crate) fn atom(&mut self, atom: Atom) {
         let encoded = self.encoded_atom(atom.raw());
@@ -79,7 +80,7 @@ impl BinaryWriter {
             chunk.copy_from_slice(&field.to_le_bytes());
         }
         record[INSTRUCTION_FIELDS * size_of::<u16>()..].copy_from_slice(&imm.to_le_bytes());
-        self.bytes.extend_from_slice(&record);
+        self.wire.raw(&record);
     }
     /// An instruction's LEB128 record, for a packed writer (`pack_unlowered`).
     pub(crate) fn packed_instruction(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) {
@@ -89,29 +90,29 @@ impl BinaryWriter {
         }
     }
     #[inline]
-    pub(crate) fn u8(&mut self, value: u8) { self.bytes.push(value); }
+    pub(crate) fn u8(&mut self, value: u8) { self.wire.u8(value); }
     #[inline]
-    pub(crate) fn bool(&mut self, value: bool) { self.u8(u8::from(value)); }
+    pub(crate) fn bool(&mut self, value: bool) { self.wire.bool(value); }
     /// A source position table as it is coded in memory, and its final entry: decoding copies
     /// the bytes instead of coding each entry again (`BinaryReader::source_positions`).
     #[inline]
     pub(crate) fn source_positions(&mut self, table: &crate::bytecode::SourcePositions) {
         let (bytes, last) = table.encoded();
         self.u32(bytes.len() as u32);
-        self.bytes.extend_from_slice(bytes);
+        self.wire.raw(bytes);
         match last {
             Some(entry) => { self.u8(1); self.u32(entry.pc); self.u32(entry.offset); }
             None => self.u8(0),
         }
     }
     #[inline]
-    pub(crate) fn u16(&mut self, value: u16) { if self.packed { self.leb(u32::from(value)) } else { self.bytes.extend_from_slice(&value.to_le_bytes()) } }
+    pub(crate) fn u16(&mut self, value: u16) { if self.packed { self.leb(u32::from(value)) } else { self.wire.u16(value) } }
     #[inline]
-    pub(crate) fn u32(&mut self, value: u32) { if self.packed { self.leb(value) } else { self.bytes.extend_from_slice(&value.to_le_bytes()) } }
+    pub(crate) fn u32(&mut self, value: u32) { if self.packed { self.leb(value) } else { self.wire.u32(value) } }
     #[inline]
-    pub(crate) fn u64(&mut self, value: u64) { self.bytes.extend_from_slice(&value.to_le_bytes()); }
+    pub(crate) fn u64(&mut self, value: u64) { self.wire.u64(value); }
     #[inline]
-    pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.bytes.extend_from_slice(value.as_bytes()); }
+    pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.wire.raw(value.as_bytes()); }
     #[inline]
     pub(crate) fn strings(&mut self, values: &AtomTable) { self.u32(values.len() as u32); for value in values.iter() { self.string(value); } }
     /// A counted list, each item written by `write`: the mirror of `BinaryReader::list`.
@@ -121,7 +122,7 @@ impl BinaryWriter {
         for item in items { write(self, item); }
     }
     #[inline]
-    pub(crate) fn u16s(&mut self, values: &[u16]) { self.list(values, |out, value| out.u16(*value)); }
+    pub(crate) fn u16s(&mut self, values: &[u16]) { if self.packed { self.list(values, |out, value| out.u16(*value)); } else { self.wire.u16s(values); } }
     #[inline]
     pub(crate) fn option_u32(&mut self, value: Option<u32>) { self.u32(value.unwrap_or(u32::MAX)); }
 }

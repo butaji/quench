@@ -22,7 +22,7 @@ pub(super) fn encode_program(
 ) -> (Vec<u8>, Vec<u32>) {
     let mut header = write_program_header(program, source_encoding);
     let mut out = BinaryWriter::with_atoms(atoms);
-    out.bytes
+    out.wire.bytes
         .reserve(program.functions.len() * ESTIMATED_RECORD_BYTES);
     write_constants(&mut out, program);
     let region = write_function_records(&mut out, program);
@@ -31,10 +31,10 @@ pub(super) fn encode_program(
     write_chunk_room(&mut out, program);
     write_rewrite_room(&mut out, program);
     let order = write_atom_table(&mut header, program, out.atoms);
-    header.bytes.extend_from_slice(&out.bytes);
-    header.bytes.extend_from_slice(&region);
+    header.wire.raw(&out.wire.bytes);
+    header.wire.raw(&region);
     header.u32(u32::try_from(region.len()).expect("deferred records fit u32 bytes"));
-    (header.bytes, order)
+    (header.wire.finish(), order)
 }
 
 /// The program's header: its magic, runtime ABI, specialization, kind, source, module tables and
@@ -44,7 +44,7 @@ fn write_program_header(
     source_encoding: SourceEncoding,
 ) -> BinaryWriter {
     let mut out = BinaryWriter::new();
-    out.bytes.extend_from_slice(RESIDUAL_MAGIC);
+    out.wire.raw(RESIDUAL_MAGIC);
     out.u64(crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
     out.u8(u8::from(program.specialized));
     out.u8(program.kind.binary_tag());
@@ -149,7 +149,7 @@ fn adopt_load_records(
             unreachable!("a load encodes records under compact atom ids")
         };
         *compact = atoms;
-        region = load.bytes;
+        region = load.wire.finish();
         load_records = records;
     }
     (region, load_records)
@@ -293,12 +293,12 @@ fn write_root_record(
     index: usize,
     static_names: &StaticNames,
 ) -> bool {
-    let length_at = out.bytes.len();
+    let length_at = out.wire.bytes.len();
     out.u32(0);
     let names_static = write_record(program, index, static_names, out);
-    let length = u32::try_from(out.bytes.len() - length_at - size_of::<u32>())
+    let length = u32::try_from(out.wire.bytes.len() - length_at - size_of::<u32>())
         .expect("a function record fits u32 bytes");
-    out.bytes[length_at..length_at + size_of::<u32>()].copy_from_slice(&length.to_le_bytes());
+    out.wire.bytes[length_at..length_at + size_of::<u32>()].copy_from_slice(&length.to_le_bytes());
     names_static
 }
 
@@ -424,9 +424,7 @@ fn write_atom_table(
                 header.u32(program.atoms[atom as usize].len() as u32);
             }
             for &atom in &compact.order {
-                header
-                    .bytes
-                    .extend_from_slice(program.atoms[atom as usize].as_bytes());
+                header.wire.raw(program.atoms[atom as usize].as_bytes());
             }
             compact.order
         }

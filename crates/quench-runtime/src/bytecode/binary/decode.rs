@@ -114,7 +114,7 @@ fn read_function_entry(
     if entry != 0 {
         return read_deferred_entry(input, entry, header, length, region, region_length);
     }
-    let record = input.take(length as usize)?;
+    let record = input.wire.take(length as usize)?;
     let mut reader = input.sub_reader(record);
     let unlowered = reader.unlowered;
     let function = read_function(&mut reader, None)?;

@@ -79,11 +79,11 @@ impl Writer<'_> {
         self.pad_to(page);
         for (_, arena) in &arenas {
             let (used, _) = arena.used_image();
-            self.bytes.extend_from_slice(used);
+            self.wire.raw(used);
             self.pad_to(page);
         }
         for (_, used) in images {
-            self.bytes.extend_from_slice(used);
+            self.wire.raw(used);
             self.pad_to(page);
         }
     }
@@ -110,8 +110,8 @@ impl Writer<'_> {
 
     /// Pads with zeroes to a multiple of `multiple` bytes from the snapshot's start.
     fn pad_to(&mut self, multiple: usize) {
-        let len = self.bytes.len().next_multiple_of(multiple);
-        self.bytes.resize(len, 0);
+        let len = self.wire.bytes.len().next_multiple_of(multiple);
+        self.wire.bytes.resize(len, 0);
     }
 }
 
@@ -127,7 +127,7 @@ impl<'a> Reader<'a> {
         for _ in 0..count {
             table.push(self.arena_table_entry()?);
         }
-        let data = self.cursor.next_multiple_of(page);
+        let data = self.wire.position().next_multiple_of(page);
         let (sections, end) = place_sections(table, data, page)?;
         self.skip_to(end)?;
         Ok(sections)
@@ -148,17 +148,17 @@ impl<'a> Reader<'a> {
 
     /// The bytes of `section`, mapped from the file that holds them or copied (`ImagePages`).
     pub(crate) fn section_pages(&self, section: &ArenaSection) -> SnapshotResult<ImagePages<'a>> {
-        ImagePages::of_section(self.bytes, section.position, section.len).ok_or_else(truncated)
+        ImagePages::of_section(self.wire.input(), section.position, section.len).ok_or_else(truncated)
     }
 
     /// Moves the cursor to `position` without reading what lies between. The bytes passed over
     /// are released now, and nothing after them, so a section is never released unread.
     fn skip_to(&mut self, position: usize) -> SnapshotResult<()> {
-        if position < self.cursor || position > self.bytes.len() {
+        if position < self.wire.position() || position > self.wire.input().len() {
             return Err(truncated());
         }
-        self.release_through(self.cursor);
-        self.cursor = position;
+        self.release_through(self.wire.position());
+        self.wire.seek(position);
         self.released = position;
         Ok(())
     }

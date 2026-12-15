@@ -8,11 +8,11 @@ pub(super) fn append_to(
     target: &mut Vec<u8>,
     write: impl FnOnce(&mut BinaryWriter),
 ) -> std::ops::Range<usize> {
-    std::mem::swap(&mut out.bytes, target);
-    let start = out.bytes.len();
+    std::mem::swap(&mut out.wire.bytes, target);
+    let start = out.wire.bytes.len();
     write(out);
-    let end = out.bytes.len();
-    std::mem::swap(&mut out.bytes, target);
+    let end = out.wire.bytes.len();
+    std::mem::swap(&mut out.wire.bytes, target);
     start..end
 }
 
@@ -147,14 +147,14 @@ impl LoadEncoding {
     /// reads its enclosing functions, which are not finished yet: the record holds the
     /// function's own fact, which the program's encoding settles.
     pub(crate) fn add(&mut self, id: u32, function: &Function, tables: &impl FactTables) {
-        let start = self.out.bytes.len();
+        let start = self.out.wire.bytes.len();
         let own_names_static = function.own_names_resolve_statically(tables);
         self.out.unlowered = true;
         write_function(&mut self.out, function, tables.superinstructions(), 0);
         self.out.unlowered = false;
         let range = u32::try_from(start)
             .ok()
-            .zip(u32::try_from(self.out.bytes.len()).ok());
+            .zip(u32::try_from(self.out.wire.bytes.len()).ok());
         let (start, end) = range.expect("encoded records fit u32 bytes");
         self.records.insert(id, start..end, own_names_static);
     }
@@ -168,7 +168,7 @@ impl LoadEncoding {
         };
         let at = range.start as usize + RECORD_INFERRED_NAME_AT;
         let encoded = self.out.encoded_atom(atom);
-        self.out.bytes[at..at + size_of::<u32>()].copy_from_slice(&encoded.to_le_bytes());
+        self.out.wire.bytes[at..at + size_of::<u32>()].copy_from_slice(&encoded.to_le_bytes());
     }
 }
 
@@ -210,13 +210,13 @@ impl std::fmt::Debug for LoadRecords {
 pub(crate) fn pack_unlowered(function: &Function) -> Box<PackedUnlowered> {
     let mut out = BinaryWriter::new();
     out.packed = true;
-    out.bytes.reserve(
+    out.wire.bytes.reserve(
         PACKED_RESERVE_BYTES
             + PACKED_BYTES_PER_RECORD * (function.code.len() + function.wide.len()),
     );
     write_function(&mut out, function, &[], 0);
     Box::new(PackedUnlowered {
-        bytes: out.bytes.into_boxed_slice(),
+        bytes: out.wire.finish().into_boxed_slice(),
         name_bindings: function.name_bindings.clone(),
     })
 }
@@ -275,8 +275,7 @@ pub(crate) fn decode_deferred_function(
         return Some(Err("deferred record checksum mismatch".into()));
     }
     let mut reader = BinaryReader {
-        bytes,
-        cursor: 0,
+        wire: crate::wire::WireReader::new(bytes),
         atoms: records.atoms.clone(),
         packed: false,
         unlowered: record.unlowered(),

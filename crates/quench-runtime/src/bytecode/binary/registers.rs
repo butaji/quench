@@ -34,15 +34,15 @@ mod tests {
             let mut out = BinaryWriter::with_atoms(AtomEncoding::Compact(Default::default()));
             out.packed = packed;
             out.atom(Atom::from_raw(7));
-            let start = out.bytes.len();
+            let start = out.wire.bytes.len();
             out.registers(&args);
             let mut legacy = BinaryWriter::new();
             legacy.packed = packed;
             legacy.u16s(&args.map(Register::raw));
-            assert_eq!(&out.bytes[start..], legacy.bytes.as_slice());
+            assert_eq!(&out.wire.bytes[start..], legacy.bytes.as_slice());
             out.atom(Atom::from_raw(7));
 
-            let mut input = BinaryReader::new(&out.bytes);
+            let mut input = BinaryReader::new(&out.wire.bytes);
             input.packed = packed;
             input.atoms = Some([481].into());
             assert_eq!(input.atom().unwrap(), Atom::from_raw(481));
@@ -58,8 +58,8 @@ mod tests {
             let mut out = BinaryWriter::new();
             out.packed = packed;
             out.registers(&[Register::from_raw(u16::MAX)]);
-            out.bytes.pop();
-            let mut input = BinaryReader::new(&out.bytes);
+            out.wire.bytes.pop();
+            let mut input = BinaryReader::new(&out.wire.bytes);
             input.packed = packed;
             assert!(input.registers().is_err());
         }

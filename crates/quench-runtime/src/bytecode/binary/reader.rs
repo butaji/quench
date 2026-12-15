@@ -2,6 +2,7 @@
 //! reader's atom ids for an encoding that is not the program's own.
 
 use super::*;
+use crate::wire::WireReader;
 use quench_layout::leb128;
 
 /// A field site's source word, read as its optional offset (`FieldSite::sources`): an offset
@@ -16,8 +17,7 @@ pub(crate) fn field_source_word(input: &mut BinaryReader<'_>) -> Result<u32, Str
 }
 
 pub(crate) struct BinaryReader<'a> {
-    pub(crate) bytes: &'a [u8],
-    pub(crate) cursor: usize,
+    pub(crate) wire: WireReader<'a>,
     /// A compact encoding's atom ids, by table position; none when ids are the program's.
     pub(crate) atoms: Option<std::rc::Rc<[u32]>>,
     /// LEB128 integers (`BinaryWriter::packed`).
@@ -29,10 +29,10 @@ pub(crate) struct BinaryReader<'a> {
 #[rustfmt::skip]
 impl<'a> BinaryReader<'a> {
     #[inline]
-    pub(crate) fn new(bytes: &'a [u8]) -> Self { Self { bytes, cursor: 0, atoms: None, packed: false, unlowered: false } }
+    pub(crate) fn new(bytes: &'a [u8]) -> Self { Self { wire: WireReader::new(bytes), atoms: None, packed: false, unlowered: false } }
     /// A reader of `bytes`, a part of this reader's input, under the same atom ids.
     #[inline]
-    pub(crate) fn sub_reader<'b>(&self, bytes: &'b [u8]) -> BinaryReader<'b> { BinaryReader { bytes, cursor: 0, atoms: self.atoms.clone(), packed: self.packed, unlowered: self.unlowered } }
+    pub(crate) fn sub_reader<'b>(&self, bytes: &'b [u8]) -> BinaryReader<'b> { BinaryReader { wire: WireReader::new(bytes), atoms: self.atoms.clone(), packed: self.packed, unlowered: self.unlowered } }
     /// A one-byte boolean, named by `what` in its error.
     #[inline]
     pub(crate) fn flag(&mut self, what: &str) -> Result<bool, String> {
@@ -49,7 +49,7 @@ impl<'a> BinaryReader<'a> {
     }
     pub(crate) fn source_positions(&mut self) -> Result<crate::bytecode::SourcePositions, String> {
         let len = self.u32()? as usize;
-        let bytes = self.take(len)?.to_vec();
+        let bytes = self.wire.take(len)?.to_vec();
         let last = match self.u8()? {
             0 => None,
             1 => Some(SourceOffset { pc: self.u32()?, offset: self.u32()? }),
@@ -82,7 +82,7 @@ impl<'a> BinaryReader<'a> {
             return Ok((op, a, b, c, imm));
         }
         const FIELD: usize = size_of::<u16>();
-        let record = self.array::<INSTRUCTION_BYTES>()?;
+        let record = self.wire.array::<INSTRUCTION_BYTES>()?;
         let field = |index: usize| u16::from_le_bytes([record[index * FIELD], record[index * FIELD + 1]]);
         let [op, a, b, c] = std::array::from_fn::<u16, INSTRUCTION_FIELDS, _>(field);
         let op = Op::from_index(usize::from(op)).ok_or_else(|| String::from("invalid residual opcode"))?;
@@ -127,63 +127,44 @@ impl<'a> BinaryReader<'a> {
         if op.immediate_names_atom(b) { Ok(self.atom()?.raw()) } else { self.u32() }
     }
     #[inline]
-    pub(crate) fn take(&mut self, len: usize) -> Result<&'a [u8], String> {
-        let end = self.cursor.checked_add(len).ok_or("residual overflow")?;
-        let value = self.bytes.get(self.cursor..end).ok_or("truncated residual")?;
-        self.cursor = end;
-        Ok(value)
-    }
-    #[inline]
     pub(crate) fn magic(&mut self, value: &[u8]) -> Result<(), String> {
-        if self.take(value.len())? == value { Ok(()) } else { Err("invalid residual header".into()) }
-    }
-    /// The next `N` bytes, read without a call; a truncated residual reports through `take`.
-    #[inline(always)]
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
-        if let Some(bytes) = self.bytes.get(self.cursor..).and_then(<[u8]>::first_chunk::<N>) {
-            self.cursor += N;
-            return Ok(*bytes);
-        }
-        self.take(N).map(|bytes| bytes.try_into().expect("take returns N bytes"))
+        if self.wire.take(value.len())? == value { Ok(()) } else { Err("invalid residual header".into()) }
     }
     #[inline]
-    pub(crate) fn u8(&mut self) -> Result<u8, String> { Ok(self.array::<1>()?[0]) }
+    pub(crate) fn u8(&mut self) -> Result<u8, String> { Ok(self.wire.u8()?) }
     #[inline]
-    pub(crate) fn bool(&mut self) -> Result<bool, String> {
-        match self.u8()? {
-            value if value == u8::from(false) => Ok(false),
-            value if value == u8::from(true) => Ok(true),
-            _ => Err("invalid residual boolean".into()),
-        }
-    }
+    pub(crate) fn bool(&mut self) -> Result<bool, String> { Ok(self.wire.bool()?) }
     #[inline]
     pub(crate) fn u16(&mut self) -> Result<u16, String> {
         if self.packed { return u16::try_from(self.leb()?).map_err(|_| String::from("invalid packed u16")); }
-        Ok(u16::from_le_bytes(self.array()?))
+        Ok(self.wire.u16()?)
     }
     #[inline]
-    pub(crate) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(u32::from_le_bytes(self.array()?)) } }
+    pub(crate) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(self.wire.u32()?) } }
     #[inline(always)]
     pub(crate) fn leb(&mut self) -> Result<u32, String> {
-        if let Some(&byte) = self.bytes.get(self.cursor) && byte < leb128::CONTINUATION {
-            self.cursor += 1;
+        let at = self.wire.position();
+        if let Some(&byte) = self.wire.input().get(at) && byte < leb128::CONTINUATION {
+            self.wire.seek(at + 1);
             return Ok(u32::from(byte));
         }
         self.leb_long()
     }
     #[inline]
     pub(crate) fn leb_long(&mut self) -> Result<u32, String> {
-        let (value, ended) = leb128::get_uleb(self.bytes, &mut self.cursor, PACKED_MAX_BITS as u32);
+        let mut at = self.wire.position();
+        let (value, ended) = leb128::get_uleb(self.wire.input(), &mut at, PACKED_MAX_BITS as u32);
+        self.wire.seek(at);
         if ended {
             Ok(value as u32)
-        } else if self.cursor >= self.bytes.len() {
+        } else if at >= self.wire.input().len() {
             Err("truncated residual".into())
         } else {
             Err("invalid packed integer".into())
         }
     }
     #[inline]
-    pub(crate) fn u64(&mut self) -> Result<u64, String> { Ok(u64::from_le_bytes(self.array()?)) }
+    pub(crate) fn u64(&mut self) -> Result<u64, String> { Ok(self.wire.u64()?) }
     #[inline]
     pub(crate) fn string(&mut self) -> Result<String, String> {
         self.str_ref().map(str::to_owned)
@@ -192,7 +173,7 @@ impl<'a> BinaryReader<'a> {
     #[inline]
     pub(crate) fn str_ref(&mut self) -> Result<&'a str, String> {
         let len = self.u32()? as usize;
-        std::str::from_utf8(self.take(len)?).map_err(|_| "invalid residual string".into())
+        Ok(crate::wire::text(self.wire.take(len)?)?)
     }
     pub(crate) fn strings(&mut self) -> Result<AtomTable, String> {
         let count = self.u32()? as usize;
@@ -200,14 +181,16 @@ impl<'a> BinaryReader<'a> {
         let mut ends = Vec::with_capacity(count);
         for _ in 0..count {
             let len = self.u32()? as usize;
-            let value = std::str::from_utf8(self.take(len)?).map_err(|_| "invalid residual string")?;
+            let value = crate::wire::text(self.wire.take(len)?)?;
             text.push_str(value);
             ends.push(text.len() as u32);
         }
         Ok(AtomTable::new(text, ends))
     }
     #[inline]
-    pub(crate) fn u16s(&mut self) -> Result<Vec<u16>, String> { self.list(|input| input.u16()) }
+    pub(crate) fn u16s(&mut self) -> Result<Vec<u16>, String> {
+        if self.packed { self.list(|input| input.u16()) } else { Ok(self.wire.u16s()?) }
+    }
     #[inline]
     pub(crate) fn option_u32(&mut self) -> Result<Option<u32>, String> {
         let value = self.u32()?;
@@ -223,7 +206,7 @@ impl<'a> BinaryReader<'a> {
     #[inline]
     pub(crate) fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let len = self.u32()? as usize;
-        let mut values = Vec::with_capacity(len.min(self.bytes.len() - self.cursor));
+        let mut values = Vec::with_capacity(len.min(self.wire.remaining()));
         for _ in 0..len {
             values.push(read(self)?);
         }
@@ -231,6 +214,6 @@ impl<'a> BinaryReader<'a> {
     }
     #[inline]
     pub(crate) fn finish(self) -> Result<(), String> {
-        if self.cursor == self.bytes.len() { Ok(()) } else { Err("trailing residual data".into()) }
+        Ok(self.wire.finish()?)
     }
 }
