@@ -396,13 +396,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
                 let read = stage.reading(self.at.1, |s| s.read_field(base, atom, &self.stored));
-                if stage.before_write(base, atom, self.at) {
-                    self.effect = Some(super::abstract_frame::Effect::Constant(crate::Value::UNDEFINED));
-                    let absent = undefined();
-                    return Some((absent.value, absent.ty));
-                }
-                self.effect = Some(stage.field_read(base, atom, destination, read));
-                read
+                self.named_result(stage, base, atom, destination, read)
             }
             FieldLookup::Site(_) => Slot::ANY,
         };

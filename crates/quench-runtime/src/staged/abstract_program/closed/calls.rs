@@ -77,15 +77,7 @@ impl Execution<'_> {
         };
         store.visited.insert_growing(target as usize);
         let row = Row::decode_projected(ins, self.context, (|| (), ()), true)?;
-        let row = match (before.arguments, row.gathered_call()) {
-            (Some(arguments), Some((call, destination))) => {
-                let (mut site, _) = call.applied(destination)?;
-                site.arguments = arguments;
-                Row::Call(CallOperation::Site(site))
-            }
-            _ => row
-        };
-        let Row::Call(CallOperation::Site(site)) = row.specialized(before.effect) else {
+        let Row::Call(CallOperation::Site(site)) = row.project_with(before.arguments, before.effect) else {
             return None;
         };
         register_call(site)?;

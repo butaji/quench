@@ -51,6 +51,20 @@ impl Abstract {
         bindings.bodies[entry as usize].activation = Activation::Entry;
     }
 
+    /// Versions share lexical storage but can have distinct incoming edges.
+    /// An allocation must be unique across all versions. A call instruction
+    /// needs uniqueness only in the summary that reaches its target.
+    pub(in crate::staged) fn observe_summary(&mut self, source: u32, body: u32, edge: Option<Edge>) {
+        self.observe_call(source, edge);
+        if body != source {
+            let bodies = &mut self.bindings_mut().bodies;
+            if bodies.len() <= body as usize {
+                bodies.resize_with(body as usize + 1, Body::default);
+            }
+            self.observe_call(body, edge);
+        }
+    }
+
     pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<Edge>) {
         if !self.bindings_mut().bodies[source as usize]
             .activation

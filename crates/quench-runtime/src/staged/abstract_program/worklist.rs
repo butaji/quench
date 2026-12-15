@@ -34,6 +34,9 @@ pub(super) fn solve_worklist(
             body.thresholds(stage, set.context(source));
             body
         });
+        if source as usize != index {
+            stage.allocation_prefix(index as u32, &body.blocks);
+        }
         let mut function = body.solve(
             stage,
             set.context(source),

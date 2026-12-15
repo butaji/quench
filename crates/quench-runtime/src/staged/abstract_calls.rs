@@ -117,7 +117,7 @@ fn enter(
     let mut returned = Slot::UNSET;
     for callee in callees {
         let source = calls.source(callee);
-        stage.observe_call(source, call.entry_edge);
+        stage.observe_summary(source, callee, call.entry_edge);
         let edge = stage.closed().then_some(call.at);
         let mut entry = entered(
             stage,
