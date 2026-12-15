@@ -16,7 +16,6 @@ pub enum Stepped {
     Value,
     Realized,
     Control(Flow),
-    Call(staged::Invocation),
 }
 
 /// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
@@ -124,8 +123,7 @@ fn execute(
         payload: None,
     };
     let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, emitters };
-    // A `super(...)` is the call of the frame's `this` the caller realizes (`Stepped::Call`), not a word here; its edge
-    // test is emitted in the row, as a call's is (`guarded_call`).
+    // A `super(...)` is the call of the frame's `this`, realized in the row as a call's is (`guarded_call`).
     if let Some(site) = operation.super_invocation() {
         return (staged::Step::Unresolved, frame.guarded_call(&mut stage, &site), false);
     }
@@ -227,7 +225,6 @@ fn settle(
     called: Option<Called>,
 ) -> Result<Option<Stepped>, Residue> {
     match called {
-        Some(Called::Invoke(site)) => return Ok(Some(Stepped::Call(site))),
         Some(Called::Done { falls: true }) => return Ok(Some(Stepped::Value)),
         Some(Called::Done { falls: false } | Called::Raised) => return Ok(Some(Stepped::Realized)),
         None => {}

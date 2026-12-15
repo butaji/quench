@@ -3,8 +3,6 @@
 //! control and calls the rows end in realized as blocks, jumps, returns and direct calls (`define`).
 #[path = "function/allocated.rs"]
 mod allocated;
-#[path = "function/calls.rs"]
-mod calls;
 #[path = "function/catch.rs"]
 mod catch;
 #[path = "function/fields.rs"]
@@ -287,14 +285,11 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let plans = self.plans(pc, instruction, before)?;
-        // The row's message write, minted before the plans go to the row: the call writes it once its record is allocated.
-        let message = plans.message_write();
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
             Stepped::Realized => Ok(false),
             Stepped::Control(flow) => self.flow(flow, before),
-            Stepped::Call(site) => self.call(pc, site, message, before),
         }
     }
 
@@ -346,7 +341,8 @@ impl<'f> Definer<'_, '_, 'f> {
         let module = self.module;
         let (facts, context) = (module.world.facts(), module.set.context(self.source));
         let row = &host::RowEdges { image: module.image, catching: self.catching };
-        let (edges, calls): (&dyn closed::EdgeEmitter, &dyn closed::CallEmitter) = (row, row);
+        let edges: &dyn closed::EdgeEmitter = row;
+        let calls: &dyn closed::CallEmitter = row;
         let emitters = closed::Emitters { edges: Some(edges), calls: Some(calls) };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);

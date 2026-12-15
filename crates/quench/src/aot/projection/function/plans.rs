@@ -1,13 +1,16 @@
 //! The plans the running instruction's row reads (`ClosedPlans`), planned from the solve's facts at its pc: the host value,
-//! the field, element and environment plans, the allocation a literal makes, and the Error record's message (`message`).
+//! the field, element and environment plans, the allocation a literal makes, the Error record's message (`message`), and the
+//! call the row realizes (`CallPlan`: a direct call's ABI and its words' `Passable` proofs, or the record a call makes).
 use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, source_of};
-use quench_layers::engine::closed::{Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, EdgeGuard, Receiving, Rep};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::{CallOperation, Invocation, Operation, Receiver};
+use super::{Definer, Signature, source_of};
+use quench_facts::thrown::Thrown;
+use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, EdgeGuard, Made, Receiving, Rep};
+use quench_runtime::bytecode::{Register, WideInstruction};
+use quench_runtime::staged::lifetime::{Passable, passable as held_passable};
 use quench_runtime::staged::proofs::{BodyExit, Making, RowFacts, Target};
+use quench_runtime::staged::{CallOperation, Invocation, Operation, Receiver};
 
 impl Definer<'_, '_, '_> {
     pub(super) fn plans(
@@ -84,56 +87,109 @@ impl Definer<'_, '_, '_> {
         Ok(false)
     }
 
-    /// The plan of the call at `pc` where its target is a direct or super call: the solve's edge test of it, with the
-    /// representation each register holds before the call (`EdgeGuard`), and the direct call the closed row realizes
-    /// (`CallPlan::direct`). The frame emits the test and the call in the row.
+    /// The call the row at `pc` realizes where its target is one the closed row emits: a direct or super call (its callee
+    /// and words, `CallPlan::direct`), the record an `Array` or an Error construction makes, or an Error base's `this`
+    /// (`CallPlan::made`). Its edge test is the solve's, with the representation each register holds before the call.
     fn call_plan(
-        &self,
+        &mut self,
         pc: usize,
         instruction: WideInstruction,
         before: &RowFacts,
         target: &Target,
         tickets: &mut ClosedProofs,
     ) -> Result<Option<CallPlan>, Missing> {
-        let (callee, answers_this) = match target {
-            Target::Direct(callee) => (*callee, false),
-            Target::Super(callee) => (*callee, true),
-            Target::Allocated(_) | Target::SuperError(_) | Target::Among(_) | Target::Ambiguous | Target::Line
-            | Target::Clock | Target::Unresolved => return Ok(None),
+        let (direct, made) = match target {
+            Target::Direct(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::Returned, tickets)?, None),
+            Target::Super(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::This, tickets)?, None),
+            Target::Allocated(site) => (None, Some(Made::Record(self.allocate_made(*site)?.record().word()))),
+            Target::SuperError(_) => {
+                self.this.ok_or(Missing::NoThis)?;
+                (None, Some(Made::This))
+            }
+            // A call row whose callee names no one function, or none the facts resolve, refuses; other rows have no call here.
+            Target::Among(_) | Target::Ambiguous if self.site_at(instruction, before).is_some() => {
+                return Err(Missing::AmbiguousCallee);
+            }
+            Target::Unresolved if self.site_at(instruction, before).is_some() => return Err(Missing::UnresolvedCallee),
+            Target::Among(_) | Target::Ambiguous | Target::Line | Target::Clock | Target::Unresolved => return Ok(None),
         };
-        let direct = self.direct_call(pc, instruction, before, callee, answers_this, tickets)?;
-        let edge = self.proven(|proofs| proofs.edge_check_at(self.index, pc)).map(|check| {
-            let registers = self.module.set.record(self.source).registers;
-            let reps: Vec<Option<Rep>> = self.proven(|proofs| {
-                (0..registers).map(|register| proofs.register_facts(self.index, pc, register).rep().ok().flatten()).collect()
-            });
-            EdgeGuard { check, reps }
-        });
-        Ok(Some(CallPlan { edge, direct }))
+        let edge = match target {
+            Target::Direct(_) | Target::Super(_) => self.edge_guard(pc),
+            Target::Allocated(_) | Target::SuperError(_) | Target::Among(_) | Target::Ambiguous | Target::Line
+            | Target::Clock | Target::Unresolved => None,
+        };
+        Ok(Some(CallPlan { edge, direct, made }))
     }
 
-    /// The direct call at `pc` the closed row realizes: the callee's declaration, and each receiver and argument with the
-    /// `Passable` its word may leave under (planned here, from the solve). `None` where the driver keeps the call: a
-    /// construction's receiver, a forwarding call, a tail return, or a row that decodes no call site.
+    /// The solve's edge test of the call at `pc`, with the representation each register holds before it (`EdgeGuard`).
+    fn edge_guard(&self, pc: usize) -> Option<EdgeGuard> {
+        let check = self.proven(|proofs| proofs.edge_check_at(self.index, pc))?;
+        let registers = self.module.set.record(self.source).registers;
+        let reps: Vec<Option<Rep>> = self.proven(|proofs| {
+            (0..registers).map(|register| proofs.register_facts(self.index, pc, register).rep().ok().flatten()).collect()
+        });
+        Some(EdgeGuard { check, reps })
+    }
+
+    /// The direct call at `pc`: the callee's declaration, what it defines as its result (`answer`), and each receiver and
+    /// argument with the `Passable` its word may leave under (planned here, from the solve). A construction's receiver is
+    /// the record it makes, allocated here. `None` where the row decodes no call site, or a tail return (the driver's).
     fn direct_call(
-        &self,
+        &mut self,
         pc: usize,
         instruction: WideInstruction,
         before: &RowFacts,
         callee: u32,
-        answers_this: bool,
+        answer: Answer,
         tickets: &mut ClosedProofs,
     ) -> Result<Option<DirectCall>, Missing> {
+        let Some(site) = self.direct_site(instruction, before)? else {
+            return Ok(None);
+        };
+        let constructed = if let Receiver::Allocated = site.receiver {
+            Some(self.allocate(pc, site.result)?.record())
+        } else {
+            None
+        };
+        let answer = constructed.map_or(answer, |record| Answer::Record(record.word()));
+        let (number, signature) = self.module.declared[callee as usize].clone().ok_or(Missing::CalleeNotReached)?;
+        let noreturn = self.lowerable_exit(callee)? == BodyExit::NoReturn;
+        let receiver = self.receiving(site.receiver, constructed, signature.this, tickets)?;
+        let arguments = self.argument_slots(&site, &signature, tickets)?;
+        Ok(Some(DirectCall {
+            number,
+            params: signature.params.clone(),
+            returns: signature.returns.clone(),
+            return_rep: signature.returned,
+            noreturn,
+            takes_this: signature.this,
+            receiver,
+            arguments,
+            result: site.result,
+            answer,
+        }))
+    }
+
+    /// The call site a direct call at this row is planned from: the site the row decodes, unless it forwards its arguments
+    /// (a refusal) or returns from the frame, which the driver's `instruction` realizes.
+    fn direct_site(&self, instruction: WideInstruction, before: &RowFacts) -> Result<Option<Invocation>, Missing> {
         let Some(site) = self.site_at(instruction, before) else {
             return Ok(None);
         };
-        // A tail return of the call is the driver's (`instruction`), so the site's `returns` is false on this path.
-        if site.forwards || site.returns || matches!(site.receiver, Receiver::Allocated) {
-            return Ok(None);
+        if site.forwards {
+            return Err(Missing::Forwarding);
         }
-        let (number, signature) = self.module.declared[callee as usize].clone().ok_or(Missing::CalleeNotReached)?;
-        let noreturn = self.lowerable_exit(callee)? == BodyExit::NoReturn;
-        let receiver = if signature.this { self.receiving(site.receiver, tickets)? } else { Receiving::Absent };
+        Ok((!site.returns).then_some(site))
+    }
+
+    /// The arguments a direct call passes, in its callee's parameter order: each argument register with the representation
+    /// its parameter takes and the `Passable` its word may leave under (`passable_at`, by its position in the call).
+    fn argument_slots(
+        &self,
+        site: &Invocation,
+        signature: &Signature,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Vec<Argument>, Missing> {
         let (program, _) = self.module.set.function(self.source);
         let mut passed = Vec::new();
         for (position, register) in site.arguments.registers(&program.method_arguments).enumerate() {
@@ -146,23 +202,27 @@ impl Definer<'_, '_, '_> {
             let &(register, passable) = passed.get(usize::from(parameter)).ok_or(Missing::UnpassedParameter)?;
             arguments.push(Argument { register, rep, passable });
         }
-        Ok(Some(DirectCall {
-            number,
-            params: signature.params.clone(),
-            returns: signature.returns.clone(),
-            return_rep: signature.returned,
-            noreturn,
-            takes_this: signature.this,
-            receiver,
-            arguments,
-            result: site.result,
-            answers_this,
-        }))
+        Ok(arguments)
     }
 
-    /// The receiver a call passes as `this`: a register's record under its `Passable`, this function's `this`, or the
-    /// absent word (`undefined`, which names no record and so carries no proof).
-    fn receiving(&self, receiver: Receiver, tickets: &mut ClosedProofs) -> Result<Receiving, Missing> {
+    /// The receiver a call passes as `this`, where its callee takes one: the record a construction made, a register's
+    /// record, or this function's `this`, each under its `Passable` where it is a record; or the absent word, which names
+    /// no record and so carries no proof.
+    fn receiving(
+        &self,
+        receiver: Receiver,
+        constructed: Option<AllocatedRecord>,
+        takes_this: bool,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Receiving, Missing> {
+        if !takes_this {
+            return Ok(Receiving::Absent);
+        }
+        if let Some(record) = constructed {
+            let held = record.held();
+            let passable = held_passable(held).ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
+            return Ok(Receiving::Record(record.word(), tickets.passable.push(passable)));
+        }
         Ok(match receiver {
             Receiver::Register(register) => {
                 let passable = self.passable_at(0, register)?;
@@ -186,6 +246,23 @@ impl Definer<'_, '_, '_> {
             return Some(*site);
         }
         operation.super_invocation()
+    }
+
+    /// The proof that the value of register `register` of the row being defined may be passed to parameter `index` of the
+    /// callee the row calls (index 0 is `this`): the solve's `Passable` for it, a refusal where it has none.
+    pub(super) fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
+        let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
+        self.proven(|proofs| proofs.passable_at(self.index, self.row, index, register))
+            .ok_or(Missing::Escapes { via: "a call argument", held })
+    }
+
+    /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
+    /// does, unless the thrown value is one no edge prints (`Thrown::Other`).
+    pub(super) fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
+        match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
+            BodyExit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
+            exit @ (BodyExit::Returns | BodyExit::NoReturn | BodyExit::Throws(_)) => Ok(exit),
+        }
     }
 
     /// The record the row at `pc` makes, where the solve proves one: an empty record's or an array's (`Making`).

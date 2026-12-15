@@ -30,8 +30,7 @@ pub(super) struct ClosedFrame<'h, 'p, H: Homes> {
     pub(super) residue: bool,
     /// The plans the running instruction reads, borrowed: a property query hands out `Copy` handles to them.
     pub(super) plans: &'p ClosedPlans,
-    /// The call the row decoded, handed to the caller (`CallFrame::call_helper`): its call site, or the raise of its
-    /// edge test (`guarded_call`).
+    /// The call the row emitted or whose edge test raised (`CallFrame::call_helper`, `guarded_call`), which the step settles.
     pub(super) called: Option<Called>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
@@ -204,7 +203,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
 impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
     /// A closed call has no VM to run it: the row emits the solve's edge test of the call (`guarded_call`), and the
-    /// decoded site goes to the caller, which calls the closed function (or host edge) its facts name (`Stepped::Call`).
+    /// call the plan names is emitted in the row (`direct_call`, `made_call`).
     fn call_helper(
         &mut self,
         stage: &mut Emit<'_, '_>,

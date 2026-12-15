@@ -27,7 +27,7 @@ use element_grow::grow_element;
 mod elements;
 mod views;
 mod calls;
-pub use calls::{Argument, CallEmitter, CallPlan, Callee, DirectCall, EdgeGuard, Emitters, Receiving, SolvedTarget};
+pub use calls::{Answer, Argument, CallEmitter, CallPlan, Callee, DirectCall, EdgeGuard, Emitters, Made, Receiving, SolvedTarget};
 mod direct;
 mod frame;
 mod text;

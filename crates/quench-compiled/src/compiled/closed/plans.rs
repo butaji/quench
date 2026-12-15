@@ -205,6 +205,9 @@ pub struct ErrorMessagePlan {
     pub place: staged::sealed::Place,
     pub source: MessageSource,
     pub store: StoredTicket,
+    /// The word of the empty string, where the message is the empty string (`MessageSource::Empty`): planned, since the
+    /// data it names is the driver's.
+    pub empty: Option<ir::Value>,
 }
 
 /// The message write of the running construction, its proof minted fresh (`ClosedPlans::message_write`). Linear: the write
@@ -213,6 +216,7 @@ pub struct MessageWrite {
     pub place: staged::sealed::Place,
     pub source: MessageSource,
     pub proof: StoredProof,
+    pub empty: Option<ir::Value>,
 }
 
 impl MessageWrite {
@@ -375,7 +379,7 @@ impl ClosedPlans {
     /// The message write the running construction makes (`error_message`), its proof minted fresh, or none.
     pub fn message_write(&self) -> Option<MessageWrite> {
         let plan = self.error_message?;
-        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.stored.mint(plan.store) })
+        Some(MessageWrite { place: plan.place, source: plan.source, proof: self.proofs.stored.mint(plan.store), empty: plan.empty })
     }
 
     /// The value and representation a field read defines, where this plan reads one (a step's word
