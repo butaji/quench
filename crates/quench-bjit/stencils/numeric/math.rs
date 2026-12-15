@@ -2,6 +2,7 @@
 //! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
 
 use super::*;
+use crate::stage::bound_stage;
 use crate::staged::call_native::{MathCall, NumberNative, step_number_native_of};
 use crate::staged::math::FloatUnary;
 use crate::staged::numeric::{
@@ -118,7 +119,7 @@ pub(super) fn math_row<const K: u8>(mut frame: Places) -> Out {
 /// destination; a word the native does not take leaves with nothing written.
 #[inline(always)]
 pub(super) fn leading_zeros_row(mut frame: Places) -> Out {
-    let mut stage = Concrete::from_hole(0);
+    let mut stage = bound_stage(&frame.s, 0);
     let word = frame.read(&mut stage, LEFT);
     let answer = step_number_native_of(
         &mut stage,

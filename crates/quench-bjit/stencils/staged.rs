@@ -11,7 +11,7 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    ArenaStage, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
+    ArenaStage, Family, LoadCell, Passed, Resolve, Stage, StagedRecordSpace, StoreCell, Table,
     run_words_loop, word_bytes, word_offset,
 };
 pub(crate) type Arenas = ();
@@ -200,6 +200,4 @@ pub(crate) mod poll;
 #[path = "../../quench-runtime/src/staged/edge.rs"]
 mod edge;
 pub(crate) use edge::Edge;
-#[path = "../../quench-facts/src/fact_edge.rs"]
-mod fact_edge;
-pub(crate) use fact_edge::{EdgeEvent, FactEdge};
+pub(crate) use quench_facts::fact_edge::{EdgeEvent, FactEdge};

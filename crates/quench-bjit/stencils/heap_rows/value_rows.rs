@@ -59,7 +59,9 @@ fn empty_allocation_of<F: Family>(payload: usize, (cursor_at, tag, layout_at, wo
         tag,
     };
     let cursor = word_at(payload, cursor_at);
-    step_empty_allocation_of::<_, F>(&mut StencilStage::from_hole(0), cursor, template, ())
+    let mut stage = StencilStage::from_hole(0);
+    stage.bind_dispatch(payload);
+    step_empty_allocation_of::<_, F>(&mut stage, cursor, template, ())
 }
 
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a

@@ -208,12 +208,8 @@ macro_rules! direct_row {
                     core::hint::cold_path();
                     // The call's record is named first (`step_leave_of`), then the callee's value leaves with the status.
                     let pc = hole64::<{ DirectHole::CallPc as u8 }>();
-                    step_leave_of(&mut StencilStage::from_hole(0), Leave::Retired, payload(&s) as u64, pc);
+                    step_leave_of(&mut bound_stage(&s, 0), Leave::Retired, payload(&s) as u64, pc);
                     go!(HOLE_EXIT0, leaving(&s, LANE_BODY_RETIRED, value))
-                }
-                leaves => {
-                    core::hint::cold_path();
-                    go!(HOLE_EXIT0, leaving(&s, return_status(pc), 0))
                 }
                 CallOutcome::Exit(word) => {
                     core::hint::cold_path();

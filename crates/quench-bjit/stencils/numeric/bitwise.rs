@@ -1,6 +1,7 @@
 //! The bitwise row: `& | ^ << >> >>>` of two operands' ToInt32, with the zero-fill shift's Number fallback.
 
 use super::*;
+use crate::stage::bound_stage;
 use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};
 
 const fn bitwise_of(kind: u8) -> NumberBitwise {
@@ -53,7 +54,7 @@ fn unsigned_shift_number(
     right: Operand,
     operation: NumberBitwise,
 ) -> Out {
-    let mut stage = Concrete::from_hole(0);
+    let mut stage = bound_stage(&frame.s, 0);
     let (Some(x), Some(y)) = (
         frame.int32_operand(&mut stage, left, ()).map(Int32::word),
         frame.int32_operand(&mut stage, right, ()).map(Int32::word),

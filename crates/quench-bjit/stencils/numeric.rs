@@ -13,6 +13,7 @@
 use crate::bytecode::Operand;
 use crate::codes::*;
 use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
+use crate::stage::bound_stage;
 use crate::staged::stencil_rows::{
     step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,
@@ -49,7 +50,7 @@ fn branched(decided: Step<u64, ()>, frame: Places) -> Out {
 fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
     branched(
         step_compare_jump_of::<{ op_kind::COMPARE_JUMP }, _, _>(
-            &mut Concrete::from_hole(0),
+            &mut bound_stage(&frame.s, 0),
             &mut frame,
             comparison,
             LEFT,
@@ -63,7 +64,7 @@ fn compare_jump(mut frame: Places, comparison: Comparison) -> Out {
 #[inline(always)]
 fn copy_row(mut frame: Places) -> Out {
     let copied = step_move_of::<{ op_kind::MOVE }, _, _>(
-        &mut Concrete::from_hole(0),
+        &mut bound_stage(&frame.s, 0),
         &mut frame,
         DEST,
         LEFT,
@@ -75,7 +76,7 @@ fn copy_row(mut frame: Places) -> Out {
 #[inline(always)]
 fn poll_step(frame: &mut Places) -> bool {
     matches!(
-        step_safepoint_of::<{ op_kind::SAFEPOINT }, _, _>(&mut Concrete::from_hole(0), frame, ()),
+        step_safepoint_of::<{ op_kind::SAFEPOINT }, _, _>(&mut bound_stage(&frame.s, 0), frame, ()),
         Step::Value(_)
     )
 }
@@ -84,7 +85,7 @@ fn poll_step(frame: &mut Places) -> bool {
 #[inline(always)]
 fn back_edge_step(frame: &mut Places) -> bool {
     matches!(
-        step_back_edge_of::<{ op_kind::BACK_EDGE }, _, _>(&mut Concrete::from_hole(0), frame, ()),
+        step_back_edge_of::<{ op_kind::BACK_EDGE }, _, _>(&mut bound_stage(&frame.s, 0), frame, ()),
         Step::Value(_)
     )
 }
@@ -100,7 +101,7 @@ fn jump_row<const WATCHED: bool, const COUNT: bool>(mut frame: Places) -> Out {
     if !proceed {
         return Out::Exit(frame.s);
     }
-    match step_jump_of::<{ op_kind::JUMP }, _, _>(&mut Concrete::from_hole(0), &mut frame) {
+    match step_jump_of::<{ op_kind::JUMP }, _, _>(&mut bound_stage(&frame.s, 0), &mut frame) {
         Step::Control(()) => Out::Taken(frame.s),
         _ => Out::Exit(frame.s),
     }
@@ -133,7 +134,7 @@ fn control_row<const K: u8>(frame: Places) -> Out {
 #[inline(always)]
 fn truth_row<const WHEN: bool>(mut frame: Places, truth: TruthRule) -> Out {
     let jumped = step_jump_if_of::<{ op_kind::JUMP_IF }, _, _>(
-        &mut Concrete::from_hole(0),
+        &mut bound_stage(&frame.s, 0),
         &mut frame,
         LEFT,
         WHEN,
@@ -146,7 +147,7 @@ fn truth_row<const WHEN: bool>(mut frame: Places, truth: TruthRule) -> Out {
 #[inline(always)]
 fn not_row(mut frame: Places, truth: TruthRule) -> Out {
     let negated = step_logical_not_of::<{ op_kind::LOGICAL_NOT }, _, _>(
-        &mut Concrete::from_hole(0),
+        &mut bound_stage(&frame.s, 0),
         &mut frame,
         DEST,
         LEFT,

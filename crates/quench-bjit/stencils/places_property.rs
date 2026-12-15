@@ -189,7 +189,7 @@ impl<'a, P: ReadPlan> NumericFrame<Concrete> for PlannedPlaces<'a, P> {}
 impl<'a, P: ReadPlan> GlobalFrame<Concrete> for PlannedPlaces<'a, P> {
     /// The lexical binding the row names (`lexical`), else the dynamic global the row's read answers.
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.lexical {
             Some(address) => GlobalBinding::Lexical { address },
             None => GlobalBinding::Dynamic,

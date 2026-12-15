@@ -31,6 +31,8 @@ mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
 mod class;
+#[path = "build/deps.rs"]
+mod deps;
 #[path = "build/elf.rs"]
 mod elf;
 #[path = "build/ir_key.rs"]
@@ -204,8 +206,10 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let args = base_args();
-    let plans = shard_inputs(&out, &parts, &args);
+    let flags = base_args();
+    let linked = deps::build(&out, &flags);
+    let args = linked.append_to(flags);
+    let plans = shard_inputs(&out, &parts, &args, &linked);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -287,7 +291,12 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
 
 /// Cargo watches the union. Each shard inherits its family digest and adds
 /// its generated files once, before the CPU variants diverge.
-fn shard_inputs(out: &Path, parts: &[Part<'_>], args: &[String]) -> Vec<ShardPlan> {
+fn shard_inputs(
+    out: &Path,
+    parts: &[Part<'_>],
+    args: &[String],
+    linked: &deps::Linked,
+) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
@@ -298,7 +307,7 @@ fn shard_inputs(out: &Path, parts: &[Part<'_>], args: &[String]) -> Vec<ShardPla
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
-        for source in &sources {
+        for source in sources.iter().map(PathBuf::as_path).chain(linked.rlibs()) {
             files.add(&mut digest, source);
         }
         inputs.insert(family, digest);
