@@ -45,7 +45,7 @@ impl LaneView {
             method,
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
-            completed: std::cell::Cell::new(false),
+            trial: std::cell::Cell::new(quench_runtime::vm::tier_policy::EntryTrial::EMPTY),
         }
     }
 

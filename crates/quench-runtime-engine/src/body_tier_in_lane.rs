@@ -98,7 +98,7 @@ impl LaneView {
         let body = unsafe { &mut *self.tier().tier_lane.get() };
         let LaneBody::Specialized {
             leaves_at,
-            completed,
+            trial,
             method,
             ..
         } = body
@@ -106,12 +106,20 @@ impl LaneView {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(completed, method);
+            return self.note_completed_run(method);
         }
         name_leave(leaves_at, exit, method, left_new);
-        if !self.unpaid_trial(exit) {
+        if trial.get().stopped() || self.entry.evidence().0 != 0 {
             return false;
         }
+        let observed = trial::observe(self.tiers, exit, !self.loops.is_empty());
+        let next = trial.get().then(observed);
+        trial.set(next);
+        if !next.declines() {
+            return false;
+        }
+        // The high half has no completions. Credit this trial once on withdrawal.
+        self.entry.counters.set(next.entries());
         // A new native caller can still demand this body through note_native_caller.
         self.tier().history.set(LaneBodyHistory {
             unpaid: true,
@@ -119,20 +127,6 @@ impl LaneView {
         });
         self.retire_body(body, LaneBody::Declined);
         true
-    }
-
-    /// Reuse the entry cell's low half until the first completion. The high half
-    /// holds completion credits from both the lane and its native callers.
-    fn unpaid_trial(&self, exit: LaneExit) -> bool {
-        let evidence = self.entry.evidence();
-        let Some(next) = trial::unpaid_prefix(self.tiers, exit, !self.loops.is_empty(), evidence)
-        else {
-            return false;
-        };
-        if evidence.1 != next {
-            self.entry.counters.set(next);
-        }
-        next >= u64::from(self.tiers.lane_body.warmup_entries)
     }
 
     /// Notes the level of the compile it plans now: quick, of about `ir` IR instructions, or optimizing.
