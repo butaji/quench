@@ -67,7 +67,6 @@ use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::bound_stage;
-pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{
@@ -80,7 +79,7 @@ use crate::staged::stencil_rows::{
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
 use crate::words::{canonical, hole, hole64, hop, int_bits, string_bases};
-pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
+use crate::words::{context_word, payload, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 mod element_rows;

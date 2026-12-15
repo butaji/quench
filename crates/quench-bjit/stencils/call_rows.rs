@@ -48,7 +48,6 @@
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
 use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
-use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
@@ -61,7 +60,7 @@ use crate::staged::call_outcome::{
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
-use crate::words::{Out, S, dead, hole64, leaving};
+use crate::words::{Out, S, dead, hole64, leaving, payload, word_at};
 use crate::Value;
 use core::mem::transmute;
 

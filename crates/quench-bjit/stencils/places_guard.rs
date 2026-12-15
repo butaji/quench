@@ -2,10 +2,9 @@
 //! active realm's globals word, each read from the row's holes. `places.rs` answers `Frame`'s
 //! `invalidation` and `realm_globals` hooks with these.
 
-use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_VM;
 use crate::numeric::{HOLE_A, HOLE_B, S};
-use crate::words::{hole, hole64};
+use crate::words::{hole, hole64, payload, word_at};
 
 /// The code's invalidation word: the word at the address in hole 1 (`LIVE_ROW`).
 #[inline(always)]

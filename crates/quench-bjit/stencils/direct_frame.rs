@@ -24,7 +24,7 @@ mod lane;
 use crate::Value;
 use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
-use crate::heap_rows::{payload, set_context_word, word_at};
+use crate::words::{payload, set_context_word, word_at};
 use crate::layout::call_record::{
     CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
 };

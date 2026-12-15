@@ -4,12 +4,13 @@
 /// The row families a shard compiles one of (`--cfg stencil_family`), so a shard's key holds only the sources its
 /// family's rows read: the Wasm rows need the staged Wasm rules and the machine layer but none of the JS staged
 /// dispatch, so an edit to a JS staged file leaves the Wasm shards cached and one to a Wasm rule the JS shards.
-/// The number, heap and supernode rows stay one family: every one of them runs the staged `step` over the whole
-/// `Operation`, whose variants name every JS staged module, so their source sets are the same.
+/// Numeric rows are a subset of JS. They share its packing order, but a shard made entirely of
+/// numeric steps needs no heap row implementations, even when those steps are fused.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Family {
-    /// The fixed rows (`FIXED_ROWS_SHARD`): every module, no family cfg.
+    /// The fixed rows (`FIXED_ROWS_SHARD`): entry points and helpers.
     Fixed,
+    Numeric,
     Js,
     Wasm,
     /// The regexp rows (`stencils/regexp_rows.rs`), which read none of the JS or Wasm staged rules.
@@ -21,6 +22,23 @@ pub(super) enum Family {
 }
 
 impl Family {
+    /// Pack numeric and heap rows together to preserve the existing codegen unit boundaries.
+    pub(super) fn group(self) -> Self {
+        match self {
+            Self::Numeric => Self::Js,
+            other => other,
+        }
+    }
+
+    /// The least family covering two steps in one composition or shard.
+    pub(super) fn join(self, other: Self) -> Self {
+        if self == other {
+            return self;
+        }
+        assert_eq!(self.group(), other.group(), "incompatible stencil families");
+        self.group()
+    }
+
     /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
     /// rows' own cfg, or the family's name as `stencil_family`.
     pub(super) fn args(self) -> Vec<String> {
@@ -34,6 +52,7 @@ impl Family {
     pub(super) fn name(self) -> &'static str {
         match self {
             Family::Fixed => "fixed",
+            Family::Numeric => "numeric",
             Family::Js => "js",
             Family::Wasm => "wasm",
             Family::Regexp => "regexp",

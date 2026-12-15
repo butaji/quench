@@ -158,21 +158,21 @@ pub(crate) mod wasm_float;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/barrier.rs"]
 pub(crate) mod barrier;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_call.rs"]
 #[allow(dead_code)]
 pub(crate) mod wasm_call;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_instance.rs"]
 #[allow(dead_code)]
 pub(crate) mod wasm_instance;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_memory.rs"]
 pub(crate) mod wasm_memory;
 #[cfg(stencil_family = "wasm")]
 #[path = "../../quench-runtime/src/staged/wasm_memory_vector.rs"]
 pub(crate) mod wasm_memory_vector;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_roots.rs"]
 pub(crate) mod wasm_roots;
 #[path = "../../quench-runtime/src/staged/wasm_simd_lanes.rs"]

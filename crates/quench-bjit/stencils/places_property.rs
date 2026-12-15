@@ -11,7 +11,7 @@
 
 use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
-use crate::heap_rows::{context_word, payload, stage_site, word_at};
+use crate::stage::stage_site;
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
 };
@@ -26,7 +26,7 @@ use crate::staged::{
     Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
 };
 use crate::typed_ir::Representation;
-use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double_bits, is_int_bits};
+use crate::words::{HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at};
 
 /// Bits in a method-cache bitset word, as a shift.
 
