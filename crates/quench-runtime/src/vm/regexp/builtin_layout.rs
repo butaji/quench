@@ -37,6 +37,23 @@ impl Vm {
         Some((matcher, flags))
     }
 
+    /// The position in `symbol_layouts` of the newest proof of `symbol` for `realm`'s RegExp
+    /// receivers of `receiver_shape` on `proto`, whose prototype keeps `prototype_shape` (the
+    /// shapes `(receiver, prototype)`), or `None` when no recorded proof applies.
+    pub(super) fn symbol_layout_position(
+        &self,
+        symbol: Value,
+        realm: Value,
+        proto: Value,
+        (receiver_shape, prototype_shape): (ShapeId, ShapeId),
+    ) -> Option<usize> {
+        self.regexp.symbol_layouts.iter().rposition(|layout| {
+            layout.method.symbol == symbol
+                && layout.matches(realm, proto, receiver_shape)
+                && layout.prototype == prototype_shape
+        })
+    }
+
     /// The method a recorded proof of `symbol` reads from `proto`, the prototype of `realm`'s
     /// RegExp, when the proof's shapes still hold: `Some` of that read, `None` when no recorded
     /// proof applies.
@@ -47,16 +64,10 @@ impl Vm {
         proto: Value,
         receiver_shape: ShapeId,
     ) -> Option<Option<Value>> {
-        let layout = self.regexp.symbol_layouts.iter().find(|layout| {
-            layout.method.symbol == symbol
-                && layout.matches(realm, proto, receiver_shape)
-        })?;
-        let (slot, Some(prototype_data)) = (layout.slot, self.object_data(proto)) else {
-            return None;
-        };
-        if prototype_data.shape() != layout.prototype {
-            return None;
-        }
+        let prototype_data = self.object_data(proto)?;
+        let shapes = (receiver_shape, prototype_data.shape());
+        let position = self.symbol_layout_position(symbol, realm, proto, shapes)?;
+        let slot = self.regexp.symbol_layouts[position].slot;
         Some(self.heap.property_get(prototype_data, slot.index()))
     }
 
