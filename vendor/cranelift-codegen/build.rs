@@ -37,13 +37,10 @@ fn main() {
         .iter()
         .cloned()
         .filter(|isa| {
-            let env_key = match isa {
-                meta::isa::Isa::Pulley32 | meta::isa::Isa::Pulley64 => {
-                    "CARGO_FEATURE_PULLEY".to_string()
-                }
-                _ => format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase()),
-            };
-            all_arch || env::var(env_key).is_ok()
+            is_vendored_isa(isa)
+                && (all_arch
+                    || env::var(format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase()))
+                        .is_ok())
         })
         .collect::<Vec<_>>();
 
@@ -53,7 +50,10 @@ fn main() {
     if isas.is_empty() || host_isa {
         // Try to match native target.
         let target_name = target_triple.split('-').next().unwrap();
-        if let Ok(isa) = meta::isa_from_arch(&target_name) {
+        if let Some(isa) = meta::isa_from_arch(&target_name)
+            .ok()
+            .filter(is_vendored_isa)
+        {
             println!("cargo:rustc-cfg=feature=\"{isa}\"");
             isas.push(isa);
         }
@@ -135,6 +135,27 @@ fn main() {
     .unwrap();
 }
 
+/// Backends whose sources are not vendored in this crate, matched by name. The meta crate still
+/// lists them in `Isa::all()` and in its ISLE compilations, so they are filtered out wherever
+/// an ISA or an ISLE compilation is selected.
+const REMOVED_BACKENDS: [&str; 3] = ["riscv64", "s390x", "pulley"];
+
+fn is_vendored_isa(isa: &meta::isa::Isa) -> bool {
+    !REMOVED_BACKENDS
+        .iter()
+        .any(|backend| isa.to_string().contains(backend))
+}
+
+/// Whether a path of an ISLE compilation lies in a backend that is not vendored in this crate.
+fn is_removed_backend_path(path: &std::path::Path) -> bool {
+    path.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        REMOVED_BACKENDS
+            .iter()
+            .any(|backend| name.contains(backend))
+    })
+}
+
 /// Strip the current directory from the file paths, because `islec`
 /// includes them in the generated source, and this helps us maintain
 /// deterministic builds that don't include those local file paths.
@@ -154,10 +175,17 @@ fn build_isle(
     isle_dir: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error + 'static>> {
     let cur_dir = std::env::current_dir()?;
-    let isle_compilations = meta::isle::get_isle_compilations(
+    let mut isle_compilations = meta::isle::get_isle_compilations(
         &make_isle_source_path_relative(&cur_dir, &crate_dir),
         &make_isle_source_path_relative(&cur_dir, &isle_dir),
     );
+    isle_compilations.items.retain(|compilation| {
+        !compilation
+            .tracked_inputs
+            .iter()
+            .chain(std::iter::once(&compilation.output))
+            .any(|path| is_removed_backend_path(path))
+    });
 
     let mut had_error = false;
     for compilation in &isle_compilations.items {

@@ -574,7 +574,7 @@
                      (ProducesFlagsSideEffect (inst MInst))
                      (ProducesFlagsTwiceSideEffect (inst1 MInst) (inst2 MInst))
                      ;; Not directly combinable with a ConsumesFlags;
-                     ;; used in s390x and unwrapped directly by `trapif`.
+                     ;; unwrapped directly by `trapif`.
                      (ProducesFlagsReturnsReg (inst MInst) (result Reg))
                      (ProducesFlagsReturnsResultWithConsumer (inst MInst) (result Reg))
                      ;; Like `ProducesFlagsReturnsResultWithConsumer`, but the

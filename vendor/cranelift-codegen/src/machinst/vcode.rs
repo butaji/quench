@@ -1628,8 +1628,7 @@ impl<I: VCodeInst> RegallocFunction for VCode<I> {
     }
 
     fn allow_multiple_vreg_defs(&self) -> bool {
-        // At least the s390x backend requires this, because the
-        // `Loop` pseudo-instruction aggregates all Operands so pinned
+        // The `Loop` pseudo-instruction aggregates all Operands, so pinned
         // vregs (RealRegs) may occur more than once.
         true
     }

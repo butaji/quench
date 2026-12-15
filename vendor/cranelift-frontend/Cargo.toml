@@ -104,9 +104,6 @@ unused_macro_rules = "warn"
 level = "warn"
 priority = 0
 check-cfg = [
-    "cfg(pulley_tail_calls)",
-    "cfg(pulley_assume_llvm_makes_tail_calls)",
-    "cfg(pulley_disable_interp_simd)",
     "cfg(arc_try_new)",
     "cfg(fuzzing)",
     "cfg(gc_zeal)",

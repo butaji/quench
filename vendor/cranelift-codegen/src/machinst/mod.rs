@@ -719,7 +719,7 @@ impl CompiledCode {
             // most for `precise-output` filetests, whose expectations would
             // then assert nothing at all about those bytes. Print them as
             // `.byte` directives instead, the same form capstone itself
-            // produces for undecodable s390x instructions.
+            // produces for undecodable instructions.
             let decoded: usize = insns.iter().map(|i| i.bytes().len()).sum();
             for (chunk_idx, chunk) in buffer[decoded..].chunks(8).enumerate() {
                 let addr = start as u64 + decoded as u64 + (chunk_idx * 8) as u64;

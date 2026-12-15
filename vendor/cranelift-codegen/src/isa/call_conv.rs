@@ -22,8 +22,6 @@ pub enum CallConv {
     /// registers (per platform):
     /// - x86-64: rax, rdx
     /// - aarch64: x0, x1
-    /// - riscv64: a0, a1
-    /// - pulley{32,64}: x0, x1
     //
     // Currently, this is basically sys-v except that callees pop stack
     // arguments, rather than callers. Expected to change even more in the
