@@ -62,6 +62,11 @@ pub struct Prototypes {
 }
 
 impl Prototypes {
+    /// %Number.prototype% of the current realm, the holder a number receiver's field read answers from.
+    pub fn number(&self) -> Value {
+        self.number
+    }
+
     /// Every prototype unset, before a realm installs its intrinsics.
     pub(super) const UNSET: Self = Self {
         object: Value::NULL,

@@ -4,6 +4,7 @@
 use quench_edge::Reads;
 use quench_runtime::value::Value;
 use quench_runtime::vm::Vm;
+use crate::ext_traits::*;
 
 /// The read facts' view of the VM. Borrowed for one proof, so the VM is read where the proof is made.
 pub(crate) struct EdgeReads<'a>(pub(crate) &'a Vm);
@@ -55,7 +56,7 @@ impl Reads for EdgeReads<'_> {
 
     fn native_index(&self, callee: u64) -> Option<u32> {
         match self.0.function_record(Value::from_bits(callee))?.kind() {
-            quench_runtime::heap::cell::FunctionKind::Native(native) => Some(u32::from(native.code())),
+            quench_runtime::tier_surface::FunctionKind::Native(native) => Some(u32::from(native.code())),
             _ => None,
         }
     }

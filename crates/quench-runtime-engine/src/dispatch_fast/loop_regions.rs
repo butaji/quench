@@ -96,7 +96,7 @@ fn loop_tier_ready_in_lane(
         };
         loop_compile_in_lane(cx, r, site, region, tier, promotion);
         if !tier.is_published() {
-            if tier.pending.is_none() {
+            if !matches!(tier.memo.state(), quench_runtime::vm::memo_entry::DepthState::Compiling(_)) {
                 return Err(site.declined(RegionDecline::NoCompile));
             }
             site.count_decline(RegionDecline::Compiling);
@@ -211,44 +211,6 @@ fn loop_exit_in_lane(
         }
         // A callee's activation is run next by the lane, and a guard or a completed activation is the run's exit.
         exit => LoopContinuation::Exit(exit),
-    }
-}
-
-/// The diagnostics of a loop site's native attempt that ended in `run`, under its `site.diagnostics`.
-pub(super) fn loop_diagnose_in_lane(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    run: crate::compiled::RegionRun,
-) {
-    use crate::compiled::LaneExit;
-    let bump = |count: &std::cell::Cell<u64>| count.set(count.get().saturating_add(1));
-    bump(&site.counters.native_entry_attempts);
-    if run.nested {
-        bump(&site.counters.native_region_runs);
-        return;
-    }
-    match run.exit {
-        LaneExit::Entry | LaneExit::Stub => {
-            bump(&site.counters.entry_guard_misses);
-        }
-        LaneExit::Terminated => {}
-        LaneExit::Inlined { .. } => {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        // A guard's exit inside the loop; the poll's leave for a published body is a handover, not one.
-        LaneExit::At(pc)
-            if run.exit.is_guard_of(region) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
-        {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        LaneExit::At(_)
-        | LaneExit::Callee
-        | LaneExit::Returned { .. }
-        | LaneExit::Threw { .. }
-        | LaneExit::Retired { .. } => bump(&site.counters.native_region_runs),
     }
 }
 

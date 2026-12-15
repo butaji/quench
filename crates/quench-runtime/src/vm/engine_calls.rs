@@ -247,7 +247,6 @@ crate::vm::layer_hooks::engine_hooks! {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_settle_name_record(
         view: &LaneView,
         pc: usize,
@@ -312,11 +311,6 @@ pub fn names_dead_callee(
     live: &dyn Fn(Value) -> bool,
 ) -> bool {
     quench_engine_fn_names_dead_callee(inlined, direct, live)
-}
-
-#[inline(always)]
-pub fn jit_wasm_selective_enabled() -> bool {
-    quench_engine_fn_jit_wasm_selective_enabled()
 }
 
 #[inline(always)]

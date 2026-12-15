@@ -135,19 +135,19 @@ pub(super) const PAIR_LEN: usize = 2;
 
 /// The tables a fusion pass reads: the window pairs and table pairs of `FUSED_ROWS`, and the plain and window chains.
 pub(super) struct FuseTables {
-    window_pairs: [WindowPair; WINDOW_PAIR_COUNT],
-    pairs: [FusedPair; quench_runtime::staged::FUSED_ROWS.len()],
-    chains: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()],
-    window_chains: [ChainRow; WINDOW_CHAIN_COUNT],
+    window_pairs: &'static [WindowPair; WINDOW_PAIR_COUNT],
+    pairs: &'static [FusedPair; quench_runtime::staged::FUSED_ROWS.len()],
+    pub(super) chains: &'static [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()],
+    pub(super) window_chains: &'static [ChainRow; super::chains::WINDOW_CHAIN_COUNT],
 }
 
 impl FuseTables {
     pub(super) fn new() -> Self {
         Self {
-            window_pairs: window_pair_table(),
-            pairs: fused_pair_table(),
-            chains: plain_chain_table(),
-            window_chains: window_chain_table(),
+            window_pairs: &WINDOW_PAIR_TABLE,
+            pairs: &FUSED_PAIR_TABLE,
+            chains: &super::chains::PLAIN_CHAIN_TABLE,
+            window_chains: &super::chains::WINDOW_CHAIN_TABLE,
         }
     }
 }
@@ -162,7 +162,7 @@ pub(super) struct Fused {
 
 /// A run of adjacent records in the lane algebra: its first record, its length, and the longest fused record it is.
 #[derive(Clone, Copy)]
-struct PairRun {
+pub(super) struct PairRun {
     head: usize,
     len: usize,
     fused: Option<Fused>,
@@ -189,7 +189,7 @@ impl LaneRecords<'_> {
         }
         let (first, second) = (self.records[pc].kind(), self.records[pc + 1].kind());
         let window = candidates & WINDOW_PAIR_BITS != 0;
-        let window = window.then(|| window_pair_record(&self.tables.window_pairs, first, second));
+        let window = window.then(|| window_pair_record(self.tables.window_pairs, first, second));
         window.flatten().or_else(|| {
             let pair = table_bits(candidates)
                 .map(|index| &self.tables.pairs[index])

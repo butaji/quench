@@ -164,7 +164,7 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
         vm.programs
             .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
                 crate::ahead_runner::view_in_lane(
-                    vm, function, code, constants, kind, live, sites, image,
+                    vm, function, code, constants, kind, typed, live, sites, image,
                     &|pc| vm.site_placed(program, function, pc),
                     &|columns| vm.queue_placements(program, function, columns),
                 )

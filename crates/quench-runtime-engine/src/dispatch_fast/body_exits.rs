@@ -118,7 +118,7 @@ pub(super) fn frames_resumed_in_lane(
         }
         // SAFETY: the record that completes the activation is one of its function's.
         crate::compiled::LaneExit::Returned { pc, value } => LaneBodyLeft::Completed(unsafe { base.add(pc) }, value),
-        crate::compiled::LaneExit::Retired { pc, value } => retired_left_in_lane(cx, r, pc, value),
+        crate::compiled::LaneExit::Retired { pc, value } => retired_at_in_lane(cx, r, pc, value),
     })
 }
 
@@ -201,6 +201,13 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     exit(cx, LaneExit::At((record) as usize))
 }
 
+
+/// `retired_left_in_lane` for the leave `LaneExit::Retired { pc, value }`: the retired caller's session, minted from the
+/// decoded leave, which names the call and its value together.
+pub(super) fn retired_at_in_lane(cx: *mut LaneContext, r: Registers, pc: usize, value: Value) -> LaneBodyLeft {
+    let session = quench_rows::session::Session::<quench_rows::session::Retired<Value>>::retired(cx as usize as u64, pc, value);
+    retired_left_in_lane(cx, r, session)
+}
 /// Where the lane continues an activation whose body was retired during its call at record `pc` (`LaneExit::Retired`):
 /// the callee's `value` is written to the register the call names, and the activation resumes at the record after the
 /// call on registers `r`, through the lens of its view (`body_resume_at_in_lane`): the residual for the current facts,

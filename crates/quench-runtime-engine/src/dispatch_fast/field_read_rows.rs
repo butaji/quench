@@ -57,7 +57,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let number = r.get(i.b).as_number().is_some();
         => refresh Some(value) = number.then(|| vm.number_prototype_field_hit(i.c)).flatten(),
-            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number, lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
+            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number(), lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
 }
 
 miss_projection! {

@@ -329,12 +329,6 @@ fn quench_engine_fn_names_dead_callee(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_dead_callee =
     quench_engine_fn_names_dead_callee;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_jit_wasm_selective_enabled() -> bool {
-    quench_compiled::compiled::wasm_jit_modes::jit_wasm_selective_enabled()
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_jit_wasm_selective_enabled =
-    quench_engine_fn_jit_wasm_selective_enabled;
-#[unsafe(no_mangle)]
 fn quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
     crate::dispatch_fast::name_probe::settle_name_record(view, pc, op, lands)
 }

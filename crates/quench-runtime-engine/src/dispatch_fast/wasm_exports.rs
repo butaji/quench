@@ -125,7 +125,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // one sets aside as a frame call into another program does (`push_frame_call_in_lane`).
         let caller_program = unsafe { (*cx).program };
         enter_program_in_lane(cx, program);
-        let (callee, call_guard) = match vm.push_wasm_frame_over(&callee_code, function, env, encoded) {
+        let (callee, call_guard) = match vm.push_wasm_frame_over(&callee_code, function, instance, encoded) {
             Ok(pushed) => pushed,
             Err(error) => return trap_export_frame(vm, cx, ip, caller_program, error),
         };

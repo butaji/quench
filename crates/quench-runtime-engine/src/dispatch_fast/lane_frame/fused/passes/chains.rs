@@ -2,7 +2,6 @@
 //! its direction (`fuse_chains`).
 
 use super::*;
-use crate::dispatch_fast::proof::Why;
 
 use super::pairs::{FuseTables, Fused, LaneRecords, PAIR_LEN, PairInstall, fused_run, table_bits};
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
@@ -45,15 +44,13 @@ macro_rules! window_chains {
     };
 }
 
-/// The plain chains' install table: derived directly from `staged::with_fused_chains!`.
-pub(super) fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] {
-    quench_runtime::with_fused_chains!(chains)
-}
+/// The plain chains' install table: derived directly from `staged::with_fused_chains!`, built at compile time.
+pub(super) static PLAIN_CHAIN_TABLE: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] =
+    quench_runtime::with_fused_chains!(chains);
 
-/// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order.
-pub(super) fn window_chain_table() -> [ChainRow; WINDOW_CHAIN_COUNT] {
-    window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1])
-}
+/// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order, built at compile time.
+pub(super) static WINDOW_CHAIN_TABLE: [ChainRow; WINDOW_CHAIN_COUNT] =
+    window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1]);
 
 /// The opcodes a chain record runs, in order: the links of its image (`seq` of leaves), up to its last.
 fn chain_links(row: LaneRow) -> ([u16; quench_rows::image::CHAIN_LINKS], usize) {
@@ -101,7 +98,7 @@ impl LaneRecords<'_> {
             .find(|chain| self.holds(chain, head, len, plain_row));
         let window = WINDOW_CHAINS
             .iter()
-            .zip(&self.tables.window_chains)
+            .zip(self.tables.window_chains)
             .filter(|(index, _)| candidates & (1u128 << **index) != 0)
             .map(|(_, chain)| chain)
             .find(|chain| self.holds(chain, head, len, is_window_row));

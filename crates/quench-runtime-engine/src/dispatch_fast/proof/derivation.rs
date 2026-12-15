@@ -4,9 +4,8 @@
 
 use super::*;
 use crate::dispatch_fast::*;
-use quench_edge::{self as edge, ArgumentShape, Found, ObservedStoreTable, OneArgumentField, PlacedAllocation,
+use quench_edge::{self as edge, ArgumentShape, Found, ObservedStoreTable, OneArgumentField,
     TwoArgumentTable, prove_found};
-use quench_runtime::staged::lifetime::Placement;
 
 /// Notes the operand pair and settles the record's feedback to `general` (`operand_feedback::form_noted`): whether the
 /// feedback settled. An action, so the caller installs its row with `Why::INSTALL` where this returns true.
@@ -33,16 +32,6 @@ pub(crate) unsafe fn operands_settled(
 pub(crate) unsafe fn compare_settled(cx: *mut LaneContext, ip: Ip) -> bool {
     // SAFETY: the function's contract.
     unsafe { operand_feedback::form_noted(cx, ip, false) }
-}
-
-/// `PlacedAllocation`: `kind` is the first form's kind, and the form `placement` names is returned.
-pub(crate) fn placed_allocation(
-    kind: RowKind,
-    forms: [LaneRow; quench_runtime::vm::allocation_forms::ALLOCATION_FORMS],
-    placement: Placement,
-) -> Option<(LaneRow, Proven<PlacedAllocation>)> {
-    let proof = edge::prove_placed_allocation(kind == forms[0].kind())?;
-    Some((forms[form_index(placement)], proof))
 }
 
 /// `ObservedStore`: the site of the store at `i` observed the row `store_site_row` names.

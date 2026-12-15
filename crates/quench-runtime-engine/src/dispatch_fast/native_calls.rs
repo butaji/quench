@@ -222,7 +222,7 @@ struct ProvedLane<'a, const ROW: u8> {
     i: &'a LaneInstruction,
 }
 
-impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete> for ProvedLane<'_, ROW> {
+impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>> for ProvedLane<'_, ROW> {
     #[inline(always)]
     fn in_place_value(
         &mut self,

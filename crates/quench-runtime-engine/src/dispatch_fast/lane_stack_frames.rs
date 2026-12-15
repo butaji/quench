@@ -280,7 +280,7 @@ impl LaneStack {
 
     /// Whether cached calls are refused (`set_refused`).
     #[inline]
-    fn refuses(&self) -> bool {
+    pub(crate) fn refuses(&self) -> bool {
         self.refused & Admission::REFUSED != 0
     }
 

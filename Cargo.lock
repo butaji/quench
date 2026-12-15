@@ -2221,6 +2221,9 @@ dependencies = [
 [[package]]
 name = "quench-facts"
 version = "0.1.0"
+dependencies = [
+ "quench-edge",
+]
 
 [[package]]
 name = "quench-fuzz"

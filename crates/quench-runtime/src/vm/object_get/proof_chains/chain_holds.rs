@@ -7,7 +7,7 @@ use crate::vm::cache_dependents::ClearOnRetire;
 impl Vm {
     /// `hold_chain` of the whole chain from `prototype` to its end; `false` past `u8::MAX` links or where a link is no
     /// object.
-    pub(in crate::vm) fn hold_chain_to_end(
+    pub fn hold_chain_to_end(
         &mut self,
         prototype: Value,
         dependent: &std::rc::Rc<ClearOnRetire>,

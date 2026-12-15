@@ -19,8 +19,6 @@ mod entries;
 mod leaves;
 #[path = "body_tier_in_lane/publish.rs"]
 mod publish;
-#[path = "body_tier_in_lane/trial.rs"]
-mod trial;
 #[path = "lane_body_specialize.rs"]
 pub(crate) mod specialize;
 
@@ -79,7 +77,7 @@ impl LaneView {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(&live.completed, &live.method);
+            return self.note_completed_run(&live.method);
         }
         name_leave(&live.leaves_at, exit, &live.method, left_new);
         false

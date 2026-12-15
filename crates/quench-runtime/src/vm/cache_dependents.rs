@@ -12,7 +12,7 @@ use std::rc::{Rc, Weak};
 
 /// The one dependent of every VM cache: it runs its clear once, when it retires; a retired dependent is not
 /// published again.
-pub(crate) struct ClearOnRetire {
+pub struct ClearOnRetire {
     published: Cell<bool>,
     reader_id: Cell<u64>,
     clear: Box<dyn Fn()>,

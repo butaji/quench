@@ -463,6 +463,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 quench_runtime::staged::object::object_record_at(stage, object & u64::from(u32::MAX)),
             ));
         }
-        quench_runtime::staged::property::receiver(stage, self, object, miss)
+        quench_runtime::staged::property::receiver(stage, object, miss)
     }
 }

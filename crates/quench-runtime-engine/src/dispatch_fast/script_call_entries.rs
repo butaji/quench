@@ -186,7 +186,7 @@ impl Vm {
 
     /// `cross_call_index`'s entry, in place.
     #[inline(always)]
-    fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
+    pub(crate) fn cross_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
         self.cross_call_index(callee)
             .map(|index| &self.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget)
     }

@@ -145,7 +145,7 @@ fn exit_attempt_of(
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
         LaneExit::Retired { pc, value } => {
-            loop_body::loop_attempt(cx, record, retired_left_in_lane(cx, r, pc, value))
+            loop_body::loop_attempt(cx, record, retired_at_in_lane(cx, r, pc, value))
         }
         LaneExit::Callee => pending_callee_in_lane(cx),
         LaneExit::Returned { pc, value } => LoopAttempt::Resumed(
@@ -280,7 +280,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
 /// trips asked for it is refused (`LoopSite::refuse_warming`, the memo's `Pays::No`): its back edges are plain jumps,
 /// so a function whose entries do not advance costs no per-edge checks.
 /// `true` where the site refused them.
-fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
+fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     // SAFETY: the program's views outlive the lane run.
     if !unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled() {
         return false;
@@ -302,7 +302,7 @@ fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {
-        site.refuse_warming();
+        refuse_jump_in_lane(cx, ip, site, own);
         return true;
     }
     false
