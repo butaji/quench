@@ -7,7 +7,7 @@ use super::helpers::{
 use quench_runtime::string_patterns::helpers::tostring_bytes;
 use crate::compiler::INTERNAL_HELPER_PREFIX;
 use quench_runtime::staged::host_rows::{HostRow, NumberParser};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 use std::io::Write;
 
 const HEX_BASE_MIN: i64 = 2;
@@ -18,7 +18,7 @@ pub(super) const PRINT_ROW: HostRow = HostRow::AsciiOrIntegerLine;
 pub(crate) fn host_print(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     if let &[value] = args
         && cx.value_type_rooted(value) == Some(ValueType::String)
-        && lookup_meta_field(cx, value, "__tostring").is_none()
+        && lookup_meta_field(cx, value, MetaHook::Tostring).is_none()
         && super::helpers::with_lua_bytes(cx, value, |bytes| {
             if !PRINT_ROW.ascii_line(args, |_| bytes.is_ascii()) {
                 return false;
@@ -204,7 +204,7 @@ pub(crate) fn host_rawlen(cx: &mut NativeContext<'_>, _this: RootId, args: &[Roo
 pub(crate) fn host_setmetatable(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "setmetatable", 1)?;
     let mt = check_arg(args, cx, "setmetatable", ARG_2)?;
-    if lookup_meta_field(cx, tbl, "__metatable").is_some() {
+    if lookup_meta_field(cx, tbl, MetaHook::Metatable).is_some() {
         return Err(raise_msg(cx, "cannot change a protected metatable"));
     }
     let mt_kind = cx.value_type_rooted(mt);
@@ -221,7 +221,7 @@ pub(crate) fn host_getmetatable(cx: &mut NativeContext<'_>, _this: RootId, args:
     if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
         return Ok(cx.undefined());
     }
-    if let Some(protected) = lookup_meta_field(cx, val, "__metatable") {
+    if let Some(protected) = lookup_meta_field(cx, val, MetaHook::Metatable) {
         return Ok(protected);
     }
     Ok(mt)
@@ -253,7 +253,7 @@ fn is_internal_key(cx: &mut NativeContext<'_>, key: RootId) -> bool {
 
 pub(crate) fn host_pairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "pairs", 1)?;
-    if let Some(hook) = lookup_meta_field(cx, tbl, "__pairs") {
+    if let Some(hook) = lookup_meta_field(cx, tbl, MetaHook::Pairs) {
         let undef = cx.undefined();
         let first = cx.call_rooted(hook, undef, &[tbl])?;
         let mut vals = vec![first];
