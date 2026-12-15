@@ -1,7 +1,7 @@
 //! Pipe progress on the event loop: `poll` collects what each pipe moved, reports writes and
 //! reads to their handles, and `has_work` says whether any pipe still has I/O to do.
 use super::WriteRequest;
-use super::error_status;
+use crate::modules::handle_state::errno_status;
 use super::reads::{deliver_chunk, deliver_end};
 use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
@@ -20,7 +20,7 @@ pub(crate) fn poll(
     let did = !deliveries.is_empty();
     for (handle, progress) in deliveries {
         for completion in progress.writes {
-            let status = completion.error.map_or(0, |e| error_status(&e));
+            let status = completion.error.map_or(0, |e| errno_status(&e, libc::EIO));
             let status = runtime.root(Value::number(status as f64));
             let request = completion.request;
             let resource = request

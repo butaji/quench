@@ -1,6 +1,7 @@
 //! Pipe writes: the `writeUtf8String` and `writeBuffer` entries, the immediate attempt, the
 //! request queued behind the pipe's writes, and the completions queued for the handle.
-use super::{error_status, id, WriteRequest};
+use super::{id, WriteRequest};
+use crate::modules::handle_state::errno_status;
 use crate::host::SharedNodeState;
 use crate::modules::js::{get, node_state, type_error, Context};
 use crate::host::shared_vm::operation;
@@ -97,7 +98,7 @@ fn send_now(
             bytes.drain(..sent);
             Ok(Some(bytes))
         }
-        Err(error) => Err(error_status(&error)),
+        Err(error) => Err(errno_status(&error, libc::EIO)),
     }
 }
 
@@ -146,7 +147,7 @@ fn queue_request(
         Err((token, error)) => {
             c.release_root(token.root);
             crate::modules::stream_binding::retire_unqueued_request(c, token.lease)?;
-            publish_write(c, size, error_status(&error))
+            publish_write(c, size, errno_status(&error, libc::EIO))
         }
     }
 }

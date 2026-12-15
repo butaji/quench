@@ -2,7 +2,7 @@
 //! path, the read state and reference, and the descriptor and queue queries.
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::handle_state::{Liveness, RefState};
+use crate::modules::handle_state::{Liveness, RefState, errno_status, status};
 use super::{id, Entry};
 use crate::modules::ipc_pipe::Pipe;
 use crate::modules::js::{node_state, Context, type_error};
@@ -134,12 +134,12 @@ pub(crate) fn bind(
     let listener = match UnixListener::bind(&path) {
         Ok(listener) => listener,
         Err(error) => {
-            return Ok(c.number(-error.raw_os_error().unwrap_or(libc::EIO) as f64));
+            return Ok(c.number(errno_status(&error, libc::EIO) as f64));
         }
     };
     if let Err(error) = listener.set_nonblocking(true) {
         let _ = std::fs::remove_file(&path);
-        return Ok(c.number(-error.raw_os_error().unwrap_or(libc::EIO) as f64));
+        return Ok(c.number(errno_status(&error, libc::EIO) as f64));
     }
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
@@ -183,11 +183,7 @@ fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<Roo
         let v = c.boolean(start);
         define_data(c, receiver, &[(Key::Name("reading"), v)], Attrs::ENUMERABLE)?;
     }
-    Ok(c.number(
-        result
-            .err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO)) as f64,
-    ))
+    Ok(status(c, result, libc::EIO))
 }
 
 pub(crate) fn read_start(
