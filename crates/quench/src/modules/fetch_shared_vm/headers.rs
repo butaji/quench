@@ -351,30 +351,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Delete => delete(c, this, args),
         Member::Get | Member::Has => get_or_has(c, this, args, member),
         Member::GetSetCookie => get_set_cookie(c, this),
-        Member::Keys | Member::Values | Member::Entries => {
-            iterator(c, this, iteration_kind(member))
-        }
+        Member::Keys => iterator(c, this, KEYS),
+        Member::Values => iterator(c, this, VALUES),
+        Member::Entries => iterator(c, this, ENTRIES),
         Member::ForEach => for_each(c, this, args),
         Member::Inspect => inspect(c, this, args),
         Member::IteratorNext => iterator_next(c, this),
     }
 }
 
-/// The kind a Headers iterator yields: keys, values, or entries for any other member.
-fn iteration_kind(member: Member) -> f64 {
-    match member {
-        Member::Keys => KEYS,
-        Member::Values => VALUES,
-        Member::Construct
-        | Member::Append
-        | Member::Delete
-        | Member::Get
-        | Member::Has
-        | Member::Set
-        | Member::GetSetCookie
-        | Member::Entries
-        | Member::ForEach
-        | Member::Inspect
-        | Member::IteratorNext => ENTRIES,
-    }
-}
