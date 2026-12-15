@@ -127,7 +127,7 @@ impl Definer<'_, '_, '_> {
     /// string, a static word no allocation backs, where the construction gave none.
     pub(super) fn message_proof(&self, message: Option<Register>, site: Site) -> Result<StoredProof, Missing> {
         let Some(register) = message else {
-            return Ok(StoredProof::Scalar);
+            return Ok(StoredProof::of_constant(lifetime::ConstantKind::Text));
         };
         self.proven(|proofs| proofs.store_into(self.index, self.row, register, &[site]))
             .ok_or_else(|| Missing::StoreHome { name: "message".to_owned() })

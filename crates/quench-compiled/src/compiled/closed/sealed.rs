@@ -101,12 +101,12 @@ pub fn element_read(
     staged::sealed::read_element(&mut stage(builder), address, place)
 }
 
-/// Writes `value` to the element at `place` past `address` (`staged::sealed::write_element`).
+/// Writes `value`, with the proof its store carries, to the element at `place` past `address` (`staged::sealed::write_element`).
 pub fn element_write(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
     staged::sealed::write_element(&mut stage(builder), address, place, value)
 }

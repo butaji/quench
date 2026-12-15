@@ -19,7 +19,7 @@ mod held;
 mod register;
 
 pub use confined::{Confined, Evidence};
-pub use held::{HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
+pub use held::{ConstantKind, HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
 
 use super::Allocation;
 use super::abstract_flow::Solved;

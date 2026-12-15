@@ -120,11 +120,12 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
+        let stored = staged::lifetime::StoredValue::with(word, store.store);
         if let Some(step) = store.step {
-            return self.stepped_store(stage, step, store.place, word);
+            return self.stepped_store(stage, step, store.place, stored);
         }
         match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, stored),
             None => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
                     return None;
@@ -133,7 +134,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                     Some(register) => self.homes.grown_values(stage.builder, register),
                     None => array,
                 };
-                write_element(stage, elements, index, store.place, word);
+                write_element(stage, elements, index, store.place, stored);
             }
         }
         Some(word)

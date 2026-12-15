@@ -149,6 +149,8 @@ pub enum SlotAt {
 pub struct ElementWrite {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
+    pub store: staged::lifetime::StoredProof,
     pub kept: Option<quench_emit::Variable>,
 }
 
@@ -159,6 +161,8 @@ pub struct ElementWrite {
 pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
+    /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
+    pub store: staged::lifetime::StoredProof,
     /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
     /// value is computed and after any growth.
     pub through: Option<Register>,
