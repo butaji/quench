@@ -10,7 +10,6 @@ use quench_rows::cost::{DependencyClass, Runs, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::{BJit, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
-use std::convert::Infallible;
 use quench_runtime::vm::memo_entry::{Decided, Promotion};
 use quench_rows::residual::Certificate;
 use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
@@ -21,7 +20,7 @@ const REGION_DEPTH: Depth = Depth::Stencil;
 /// The cost decision of a loop's memo after `entries` entries whose measured mean trip is `measured`
 /// (`MemoEntry::decide`): it stays, or it decides the region's stencil compile. The cap is the b-jit stencil, the
 /// depth a region's code runs at.
-pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: Option<u64>) -> Decided<LoopResidual, Infallible, LoopPending> {
+pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: Option<u64>) -> Decided<LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
     let unit = Unit::region(span, Runs::measured(measured.unwrap_or(ASSUMED_LOOP_TRIP)));
     memo.decide(&table, &prices, unit, Runs::measured(entries), Capped::<BJit>::new())
@@ -29,18 +28,11 @@ pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: 
 
 /// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`), with its exit
 /// `certificate` counted in the Jones census by the code (`PublishedCode::count_exits`). A promotion that does not take
-/// it gives the compile up, and the code is retired at once.
-pub fn install(promotion: Promotion<LoopResidual>, code: LoopResidual, certificate: Certificate) -> LoopMemo {
-    match promotion.install_stencil(code.clone(), Capped::<BJit>::new()) {
-        Ok(memo) => {
-            code.count_exits(certificate);
-            memo
-        }
-        Err((promotion, _)) => {
-            code.retire();
-            promotion.abandon()
-        }
-    }
+/// it is handed back, and the caller gives the compile up.
+pub fn install(promotion: Promotion, code: &LoopResidual, certificate: Certificate) -> Result<LoopMemo, Promotion> {
+    let memo = promotion.install_stencil(Capped::<BJit>::new())?;
+    code.count_exits(certificate);
+    Ok(memo)
 }
 
 /// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the

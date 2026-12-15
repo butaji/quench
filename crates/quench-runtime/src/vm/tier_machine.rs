@@ -22,71 +22,78 @@ use quench_rows::depth::Depth;
 use quench_rows::depth_state::{AnyDepth, Admits, CapFor, CapLevel, Capped, Full, Stencil};
 use quench_rows::lifecycle::{self, Change, Entry};
 use quench_rows::memo::Memo;
+use quench_rows::residual::Certificate;
 use quench_rows::{Dep, Dependencies, FunctionId, Space, Stamp};
+use std::hash::Hash;
 use std::rc::Rc;
 
 /// The key of a body residual: the function, and the depth its residual is installed at.
 pub type BodyKey = (FunctionId, Depth);
 
-/// The space of the body memo's dependencies. The bodies' registry holds nothing else, so one space names them all.
-const BODY_SPACE: Space = Space::from_raw(0);
+/// The body memo of a program: every installed body's residual by (function, depth).
+pub type Bodies = Residuals<BodyKey, LaneResidual>;
 
-/// The body memo of a program: every installed body's residual by (function, depth), each resting on its function's
-/// dependency in `registry`. A function's bodies share that dependency, so retiring the function evicts all of them.
-pub struct Bodies {
-    memo: Memo<BodyKey, AnyDepth, LaneResidual>,
+/// A keyed memo of residuals: each published residual by key, resting on its owner function's dependency in this
+/// memo's own registry. A function's residuals share that dependency, so retiring the function evicts all of them, and
+/// the memo hands them back for their owners' eviction handlers. The registry holds one space, so an owner number
+/// names its function.
+pub struct Residuals<K, R> {
+    memo: Memo<K, AnyDepth, Rc<R>>,
     registry: Dependencies,
 }
 
-impl Bodies {
-    /// An empty body memo.
+/// The one space of a residual memo's registry: every dependency in it is an owner.
+const OWNER_SPACE: Space = Space::from_raw(0);
+
+impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
+    /// An empty residual memo.
     pub fn new() -> Self {
         Self { memo: Memo::new(), registry: Dependencies::new() }
     }
 
-    /// The residual installed for `function` at `depth`, if the memo holds it.
-    pub fn get(&self, function: FunctionId, depth: Depth) -> Option<&LaneResidual> {
-        self.memo.get(&(function, depth))
+    /// The residual held under `key`, if the memo holds it.
+    pub fn get(&self, key: &K) -> Option<&Rc<R>> {
+        self.memo.get(key)
     }
 
-    /// Makes `residual` the body of `function` at `depth`. A stencil or a full residual: the memo keeps both under their
-    /// own keys when a full one is installed over its stencil. The residual rests on the current generation of the
-    /// function's dependency, so its enrollment cannot be stale.
-    pub fn insert(&mut self, function: FunctionId, depth: Depth, residual: LaneResidual) {
-        let certificate = residual.certificate;
-        let stamps = [self.stamp(function)];
+    /// Holds `residual` under `key`, published at `depth` and resting on `owner`'s current generation, so its enrollment
+    /// cannot be stale. The residual's exit certificate is `certificate`. Returns the held residual.
+    pub fn insert(&mut self, owner: FunctionId, key: K, depth: Depth, residual: R, certificate: Certificate) -> Rc<R> {
+        let stamps = [self.stamp(owner)];
+        let residual = Rc::new(residual);
         let entry = match depth {
-            Depth::Full => lifecycle::publish::<Full, _>(residual, certificate, &stamps, &mut self.registry).map(Entry::erase),
-            _ => lifecycle::publish::<Stencil, _>(residual, certificate, &stamps, &mut self.registry).map(Entry::erase),
+            Depth::Full => lifecycle::publish::<Full, _>(Rc::clone(&residual), certificate, &stamps, &mut self.registry).map(Entry::erase),
+            _ => lifecycle::publish::<Stencil, _>(Rc::clone(&residual), certificate, &stamps, &mut self.registry).map(Entry::erase),
         };
-        let entry = entry.expect("a body enrolls on its function's current generation");
-        self.memo.insert((function, depth), entry);
+        let entry = entry.expect("a residual enrolls on its owner's current generation");
+        self.memo.insert(key, entry);
+        residual
     }
 
-    /// Removes the residual of `function` at `depth` and frees its frame: the withdrawal of a body the memo gives up.
-    pub fn remove(&mut self, function: FunctionId, depth: Depth) -> Option<LaneResidual> {
-        let entry = self.memo.remove(&(function, depth))?;
+    /// Removes the residual held under `key` and frees its frame: the withdrawal of a residual the memo gives up.
+    pub fn remove(&mut self, key: &K) -> Option<Rc<R>> {
+        let entry = self.memo.remove(key)?;
         self.registry.release(entry.frame());
         Some(entry.into_residual())
     }
 
-    /// Retires `function`'s dependency, as its published code retires: evicts every residual of the function and returns
-    /// them, keyed, for the program's eviction handler (`evicted`).
-    pub fn retire(&mut self, function: FunctionId) -> Vec<(BodyKey, LaneResidual)> {
-        let change = Change { dependency: dependency(function) };
+    /// Retires `owner`'s dependency: evicts every residual of the owner and returns them, keyed, for the owners'
+    /// eviction handlers.
+    pub fn retire(&mut self, owner: FunctionId) -> Vec<(K, Rc<R>)> {
+        let change = Change { dependency: owner_dependency(owner) };
         self.memo.retire(&mut self.registry, &change).1
     }
 
-    /// The current stamp of `function`'s dependency: the one its residuals rest on.
-    fn stamp(&self, function: FunctionId) -> Stamp {
-        let dependency = dependency(function);
+    /// The current stamp of `owner`'s dependency: the one its residuals rest on.
+    fn stamp(&self, owner: FunctionId) -> Stamp {
+        let dependency = owner_dependency(owner);
         Stamp { dependency, generation: self.registry.generation(dependency) }
     }
 }
 
-/// The dependency of `function`'s bodies: its owner in the body space.
-fn dependency(function: FunctionId) -> Dep {
-    Dep::owner(BODY_SPACE, function.raw())
+/// The dependency of `owner`'s residuals in its memo's registry.
+fn owner_dependency(owner: FunctionId) -> Dep {
+    Dep::owner(OWNER_SPACE, owner.raw())
 }
 
 /// The depth of the installed residual the memo stands at, if any: a full residual's, or a stencil's.
@@ -98,9 +105,10 @@ fn installed_depth(memo: &LaneMemo) -> Option<Depth> {
     }
 }
 
-/// The residual the body of `function` runs at: the installed depth's, which the body memo holds.
-pub fn live<'a>(memo: &LaneMemo, bodies: &'a Bodies, function: FunctionId) -> Option<&'a LaneResidual> {
-    bodies.get(function, installed_depth(memo)?)
+/// The residual the body of `function` runs at under `memo`: the installed depth's, which the body memo holds. A view
+/// keeps it beside its memo (`LaneView::set_resident`), so only installs and evictions consult the memo.
+pub fn resident(memo: &LaneMemo, bodies: &Bodies, function: FunctionId) -> Option<Rc<LaneResidual>> {
+    bodies.get(&(function, installed_depth(memo)?)).cloned()
 }
 
 /// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
@@ -140,14 +148,15 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
 
 /// Installs `residual` as the depth the memo's compile decided, where `cap` admits that depth. The memo keeps the
 /// residual under (function, depth) and its code counts the residual's exit certificate in the thread's Jones census
-/// while it is installed (`PublishedCode::count_exits`). Otherwise the residual is handed back and nothing moves.
+/// while it is installed (`PublishedCode::count_exits`). Returns the installed residual; otherwise the residual is
+/// handed back and nothing moves.
 pub fn install(
     slot: &mut LaneMemo,
     bodies: &mut Bodies,
     function: FunctionId,
     residual: LaneResidual,
     cap: CapFor,
-) -> Result<(), LaneResidual> {
+) -> Result<Rc<LaneResidual>, LaneResidual> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let code = Rc::clone(&residual.method);
     let certificate = residual.certificate;
@@ -162,9 +171,8 @@ pub fn install(
     match installed {
         Ok((memo, depth)) => {
             *slot = memo;
-            bodies.insert(function, depth, residual);
             code.count_exits(certificate);
-            Ok(())
+            Ok(bodies.insert(function, (function, depth), depth, residual, certificate))
         }
         Err(memo) => {
             *slot = memo;
@@ -198,13 +206,13 @@ pub fn publish(cell: &EntryCell, residual: &LaneResidual) {
 /// code's exits from the Jones census (`PublishedCode::release_exits`), and withdraws the entry cell's body with it.
 /// The residual handed back is the body's, which its frame leaves through; a full residual's retirement may leave its
 /// stencil installed, which the memo keeps.
-pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, function: FunctionId) -> Option<LaneResidual> {
+pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, function: FunctionId) -> Option<Rc<LaneResidual>> {
     cell.withdraw();
     let memo = std::mem::replace(slot, LaneMemo::start());
     match memo.retire() {
         Ok((depth, memo)) => {
             *slot = memo;
-            let residual = bodies.remove(function, depth)?;
+            let residual = bodies.remove(&(function, depth))?;
             residual.method.release_exits();
             Some(residual)
         }
@@ -215,20 +223,25 @@ pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, func
     }
 }
 
-/// The body memo's eviction handler: a residual of `(function, depth)` was evicted by `Bodies::retire`. Its exits leave
-/// the census, the memo's depth falls below it, and the entry cell repoints to the highest lower residual the memo
-/// still holds, or withdraws where none remains.
-pub fn evicted(slot: &mut LaneMemo, bodies: &Bodies, cell: &EntryCell, (function, depth): BodyKey, residual: LaneResidual) {
-    residual.method.release_exits();
+/// The body memo's eviction handler: the residual of `(function, depth)` was evicted by `Bodies::retire`. The memo's
+/// depth falls below it, and the entry cell repoints to the highest lower residual the memo still holds, or withdraws
+/// where none remains. Returns that residual, the view's new resident one.
+pub fn evicted(slot: &mut LaneMemo, bodies: &Bodies, cell: &EntryCell, (function, depth): BodyKey) -> Option<Rc<LaneResidual>> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     *slot = drop_depth(memo, depth);
     match [Depth::Full, Depth::Stencil]
         .into_iter()
         .filter(|lower| *lower < depth)
-        .find_map(|lower| bodies.get(function, lower))
+        .find_map(|lower| bodies.get(&(function, lower)).cloned())
     {
-        Some(lower) => publish(cell, lower),
-        None => cell.withdraw(),
+        Some(lower) => {
+            publish(cell, &lower);
+            Some(lower)
+        }
+        None => {
+            cell.withdraw();
+            None
+        }
     }
 }
 

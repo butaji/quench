@@ -59,9 +59,9 @@ impl ProgramStore {
     #[quench_macros::test_visible]
     /// Invalidates every lane view's bindings to shape IDs: compaction renumbered
     /// the IDs held by field hints and native own-field descriptors.
-    pub(in crate::vm) fn invalidate_shape_bindings(&self) {
+    pub(in crate::vm) fn invalidate_shape_bindings(&mut self) {
         for entry in self.programs.iter().flatten() {
-            entry.views_in_lane.invalidate_shape_bindings();
+            entry.views_in_lane.invalidate_shape_bindings(&mut self.bodies);
         }
     }
 

@@ -32,8 +32,8 @@ fn quench_engine2_aheadimages_compile_wasm(
 const _: quench_runtime::vm::engine_calls2::signatures::quench_engine2_aheadimages_compile_wasm =
     quench_engine2_aheadimages_compile_wasm;
 #[unsafe(no_mangle)]
-fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView) {
-    <LaneView as LaneViewLifted648>::invalidate_shape_bindings(this)
+fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView, bodies: &mut quench_runtime::vm::tier_machine::Bodies) {
+    <LaneView as LaneViewLifted648>::invalidate_shape_bindings(this, bodies)
 }
 const _:
     quench_runtime::vm::engine_calls2::signatures::quench_engine2_laneview_invalidate_shape_bindings =

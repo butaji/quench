@@ -1,8 +1,7 @@
 //! Loop regions: loop sites, the regions compiled from them and the loop tier.
 
 use super::*;
-use crate::vm::memo_entry::{DepthState, MemoEntry};
-use std::convert::Infallible;
+use crate::vm::memo_entry::MemoEntry;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
 /// `rewrite::loop_header_take`; read through `get`.
@@ -197,14 +196,17 @@ pub struct LoopPending {
 }
 
 /// A loop's memo: no code (`Zero`), a compile decided and in flight (`Compiling`, under its `LoopPending`), or the
-/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists.
-pub type LoopMemo = MemoEntry<LoopResidual, Infallible, LoopPending>;
+/// region's code installed (`Stencil`). A loop's region runs at stencil depth only, so no full residual exists. The
+/// code the memo's stencil stands for is the site's (`LoopTier::resident`).
+pub type LoopMemo = MemoEntry<LoopPending>;
 
 /// A loop site's compilations: its memo (`LoopMemo`, which holds the compile under way), the element views both assume
 /// (those the latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
 pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
     pub views: ElementViews,
     pub memo: LoopMemo,
+    /// The installed region's code, held beside the memo: installed exactly where the memo stands at stencil depth.
+    pub resident: Option<LoopResidual>,
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -274,6 +276,7 @@ impl LoopTier {
         Self {
             views: ElementViews::default(),
             memo: LoopMemo::start(),
+            resident: None,
             compilations: 0,
             runs: 0,
             iterations: 0,
@@ -285,11 +288,7 @@ impl LoopTier {
 
     /// The installed code, published or not.
     pub fn code(&self) -> Option<&LoopResidual> {
-        match self.memo.state() {
-            DepthState::Stencil(live) => Some(live.residual()),
-            DepthState::Full(layered) => match *layered.residual() {},
-            DepthState::Zero(_) | DepthState::Compiling(_) => None,
-        }
+        self.resident.as_ref()
     }
 
     #[inline]

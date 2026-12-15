@@ -2,11 +2,10 @@
 
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
-use std::convert::Infallible;
 
-/// A JavaScript function's memo entry. No JS residual is installed yet, so its residual types are uninhabited: the
+/// A JavaScript function's memo entry: its depth, payload-free (`DepthState`). No JS residual is installed yet, so the
 /// entry reaches only depth zero and its compiling states.
-pub type JsMemo = MemoEntry<Infallible, Infallible>;
+pub type JsMemo = MemoEntry;
 
 /// One tier-state table per program, indexed by function. Frontend-specific transitions and
 /// artifacts stay typed, while JS and Wasm share the same state owner and

@@ -46,20 +46,17 @@ impl AheadImages {
 #[quench_macros::ext(LaneViewLifted648)]
 impl LaneView {
     /// Retires field hints and native bodies (and plans) that name shape IDs when compaction renumbers them.
-    pub fn invalidate_shape_bindings(&self) {
+    pub fn invalidate_shape_bindings(&self, bodies: &mut quench_runtime::vm::tier_machine::Bodies) {
         // SAFETY: no lane body runs during a collection.
         let names_shapes = self
             .installed()
             .filter(|live| live.method.lease().is_some_and(|method| method.names_shapes))
-            .map(|live| (live.tier_prologue, live.method.clone()));
-        if let Some((tier_prologue, method)) = names_shapes {
+            .map(|live| live.tier_prologue);
+        if let Some(tier_prologue) = names_shapes {
             // SAFETY: as `claim_for_tier`; no lane body or handler runs during a collection,
             // and no method borrower is held.
-            unsafe {
-                self.restore_prologue(tier_prologue);
-                method.retire();
-            }
-            self.drop_body();
+            unsafe { self.restore_prologue(tier_prologue) };
+            self.retire_body(bodies);
         }
         self.tier().retired.borrow_mut().clear();
         self.clear_hints(&self.field_records);

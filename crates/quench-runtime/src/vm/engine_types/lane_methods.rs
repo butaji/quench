@@ -158,6 +158,9 @@ pub struct LaneTier {
     /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state; the
     /// published body at that depth is the body memo's (`LaneResidual`).
     pub memo: std::cell::UnsafeCell<LaneMemo>,
+    /// The residual the body runs at, held beside the memo so a call reads it without a lookup in the body memo: written
+    /// where the memo installs or evicts (`LaneView::set_resident`).
+    pub resident: std::cell::UnsafeCell<Option<std::rc::Rc<LaneResidual>>>,
     /// The body's state that is not its depth (`LaneBody`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
     /// Counts the state changes of the body (`LaneView::body_epoch`): a refused loop compile retries once it moves.
@@ -213,7 +216,7 @@ pub struct LaneResidual {
 }
 
 /// A view's lane body memo: the depth the body stands at (`tier_machine`). Its residual is the program's body memo's,
-/// keyed by the function and the depth (`tier_machine::Bodies`).
+/// keyed by the function and the depth (`tier_machine::Bodies`), and the view holds the one it runs at (`LaneTier::resident`).
 pub type LaneMemo = MemoEntry;
 
 /// A view's lane body state that is not its depth: the depth is the view's `LaneMemo`. What remains is the entries
@@ -385,6 +388,7 @@ impl Default for LaneTier {
     fn default() -> Self {
         Self {
             memo: std::cell::UnsafeCell::new(LaneMemo::start()),
+            resident: std::cell::UnsafeCell::new(None),
             tier_lane: std::cell::UnsafeCell::new(LaneBody::fresh(0, LaneLeaves::NONE)),
             body_epoch: std::cell::Cell::new(0),
             pinned: std::cell::RefCell::default(),

@@ -374,9 +374,11 @@ impl<'a, 'live> Lane<'a, 'live> {
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
+        function_id: u32,
     ) -> LaneView {
         let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
+            function: quench_rows::FunctionId::from_raw(function_id),
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
             field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),

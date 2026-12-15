@@ -49,6 +49,15 @@ pub unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
     unsafe { &mut *(*cx).vm }
 }
 
+/// The program store's body memo (`tier_machine::Bodies`), borrowed for one transition of a lane body.
+///
+/// # Safety
+/// As `vm`: the lane runs on its VM's thread, and no other borrow of the body memo is held while this one is.
+#[inline(always)]
+pub unsafe fn body_memo<'a>(cx: *mut LaneContext) -> &'a mut quench_runtime::vm::tier_machine::Bodies {
+    unsafe { vm(cx) }.programs.bodies_mut()
+}
+
 /// The slots a `LaneContext::capture` reads, its tag cleared.
 #[inline(always)]
 pub fn capture_reads(capture: *const usize) -> *const usize {

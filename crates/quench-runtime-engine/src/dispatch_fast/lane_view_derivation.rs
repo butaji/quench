@@ -38,7 +38,7 @@ pub(crate) fn derive_lane_view<'live>(
     lane.fall_back_hazards(fused);
     lane.specialize_tail(edge);
     lane.run_entries();
-    lane.into_view(heap, sites, tiers)
+    lane.into_view(heap, sites, tiers, function_id)
 }
 
 /// A host without lane execution (`Execution::runs_lane`) derives no lane view.

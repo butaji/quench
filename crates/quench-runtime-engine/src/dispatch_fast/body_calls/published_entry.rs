@@ -25,7 +25,7 @@ pub(crate) fn enter_published_body(
     }
     let mut leased = None;
     let Some(method) = entry_method(own, &mut leased) else {
-        own.settle_retired_body();
+        own.settle_retired_body(unsafe { body_memo(cx) });
         return Resumed::At(r, base, Carried::script_in(cx, view));
     };
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.

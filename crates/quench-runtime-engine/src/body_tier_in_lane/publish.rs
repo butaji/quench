@@ -13,7 +13,7 @@ impl LaneView {
     /// Its body published: each caller that compiled against the one before, or against
     /// none, specializes again at its next entry and calls this one by its entry
     /// (`compiled::DirectCallee`). A caller's running body keeps its code (`retired`).
-    fn respecialize_callers(&self) {
+    fn respecialize_callers(&self, bodies: &mut tier_machine::Bodies) {
         let callers = self.tier().callers.take();
         // A caller's code keeps running while it waits to specialize again (a loop it entered
         // never returns to its entry), and calls through the lane's helper until then: its
@@ -25,7 +25,7 @@ impl LaneView {
             });
         }
         for caller in callers {
-            unsafe { &*caller }.respecialize();
+            unsafe { &*caller }.respecialize(bodies);
         }
     }
 
@@ -57,11 +57,14 @@ impl LaneView {
         };
         // SAFETY: as `lane_body`; installing runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        if tier_machine::install(memo, bodies, self.function, residual, self.cap).is_err() {
-            tier_machine::abandon(memo);
-            return false;
+        match tier_machine::install(memo, bodies, self.function, residual, self.cap) {
+            Ok(installed) => self.set_resident(Some(installed)),
+            Err(_) => {
+                tier_machine::abandon(memo);
+                return false;
+            }
         }
-        self.pin_native_entry(bodies, &method);
+        self.pin_native_entry(&method);
         true
     }
 
@@ -94,10 +97,10 @@ impl LaneView {
 
     /// Pins an installed body that calls only natively, and publishes it to the entry cell: native callers enter a
     /// closed body through the view's cell, and leave inside it through the pin.
-    fn pin_native_entry(&self, bodies: &tier_machine::Bodies, method: &Rc<PublishedLaneMethod>) {
+    fn pin_native_entry(&self, method: &Rc<PublishedLaneMethod>) {
         if let Some(body) = method.lease().filter(|body| body.calls_only_natively()) {
             self.tier().pinned.borrow_mut().push(body);
-            if let Some(live) = self.installed(bodies) {
+            if let Some(live) = self.installed() {
                 tier_machine::publish(&self.entry, live);
             }
         }

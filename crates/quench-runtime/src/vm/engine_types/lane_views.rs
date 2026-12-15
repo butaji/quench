@@ -115,19 +115,43 @@ impl LaneView {
         self.tier.get_or_init(Box::default)
     }
 
-    /// The installed residual of its body, if one is installed (`tier_machine::live`): the published body and its runs,
-    /// held by the program's body memo.
+    /// The installed residual of its body, if one is installed: the published body and its runs. The view holds it
+    /// beside its memo (`LaneTier::resident`), so the hot path reads it without a lookup in the body memo.
     #[inline]
-    pub fn installed<'a>(&self, bodies: &'a super::tier_machine::Bodies) -> Option<&'a LaneResidual> {
-        // SAFETY: the memo is read here only; no transition runs while the borrow is held.
-        super::tier_machine::live(unsafe { &*self.tier().memo.get() }, bodies, self.function)
+    pub fn installed(&self) -> Option<&LaneResidual> {
+        // SAFETY: the cell is written only where the memo installs or evicts (`set_resident`), which runs no lane body
+        // while a borrow of it is held.
+        unsafe { &*self.tier().resident.get() }.as_deref()
     }
 
-    /// Repoints the view after its body memo evicted the residual at `depth` (`tier_machine::evicted`).
-    pub fn body_evicted(&self, bodies: &super::tier_machine::Bodies, depth: quench_rows::depth::Depth, residual: LaneResidual) {
+    /// Holds `residual` as the body the view runs at, which the memo's transition named (`tier_machine::resident`).
+    pub fn set_resident(&self, residual: Option<std::rc::Rc<LaneResidual>>) {
+        // SAFETY: as `installed`; a transition runs no lane body.
+        unsafe { *self.tier().resident.get() = residual };
+    }
+
+    /// Repoints the view after the body memo evicted its residual at `depth` (`tier_machine::evicted`). The evicted
+    /// body's exits leave the census, and its code stays alive for the direct callers still running it (`retired`).
+    pub fn body_evicted(&self, bodies: &super::tier_machine::Bodies, depth: quench_rows::depth::Depth, residual: std::rc::Rc<LaneResidual>) {
+        residual.method.release_exits();
+        self.tier().retired.borrow_mut().push(residual.method.clone());
         // SAFETY: as `lane_body`; the eviction runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        super::tier_machine::evicted(memo, bodies, &self.entry, (self.function, depth), residual);
+        let lower = super::tier_machine::evicted(memo, bodies, &self.entry, (self.function, depth));
+        self.set_resident(lower);
+    }
+
+    /// Retires every body of the view: each residual of its function the body memo holds is evicted (`Bodies::retire`),
+    /// its code retires with it, and the view repoints to the one below (`body_evicted`). The installed body's bookkeeping
+    /// is that of `drop_body`.
+    pub fn retire_body(&self, bodies: &mut super::tier_machine::Bodies) {
+        if let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) {
+            self.book_dropped_body(leaves_at);
+        }
+        for ((_, depth), residual) in bodies.retire(self.function) {
+            residual.method.retire();
+            self.body_evicted(bodies, depth, residual);
+        }
     }
 
     /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
@@ -335,6 +359,7 @@ impl LaneView {
         // SAFETY: as `lane_body`; no lane body runs while the memo transitions.
         let memo = unsafe { &mut *self.tier().memo.get() };
         let residual = super::tier_machine::withdraw(memo, bodies, &self.entry, self.function);
+        self.set_resident(super::tier_machine::resident(memo, bodies, self.function));
         // SAFETY: as `lane_body`.
         unsafe { (*self.tier().tier_lane.get()).entries = 0 };
         let history = self.tier().history.get();
@@ -344,7 +369,7 @@ impl LaneView {
             ..history
         });
         if let Some(residual) = residual {
-            self.tier().retired.borrow_mut().push(residual.method);
+            self.tier().retired.borrow_mut().push(residual.method.clone());
         }
     }
 
@@ -358,17 +383,23 @@ impl LaneView {
     /// A body that went at a lifecycle edge warms again from the start, keeping where it and its predecessors left,
     /// and its recompiles, as its successor's feedback: a call site's behavior outlives the shape ids the edge
     /// renumbered. One no run of which completed counts as wasted (`LaneBodyHistory`).
-    pub fn drop_body(&self) {
+    pub fn drop_body(&self, bodies: &mut super::tier_machine::Bodies) {
         let Some(leaves_at) = self.installed().map(|live| live.leaves_at.get()) else {
             return;
         };
+        self.book_dropped_body(leaves_at);
+        self.withdraw_installed(bodies, false);
+    }
+
+    /// The bookkeeping of a body that goes at a lifecycle edge: its runs are credited, its lifetime counted, and the
+    /// places its leaves went join its successor's feedback (`leaves_at`).
+    fn book_dropped_body(&self, leaves_at: LaneLeaves) {
         self.credit_runs();
         let history = self.tier().history.get();
         self.tier().history.set(LaneBodyHistory {
             lifetimes: history.lifetimes.saturating_add(1),
             ..history
         });
-        self.withdraw_installed(false);
         // SAFETY: as `lane_body`; the body's leaves join its successor's feedback.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
         body.stuck = body.stuck.union(leaves_at);

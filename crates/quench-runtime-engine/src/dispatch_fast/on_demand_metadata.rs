@@ -143,7 +143,7 @@ fn late_callee_in_loops(
     if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() {
         return false;
     }
-    caller.respecialize();
+    caller.respecialize(unsafe { body_memo(cx) });
     let (pc, region) = (
         unsafe { pc_in_view(caller.records(), ip) } as u32,
         unsafe { (*cx).region_payload } != 0,
