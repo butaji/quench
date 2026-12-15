@@ -18,14 +18,13 @@ pub struct Restarts<'a> {
 }
 
 /// The assertions at the entry of the program: the `Inst::Assert`s from `entry` on, in order.
-pub fn leading_asserts(insts: &[Inst], entry: u32) -> Vec<AssertionTest> {
+pub fn leading_asserts(insts: &[Inst], entry: u32) -> impl Iterator<Item = AssertionTest> + '_ {
     let rest = insts.get(entry as usize..).unwrap_or(&[]);
     rest.iter()
         .map_while(|inst| match inst {
             Inst::Assert(test) => Some(*test),
             _ => None,
         })
-        .collect()
 }
 
 /// The first start after `failed` that a search tries, up to `last`: past the units its leading
