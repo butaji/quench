@@ -40,6 +40,14 @@ pub(crate) const ARRAY_PROOF_SLOTS: usize = 8;
 mod bound;
 use bound::Bound;
 
+/// Only a wide store has a pointer a value proof can publish. Inline elements have
+/// no backing, and a double backing must retain its numeric representation.
+enum StorageSpan {
+    Inline,
+    Double,
+    Wide(NonNull<Value>, Bound, u8),
+}
+
 /// Only the bounds are initialized on entry and cleared on retirement.
 /// A settled slot has a base. Only a nonempty span has a values pointer.
 #[repr(C)]
@@ -159,30 +167,19 @@ impl ArrayStorageProofs {
         self.span(register, base, false).is_some()
     }
 
-    /// Proves the indexed store of `object`, the record `base` names (an array's where `array`),
-    /// in `register`'s slot.
-    fn prove(
-        &mut self,
-        register: u16,
-        base: Value,
-        object: &mut Object,
-        extras: &mut ExtrasArena,
-        arena: &mut ElementArena,
-        array: bool,
-    ) {
+    /// Publish only after any widening has retired the previous proofs.
+    fn prove(&mut self, register: u16, base: Value, span: StorageSpan) -> bool {
         let slot = Self::slot(register);
-        let bound = if (array && object.is_inline_array_elements())
-            || object.elements_where(array, extras).is_double(arena)
-        {
-            Bound::DECLINED
-        } else {
-            let (values, bound, origin) = Self::wide_span(object, extras, arena, array);
-            self.origins[slot] = origin;
-            self.values[slot].write(values);
-            bound
-        };
         self.bases[slot].write(base);
-        self.bounds[slot] = bound;
+        self.bounds[slot] = match span {
+            StorageSpan::Inline | StorageSpan::Double => Bound::DECLINED,
+            StorageSpan::Wide(values, bound, origin) => {
+                self.origins[slot] = origin;
+                self.values[slot].write(values);
+                bound
+            }
+        };
+        !matches!(span, StorageSpan::Inline)
     }
 
     /// A replacement can be the entire store only for a plain, mutable record.
@@ -194,24 +191,31 @@ impl ArrayStorageProofs {
     }
 
     /// The lane and native entry use the same proof of a wide backing.
-    fn wide_span(
+    fn storage_span(
         object: &mut Object,
         extras: &mut ExtrasArena,
         arena: &mut ElementArena,
         array: bool,
-    ) -> (NonNull<Value>, Bound, u8) {
+    ) -> StorageSpan {
+        if array && object.is_inline_array_elements() {
+            return StorageSpan::Inline;
+        }
+        if object.elements_where(array, extras).is_double(arena) {
+            return StorageSpan::Double;
+        }
+        object.mutation(extras, arena).widen_elements(array);
         let replaces = Self::replaces(object, extras);
         let elements = object.elements_raw_mut_where(array, extras, arena);
         let origin = u8::from(elements.is_one_based(arena));
         if elements.is_encoded(arena) {
-            return (NonNull::dangling(), Bound::EMPTY, origin);
+            return StorageSpan::Wide(NonNull::dangling(), Bound::EMPTY, origin);
         }
         let length = elements.len(arena);
         if replaces && let Some(values) = elements.unique_values(arena) {
-            return (values, Bound::new(length, true), origin);
+            return StorageSpan::Wide(values, Bound::new(length, true), origin);
         }
         let values = NonNull::from(elements.wide_values(arena).expect("wide backing")).cast();
-        (values, Bound::new(length, false), origin)
+        StorageSpan::Wide(values, Bound::new(length, false), origin)
     }
 
     /// An in-place append can leave a valid prefix shorter than the live run.
@@ -289,30 +293,13 @@ impl Heap {
         if !array && object.elements_where(false, extras).is_empty(arena) {
             return false;
         }
-        let inline = array && object.is_inline_array_elements();
-        widen_for_proof(object, extras, arena, array, inline);
+        let span = ArrayStorageProofs::storage_span(object, extras, arena, array);
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();
             ARMED_PROOFS.set(armed);
         }
-        proofs.prove(register, base, object, extras, arena, array);
-        !inline
-    }
-}
-
-/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one,
-/// which keeps no backing to read.
-fn widen_for_proof(
-    object: &mut Object,
-    extras: &mut ExtrasArena,
-    arena: &mut ElementArena,
-    array: bool,
-    inline: bool,
-) {
-    let double = object.elements_where(array, extras).is_double(arena);
-    if !inline && !double {
-        object.mutation(extras, arena).widen_elements(array);
+        proofs.prove(register, base, span)
     }
 }
 
@@ -352,14 +339,11 @@ impl Heap {
     ) -> Option<(NonNull<Value>, usize, usize, i64)> {
         base.direct_array_index()?;
         let (array, extras, arena, _) = self.record_subject_of(base)?;
-        // The span is read and written as wide values: a double backing is no span (its words
-        // are Numbers), and taking one would widen it for good.
-        if array.is_inline_array_elements() || array.elements_where(true, extras).is_double(arena)
-        {
+        let StorageSpan::Wide(values, bound, origin) =
+            ArrayStorageProofs::storage_span(array, extras, arena, true)
+        else {
             return None;
-        }
-        array.mutation(extras, arena).widen_elements(true);
-        let (values, bound, origin) = ArrayStorageProofs::wide_span(array, extras, arena, true);
+        };
         let writable = if bound.admits(true) {
             bound.length()
         } else {
