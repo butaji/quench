@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lua-board.py QUENCH [--suite lua|awfy] [--quench-mode no-jit|aot|default] [--iterations 1] [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
+"""lua-board.py QUENCH [--suite lua|awfy|primitives] [--quench-mode no-jit|aot|default] [--iterations 1] [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
 
 Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -joff and JIT).
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
@@ -35,6 +35,15 @@ SUITES = {
     "lua": Suite(LUA_DIR, (LUA, JIT_OFF), (LUA, JIT_OFF), "best rival RSS MB", LUA_RSS_TARGET, LUA_STARTUP_TARGET, False),
     "awfy": Suite(AWFY_DIR, (CPP,), (LUA, JIT_OFF, CPP), "C++ -O2 RSS MB", AWFY_RSS_TARGET, AWFY_STARTUP_TARGET, True),
 }
+# Diagnostic workloads run separately from the scored suite. Each entry
+# supplies the arguments and an independent expected result for all engines.
+PRIMITIVES = {
+    "counted_step": (["5000", "3000"], 14_997_000),
+    "boolean_fill": (["15000000"], 15_000_000),
+    "boolean_scan": (["14997000"], 10_002_882),
+    "strided_store": (["15000000"], 276),
+}
+SUITES["primitives"] = SUITES["lua"]._replace(dir=os.path.join(LUA_DIR, "primitives"))
 SPEED_GOAL, RSS_GOAL, STARTUP_GOAL = 2.0, 0.75, 0.75
 
 
@@ -260,7 +269,11 @@ def run_benches(a, suite, names, cpp):
     tail = [str(a.iterations)] if suite.awfy else []
     for name in names:
         script = os.path.join(suite.dir, name + ".lua")
-        expected = expected_for(suite, script, a.iterations)
+        if a.suite == "primitives":
+            tail, result = PRIMITIVES[name]
+            expected = f"{result}\n"
+        else:
+            expected = expected_for(suite, script, a.iterations)
         native = cpp_engine(name, cpp, a.iterations) if CPP in suite.columns else None
         engines = main_engines(a, tail, script, expected, native, a.extra)
         res = {label: measure(engine, a.runs) for label, engine in engines.items()}
@@ -291,7 +304,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("quench")
     ap.add_argument("--suite", choices=list(SUITES), default="lua",
-                    help="lua: quench-bench/lua; awfy: quench-bench/lua/awfy, with the C++ AWFY port")
+                    help="lua: quench-bench/lua; awfy: AWFY scripts; primitives: isolated Sieve operations")
     ap.add_argument("--quench-mode", choices=list(QUENCH_MODES), default="no-jit",
                     help="no-jit (default), aot, or default for normal tiered execution")
     ap.add_argument("--iterations", type=int, default=1, help="awfy only: the iteration count passed to every script")
@@ -304,13 +317,17 @@ def main():
         ap.error("--extra is redundant with --quench-mode default")
     if a.runs < 1 or a.iterations < 1:
         ap.error("--runs and --iterations must be positive")
+    if a.suite == "primitives" and a.iterations != 1:
+        ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
     a.quench = os.path.abspath(a.quench)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
     os.makedirs(WORK, exist_ok=True)
-    available = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(suite.dir, "*.lua")))
+    available = list(PRIMITIVES) if a.suite == "primitives" else sorted(
+        os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(suite.dir, "*.lua"))
+    )
     names = a.benches.split(",") if a.benches else available
     unknown = [n for n in names if n not in available]
     if unknown:
@@ -320,7 +337,7 @@ def main():
     hello = build_hello(WORK) if CPP in suite.columns else None
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     uname = os.uname()
-    header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
+    header = (f"Quench `{a.quench}` (checkout {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
     print(header, flush=True)
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp)
