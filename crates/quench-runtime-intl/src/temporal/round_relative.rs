@@ -269,7 +269,7 @@ impl Vm {
         target: &crate::temporal_date::IsoDate,
         largest: usize,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         let start =
             self.plain_date_value(p, constructor, relative.year, relative.month, relative.day)?;
         let end = self.plain_date_value(p, constructor, target.year, target.month, target.day)?;

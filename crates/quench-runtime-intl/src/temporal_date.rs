@@ -233,16 +233,6 @@ impl Vm {
         Ok(format!("{date}[{critical_marker}u-ca={}]", calendar.name()))
     }
 
-    fn plain_date_property(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        name: &str,
-    ) -> Result<Value, JsError> {
-        let atom = self.intern_atom(name);
-        self.get_property(p, object, atom)
-    }
-
     fn allocate_plain_date(&mut self, date: IsoDate, calendar: CalendarId) -> Value {
         self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),

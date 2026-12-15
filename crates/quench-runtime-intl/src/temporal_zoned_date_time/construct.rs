@@ -31,14 +31,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalZonedDateTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "ZonedDateTime")?;
         let prototype = self.object();
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalZonedDateTimeFrom)?;
         self.set_builtin_named(
             p,
@@ -50,7 +43,7 @@ impl Vm {
         for (name, native) in ZONED_DATE_TIME_METHODS.iter().copied() {
             self.set_builtin_named(p, prototype, name, native)?;
         }
-        self.install_zoned_to_string_tag(prototype)?;
+        self.install_temporal_to_string_tag(prototype, "ZonedDateTime")?;
         self.set_builtin_value_named(temporal, "ZonedDateTime", constructor)
     }
 
@@ -66,20 +59,6 @@ impl Vm {
                 Value::UNDEFINED,
                 PropertyAttributes::builtin_accessor(Some(getter), None),
             )?;
-        }
-        Ok(())
-    }
-
-    /// The `Symbol.toStringTag` of the ZonedDateTime prototype.
-    fn install_zoned_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.allocate_string("Temporal.ZonedDateTime".into());
-            self.set_symbol_property(prototype, symbol, tag)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes::READ_ONLY,
-            );
         }
         Ok(())
     }
@@ -220,16 +199,6 @@ impl Vm {
         })
     }
 
-    fn temporal_zoned_date_time_intrinsic_constructor(
-        &mut self,
-        p: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        self.get_property(p, temporal, constructor_atom)
-    }
-
     /// Makes a ZonedDateTime through the intrinsic `Temporal.ZonedDateTime` constructor, as the
     /// methods that return a new ZonedDateTime do.
     pub(super) fn make_intrinsic_zoned_date_time(
@@ -237,7 +206,7 @@ impl Vm {
         p: &ResidualProgram,
         record: ZonedDateTimeRecord,
     ) -> Result<Value, JsError> {
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "ZonedDateTime")?;
         self.make_temporal_zoned_date_time(p, constructor, record)
     }
 

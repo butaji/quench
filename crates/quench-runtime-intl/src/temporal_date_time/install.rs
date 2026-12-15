@@ -48,14 +48,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalPlainDateTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "PlainDateTime")?;
         let prototype = self.object();
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalPlainDateTimeFrom)?;
         self.set_builtin_named(
             p,
@@ -66,7 +59,7 @@ impl Vm {
         self.install_plain_date_time_methods(p, prototype)?;
         self.install_plain_date_time_getters(prototype)?;
         self.set_builtin_named(p, prototype, "equals", Native::TemporalPlainDateTimeEquals)?;
-        self.install_plain_date_time_to_string_tag(prototype)?;
+        self.install_temporal_to_string_tag(prototype, "PlainDateTime")?;
         self.set_builtin_value_named(temporal, "PlainDateTime", constructor)
     }
 
@@ -126,16 +119,4 @@ impl Vm {
         Ok(())
     }
 
-    fn install_plain_date_time_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let value = self.allocate_string("Temporal.PlainDateTime".into());
-            self.set_symbol_property(prototype, symbol, value)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes::READ_ONLY,
-            );
-        }
-        Ok(())
-    }
 }

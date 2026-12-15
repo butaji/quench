@@ -102,7 +102,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let receiver = self.zoned_receiver(p, this)?;
-        let constructor = self.temporal_instant_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "Instant")?;
         self.make_temporal_instant(p, receiver.epoch_nanoseconds, constructor)
     }
 
@@ -152,7 +152,7 @@ impl Vm {
         calendar: CalendarId,
     ) -> Result<Value, JsError> {
         let [year, month, day, ..] = fields;
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         let date = crate::temporal_date::checked_iso_date(year, month, day)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         self.make_temporal_plain_date(p, date, calendar, constructor)
@@ -189,7 +189,7 @@ impl Vm {
             microsecond,
             nanosecond,
         ] = fields;
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let args = [
             Value::number(f64::from(year)),
             Value::number(f64::from(month)),

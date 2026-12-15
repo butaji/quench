@@ -46,19 +46,4 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn install_plain_time_to_string_tag(
-        &mut self,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let value = self.allocate_string("Temporal.PlainTime".into());
-            self.set_symbol_property(prototype, symbol, value)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes::READ_ONLY,
-            );
-        }
-        Ok(())
-    }
 }

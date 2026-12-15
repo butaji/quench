@@ -297,7 +297,7 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<TemporalRelativeDate, JsError> {
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         let date = self.temporal_plain_date_from(p, constructor, &[value])?;
         let (year, month, day, _) = self.temporal_plain_date_slots(p, date)?;
         let zoned = match self.heap_reads().get(value) {

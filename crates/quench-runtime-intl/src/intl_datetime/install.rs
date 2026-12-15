@@ -24,9 +24,7 @@ impl Vm {
             IntlIntrinsic::DateTimeFormatFallbackSymbol,
             fallback_symbol,
         );
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        set_non_writable_property(self, constructor, "prototype");
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DateTimeFormat")?;
         Ok((constructor, prototype))
     }
@@ -76,13 +74,4 @@ impl Vm {
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
         self.set_builtin_value_named(intl, "DateTimeFormat", constructor)
     }
-}
-
-fn set_non_writable_property(vm: &mut Vm, object: Value, name: &str) {
-    let atom = vm.intern_atom(name);
-    vm.set_property_attributes(
-        object,
-        PropertyKey::string(atom),
-        PropertyAttributes::FROZEN,
-    );
 }
