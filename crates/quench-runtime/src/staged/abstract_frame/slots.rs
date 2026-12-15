@@ -119,9 +119,10 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             (text.value, text.ty)
         }
         None => {
-            let ty = match constant.ty.is_any() {
-                true => Type::immediate(constant.value),
-                false => constant.ty,
+            let ty = if constant.ty == Type::ANY {
+                Type::immediate(constant.value)
+            } else {
+                constant.ty
             };
             (AbstractValue::constant(constant.value.to_bits()), ty)
         }

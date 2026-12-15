@@ -13,7 +13,7 @@ use super::abstract_errors::error_native;
 use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use crate::vm::native_rows::{
     GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, Made, holder_native, object_prototype_has,
 };

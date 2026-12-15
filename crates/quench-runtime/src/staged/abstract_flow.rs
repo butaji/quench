@@ -448,46 +448,7 @@ impl<'a> Flow<'a> {
             .find(|handler| handler.target == at)
             .and_then(|handler| handler.slot);
         if let Some(ThrownValueSlot::Register(register)) = slot {
-            frame.slots[usize::from(register)] = thrown;
+            frame.slots[register.index()] = thrown;
         }
     }
-}
-
-/// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
-/// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
-#[cold]
-fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
-    let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
-        Ok(registers) => registers
-            .into_iter()
-            .map(|register| frame.slot(register))
-            .collect(),
-        Err(_) => frame.slots.iter().copied().chain([frame.this]).collect(),
-    };
-    stage.release(read);
-    for register in instruction.written_registers() {
-        frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
-    }
-    stage.escape_by(crate::staged::op_summary::effects_of_op(instruction.op()));
-}
-
-/// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a
-/// literal and a proved name read under the abstract stage's proof, which holds nothing; any other
-/// under `context`; an instruction no row decodes, the allocation it makes of the instructions
-/// `following` it, where it makes one.
-fn decoded(
-    (instruction, following): (WideInstruction, &[WideInstruction]),
-    context: DecodeContext<'_>,
-    discard: bool,
-) -> Option<Operation<AbstractValue, ()>> {
-    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
-    staged.or_else(|| {
-        let (destination, allocation) = super::Allocation::decode(instruction, following)?;
-        let allocate = Operation::Allocate {
-            destination,
-            allocation,
-            proof: (),
-        };
-        Some(allocate)
-    })
 }

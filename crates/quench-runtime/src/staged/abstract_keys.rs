@@ -12,7 +12,7 @@ use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use crate::bytecode::{Atom, Operand, Register};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 
 /// The cell key of what stores of keys the solve does not know wrote: every read of the site
 /// joins it.

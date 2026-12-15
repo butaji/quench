@@ -1,6 +1,6 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
 use crate::typed_ir::LayoutSet;
-use super::{Type, TypeKind};
+use super::{Type, TypeKind, language_bit};
 use crate::{Value, ValueType};
 use quench_edge::ShapeId;
 use quench_rows::Lattice;
@@ -120,9 +120,9 @@ impl SlotType {
 
     /// The direct-object-or-nullish family named by its nullable bits.
     fn nullable_direct_object(bits: u16) -> Self {
-        if bits == Type::language(ValueType::Null).kinds() {
+        if bits == language_bit(ValueType::Null) {
             Self::DirectObjectOrNull
-        } else if bits == Type::language(ValueType::Undefined).kinds() {
+        } else if bits == language_bit(ValueType::Undefined) {
             Self::DirectObjectOrUndefined
         } else {
             Self::DirectObjectOrNullish
