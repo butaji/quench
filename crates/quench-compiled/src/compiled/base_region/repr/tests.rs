@@ -86,7 +86,7 @@ fn other_kinds_take_the_generic_row() {
 
 /// A site read into a pinned double keeps its Number proof (the dependency the code holds and the row that drops
 /// the tag test); an object read into a frame slot keeps its object proof; a read into the other place, a read with
-/// no inline-cache row, or code that makes a helper step keeps none.
+/// no inline-cache row keeps none; a helper step keeps its proof, as the body tests the word after it.
 #[test]
 fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
     let (number, object) = typed_dependency_pair();
@@ -114,11 +114,11 @@ fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
     ];
     keep_typed_reads(&homes, &mut rows);
     assert_typed_rows(&rows);
-    let mut calling = [read(0, number), Decoded::step(Step::Helper, None)];
+    let mut calling = [Decoded::step(Step::Helper, None), read(0, number)];
     keep_typed_reads(&homes, &mut calling);
     assert!(
-        calling[0].typed.is_none(),
-        "a helper step may widen the slot"
+        calling[1].typed.is_some(),
+        "a read after a helper step keeps its proof: the body tests its invalidation word before the read"
     );
 }
 

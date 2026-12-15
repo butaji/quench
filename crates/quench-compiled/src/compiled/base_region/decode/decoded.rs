@@ -148,7 +148,7 @@ pub struct Decoded {
     /// Number type or the direct-object family, which the code holds as a dependency (`held_slot_types`), and a
     /// widening of the slot retires it over. A Number read's inline-cache row then delivers the word to a pinned
     /// double with no tag test (`plan::ic_plan`); an object read's destination is a direct object after it
-    /// (`proofs::typed_object`). Kept only where that row runs and the code makes no call (`repr::keep_typed_reads`).
+    /// (`proofs::typed_object`). Kept only where that row runs (`repr::keep_typed_reads`).
     pub typed: Option<quench_runtime::code_dependencies::SlotDependency>,
     /// The layout a site read's own flat load expects its receiver to hold (`NativeFieldLoad::formed`): a receiver
     /// proved of that layout is flat, so the access needs no compare of its form (`proofs::settle`).
@@ -268,12 +268,14 @@ impl Decoded {
     }
 
     /// Whether the row holds a Stable fact its code took: a folded prototype-held read, an
-    /// `instanceof` of a constructor's `prototype`, a global object's slot, an add, or a store in place for an atom no method cache
-    /// names. A change of the fact retires the code, and a run already inside it learns that from the invalidation word (`Heap::Live`).
+    /// `instanceof` of a constructor's `prototype`, a global object's slot, an add, a store in place for an atom no method cache
+    /// names, or a typed field read whose slot type the row relies on. A change of the fact retires the code, and a run already
+    /// inside it learns that from the invalidation word (`Heap::Live`).
     pub fn holds_stable(&self) -> bool {
         self.add.is_some()
             || self.folded.is_some()
             || self.holder.is_some()
+            || self.typed.is_some()
             || matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore))
             || self.instanceof.is_some()
             || self.global.is_some()
