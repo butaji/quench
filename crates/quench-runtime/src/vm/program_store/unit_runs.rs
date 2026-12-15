@@ -58,7 +58,7 @@ impl ProgramStore {
     }
 
     /// Counts one entry of `function` of program `id` that the lane makes through a resolved
-    /// target. A lane-served entry is an entry too, so it counts as `Vm::count_activation` counts
+    /// target. A lane-served entry is an entry too, so it counts as `Vm::begin_activation` counts
     /// a general one: the root's runs are counted at its closure, and a Wasm function's by its tier.
     pub fn count_lane_entry(&self, id: ProgramId, function: u32) {
         let counted = function != crate::vm::ROOT_FUNCTION_ID
@@ -94,10 +94,13 @@ impl crate::vm::Vm {
         self.programs.runs(program, unit)
     }
 
-    /// Counts the entry of function `id` of the active program, whose code is `p`, as a frame
-    /// activation makes it. The root's runs are counted at its closure (`note_root_run`), and a
+    /// Promote on prior runs, then count this entry before binding registers. A tail call
+    /// starts an activation even though it reuses its caller's storage. Without that entry
+    /// a callee reached only by tail calls never warms up for lane dispatch.
+    /// The root's runs are counted at its closure (`note_root_run`), and a
     /// Wasm function's by its tier (`note_wasm_root_entry`).
-    pub(in crate::vm) fn count_activation(&self, p: &ResidualProgram, id: u32) {
+    pub(in crate::vm) fn begin_activation(&self, p: &ResidualProgram, id: u32) {
+        self.promote_tier0_if_due(self.active.program, p, id);
         if id != crate::vm::ROOT_FUNCTION_ID && p.kind != crate::bytecode::ProgramKind::Wasm {
             self.programs.count_run(self.active.program, id);
         }
