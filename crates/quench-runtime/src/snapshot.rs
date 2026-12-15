@@ -379,6 +379,22 @@ macro_rules! snapshot_enum {
 }
 pub(crate) use snapshot_enum;
 
+/// `Snap` for fieldless enums that `snapshot_enum!` writes and reads through the module `$module`.
+macro_rules! snap_via_enum {
+    ($($ty:ty => $module:ident;)*) => {$(
+        impl $crate::snapshot::Snap for $ty {
+            fn snap(&self, writer: &mut $crate::snapshot::Writer) -> $crate::snapshot::SnapshotResult<()> {
+                $module::write(writer, *self);
+                Ok(())
+            }
+            fn unsnap(reader: &mut $crate::snapshot::Reader<'_>) -> $crate::snapshot::SnapshotResult<Self> {
+                $module::read(reader)
+            }
+        }
+    )*};
+}
+pub(crate) use snap_via_enum;
+
 /// A type a snapshot writes and reads whole. Containers and primitives implement it here; a
 /// struct implements it with `snap_struct!`, which destructures every field, so a field added
 /// later does not compile until it is given a place in the snapshot.
