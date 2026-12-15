@@ -34,13 +34,13 @@ impl InterpreterFrame<'_> {
             }
             _ => return None,
         };
-        self.answered(value)
+        self.answer(value)
     }
 
     /// The answer of a VM step: the word it defines, a placeholder where it defines none. A raise is
     /// stashed for the runner.
     #[inline]
-    pub(super) fn answered(
+    pub(super) fn answer(
         &mut self,
         value: Result<Option<Value>, JsError>,
     ) -> Option<(u64, InterpreterFact)> {

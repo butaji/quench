@@ -249,16 +249,7 @@ impl Vm {
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
     ) {
-        if let Some(saved) = pending.caller_program.take() {
-            executing.id = saved.id;
-            executing.retained = saved.retained;
-            self.set_active_program(saved.id);
-        } else if self.frames[frame].program != executing.id {
-            let caller_program = self.frames[frame].program;
-            executing.id = caller_program;
-            executing.retained = self.programs.get(caller_program);
-            self.set_active_program(caller_program);
-        }
+        self.restore_caller_executing(executing, frame, pending.caller_program.take());
         *cursor = pending.caller_cursor.take().unwrap_or_else(|| {
             self.general_cursor(
                 executing.id,

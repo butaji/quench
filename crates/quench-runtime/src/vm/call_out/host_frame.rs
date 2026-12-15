@@ -165,39 +165,7 @@ impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
-    fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
-        let result = self
-            .vm
-            .require_iterator_result(self.program, Value::from_bits(word));
-        stash_raise(&mut self.raised, result)
-    }
-
-    /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
-    fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
-        let result = self
-            .vm
-            .require_object_coercible(self.program, Value::from_bits(word));
-        stash_raise(&mut self.raised, result);
-    }
-
-    /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
-    fn set_function_name(
-        &mut self,
-        _stage: &mut Concrete<Arenas>,
-        function: u64,
-        name: Atom,
-        site: u16,
-    ) -> Option<()> {
-        let result =
-            self.vm
-                .set_function_name(
-                    self.program,
-                    Value::from_bits(function),
-                    (name, site),
-                );
-        stash_raise(&mut self.raised, result)
-    }
+    vm_frame_checks!();
 }
 
 impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFrame<'_, R> {
@@ -217,20 +185,6 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFr
         let value = self
             .vm
             .protocol_step(self.program, site, step, first, second);
-        self.answer(value)
-    }
-
-    /// The VM's step over the running activation's locals, made for the owner the step names. A raise is
-    /// stashed for the runner.
-    fn local_step(
-        &mut self,
-        stage: &mut Concrete<Arenas>,
-        step: LocalStep,
-        operand: Option<Register>,
-    ) -> Option<(u64, ())> {
-        let value = self.operand_value(stage, operand);
-        let site = self.step_site(step.names_activation());
-        let value = self.vm.local_step(self.program, site, step, value);
         self.answer(value)
     }
 
@@ -306,21 +260,14 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFr
         let value = self.vm.global_name_step(self.program, site, name, value);
         self.answer(value)
     }
-    /// The VM's next for-in key of the state in register `state`. A raise is stashed for the runner.
-    fn for_in_next(&mut self, stage: &mut Concrete<Arenas>, state: Register) -> Option<(u64, ())> {
-        let state = Value::from_bits(self.read(stage, state));
-        let key = self.vm.for_in_next(self.program, state);
-        stash_raise(&mut self.raised, key).map(|key| (key.unwrap_or(Value::DELETED).to_bits(), ()))
-    }
-    /// The VM's ToPropertyKey of the register `source`. A raise is stashed for the runner.
-    fn property_key(&mut self, stage: &mut Concrete<Arenas>, source: Register) -> Option<(u64, ())> {
-        let value = Value::from_bits(self.read(stage, source));
-        let key = self.vm.to_property_key(self.program, value);
-        stash_raise(&mut self.raised, key).map(|key| (key.to_bits(), ()))
-    }
+    vm_host_steps!();
 }
 
 impl<R: HostRegisters> HostFrame<'_, R> {
+    fn vm(&mut self) -> &mut Vm {
+        &mut *self.vm
+    }
+
     /// The value of a step's operand register, where the step names one.
     fn operand_value(&mut self, stage: &mut Concrete<Arenas>, register: Option<Register>) -> Option<Value> {
         Some(self.register_value(stage, register?))
