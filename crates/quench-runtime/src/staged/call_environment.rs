@@ -16,6 +16,7 @@ mod step;
 pub use step::EnvironmentEntry;
 
 use super::frame;
+use super::protocol::{WindowContext, write_context};
 use super::region::Region;
 use super::{Passed, Stage, word_bytes};
 use crate::Value;
@@ -39,12 +40,6 @@ pub const ENTRY_WORDS: u16 = ENTRY_STORAGE + STORAGE_WORDS;
 #[inline(always)]
 const fn words_at(index: u32) -> i32 {
     (index * std::mem::size_of::<u64>() as u32) as i32
-}
-
-/// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
-const fn context_at(word: usize) -> i32 {
-    -((word * std::mem::size_of::<u64>()) as i32)
 }
 
 /// Lays out the environment entries at `entries` (the word after the window's registers) over
@@ -119,33 +114,6 @@ pub(crate) fn write_arguments<S: Stage>(
     }
 }
 
-/// Writes the frame context of a window at `registers`: `this`, `env` and `capture`
-/// (`frame::CONTEXT_THIS`, `CONTEXT_ENV`, `CONTEXT_CAPTURE`). Reads nothing.
-#[inline(always)]
-pub(crate) fn bind_context<S: Stage>(
-    stage: &mut S,
-    registers: S::Word,
-    context: WindowContext<S::Word>,
-) {
-    let at = Region::Frame.mutable();
-    stage.store_u64(at, registers, context_at(frame::CONTEXT_ENV), context.env);
-    stage.store_u64(
-        at,
-        registers,
-        context_at(frame::CONTEXT_CAPTURE),
-        context.capture,
-    );
-    stage.store_u64(at, registers, context_at(frame::CONTEXT_THIS), context.this);
-}
-
-/// The frame context a callee runs with: its receiver, its closure's environment and captures.
-#[derive(Clone, Copy)]
-pub struct WindowContext<W> {
-    pub this: W,
-    pub env: W,
-    /// The captures' address (`ScriptCallTarget::capture`), as a word.
-    pub capture: W,
-}
 
 /// The shape of an environment window, from the target and its view (`EnvironmentWindow`).
 #[derive(Clone, Copy)]
@@ -194,7 +162,7 @@ pub struct EnvironmentPassed<W> {
 /// others `undefined` (`protocol::fill_call`); the environment
 /// entries (`lay_out_entries`); the `locals` `undefined`; the passed values as parameter locals
 /// and kept values (`write_arguments`); the rest array's and the self binding's locals; the frame
-/// context (`bind_context`). Reads only the passed values. Returns the address of the first
+/// context (`protocol::write_context`). Reads only the passed values. Returns the address of the first
 /// local. The tier then moves the values' top past `shape.held() + count` and the frame context,
 /// and pushes the activation record (environment activations are never plain).
 #[inline(always)]
@@ -210,7 +178,7 @@ pub fn enter_environment<S: Stage>(
     lay_out_entries(stage, entries, shape.captured, shape.locals);
     let local = stage.add_imm(entries, word_bytes(ENTRY_WORDS));
     enter_locals(stage, local, shape.locals, passed);
-    bind_context(stage, registers, context);
+    write_context(stage, registers, context);
     local
 }
 

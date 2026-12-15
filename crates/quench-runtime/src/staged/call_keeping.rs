@@ -19,17 +19,10 @@
 //! of the window and the record's words (`keeping_window_words`, `KeepingRecord`). The rest
 //! array itself is made by the tier (it allocates), before the window, and is a word here.
 
-use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
 use super::{Passed, Stage, word_bytes, word_offset};
 use crate::bytecode::Register;
-
-/// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
-const fn context_at(word: usize) -> i32 {
-    -((word * frame::VALUE_WORD_BYTES) as i32)
-}
 
 /// The shape of a keeping window, constants of the target: its `registers` and `params`,
 /// whether it keeps the passed values past its registers (`keeps`) and whether its last
@@ -100,7 +93,7 @@ impl KeepingRecord {
 /// register `registers` on): one load and one store each. Writes `Region::Frame` words
 /// `kept[0..argc)`; reads `arguments[0..argc)`, which lie outside the window.
 #[inline(always)]
-pub fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, argc: u16) {
+fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, argc: u16) {
     for index in 0..argc {
         let value = stage.load_u64(Region::Frame.readonly(), arguments, word_offset(Register::from_raw(index)));
         stage.store_u64(Region::Frame.mutable(), kept, word_offset(Register::from_raw(index)), value);
@@ -124,6 +117,23 @@ pub fn fill_keeping<S: Stage>(
     window: KeepingWindow,
     rest: S::Word,
 ) {
+    fill_passed(stage, top, arguments, argc, window);
+    if window.gathers {
+        store_rest(stage, top, window.params, rest);
+    }
+}
+
+/// `fill_keeping` without the rest register: the window's registers and, where `window.keeps`,
+/// the `argc` passed values kept past them. Shared with the callback family, whose window is a
+/// keeping window of `passed` parameters that gathers nothing (`call_callback::fill_callback`).
+#[inline(always)]
+pub(super) fn fill_passed<S: Stage>(
+    stage: &mut S,
+    top: S::Word,
+    arguments: S::Word,
+    argc: u16,
+    window: KeepingWindow,
+) {
     let count = if argc < window.params {
         argc
     } else {
@@ -139,9 +149,6 @@ pub fn fill_keeping<S: Stage>(
     if window.keeps {
         let kept = stage.add_imm(top, word_bytes(window.registers));
         keep_passed(stage, kept, arguments, argc);
-    }
-    if window.gathers {
-        store_rest(stage, top, window.params, rest);
     }
 }
 
@@ -173,23 +180,6 @@ impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> 
 #[inline(always)]
 fn store_rest<S: Stage>(stage: &mut S, top: S::Word, params: u16, rest: S::Word) {
     stage.store_u64(Region::Frame.mutable(), top, word_offset(Register::from_raw(params - 1)), rest);
-}
-
-/// The context words of a window the call enters (`frame::CONTEXT_THIS`, `CONTEXT_ENV`,
-/// `CONTEXT_CAPTURE` below register 0): the bound receiver, the closure's environment and
-/// its captures. Writes those three `Region::Frame` words.
-#[inline(always)]
-pub fn enter_context<S: Stage>(
-    stage: &mut S,
-    window: S::Word,
-    this: S::Word,
-    env: S::Word,
-    capture: S::Word,
-) {
-    let at = Region::Frame.mutable();
-    stage.store_u64(at, window, context_at(frame::CONTEXT_ENV), env);
-    stage.store_u64(at, window, context_at(frame::CONTEXT_CAPTURE), capture);
-    stage.store_u64(at, window, context_at(frame::CONTEXT_THIS), this);
 }
 
 #[cfg(test)]

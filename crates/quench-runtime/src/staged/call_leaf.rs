@@ -21,7 +21,7 @@
 
 use super::Stage;
 use super::frame;
-use super::protocol::bind_this;
+use super::protocol::{bind_this, context_at};
 use super::region::Region;
 use crate::Value;
 
@@ -81,12 +81,6 @@ pub const LEAF_CALLER_BASE_AT: i32 = 16;
 pub const LEAF_TARGET_AT: i32 = 24;
 pub const LEAF_ARGC_AT: i32 = 32;
 pub const LEAF_FORM_AT: i32 = 34;
-
-/// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
-const fn context_at(word: usize) -> i32 {
-    -((word * frame::VALUE_WORD_BYTES) as i32)
-}
 
 /// What a leaf call records in place of its activation (`enter_leaf`).
 #[derive(Clone, Copy)]

@@ -1,6 +1,7 @@
 use super::*;
 use crate::Value;
 use crate::staged::Concrete;
+use crate::staged::protocol::{WindowContext, write_context};
 
 #[test]
 fn admission_takes_one_more_record_and_the_room() {
@@ -25,14 +26,14 @@ fn a_window_takes_the_passed_words_then_undefined_then_the_kept() {
         argc: 3,
         keeps: true,
     };
-    let context = CallbackContext {
+    let context = WindowContext {
         this: 1,
         env: 2,
         capture: 3,
     };
     let stage = &mut Concrete::new();
     fill_callback(stage, window, arguments.as_ptr() as u64, shape);
-    install_callback(stage, window, context);
+    write_context(stage, window, context);
     assert_eq!(&words[8..], &[10, u, u, u, 10, 20, 30]);
     assert_eq!((words[7], words[6], words[5]), (1, 2, 3));
 }
@@ -50,10 +51,10 @@ fn held_words_fill_the_same_window() {
     };
     let stage = &mut Concrete::new();
     fill_callback_words(stage, window, [7, 8, 9], shape);
-    install_callback(
+    write_context(
         stage,
         window,
-        CallbackContext {
+        WindowContext {
             this: 1,
             env: 2,
             capture: 3,

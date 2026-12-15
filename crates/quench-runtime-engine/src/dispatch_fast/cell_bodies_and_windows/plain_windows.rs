@@ -97,11 +97,13 @@ fn enter_plain_context(
     if !checked {
         note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     }
-    quench_runtime::staged::call_keeping::enter_context(
+    quench_runtime::staged::protocol::write_context(
         &mut read_stage(cx),
         callee_registers.0.expose_provenance() as u64,
-        this.to_bits(),
-        target.env.to_bits(),
-        target.capture.expose_provenance() as u64,
+        quench_runtime::staged::protocol::WindowContext {
+            this: this.to_bits(),
+            env: target.env.to_bits(),
+            capture: target.capture.expose_provenance() as u64,
+        },
     );
 }

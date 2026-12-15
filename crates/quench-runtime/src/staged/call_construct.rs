@@ -8,7 +8,7 @@
 //! - admission: the run constructs in place and no construction is pending
 //!   (`admit_construct`, from `admit_construct_run` and `guard_unpending`);
 //! - frame: the receiver is the activation's `this`, context word `frame::CONTEXT_THIS`, beside
-//!   its environment and captures, as every entered window's (`call_keeping::enter_context`);
+//!   its environment and captures, as every entered window's (`protocol::write_context`);
 //!   the receiver itself is the plan's (the interpreter's plans answer an `Option`) or, for the
 //!   direct construction, `invoke::callee_this`'s;
 //! - completion: [[Construct]] yields a returned object, else the receiver the frame holds
@@ -24,13 +24,8 @@
 
 use super::Stage;
 use super::frame;
+use super::protocol::context_at;
 use super::region::Region;
-
-/// The byte offset of context word `word` below a window's register 0.
-#[inline(always)]
-const fn context_at(word: usize) -> i32 {
-    -((word * frame::VALUE_WORD_BYTES) as i32)
-}
 
 /// The words a lane construction is admitted on, each read by the tier from where it lives:
 /// `calls` and `constructs` are the run's the lane's script-host condition and
