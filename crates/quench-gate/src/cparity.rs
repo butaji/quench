@@ -195,7 +195,7 @@ fn measure(
         }
         hot = stats::hot_loop(&run.stderr).or(hot);
         let measured = hottest(&directory, &run.stderr, hot)?;
-        table.settle(name, mode, measured, config.record, tally);
+        table.settle(name, mode, measured, config.ledger, tally);
     }
     Ok(())
 }

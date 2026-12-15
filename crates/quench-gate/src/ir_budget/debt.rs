@@ -5,8 +5,12 @@ use super::*;
 
 /// Whether this run shrinks the debt lists from its measurements instead of failing on them:
 /// `QUENCH_DEBT_WRITE=1` on a full run (a subset would drop the entries of the ops it skipped).
-pub(super) fn debt_write(ops: &[String]) -> bool {
-    ops.is_empty() && crate::suite_budgets::debt_write()
+pub(super) fn debt_mode(ops: &[String]) -> LedgerMode {
+    if ops.is_empty() {
+        crate::suite_budgets::debt_mode()
+    } else {
+        LedgerMode::Hold
+    }
 }
 
 /// A debt list's entries: its lines past the header, whitespace-normalised (`op` or `op tier`).
@@ -28,16 +32,17 @@ pub(super) struct Debt {
 
 /// Holds a debt list (`listed`) to the `faults` measured now, among the `measured` ops. A fault
 /// the list does not hold fails. A listed entry for a measured op that no longer faults fails
-/// too, so the list only shrinks; with `write` that entry is removed instead. Nothing is added to
-/// a list that has entries: `write` only seeds an empty (header-only) list with the faults.
+/// too, so the list only shrinks; a writing `mode` removes that entry instead. Nothing is added to
+/// a list that has entries: a writing mode on an empty list seeds it with the faults.
 pub(super) fn judge_debt(
     listed: &BTreeSet<String>,
     faults: &BTreeSet<String>,
     measured: &BTreeSet<String>,
     path: &str,
-    write: bool,
+    mode: LedgerMode,
 ) -> Debt {
-    if write && listed.is_empty() {
+    let mode = mode.for_ledger(listed.is_empty());
+    if mode == LedgerMode::Seed {
         return Debt {
             failures: Vec::new(),
             kept: faults.clone(),
@@ -51,7 +56,7 @@ pub(super) fn judge_debt(
         .difference(listed)
         .map(|fault| format!("{fault}: not listed in {path}"))
         .collect();
-    let kept = if write {
+    let kept = if mode != LedgerMode::Hold {
         listed
             .iter()
             .filter(|&entry| !stale(entry))
@@ -84,14 +89,14 @@ pub(super) fn hold_debt(
     path: &str,
     faults: &BTreeSet<String>,
     measured: &BTreeSet<String>,
-    write: bool,
+    mode: LedgerMode,
 ) -> Result<Vec<String>, String> {
     let file = config.root.join(path);
     let before =
         fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
     let listed = debt_entries(&before);
-    let debt = judge_debt(&listed, faults, measured, path, write);
-    if write && debt.kept != listed {
+    let debt = judge_debt(&listed, faults, measured, path, mode);
+    if mode != LedgerMode::Hold && debt.kept != listed {
         let body: String = debt.kept.iter().map(|entry| format!("{entry}\n")).collect();
         fs::write(&file, format!("{}{body}", header(&before)))
             .map_err(|error| format!("{}: {error}", file.display()))?;

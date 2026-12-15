@@ -9,6 +9,8 @@ use std::{
     thread,
 };
 
+use crate::ledger::LedgerMode;
+
 /// The cargo profile every gate build and test uses: the repository's dev-loop profile.
 pub const PROFILE: &str = "experiment";
 const TARGET_VARIABLE: &str = "CARGO_TARGET_DIR";
@@ -32,8 +34,8 @@ pub struct Config {
     pub jobs: usize,
     /// Only the lint and C-parity steps.
     pub quick: bool,
-    /// Write ratchet entries that have no value yet (a recorded value is never changed).
-    pub record: bool,
+    /// What the ratchets may write: `--record` writes the entries that have no value yet.
+    pub ledger: LedgerMode,
     /// Run only the named step (`--only ir-budget`, or a bare name such as `aot`), on the binaries already built.
     pub only: Option<String>,
     /// Hold the AOT step to its absolute targets, not only to its ratchets (`--strict`).
@@ -63,7 +65,7 @@ impl Config {
         let mut config = Self {
             jobs,
             quick: false,
-            record: false,
+            ledger: LedgerMode::Hold,
             only: None,
             strict: false,
             suites: false,
@@ -83,7 +85,7 @@ impl Config {
     fn apply(&mut self, arg: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
         match arg {
             QUICK_FLAG => self.quick = true,
-            RECORD_FLAG => self.record = true,
+            RECORD_FLAG => self.ledger = LedgerMode::Record,
             STRICT_FLAG => self.strict = true,
             SUITES_FLAG => self.suites = true,
             FUNCTIONS_FLAG => self.functions = true,
