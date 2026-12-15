@@ -31,14 +31,7 @@ impl Vm {
             .builtin_prototypes
             .insert((global, Native::DataView), prototype);
         self.set_builtin_function_name(constructor, "DataView")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_realm_native_rows(prototype, Holder::DataViewPrototype, global)?;
         self.install_data_view_accessors(global, prototype)?;
         if self

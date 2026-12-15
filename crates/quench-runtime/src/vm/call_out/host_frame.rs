@@ -413,7 +413,7 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     ) -> Option<(u64, ())> {
         let operand = Value::from_bits(self.read(stage, source));
         let result = self.vm.unary(self.program, operator, operand);
-        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+        stash_value(&mut self.raised, result, ())
     }
 
     /// The VM's binary operator of its operands. A raise is stashed for the runner.
@@ -424,7 +424,7 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     ) -> Option<(u64, ())> {
         let [left, right] = self.binary_operands(binary);
         let result = self.vm.binary(self.program, binary.operator, left, right);
-        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+        stash_value(&mut self.raised, result, ())
     }
 
     /// The truth of the VM's binary operator of its operands. A raise is stashed for the runner.
@@ -437,7 +437,7 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
         let result = self
             .vm
             .binary_truthy(self.program, binary.operator, left, right);
-        stash_raise(&mut self.raised, result).map(|holds| (Value::boolean(holds).to_bits(), ()))
+        stash_truth(&mut self.raised, result, ())
     }
 
     /// The VM's numeric update of the register `source`. A raise is stashed for the runner.
@@ -449,7 +449,7 @@ impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     ) -> Option<(u64, ())> {
         let operand = Value::from_bits(self.read(stage, source));
         let result = self.vm.numeric_update_of(self.program, update, operand);
-        stash_raise(&mut self.raised, result).map(|value| (value.to_bits(), ()))
+        stash_value(&mut self.raised, result, ())
     }
 
     /// The host's registers hold tagged words, so an int32 a row computes is written as its

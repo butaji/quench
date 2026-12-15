@@ -164,17 +164,4 @@ impl LaneActivations {
     }
 }
 
-impl std::ops::Deref for LaneActivations {
-    type Target = [Activation];
-    #[inline]
-    fn deref(&self) -> &[Activation] {
-        &self.stack
-    }
-}
-
-impl std::ops::DerefMut for LaneActivations {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut [Activation] {
-        &mut self.stack
-    }
-}
+crate::delegate_deref!(mut LaneActivations => [Activation], stack);

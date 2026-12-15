@@ -152,6 +152,41 @@ impl JsonUnit for u16 {
     }
 }
 
+/// A form that wraps a byte of text (`Utf8Byte`, `Latin1`): its unit is the byte, and its scans
+/// are the `u8` scans over its bytes. `$body` holds what differs between the forms.
+macro_rules! byte_unit_form {
+    ($form:ident { $($body:item)* }) => {
+        impl JsonUnit for $form {
+            #[inline(always)]
+            fn unit(self) -> u16 {
+                u16::from(self.0)
+            }
+            #[inline(always)]
+            fn ends_string_run(self) -> bool {
+                STRING_RUN_ENDS.contains(usize::from(self.0))
+            }
+            #[inline(always)]
+            fn string_run_length(units: &[Self]) -> Option<usize> {
+                u8::string_run_length(Self::bytes(units))
+            }
+            #[inline(always)]
+            fn whitespace_run_length(units: &[Self]) -> usize {
+                u8::whitespace_run_length(Self::bytes(units))
+            }
+            #[inline(always)]
+            fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
+                u8::starts_with_ascii(Self::bytes(units), text)
+            }
+            #[inline(always)]
+            fn starts_key(units: &[Self], key: &[u8]) -> bool {
+                u8::starts_key(Self::bytes(units), key)
+            }
+
+            $($body)*
+        }
+    };
+}
+
 /// A byte of UTF-8 text, the host text of decoded text whose units are not made
 /// (`JsString::unflattened_host`), which a parse reads without making them. A byte past
 /// ASCII is part of a character only a string may hold, and no ASCII terminator falls
@@ -188,31 +223,7 @@ impl Utf8Byte {
     }
 }
 
-impl JsonUnit for Utf8Byte {
-    #[inline(always)]
-    fn unit(self) -> u16 {
-        u16::from(self.0)
-    }
-    #[inline(always)]
-    fn ends_string_run(self) -> bool {
-        STRING_RUN_ENDS.contains(usize::from(self.0))
-    }
-    #[inline(always)]
-    fn string_run_length(units: &[Self]) -> Option<usize> {
-        u8::string_run_length(Self::bytes(units))
-    }
-    #[inline(always)]
-    fn whitespace_run_length(units: &[Self]) -> usize {
-        u8::whitespace_run_length(Self::bytes(units))
-    }
-    #[inline(always)]
-    fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
-        u8::starts_with_ascii(Self::bytes(units), text)
-    }
-    #[inline(always)]
-    fn starts_key(units: &[Self], key: &[u8]) -> bool {
-        u8::starts_key(Self::bytes(units), key)
-    }
+byte_unit_form!(Utf8Byte {
     fn run(units: &[Self]) -> JsonStringUnits<'_> {
         let text = Self::text(units);
         if text.is_ascii() {
@@ -224,7 +235,7 @@ impl JsonUnit for Utf8Byte {
     fn extend_units(units: &[Self], output: &mut Vec<u16>) {
         output.extend(Self::text(units).encode_utf16());
     }
-}
+});
 
 /// A byte of Latin-1 text, whose value is its UTF-16 unit (`Units::Latin1`), so a Latin-1
 /// source is parsed in place rather than widened. Its bytes past ASCII are units, not
@@ -250,31 +261,7 @@ impl Latin1 {
     }
 }
 
-impl JsonUnit for Latin1 {
-    #[inline(always)]
-    fn unit(self) -> u16 {
-        u16::from(self.0)
-    }
-    #[inline(always)]
-    fn ends_string_run(self) -> bool {
-        STRING_RUN_ENDS.contains(usize::from(self.0))
-    }
-    #[inline(always)]
-    fn string_run_length(units: &[Self]) -> Option<usize> {
-        u8::string_run_length(Self::bytes(units))
-    }
-    #[inline(always)]
-    fn whitespace_run_length(units: &[Self]) -> usize {
-        u8::whitespace_run_length(Self::bytes(units))
-    }
-    #[inline(always)]
-    fn starts_with_ascii(units: &[Self], text: &[u8]) -> bool {
-        u8::starts_with_ascii(Self::bytes(units), text)
-    }
-    #[inline(always)]
-    fn starts_key(units: &[Self], key: &[u8]) -> bool {
-        u8::starts_key(Self::bytes(units), key)
-    }
+byte_unit_form!(Latin1 {
     /// The bytes themselves when they are ASCII, which a number literal reads as digits;
     /// `None` past ASCII, where the caller narrows each unit.
     #[inline(always)]
@@ -289,7 +276,7 @@ impl JsonUnit for Latin1 {
     fn extend_units(units: &[Self], output: &mut Vec<u16>) {
         output.extend(units.iter().map(|unit| unit.unit()));
     }
-}
+});
 
 /// A JSON string's units: a run of the text when it has no escapes and needs no decoding,
 /// else the units its escapes or its UTF-8 make.

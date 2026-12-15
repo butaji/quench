@@ -72,19 +72,7 @@ impl PendingGeneralCall {
     }
 }
 
-impl std::ops::Deref for PendingGeneralCall {
-    type Target = CallRecord;
-
-    fn deref(&self) -> &CallRecord {
-        &self.record
-    }
-}
-
-impl std::ops::DerefMut for PendingGeneralCall {
-    fn deref_mut(&mut self) -> &mut CallRecord {
-        &mut self.record
-    }
-}
+crate::delegate_deref!(mut PendingGeneralCall => CallRecord, record);
 
 /// The caller side of a pending call: where it resumes and what its return stores.
 pub struct CallRecord {

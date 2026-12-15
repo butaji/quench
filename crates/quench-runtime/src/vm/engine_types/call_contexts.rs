@@ -358,20 +358,7 @@ impl WindowScope {
 /// compiled frame) or leaves through the VM (for an instance switch), which roots its own.
 pub const NATIVE_ROOT_CAPACITY: usize = 65536;
 
-impl std::ops::Deref for CallContext {
-    type Target = CallContextFields;
-    #[inline]
-    fn deref(&self) -> &CallContextFields {
-        &self.head
-    }
-}
-
-impl std::ops::DerefMut for CallContext {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut CallContextFields {
-        &mut self.head
-    }
-}
+crate::delegate_deref!(mut CallContext => CallContextFields, head);
 
 impl Drop for NativeRoots {
     fn drop(&mut self) {

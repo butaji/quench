@@ -34,14 +34,7 @@ impl Vm {
         self.heap
             .set_fresh_boxed_primitive(prototype, Value::FALSE)
             .expect("primitive prototype");
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_realm_native_rows(
             prototype,
             super::native_rows::Holder::BooleanPrototype,

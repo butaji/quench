@@ -76,6 +76,7 @@ pub mod code_dependencies;
 pub mod compile;
 #[doc(hidden)]
 pub mod dataflow;
+mod delegate;
 #[doc(hidden)]
 pub mod dense_map;
 pub mod fibonacci;
