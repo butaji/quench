@@ -138,6 +138,8 @@ pub(super) fn base_args() -> Vec<String> {
             "--check-cfg",
             "cfg(fixed_rows)",
             "--check-cfg",
+            "cfg(stencil_js)",
+            "--check-cfg",
             "cfg(stencil_build)",
             "--check-cfg",
             catalog::FAMILY_CFG,

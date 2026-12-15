@@ -2,7 +2,7 @@
 //! patched holes, tagged-word tests and the float to int conversions that need no constant pool.
 //! Value representation only: what a Number operation computes is `staged::numeric`'s.
 
-#[cfg(not(stencil_family = "regexp"))]
+#[cfg(stencil_js)]
 use crate::layout::CALL_CONTEXT_ADAPTER_PAYLOAD;
 
 pub(crate) const HIGH_SHIFT: u32 = 32;
@@ -14,7 +14,7 @@ pub(crate) const MEMORY_LENGTH_SLOT: usize = 2;
 pub(crate) const SPARE_PIN_SLOT: usize = 3;
 /// The float registers of `S`.
 pub(crate) const FLOAT_REGISTERS: usize = 8;
-#[cfg(not(stencil_family = "regexp"))]
+#[cfg(stencil_js)]
 pub(crate) const INT_HIGH: u64 = crate::layout::value_encoding::INT_TAG_HIGH as u64;
 /// Byte offset of the upper half of a tagged word.
 pub(crate) const HIGH_HALF_AT: usize = 4;
@@ -196,7 +196,7 @@ pub(crate) fn junk_f64() -> f64 {
 }
 
 // The tag tests and the int32 word are the encoding's own (`value_encoding`), which the runtime's `Value` reads too.
-#[cfg(not(stencil_family = "regexp"))]
+#[cfg(stencil_js)]
 pub(crate) use crate::layout::value_encoding::{int_bits, is_double_bits, is_int_bits};
 
 /// `bits`, held in an integer register the optimizer cannot see through: a Number constant made from it reaches its
@@ -236,7 +236,7 @@ pub(crate) fn truncate32(f: f64) -> i32 {
 
 /// `Value::number(f)`: the encoding's one rule (`value_encoding::number_bits`) over the stencils' truncation.
 #[inline(always)]
-#[cfg(not(stencil_family = "regexp"))]
+#[cfg(stencil_js)]
 pub(crate) fn canonical(f: f64) -> u64 {
     crate::layout::value_encoding::number_bits(f, truncate32(f))
 }
@@ -250,7 +250,7 @@ pub(crate) fn word_at(base: usize, offset: usize) -> u64 {
 
 /// The activation's dispatch payload: the context's adapter pointer.
 #[inline(always)]
-#[cfg(not(stencil_family = "regexp"))]
+#[cfg(stencil_js)]
 pub(crate) fn payload(s: &S) -> usize {
     word_at(s.ctx, CALL_CONTEXT_ADAPTER_PAYLOAD) as usize
 }

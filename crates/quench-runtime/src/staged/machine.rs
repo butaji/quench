@@ -468,6 +468,7 @@ macro_rules! entry_sources {
     };
 }
 
+#[cfg_attr(stencil_build, cfg(stencil_js))]
 slow_paths! {
     /// The slow paths of the runtime's Number machine rows (the RegExp machine's are `regexp::machine::RegexpSlowPath`).
     pub enum RuntimeSlowPath {

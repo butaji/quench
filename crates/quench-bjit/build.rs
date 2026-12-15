@@ -325,16 +325,13 @@ fn shard_inputs(
     let families: std::collections::BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
-        let deps::Inputs { args, rlibs } = linked.for_family(family);
+        let deps::Inputs { args, files: dependencies } = linked.for_family(family);
         let sources = Discovery::new(out, family, args)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
-        for source in sources.iter().chain(rlibs) {
+        for source in sources.iter().chain(dependencies) {
             files.add(&mut digest, source);
-        }
-        if !matches!(family, Family::Wasm | Family::Regexp) {
-            files.add(&mut digest, &out.join("operation_kinds.rs"));
         }
         inputs.insert(family, digest);
         watched.extend(sources);

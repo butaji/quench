@@ -17,7 +17,7 @@ const DIR: &str = "stencil_deps";
 /// Discovery, cache keys and compilation all read the same link inputs.
 pub(super) struct Inputs {
     pub(super) args: Vec<String>,
-    pub(super) rlibs: Vec<PathBuf>,
+    pub(super) files: Vec<PathBuf>,
 }
 
 pub(super) struct Linked {
@@ -26,24 +26,27 @@ pub(super) struct Linked {
 }
 
 impl Linked {
-    fn new(flags: Vec<String>, dir: &Path, crates: Vec<(&'static str, PathBuf)>) -> Self {
+    fn new(flags: Vec<String>, out: &Path, crates: Vec<(&'static str, PathBuf)>) -> Self {
+        let dir = out.join(DIR);
         let mut args = flags.clone();
-        let rlibs = crates.into_iter().map(|(name, path)| {
+        args.push("--cfg=stencil_js".to_string());
+        let mut files: Vec<_> = crates.into_iter().map(|(name, path)| {
             args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
             path
         }).collect();
+        files.push(out.join("operation_kinds.rs"));
         args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
         Self {
-            standalone: Inputs { args: flags, rlibs: Vec::new() },
-            machine: Inputs { args, rlibs },
+            standalone: Inputs { args: flags, files: Vec::new() },
+            machine: Inputs { args, files },
         }
     }
 
-    /// The matcher uses only the row ABI. Without externs or a search path, an accidental
+    /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
     /// dependency on a machine crate fails compilation instead of bypassing the cache key.
     pub(super) fn for_family(&self, family: Family) -> &Inputs {
         match family {
-            Family::Regexp => &self.standalone,
+            Family::Wasm | Family::Regexp => &self.standalone,
             _ => &self.machine,
         }
     }
@@ -52,14 +55,17 @@ impl Linked {
 #[test]
 fn only_machine_rows_link_and_track_the_machine_crates() {
     let flags = vec!["--cfg".to_string(), "stencil_build".to_string()];
-    let path = PathBuf::from("deps/libquench_layout.rlib");
-    let linked = Linked::new(flags.clone(), Path::new("deps"), vec![("quench_layout", path.clone())]);
-    let regexp = linked.for_family(Family::Regexp);
-    assert_eq!(regexp.args, flags);
-    assert!(regexp.rlibs.is_empty());
-    for family in [Family::Fixed, Family::Call, Family::Wasm, Family::number(super::library::ADD)] {
+    let path = Path::new(DIR).join("libquench_layout.rlib");
+    let linked = Linked::new(flags.clone(), Path::new(""), vec![("quench_layout", path.clone())]);
+    for family in [Family::Regexp, Family::Wasm] {
         let inputs = linked.for_family(family);
-        assert_eq!(inputs.rlibs, std::slice::from_ref(&path));
+        assert_eq!(inputs.args, flags);
+        assert!(inputs.files.is_empty());
+    }
+    for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
+        let inputs = linked.for_family(family);
+        assert_eq!(inputs.files, [path.clone(), PathBuf::from("operation_kinds.rs")]);
+        assert!(inputs.args.iter().any(|arg| arg == "--cfg=stencil_js"));
         assert!(inputs.args.contains(&format!("quench_layout={}", path.display())));
     }
 }
@@ -74,7 +80,7 @@ pub(super) fn build(out: &Path, flags: Vec<String>) -> Linked {
         let rlib = compile(out, &dir, &flags, &rlibs, (name, Path::new(crate_dir)));
         rlibs.push((name, rlib));
     }
-    Linked::new(flags, &dir, rlibs)
+    Linked::new(flags, out, rlibs)
 }
 
 /// Compiles one crate of `CRATES` to `dir/lib<name>.rlib` with the crates before it already in `linked`, and prints its
