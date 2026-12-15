@@ -135,9 +135,9 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
 /// Dispatches a call of any `StatementSync` member.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     match current::<Member>(c)? {
-        Member::Run => execute(c, this, args, Member::Run),
-        Member::Get => execute(c, this, args, Member::Get),
-        Member::All => execute(c, this, args, Member::All),
+        Member::Run => execute(c, this, args, Execute::Run),
+        Member::Get => execute(c, this, args, Execute::Get),
+        Member::All => execute(c, this, args, Execute::All),
         Member::Iterate => iterate(c, this, args),
         Member::Columns => columns(c, this),
         Member::IterNext => iterator_next(c),
@@ -196,7 +196,7 @@ fn statement_index(c: &mut Context<'_>, this: RootId) -> Result<usize, RootedErr
 }
 
 /// `run`, `get` or `all`: binds the arguments and executes the statement.
-fn execute(c: &mut Context<'_>, this: RootId, args: &[RootId], mode: Member) -> Outcome {
+fn execute(c: &mut Context<'_>, this: RootId, args: &[RootId], mode: Execute) -> Outcome {
     let index = statement_index(c, this)?;
     let bindings = values::collect(c, args, index)?;
     let result = with_state(c, |state| execute_in(state, index, bindings, mode));
@@ -223,7 +223,7 @@ fn execute_in(
     state: &mut State,
     index: usize,
     bindings: Vec<(usize, Value)>,
-    mode: Member,
+    mode: Execute,
 ) -> Result<(Output, Shape), Failure> {
     let database = state.statements[index].database;
     let connection = state.connection(database).ok_or_else(not_open)?.clone();
@@ -255,38 +255,35 @@ fn shape_of(entry: &Prepared) -> Shape {
     }
 }
 
+/// The three prototype methods that execute the statement.
+#[derive(Clone, Copy)]
+enum Execute {
+    Run,
+    Get,
+    All,
+}
+
 /// Steps the statement to completion in `mode`, then resets it.
 fn drive(
     io: &Arc<dyn IO>,
     stmt: &mut Statement,
-    mode: Member,
+    mode: Execute,
     connection: &Connection,
 ) -> Result<Output, LimboError> {
     let output = match mode {
-        Member::Get => Output::Row(if next_row(io, stmt)? {
+        Execute::Get => Output::Row(if next_row(io, stmt)? {
             Some(current_values(stmt))
         } else {
             None
         }),
-        Member::All => {
+        Execute::All => {
             let mut rows = Vec::new();
             while next_row(io, stmt)? {
                 rows.push(current_values(stmt));
             }
             Output::Rows(rows)
         }
-        Member::Construct
-        | Member::Run
-        | Member::Iterate
-        | Member::Columns
-        | Member::SourceSql
-        | Member::ExpandedSql
-        | Member::ReadBigInts
-        | Member::AllowBareNamed
-        | Member::ReturnArrays
-        | Member::IterNext
-        | Member::IterReturn
-        | Member::IterSelf => {
+        Execute::Run => {
             while next_row(io, stmt)? {}
             Output::Run {
                 changes: connection.changes(),

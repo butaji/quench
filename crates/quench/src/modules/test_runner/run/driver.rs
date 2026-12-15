@@ -65,21 +65,14 @@ fn start_node(
 /// `Build` and `AwaitBefore`: wait for a suite's pending body or the parent's `before`
 /// hooks, if any.
 fn await_pending(c: &mut Context<'_>, id: NodeId, step: Step) -> Result<Flow, RootedError> {
-    let pending = with_state(c, |state| match step {
-        Step::Build => state.tree[id].build.take(),
-        Step::Pending
-        | Step::AwaitBefore
-        | Step::ParentBefore(..)
-        | Step::OwnBefore(..)
-        | Step::BeforeEach(..)
-        | Step::Body
-        | Step::Children
-        | Step::AfterEach(..)
-        | Step::After(..)
-        | Step::Finishing
-        | Step::Finished { .. } => state.tree[id]
-            .parent
-            .and_then(|parent| state.tree[parent].before_pending),
+    let pending = with_state(c, |state| {
+        if step == Step::Build {
+            state.tree[id].build.take()
+        } else {
+            state.tree[id]
+                .parent
+                .and_then(|parent| state.tree[parent].before_pending)
+        }
     });
     match pending {
         Some(pending) => {
@@ -191,20 +184,13 @@ fn run_hook(c: &mut Context<'_>, id: NodeId, kind: Kind, step: Step) -> Result<F
 
 /// The first hook of a `before` step marks the hooks it runs as run.
 fn mark_before_ran(c: &mut Context<'_>, id: NodeId, owner: NodeId, step: Step) {
-    with_state(c, |state| match step {
-        Step::ParentBefore(_) if owner != id => state.tree[owner].ran_before = true,
-        Step::OwnBefore(_) => state.tree[id].ran_before = true,
-        Step::Pending
-        | Step::Build
-        | Step::AwaitBefore
-        | Step::ParentBefore(..)
-        | Step::BeforeEach(..)
-        | Step::Body
-        | Step::Children
-        | Step::AfterEach(..)
-        | Step::After(..)
-        | Step::Finishing
-        | Step::Finished { .. } => {}
+    with_state(c, |state| {
+        if matches!(step, Step::ParentBefore(_)) && owner != id {
+            state.tree[owner].ran_before = true;
+        }
+        if matches!(step, Step::OwnBefore(_)) {
+            state.tree[id].ran_before = true;
+        }
     });
 }
 
