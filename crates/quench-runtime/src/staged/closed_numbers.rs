@@ -351,11 +351,6 @@ pub fn non_negative<M: MachineScalar>(m: &mut M, value: M::Word) -> M::Word {
     m.raw_compare_imm(Staged::WITNESS, Relation::SignedGreaterEqual, value, 0)
 }
 
-/// The int64 tests `first` and `second` both hold (each is 0 or 1).
-pub fn conjoin<M: MachineScalar>(m: &mut M, first: M::Word, second: M::Word) -> M::Word {
-    m.raw_binary(Staged::WITNESS, Binary::And, first, second)
-}
-
 /// A count a word holds that its fact proves below 2^31 (a line's length), as its int32.
 pub fn count<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word)

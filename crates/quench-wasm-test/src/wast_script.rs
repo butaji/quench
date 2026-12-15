@@ -87,17 +87,6 @@ pub struct DirectiveResult {
 }
 
 impl DirectiveResult {
-    /// `file:line kind: expected …; got …`
-    pub fn format_line(&self, file: &str) -> String {
-        format!(
-            "{file}:{} {}: expected {}; got {}",
-            self.line,
-            self.kind.as_str(),
-            self.expected,
-            self.got
-        )
-    }
-
     pub(crate) fn pass(
         line: usize,
         kind: DirectiveKind,

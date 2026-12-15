@@ -408,9 +408,6 @@ impl Traits {
     /// `FIELD_STORE_STRICT`. Tagged: the four named store rows.
     pub(crate) const FIELD_STORE: Self = Self::NAMED_FIELD_WRITE.union(Self::THIS_FIELD_STORE);
     pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
-    /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
-    /// instance's field definition (`FIELD_DEFINE`, to field B's register).
-    pub const OWN_FIELD_WRITE: Self = Self::FIELD_STORE.union(Self::FIELD_DEFINE);
     /// A conditional branch on register A's truthiness, of either polarity (`JUMPS_ON_TRUE` names which).
     pub const TRUTHINESS_JUMP: Self = Self::JUMPS_ON_FALSE.union(Self::JUMPS_ON_TRUE);
     pub(crate) const FIELD_STORE_STRICT: Self = Self::STRICT_STORE;

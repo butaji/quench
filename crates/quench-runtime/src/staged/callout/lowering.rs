@@ -43,15 +43,6 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// The step over the running activation's locals a row leaves to the host where its words leave it
-    /// (`HostStepFrame::local_step`), with the register it takes and the register it defines.
-    pub fn host_local_step(&self) -> Option<(LocalStep, Option<Register>, Option<Register>)> {
-        match self.host_row() {
-            HostRow::Local(step, take, define) => Some((step, take, define)),
-            _ => None,
-        }
-    }
-
     /// The host's step of a row it completes in place, with the register it defines.
     pub fn host_step(&self) -> Option<HostStep> {
         let (destination, names_activation) = match self.host_row() {

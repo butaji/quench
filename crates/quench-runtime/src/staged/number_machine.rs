@@ -117,23 +117,6 @@ pub fn int32_bitwise<M: MachineScalar>(
     machine.raw_binary(Staged::WITNESS, row, left, right)
 }
 
-/// `int32_bitwise` as the binary64 Number it denotes: signed, but for a zero-fill shift, whose
-/// bits are unsigned.
-pub fn number_bitwise<M: MachineScalar>(
-    machine: &mut M,
-    operation: NumberBitwise,
-    left: M::Word,
-    right: M::Word,
-) -> M::Word {
-    let bits = int32_bitwise(machine, operation, left, right);
-    if operation == NumberBitwise::ShiftRightUnsigned {
-        let unsigned = machine.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), bits);
-        machine.raw_unary(Staged::WITNESS, Unary::FromUnsigned(Lane::F64), unsigned)
-    } else {
-        machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), bits)
-    }
-}
-
 /// The i64 words of two binary64 operands and whether the integral remainder admits them
 /// (`vm::operations::integral_remainder`, the interpreter's): both integers of magnitude at most
 /// `SAFE_INTEGER_LIMIT` (converted and converted back each is itself, and the saturated

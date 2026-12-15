@@ -28,19 +28,6 @@ pub struct TestFailure {
     pub got: String,
 }
 
-impl TestFailure {
-    pub fn format_line(&self) -> String {
-        format!(
-            "{}:{} {}: expected {}; got {}",
-            self.path.display(),
-            self.line,
-            self.directive.as_str(),
-            self.expected,
-            self.got
-        )
-    }
-}
-
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct TestReport {
     pub total: usize,
