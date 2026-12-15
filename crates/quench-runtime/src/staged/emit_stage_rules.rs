@@ -4,43 +4,10 @@
 use super::machine::{
     Binary, CallTarget, Extend, Lane, MachineAccess, MachineScalar, Relation, Staged, Unary,
 };
-pub use super::emitted_words::{branch_if, constant, goto, leave, load};
+pub use super::emitted_words::{
+    binary, binary_imm, branch_if, compare, compare_imm, constant, goto, lane, leave, load, select, unary,
+};
 use super::region::Mutability;
-
-/// The lane `value` holds.
-pub fn lane<M: MachineScalar>(m: &mut M, value: M::Word) -> Lane {
-    m.raw_lane(Staged::WITNESS, value)
-}
-
-/// `operation` on `a` and `b`.
-pub fn binary<M: MachineScalar>(m: &mut M, operation: Binary, a: M::Word, b: M::Word) -> M::Word {
-    m.raw_binary(Staged::WITNESS, operation, a, b)
-}
-
-/// `operation` on `a` and the immediate `bits` at `a`'s lane.
-pub fn binary_imm<M: MachineScalar>(m: &mut M, operation: Binary, a: M::Word, bits: i64) -> M::Word {
-    m.raw_binary_imm(Staged::WITNESS, operation, a, bits)
-}
-
-/// `operation` on `a`.
-pub fn unary<M: MachineScalar>(m: &mut M, operation: Unary, a: M::Word) -> M::Word {
-    m.raw_unary(Staged::WITNESS, operation, a)
-}
-
-/// The flag of `relation` on `a` and `b`.
-pub fn compare<M: MachineScalar>(m: &mut M, relation: Relation, a: M::Word, b: M::Word) -> M::Word {
-    m.raw_compare(Staged::WITNESS, relation, a, b)
-}
-
-/// The flag of `relation` on `a` and the immediate `bits` at `a`'s width.
-pub fn compare_imm<M: MachineScalar>(m: &mut M, relation: Relation, a: M::Word, bits: i64) -> M::Word {
-    m.raw_compare_imm(Staged::WITNESS, relation, a, bits)
-}
-
-/// `then` where `cond` is nonzero, else `otherwise`.
-pub fn select<M: MachineScalar>(m: &mut M, cond: M::Word, then: M::Word, otherwise: M::Word) -> M::Word {
-    m.raw_select(Staged::WITNESS, cond, then, otherwise)
-}
 
 /// The `from` cell `offset` bytes from `base` under `flags`, extended into the lane `to`.
 pub fn load_extended<M: MachineAccess>(
