@@ -386,12 +386,16 @@ fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value>
 }
 
 /// A block for a row's miss, and the count of instructions before it: only one emitted since can jump to it.
-fn miss_block(builder: &mut Builder<'_>) -> (ir::Block, usize) {
-    (closed_code::cold_block(builder), builder.func().dfg.num_insts())
+fn miss_block(builder: &mut Builder<'_>) -> (ir::Block, Option<usize>) {
+    (closed_code::cold_block(builder), Some(builder.func().dfg.num_insts()))
 }
 
-/// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`).
-fn has_predecessor(builder: &Builder<'_>, (block, since): (ir::Block, usize)) -> bool {
+/// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`). A miss
+/// with no `since` (a caller's trap, whose predecessors the caller accounts for) has none.
+fn has_predecessor(builder: &Builder<'_>, (block, since): (ir::Block, Option<usize>)) -> bool {
+    let Some(since) = since else {
+        return false;
+    };
     let func = &builder.func();
     (since..func.dfg.num_insts())
         .map(<ir::Inst as cranelift_codegen::entity::EntityRef>::new)
