@@ -14,6 +14,7 @@ use super::stitcher::{self, Behind};
 use super::wasm_gc_walk::gc;
 use super::wasm_memory_walk::memory;
 use super::wasm_numeric_walk::{NumericSink, numeric};
+use super::wasm_table_walk;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
@@ -223,7 +224,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_table_ops::TableOp,
     ) -> Self::Out {
-        wasm_stitch_table::table(pc, instruction, op, self.world)
+        wasm_table_walk::table(self, pc, instruction, op)
     }
 
     fn simd(

@@ -67,7 +67,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for UjitTier<'_, '_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_table_ops::TableOp,
     ) -> bool {
-        self.emitter.table_op(pc, instruction, op);
+        self.emitter.table(pc, instruction, op);
         true
     }
 
