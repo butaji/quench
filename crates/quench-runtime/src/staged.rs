@@ -379,7 +379,8 @@ pub use stage::{
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Slots, Step, WasmFrame, WasmRep, jump_if,
+    load_this, slot_define_this, slot_read, slot_write,
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
@@ -447,6 +448,8 @@ mod primitive_tests;
 mod property_tests;
 #[cfg(test)]
 mod test_words;
+#[cfg(test)]
+pub(crate) mod test_frame;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

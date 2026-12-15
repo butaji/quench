@@ -1,9 +1,8 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
 use super::ic::IcOp;
-use super::property::{
-    Arm, FieldPlan, Owner, PlanSource, StoreArm, StoreJoin, StorePlan, read_with,
-};
+use super::property::{Arm, FieldPlan, Owner, StoreArm, StoreJoin, StorePlan, read_with};
+use super::test_frame::{Hooks, SitePlans, TestFrame};
 use super::test_words::ANSWER;
 use super::*;
 use crate::bytecode::{FieldBase, Operand};
@@ -14,232 +13,21 @@ mod host_plans;
 mod own_reads;
 mod stores;
 
-/// The plans of a test site: `lookup`'s read, cache site `store`'s store.
-struct Plans {
-    read: FieldPlan<'static>,
-    store: StorePlan<'static>,
+/// A frame over `registers` whose property callouts are on (logged, answering as `answers` says),
+/// over the object records `records` and the site's `plans`; `this` is register 0.
+fn host_frame<'p>(records: u64, plans: &'p SitePlans, registers: Vec<u64>) -> TestFrame<'p> {
+    let this = registers[0];
+    TestFrame::with(
+        registers,
+        Hooks {
+            host: true,
+            object_records: Some(records),
+            this: Some(this),
+            ..Default::default()
+        },
+    )
+    .with_plans(Some(plans))
 }
-
-impl PlanSource for Plans {
-    fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
-        Some(self.read)
-    }
-    fn store_plan(&self, _site: u16) -> Option<StorePlan<'_>> {
-        Some(self.store)
-    }
-}
-
-/// A frame over a few registers and the heap's object records, whose callouts log their name.
-struct Host<'p> {
-    registers: Vec<u64>,
-    records: u64,
-    plans: &'p Plans,
-    answers: bool,
-    log: Vec<&'static str>,
-    /// The shape this frame claims it proved of every owner, and the shapes its guards recorded.
-    proven: Option<u32>,
-    proved: Vec<u32>,
-}
-
-impl<'p> Host<'p> {
-    fn new(records: u64, plans: &'p Plans, registers: Vec<u64>) -> Self {
-        Self {
-            registers,
-            records,
-            plans,
-            answers: true,
-            log: Vec::new(),
-            proven: None,
-            proved: Vec::new(),
-        }
-    }
-
-    fn call(&mut self, name: &'static str) -> bool {
-        self.log.push(name);
-        self.answers
-    }
-}
-
-impl Frame<Concrete> for Host<'_> {
-    type Fact = ();
-    type Control = Edge;
-    fn fact(&self, _register: Register) {}
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
-    }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
-    }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        self.registers[0]
-    }
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
-    }
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
-        (constant.value.to_bits(), ())
-    }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
-        None
-    }
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
-        if condition {
-            Edge::Target
-        } else {
-            Edge::Following
-        }
-    }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
-        Edge::Target
-    }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
-        (Value::boolean(condition).to_bits(), ())
-    }
-
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
-    }
-}
-
-impl GlobalFrame<Concrete> for Host<'_> {}
-
-impl EnvironmentFrame<Concrete> for Host<'_> {}
-impl crate::staged::HostStepFrame<Concrete> for Host<'_> {}
-
-impl crate::staged::CallFrame<Concrete> for Host<'_> {}
-
-impl<'p> PropertyFrame<Concrete> for Host<'p> {
-    type Plans = &'p Plans;
-    fn plans(&self) -> &'p Plans {
-        self.plans
-    }
-
-    fn proven_shape(
-        &mut self,
-        _stage: &mut Concrete,
-        _owner: Owner,
-    ) -> Option<(u32, crate::staged::ShapeFact)> {
-        self.proven
-            .map(|shape| (shape, crate::staged::ShapeFact::entry_guard()))
-    }
-    fn prove_shape(
-        &mut self,
-        _stage: &mut Concrete,
-        _owner: Owner,
-        (shape, _): (u32, crate::staged::Shaped<u64>),
-        _direct: bool,
-    ) {
-        self.proved.push(shape);
-    }
-    fn field_get_host(
-        &mut self,
-        _stage: &mut Concrete,
-        _object: u64,
-        _atom: u32,
-        _site: u16,
-        _miss: (),
-    ) -> Option<u64> {
-        self.call("field_get_host").then_some(ANSWER)
-    }
-    fn field_add(
-        &mut self,
-        _stage: &mut Concrete,
-        _object: u64,
-        _atom: u32,
-        _site: u16,
-        _value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        self.call("field_add").then_some(())
-    }
-    fn field_store_host(
-        &mut self,
-        _stage: &mut Concrete,
-        _object: u64,
-        _atom: u32,
-        _site: u16,
-        _value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        self.call("field_store_host").then_some(())
-    }
-    fn field_store_bound(
-        &mut self,
-        _stage: &mut Concrete,
-        _owner: Owner,
-        _object: u64,
-        _site: (u32, u16),
-        _value: (u64, Type),
-        _miss: (),
-    ) -> Option<()> {
-        self.call("field_store_bound").then_some(())
-    }
-    fn entry_slot_store(
-        &mut self,
-        _stage: &mut Concrete,
-        _site: u16,
-        _value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        self.call("entry_slot_store").then_some(())
-    }
-    fn delete_property(
-        &mut self,
-        _stage: &mut Concrete,
-        _base: u64,
-        _key: u64,
-        strict: bool,
-        _miss: (),
-    ) -> Option<(u64, ())> {
-        self.call(if strict { "delete_strict" } else { "delete" })
-            .then_some((ANSWER, ()))
-    }
-    fn index_get_host(
-        &mut self,
-        _stage: &mut Concrete,
-        _base: u64,
-        _key: u64,
-        _miss: (),
-    ) -> Option<u64> {
-        self.call("index_get_host").then_some(ANSWER)
-    }
-}
-
-impl ElementFrame<Concrete> for Host<'_> {}
-
-impl crate::staged::AllocationFrame<Concrete> for Host<'_> {}
-
-impl ArithFrame<Concrete> for Host<'_> {
-    fn int_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!("no numbers")
-    }
-    fn number_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!("no numbers")
-    }
-    fn prove_number(
-        &mut self,
-        _stage: &mut Concrete,
-        _register: Register,
-        _miss: (),
-    ) -> Option<()> {
-        None
-    }
-    fn miss(&self) {}
-    fn int_fact(&self) {}
-    fn number_fact(&self) {}
-}
-
-impl NumericFrame<Concrete> for Host<'_> {}
 
 /// The leaked op list of a plan, which a test holds for its whole run.
 fn ops(list: Vec<IcOp<'static>>) -> &'static [IcOp<'static>] {
@@ -286,11 +74,11 @@ pub fn records(heap: &Heap) -> u64 {
 
 /// `plan` read from `object` on the concrete stage, by a frame that holds no proof.
 fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
-    let plans = Plans {
+    let plans = SitePlans {
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
+    let mut frame = host_frame(records(heap), &plans, vec![0]);
     let mut stage = Concrete::new(heap.property_values_base());
     read_with(
         &mut stage,
@@ -305,19 +93,19 @@ fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
 
 /// The step of `operation` on a host frame, with its log.
 fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'static str>) {
-    let plans = Plans {
+    let plans = SitePlans {
         read: FieldPlan::Host { atom: 1, site: 2 },
         store: StorePlan::Add,
     };
-    let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
-    frame.answers = answers;
+    let mut frame = host_frame(0, &plans, vec![Value::integer(1).to_bits(); 4]);
+    frame.hooks.answers = answers;
     let mut stage = Concrete::new(std::ptr::null());
     let word = match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
         Step::Control(_) => panic!("a property operation transfers no control"),
     };
-    (word, frame.log)
+    (word, std::mem::take(&mut frame.log))
 }
 
 /// `plan` read from `object` as register 1's owner, by a frame claiming `proven`; the word read
@@ -328,12 +116,12 @@ fn read_owned_by(
     object: Value,
     proven: Option<u32>,
 ) -> (Option<Value>, Vec<u32>) {
-    let plans = Plans {
+    let plans = SitePlans {
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
-    frame.proven = proven;
+    let mut frame = host_frame(records(heap), &plans, vec![0]);
+    frame.hooks.proven = proven;
     let mut stage = Concrete::new(heap.property_values_base());
     let lookup = FieldLookup::Atom {
         atom: 0,
@@ -353,7 +141,7 @@ fn read_owned_by(
         Step::Value(word) => Some(Value::from_bits(word)),
         _ => None,
     };
-    (word, frame.proved)
+    (word, std::mem::take(&mut frame.proved))
 }
 
 /// `operation` run over `registers` under `plan`, by a frame that holds no proof: the word the
@@ -364,17 +152,17 @@ fn store_step(
     registers: Vec<u64>,
     operation: Operation<u64, ()>,
 ) -> (Option<Value>, Vec<&'static str>) {
-    let plans = Plans {
+    let plans = SitePlans {
         read: FieldPlan::Host { atom: 0, site: 0 },
         store: plan,
     };
-    let mut frame = Host::new(records(heap), &plans, registers);
+    let mut frame = host_frame(records(heap), &plans, registers);
     let mut stage = Concrete::storing(&*heap);
     let word = match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),
         _ => None,
     };
-    (word, frame.log)
+    (word, std::mem::take(&mut frame.log))
 }
 
 /// `plan` run as the store of `value` to `object`'s field.

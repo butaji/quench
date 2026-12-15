@@ -2,185 +2,29 @@
 use super::*;
 use crate::ValueType;
 use crate::bytecode::{Op, Register};
-use crate::staged::tests::ConcreteFrame;
-use crate::staged::{
-    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
-    NumericFrame, OperandObservation, PropertyFrame, Stage,
-};
+use crate::staged::test_frame::{Hooks, TestFrame, concrete};
+use crate::staged::{Concrete, Edge, OperandObservation};
 use crate::typed_ir::Type;
 use oxc_ast::ast::BinaryOperator;
 mod nullish_and_equality;
 mod relation_jumps;
 
-/// A register file that records the decisions it is asked for, answering them with `answer`, and
-/// the facts a jump proves along its edges; `types` are the registers' proved types.
-struct Probe {
-    registers: Vec<u64>,
-    calls: Vec<GeneralBinary>,
-    observations: Vec<OperandObservation>,
-    general: bool,
-    answer: Option<bool>,
-    types: Vec<Option<Type>>,
-    refined: Vec<(Register, Type, Edge)>,
-    html_dda: bool,
-    /// The object record table the frame walks prototypes in, and the constructor `prototype` link
-    /// it holds as a Stable fact.
-    records: Option<u64>,
-    prototype: Option<u64>,
+/// The frame of a comparison over `values`: its Number operands read by checked words and its
+/// operator decisions answer `answer` (set per test), recorded in `binaries`.
+fn compare_frame(values: &[Value]) -> TestFrame<'static> {
+    TestFrame::with(
+        values.iter().map(|value| value.to_bits()).collect(),
+        Hooks {
+            to_int32: true,
+            decides: true,
+            tagged_number_fact: Some(()),
+            ..Default::default()
+        },
+    )
 }
-
-impl Probe {
-    fn of(values: &[Value]) -> Self {
-        Self {
-            registers: values.iter().map(|value| value.to_bits()).collect(),
-            calls: Vec::new(),
-            observations: Vec::new(),
-            general: false,
-            answer: None,
-            types: Vec::new(),
-            refined: Vec::new(),
-            html_dda: true,
-            records: None,
-            prototype: None,
-        }
-    }
-}
-
-impl Frame<Concrete> for Probe {
-    type Fact = ();
-    type Control = Edge;
-    fn fact(&self, _register: Register) {}
-    fn register_type(&self, register: Register) -> Option<Type> {
-        self.types.get(usize::from(register)).copied().flatten()
-    }
-    fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
-        self.refined.push((register, ty, edge));
-    }
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
-    }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
-    }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        Value::DELETED.to_bits()
-    }
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
-    }
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
-        (constant.value.to_bits(), ())
-    }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
-        None
-    }
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
-        if condition {
-            Edge::Target
-        } else {
-            Edge::Following
-        }
-    }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
-        Edge::Target
-    }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
-        (Value::boolean(condition).to_bits(), ())
-    }
-
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.records
-    }
-}
-
-impl crate::staged::HostStepFrame<Concrete> for Probe {}
-
-impl GlobalFrame<Concrete> for Probe {}
-
-impl EnvironmentFrame<Concrete> for Probe {}
-
-impl crate::staged::CallFrame<Concrete> for Probe {}
-impl crate::staged::ElementFrame<Concrete> for Probe {}
-impl PropertyFrame<Concrete> for Probe {
-    type Plans = NoPlans;
-    fn plans(&self) -> NoPlans {
-        NoPlans
-    }
-
-}
-
-impl crate::staged::AllocationFrame<Concrete> for Probe {}
-
-impl ArithFrame<Concrete> for Probe {
-    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
-        self.calls.push(binary);
-        self.answer
-            .map(|holds| (Value::boolean(holds).to_bits(), ()))
-    }
-    fn int_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!("no int operand")
-    }
-    fn int32_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        let number =
-            Value::from_bits(self.registers[usize::from(operand.register_index()?)]).as_number()?;
-        Some(crate::staged::Int32::by_fact(
-            u64::from(crate::value::number_to_u32(number)),
-            crate::staged::IntFact::int32_home(),
-        ))
-    }
-    fn number_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Float64<u64>> {
-        use crate::staged::{EdgeEvent, FactEdge, Float64};
-        let value = Value::from_bits(self.registers[usize::from(operand.register_index()?)]);
-        Float64::checked(value, &FactEdge::at(EdgeEvent::Miss))
-    }
-    fn tagged_number_fact(&self) -> Option<()> {
-        Some(())
-    }
-    fn general_operators(&self) -> bool {
-        self.general
-    }
-    fn observe_operands(&mut self, _: &mut Concrete, pair: [Operand; 2], fact: OperandObservation) {
-        assert_eq!(pair, [Operand::register(0), Operand::register(1)]);
-        self.observations.push(fact);
-    }
-    fn prove_number(
-        &mut self,
-        _stage: &mut Concrete,
-        _register: Register,
-        _miss: (),
-    ) -> Option<()> {
-        None
-    }
-    fn miss(&self) {}
-    fn html_dda_possible(&self) -> bool {
-        self.html_dda
-    }
-    fn stable_prototype(&mut self, _stage: &mut Concrete, _constructor: Register) -> Option<u64> {
-        self.prototype
-    }
-    fn int_fact(&self) {}
-    fn number_fact(&self) {}
-}
-
-impl NumericFrame<Concrete> for Probe {}
 
 /// The step of the comparison jump of registers 0 and 1 over `frame`.
-fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edge> {
+fn run(frame: &mut TestFrame<'_>, comparison: Comparison, negate: bool) -> Step<u64, Edge> {
     let operation = Operation::CompareJump {
         comparison,
         left: Operand::register(0),
@@ -193,10 +37,7 @@ fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edg
 /// The edge a comparison jump of registers 0 and 1 takes on the interpreter's stage.
 fn edge(comparison: Comparison, [left, right]: [Value; 2], negate: bool) -> Edge {
     let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = ConcreteFrame {
-        registers: vec![left.to_bits(), right.to_bits()],
-        heap: None,
-    };
+    let mut frame = concrete(vec![left.to_bits(), right.to_bits()], None);
     let operation = Operation::CompareJump {
         comparison,
         left: Operand::register(0),

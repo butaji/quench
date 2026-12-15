@@ -9,6 +9,7 @@ use super::typed_view::{
     TypedRecords, ViewAccess, concrete_typed_read, concrete_typed_view, prove_typed_view,
 };
 use super::*;
+use super::test_frame::{Hooks, Numbers, TestFrame};
 use crate::Value;
 use crate::bytecode::Operand;
 use crate::heap::TypedArrayKind as Kind;
@@ -17,112 +18,19 @@ use crate::typed_ir::{IntRange, Type};
 mod element_reads_and_stores;
 mod proofs;
 
-/// A frame holding a typed view over `bytes`: register 0 is the array, 1 the int32 key, 2 the
-/// Number (its `f64` bits) a store writes.
-struct Typed {
-    registers: [u64; 3],
-    view: TypedView<u64>,
+/// A frame holding `view` (its typed array) with its Number operands read raw from register 2:
+/// register 0 is the array, 1 the int32 key, 2 the Number (its `f64` bits) a store writes.
+fn typed_frame(registers: [u64; 3], view: TypedView<u64>) -> TestFrame<'static> {
+    TestFrame::with(
+        registers.to_vec(),
+        Hooks {
+            numbers: Numbers::Raw,
+            value_type: Some(Type::NUMBER),
+            typed_view: Some(view),
+            ..Default::default()
+        },
+    )
 }
-
-impl Frame<Concrete> for Typed {
-    type Fact = ();
-    type Control = Edge;
-    fn fact(&self, _register: Register) {}
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
-    }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
-    }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        Value::DELETED.to_bits()
-    }
-    fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, _this: u64) {}
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
-        (constant.value.to_bits(), ())
-    }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
-        None
-    }
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
-        if condition {
-            Edge::Target
-        } else {
-            Edge::Following
-        }
-    }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
-        Edge::Target
-    }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
-        (Value::boolean(condition).to_bits(), ())
-    }
-}
-
-impl GlobalFrame<Concrete> for Typed {}
-
-impl EnvironmentFrame<Concrete> for Typed {}
-impl crate::staged::HostStepFrame<Concrete> for Typed {}
-
-impl PropertyFrame<Concrete> for Typed {
-    type Plans = NoPlans;
-    fn plans(&self) -> NoPlans {
-        NoPlans
-    }
-    fn value_fact(&self, _register: Register) -> Type {
-        Type::NUMBER
-    }
-}
-
-impl ElementFrame<Concrete> for Typed {
-    fn kept_view(
-        &mut self,
-        _stage: &mut Concrete,
-        _base: u64,
-        _writable: bool,
-    ) -> Option<ElementView<u64>> {
-        Some(ElementView::Typed(self.view))
-    }
-}
-
-impl crate::staged::CallFrame<Concrete> for Typed {}
-
-impl crate::staged::AllocationFrame<Concrete> for Typed {}
-
-impl ArithFrame<Concrete> for Typed {
-    fn int_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!("no int32 operand")
-    }
-    fn number_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        _operand: Operand,
-        _miss: (),
-    ) -> Option<crate::staged::Float64<u64>> {
-        Some(crate::staged::Float64::by_fact(
-            self.registers[2],
-            crate::staged::NumberFact::float64_home(),
-        ))
-    }
-    fn prove_number(
-        &mut self,
-        _stage: &mut Concrete,
-        _register: Register,
-        _miss: (),
-    ) -> Option<()> {
-        None
-    }
-    fn miss(&self) {}
-    fn int_fact(&self) {}
-    fn number_fact(&self) {}
-}
-
-impl NumericFrame<Concrete> for Typed {}
 
 /// The kinds the rows address, each with the Number its element holds (`read`) and the bytes a
 /// store of a Number leaves (`written`), by Rust's conversions.
@@ -187,14 +95,11 @@ fn run(
         kind: ViewKind::Dynamic(kind as u64),
         within: false,
     };
-    let mut frame = Typed {
-        registers: [
+    let mut frame = typed_frame([
             Value::UNDEFINED.to_bits(),
             Value::integer(key).to_bits(),
             number.to_bits(),
-        ],
-        view,
-    };
+        ], view);
     match step(&mut Concrete::new(std::ptr::null()), &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
