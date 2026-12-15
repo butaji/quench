@@ -11,6 +11,19 @@ use fixpoint::{RepFacts, fixpoint, raise};
 /// how its values are held. A register takes the widest of what its writers produce.
 pub type Reprs = Vec<Option<Rep>>;
 
+/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+fn at_least(have: Option<Rep>, bound: Rep) -> bool {
+    have.is_some_and(|have| have.numeric_rank() >= bound.numeric_rank())
+}
+
+/// The wider of two representations, where `None` (unseen) is narrower than any.
+fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Rep::join(a, b)),
+        (rep, None) | (None, rep) => rep,
+    }
+}
+
 pub fn operand_repr(
     reprs: &[Option<Rep>],
     source: Option<Source>,
@@ -461,17 +474,4 @@ pub fn ranked(
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()
-}
-
-/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
-fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(Rep::join(a, b)),
-        (rep, None) | (None, rep) => rep,
-    }
-}
-
-/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
-fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
-    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
 }
