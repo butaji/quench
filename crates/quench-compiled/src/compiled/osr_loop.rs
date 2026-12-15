@@ -1,4 +1,5 @@
-//! The loop tier: Cranelift code for a hot loop whose body makes no guest call or collection,
+//! The loop tier: native code, built by the BaseJIT region builder (`base_region::function::build_region`),
+//! for a hot loop whose body makes no guest call or collection,
 //! entered at its backward jump in compiled execution. Effectful instructions can form
 //! exact-PC boundaries: native code writes back its live state and the existing lane runs
 //! the instruction and all following semantics.
