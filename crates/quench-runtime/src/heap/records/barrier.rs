@@ -22,7 +22,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             "live slot names an initialized record"
         );
         // SAFETY: guaranteed by the caller's live-slot and exclusive-access invariants.
-        unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_mut() }
+        unsafe { (*self.base().add(id as usize)).assume_init_mut() }
     }
 
     /// Whether storing `stored` into record `id` logs it (`remember`): a reference into a
@@ -97,6 +97,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         self.free_word = 0;
         self.live -= 1;
         // SAFETY: release cleared the bit and this id was initialized exactly once.
-        unsafe { self.base.as_ptr().add(id as usize).read().assume_init() }
+        unsafe { self.base().add(id as usize).read().assume_init() }
     }
 }

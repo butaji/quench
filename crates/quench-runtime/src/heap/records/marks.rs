@@ -25,7 +25,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         ParallelRecordMarks {
             blocks: self.blocks.as_mut_ptr(),
             block_count: self.blocks.len(),
-            records: self.base.as_ptr().cast::<T>().cast_const(),
+            records: self.base().cast::<T>().cast_const(),
             _space: std::marker::PhantomData,
         }
     }

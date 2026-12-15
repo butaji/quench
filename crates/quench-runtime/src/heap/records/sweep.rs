@@ -37,7 +37,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // A freed record leaves the barrier's log too, so no later sweep visits the id once it is reused.
         self.remembered.retain(|&logged| logged != id);
         // SAFETY: the occupied bit proved initialization, and clearing it transferred the record to this release.
-        let record = unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_read() };
+        let record = unsafe { (*self.base().add(id as usize)).assume_init_read() };
         self.live -= 1;
         self.free_cursor = self.next_id;
         if dispose(id, &record) {
@@ -189,6 +189,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         shown: u64,
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> (usize, usize) {
+        let records = self.base();
         let block = &mut self.blocks[block_index];
         let occupied = block.occupied[word_index];
         let marked = block.marked[word_index];
@@ -201,7 +202,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             let id = id_base + live.trailing_zeros();
             // SAFETY: a mark bit is set only for an occupied record.
             (visit.visit)(RecordSweep::Keep(id, unsafe {
-                (*self.base.as_ptr().add(id as usize)).assume_init_ref()
+                (*records.add(id as usize)).assume_init_ref()
             }));
             live &= live - 1;
         }
@@ -269,7 +270,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             let id = base + kept.trailing_zeros();
             // SAFETY: a kept record is marked or aged, so occupied.
             (visit.visit)(RecordSweep::Keep(id, unsafe {
-                (*self.base.as_ptr().add(id as usize)).assume_init_ref()
+                (*self.base().add(id as usize)).assume_init_ref()
             }));
             kept &= kept - 1;
         }
@@ -290,7 +291,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             // SAFETY: the occupied bit proved initialization, and clearing it transferred the
             // record to the sweep, which forgets one disposed of and moves any other out to
             // the drop callback.
-            let record = unsafe { &mut *self.base.as_ptr().add(id as usize) };
+            let record = unsafe { &mut *self.base().add(id as usize) };
             if (visit.dispose)(id, unsafe { record.assume_init_ref() }) {
                 (visit.visit)(RecordSweep::Dead(id, unsafe { record.assume_init_read() }));
             }
