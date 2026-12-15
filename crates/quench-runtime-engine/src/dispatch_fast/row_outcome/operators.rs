@@ -7,7 +7,7 @@ use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::general_step;
 use crate::dispatch_fast::lane_frame::{
     FLAG_UNREAD, OPERANDS_ANY, OPERANDS_NOTED, OPERANDS_PROVEN, OPERANDS_REGISTER_CONSTANT,
-    OPERANDS_REGISTERS, OPERANDS_CONSTANT_REGISTER, OperatorFrame, binary_number_kind, OperandForm,
+    OPERANDS_REGISTERS, OPERANDS_CONSTANT_REGISTER, OperatorFrame, binary_number_shape, OperandForm,
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
@@ -98,7 +98,7 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
 ) {
     // A relation's result is a Boolean, which only its operands' tags decide.
     let relation = const {
-        binary_number_kind(OPERATOR as u32) == <quench_runtime::staged::numeric::kind::RelationValue_ as quench_runtime::staged::op_kind::KindGroup>::MASK
+        matches!(binary_number_shape(OPERATOR as u32), Some(NumberOperation::RelationValue(_)))
     };
     let result = if relation { operands.0 } else { Value::from_bits(value) };
     // SAFETY: the record is this arithmetic record of the running view.
