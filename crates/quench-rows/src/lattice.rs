@@ -7,26 +7,8 @@
 
 use core::fmt::Debug;
 
+pub use quench_edge::lattice::Lattice;
 pub use quench_edge::Weaker;
-
-/// A bounded lattice. `leq` is the order: `a` is at most `b` where `b` already holds everything `a` does.
-pub trait Lattice: Copy + Eq {
-    /// The top: the fact nothing is known beyond. The unit of `meet`, absorbing for `join`.
-    const TOP: Self;
-    /// The bottom: the fact of no value. The unit of `join`, absorbing for `meet`.
-    const BOTTOM: Self;
-
-    /// The least upper bound: the fact both `self` and `other` hold, widened.
-    fn join(self, other: Self) -> Self;
-
-    /// The greatest lower bound: the fact both `self` and `other` hold, narrowed.
-    fn meet(self, other: Self) -> Self;
-
-    /// Whether `self` is at most `other`: joining it into `other` changes nothing.
-    fn leq(self, other: Self) -> bool {
-        self.join(other) == other
-    }
-}
 
 /// Checks the laws of `Lattice` over `samples` and their `TOP` and `BOTTOM`: idempotence, commutativity, associativity,
 /// absorption, the units of `join` and `meet`, and the bounds. Panics at the first law a pair or triple breaks.

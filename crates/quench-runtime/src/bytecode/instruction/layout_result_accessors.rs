@@ -7,7 +7,7 @@ macro_rules! layout_result_accessors {
             pub(crate) fn effect(self) -> Effects {
                 let mut effect = self.op().effect();
                 if self.writes_current_this() {
-                    effect = effect.union(Effects::HEAP_WRITE);
+                    effect = effect.union(crate::staged::effects::HEAP_WRITE);
                 }
                 if self.returns_from_frame() {
                     effect = effect.union(Effects::CONTROL);
@@ -19,7 +19,7 @@ macro_rules! layout_result_accessors {
             #[inline]
             pub fn observable(self) -> bool {
                 let effect = self.effect();
-                effect.writes_heap() || effect.may_throw
+                effect.contains(Effects::WRITES_HEAP) || effect.contains(Effects::MAY_THROW)
             }
 
             #[inline]

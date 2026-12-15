@@ -3,7 +3,7 @@
 
 use super::*;
 
-use super::pairs::table_bits;
+use super::pairs::{FuseTables, Fused, LaneRecords, PAIR_LEN, PairInstall, fused_run, table_bits};
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
 use crate::dispatch_fast::rewrite;
 
@@ -24,7 +24,7 @@ macro_rules! chains {
     };
 }
 /// The number of `FUSED_CHAINS` entries whose family is `FUSED_WINDOW` (`chain_family`).
-const WINDOW_CHAIN_COUNT: usize =
+pub(super) const WINDOW_CHAIN_COUNT: usize =
     quench_runtime::staged::chain_family_count(quench_runtime::staged::FUSED_WINDOW);
 
 /// The `FUSED_CHAINS` entries a window local's row may head, in table order.
@@ -45,12 +45,12 @@ macro_rules! window_chains {
 }
 
 /// The plain chains' install table: derived directly from `staged::with_fused_chains!`.
-fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] {
+pub(super) fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] {
     quench_runtime::with_fused_chains!(chains)
 }
 
 /// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order.
-fn window_chain_table() -> [ChainRow; WINDOW_CHAIN_COUNT] {
+pub(super) fn window_chain_table() -> [ChainRow; WINDOW_CHAIN_COUNT] {
     window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1])
 }
 
@@ -88,40 +88,46 @@ fn chain_raw_mask(
     raw
 }
 
-/// The first chain of `plain`, then of `window`, whose links match the records from `pc` (each link's row test, within
-/// the records), skipping chains containing any plain operator taking its own row later.
-fn matching_chain<'a>(
-    plain: &'a [ChainRow],
-    window: &'a [ChainRow],
-    records: &[RecordDraft],
-    decoded: &[quench_runtime::bytecode::WideInstruction],
-    pc: usize,
-) -> Option<&'a ChainRow> {
-    let ops = decoded.get(pc..pc + quench_runtime::staged::CHAIN_FIXED_LINKS)?;
-    let ops = std::array::from_fn(|link| ops[link].op());
-    let candidates = u128::from(quench_runtime::staged::chain_candidates(ops));
-    let matches = |first_row: fn(RowKind, u16) -> bool| {
-        move |(row, ..): &&ChainRow| {
-            let (links, length) = chain_links(*row);
-            pc + length <= records.len()
-                && links[..length].iter().enumerate().all(|(k, op)| {
-                    let kind = records[pc + k].kind();
-                    let row_holds = if k == 0 { first_row(kind, *op) } else { plain_row(kind, *op) };
-                    row_holds && !super::super::super::uses_plain_operator_row(kind, decoded[pc + k])
-                })
-        }
-    };
-    let plain_match = table_bits(candidates)
-        .map(|index| &plain[index])
-        .find(matches(plain_row));
-    plain_match.or_else(|| {
-        WINDOW_CHAINS
+impl LaneRecords<'_> {
+    /// The fused record of the chain of exactly `len` records from `head` (`seq` of its rows): a plain chain the chain
+    /// table names, else a window chain whose first row is a window local. `None` where no chain matches.
+    pub(super) fn chain(&self, head: usize, len: usize) -> Option<Fused> {
+        let ops = self.install.decoded.get(head..head + quench_runtime::staged::CHAIN_FIXED_LINKS)?;
+        let ops = std::array::from_fn(|link| ops[link].op());
+        let candidates = u128::from(quench_runtime::staged::chain_candidates(ops));
+        let plain = table_bits(candidates)
+            .map(|index| &self.tables.chains[index])
+            .find(|chain| self.holds(chain, head, len, plain_row));
+        let window = WINDOW_CHAINS
             .iter()
-            .zip(window)
+            .zip(&self.tables.window_chains)
             .filter(|(index, _)| candidates & (1u128 << **index) != 0)
             .map(|(_, chain)| chain)
-            .find(matches(is_window_row))
-    })
+            .find(|chain| self.holds(chain, head, len, is_window_row));
+        let chain = plain.or(window)?;
+        let mode = chain_mode_word(
+            self.records,
+            self.install.decoded,
+            self.install.live,
+            self.install.targets.as_ref(),
+            self.install.raw_results,
+            head,
+            chain,
+        );
+        Some(Fused { row: chain.0, mode, len })
+    }
+
+    /// Whether the chain's links are the `len` records from `head`: its first row by `first_row`, the rest as plain rows,
+    /// none of them a plain operator taking its own row later.
+    fn holds(&self, chain: &ChainRow, head: usize, len: usize, first_row: fn(RowKind, u16) -> bool) -> bool {
+        let (links, length) = chain_links(chain.0);
+        length == len
+            && links[..length].iter().enumerate().all(|(k, op)| {
+                let kind = self.records[head + k].kind();
+                let row_holds = if k == 0 { first_row(kind, *op) } else { plain_row(kind, *op) };
+                row_holds && !super::super::super::uses_plain_operator_row(kind, self.install.decoded[head + k])
+            })
+    }
 }
 
 /// Gives each record that starts a run of records whose rows are a chain of
@@ -140,27 +146,25 @@ pub(crate) fn fuse_chains(
     if const { quench_runtime::staged::FUSED_CHAINS.is_empty() } {
         return Vec::new();
     }
-    let targets = jump_targets(decoded, raw_results);
-    let window_chains = window_chain_table();
-    let chains = plain_chain_table();
+    // The chain pass reads no pair settings: `loop_sites` gates a pair's own record alone.
+    let install = PairInstall {
+        decoded,
+        live,
+        loop_sites: false,
+        raw_results,
+        targets: jump_targets(decoded, raw_results),
+    };
+    let tables = FuseTables::new();
     let mut fused_records = Vec::new();
     for pc in 0..records.len() {
-        let Some(chain) = matching_chain(&chains, &window_chains, records, decoded, pc) else {
+        let chain = fused_run(records, &install, &tables, pc, quench_rows::image::CHAIN_LINKS)
+            .filter(|fused| fused.len > PAIR_LEN);
+        let Some(fused) = chain else {
             continue;
         };
-        let (row, (_, length)) = (chain.0, chain_links(chain.0));
-        let mode = chain_mode_word(
-            records,
-            decoded,
-            live,
-            targets.as_ref(),
-            raw_results,
-            pc,
-            chain,
-        );
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
-        records[pc].mode = mode;
-        fused_records.push((pc, pc + length - 1));
+        rewrite::draft(&mut records[pc], fused.row, rewrite::Rule::Fuse);
+        records[pc].mode = fused.mode;
+        fused_records.push((pc, pc + fused.len - 1));
     }
     fused_records
 }

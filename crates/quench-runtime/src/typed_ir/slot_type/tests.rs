@@ -104,7 +104,7 @@ fn admits_is_the_join_of_the_values_class() {
 fn slot_types_and_referents_are_bounded_lattices() {
     quench_rows::lattice::assert_laws(SlotType::ALL);
     let one = LayoutSet::one(10);
-    let both = one.union(LayoutSet::one(11)).expect("two layouts fit");
+    let both = one.join(LayoutSet::one(11));
     quench_rows::lattice::assert_laws(&[
         Referent::Unseen,
         Referent::Mixed,

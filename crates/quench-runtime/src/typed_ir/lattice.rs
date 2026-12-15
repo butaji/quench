@@ -2,7 +2,7 @@
 //! a direct-object shape, or a function identity or body. Pure order and data, with no heap or VM
 //! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils include this same file
 //! so both tiers fold the same facts.
-use crate::typed_ir::IntRange;
+use crate::typed_ir::{IntRange, Lattice};
 use crate::{Value, ValueType};
 
 /// One authority for a semantic type. Refined cases determine their language
@@ -63,6 +63,20 @@ impl core::ops::BitOr for Languages {
 
     fn bitor(self, other: Self) -> Self {
         self.union(other)
+    }
+}
+
+/// A set of language types is a lattice by bit order: `join` is the union, `meet` the intersection.
+impl Lattice for Languages {
+    const TOP: Self = Self(ANY_LANGUAGES);
+    const BOTTOM: Self = Self::EMPTY;
+
+    fn join(self, other: Self) -> Self {
+        self.union(other)
+    }
+
+    fn meet(self, other: Self) -> Self {
+        Self(self.0 & other.0)
     }
 }
 
@@ -273,19 +287,6 @@ impl Type {
         }
     }
 
-    pub fn join(self, other: Self) -> Self {
-        if let Some(joined) = self.trivial_join(other) {
-            return joined;
-        }
-        if let Some(shaped) = self.shaped_join(other) {
-            return shaped;
-        }
-        if let Some(nullable) = self.nullable_family_join(other) {
-            return nullable;
-        }
-        Self(TypeKind::Language(self.kinds() | other.kinds()))
-    }
-
     /// The join of two direct object shapes, or `None` when neither operand is one that joins.
     fn shaped_join(self, other: Self) -> Option<Self> {
         let shaped = match (self.0, other.0) {
@@ -383,5 +384,39 @@ impl Type {
                 if self.direct_family_nullish().is_some_and(|actual| actual & !nullish == 0)
                     || matches!(self.0, TypeKind::Language(kinds) if kinds & !nullish == 0))
             || matches!(expected.0, TypeKind::Language(kinds) if self.kinds() & !kinds == 0)
+    }
+}
+
+/// The semantic type lattice: `ANY` is the top and `NEVER` the bottom. Two language sets meet by intersection, a refined
+/// type meets a language set by what the set keeps (`retain_languages`), and two refined types by their intersection.
+impl Lattice for Type {
+    const TOP: Self = Self::ANY;
+    const BOTTOM: Self = Self::NEVER;
+
+    fn join(self, other: Self) -> Self {
+        if let Some(joined) = self.trivial_join(other) {
+            return joined;
+        }
+        if let Some(shaped) = self.shaped_join(other) {
+            return shaped;
+        }
+        if let Some(nullable) = self.nullable_family_join(other) {
+            return nullable;
+        }
+        Self(TypeKind::Language(self.kinds() | other.kinds()))
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self.0, other.0) {
+            (TypeKind::Language(left), TypeKind::Language(right)) => Self(TypeKind::Language(left & right)),
+            _ if self.is_subtype(other) => self,
+            _ if other.is_subtype(self) => other,
+            (TypeKind::Language(kinds), _) => other.retain_languages(kinds),
+            (_, TypeKind::Language(kinds)) => self.retain_languages(kinds),
+            (TypeKind::Int(left), TypeKind::Int(right)) => {
+                left.intersect(right).map_or(Self::NEVER, |range| Self(TypeKind::Int(range)))
+            }
+            _ => Self::NEVER,
+        }
     }
 }

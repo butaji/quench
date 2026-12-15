@@ -143,7 +143,8 @@ pub(super) fn frames_resumed_in_lane(
             // The leaving body's sig at `pc` names the facts the frame holds there (`ExitTable::facts_of`).
             let held = method.map_or_else(Default::default, |body| body.exits.facts_of(crate::compiled::LaneExit::At(pc)));
             let at = loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc);
-            body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, at, &held).1
+            let (frame, left) = body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, at, &held);
+            run_frame(cx, frame, left)
         }
         crate::compiled::LaneExit::Inlined { frame, pc } => {
             let method = method.expect("a leave inside an inlined callee is a lane body's");
@@ -264,7 +265,20 @@ pub(super) fn retired_left_in_lane(
     let own = unsafe { own_view_in_lane(cx, running_function_in_lane(cx)) }
         .expect("a retired caller's activation runs in its own view");
     // A retired call's leave is a loop residual's, whose sig is not carried here: the frame enters the checked entry.
-    body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, running.at(), &Default::default()).1
+    let (frame, left) =
+        body_resume_at_in_lane(cx, innermost_frame_in_lane(cx).retire(), r, own, running.at(), &Default::default());
+    run_frame(cx, frame, left)
+}
+
+/// The lane takes the live frame a body's transfer resumed (`body_resume_at_in_lane`) together with the leave it
+/// continues at: the handle names the activation the lane runs next, which must still stand on the lane stack. Taking
+/// it here, rather than discarding it, keeps the one owner of the live handle until the lane resumes.
+pub(super) fn run_frame(cx: *mut LaneContext, frame: Frame<Live>, left: LaneBodyLeft) -> LaneBodyLeft {
+    debug_assert!(
+        frame.index() < unsafe { vm(cx) }.lane_stack.activation_count(),
+        "a resumed frame names an activation the lane stack holds"
+    );
+    left
 }
 
 /// The lane's innermost activation as a live handle: the frame a body's leave retires before it transfers.

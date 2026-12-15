@@ -360,7 +360,7 @@ pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
 #[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
-pub use effects::{Effects, Region, RegionSet};
+pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,

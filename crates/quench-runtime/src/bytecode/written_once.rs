@@ -14,6 +14,7 @@
 // Read through `Vm::root_slot_written_once`, whose caller is the u-jit's root constant fold
 // (`FactTables::root_constants`); the interpreter's root-constant load is not part of it.
 
+use quench_rows::Effects;
 use super::{Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
 use crate::bitset::BitSet;
 
@@ -48,7 +49,7 @@ impl RootSlotWrites {
 /// enters a handler placed past a store, whose code may run guest code before that store runs.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
     let effect = instruction.op().effect();
-    effect.may_call_js || (effect.may_throw && effect.control)
+    effect.contains(Effects::CALLS_JS) || (effect.contains(Effects::MAY_THROW) && effect.contains(Effects::CONTROL))
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.

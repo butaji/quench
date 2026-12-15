@@ -225,27 +225,29 @@ pub unsafe fn enter(
     let descriptor = region_entry_descriptor(receiver, resume, registers, code);
     // SAFETY: as the caller promises; the code reads the register file and returns
     // its status and result word.
+    let callee = super::entry_protocol::entry_call(lane_context as u64);
     let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
     // SAFETY: as above.
     unsafe { crate::compiled::lane_words::region_payload_in_lane(lane_context, outer) };
     // SAFETY: as `reclaim_lent`.
     unsafe { reclaim_lent(dispatch, lend) };
-    finish_run(vm, dispatch, &mut context, &descriptor, returned)
+    finish_run(vm, dispatch, &mut context, &descriptor, callee, returned)
 }
 
-/// Maps a region's `returned` run to its exit: a panic it raised resumes unwinding, and a leave with native frames on
-/// the lane stack is read in the innermost of them.
+/// Maps a region's `returned` run, made through its `callee` session, to its exit: a panic it raised resumes
+/// unwinding, and a leave with native frames on the lane stack is read in the innermost of them.
 fn finish_run(
     vm: &Vm,
     dispatch: &JsStepDispatch,
     context: &mut CallContext,
     descriptor: &super::entry_protocol::EntryDescriptor,
+    callee: quench_rows::session::Session<quench_rows::session::CalleeRuns>,
     returned: quench_runtime::vm::engine_types::BodyReturn,
 ) -> RegionRun {
     if let Some(Raised::Panic(panic)) = context.raised.take() {
         std::panic::resume_unwind(panic);
     }
-    let exit = super::entry_protocol::exit(descriptor, returned, || dispatch.returned_pc);
+    let exit = super::entry_protocol::exit(descriptor, callee, returned, || dispatch.returned_pc);
     // A leave with native frames on the lane stack is read in the innermost of them.
     RegionRun {
         exit,

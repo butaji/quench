@@ -12,7 +12,8 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-use quench_bjit::call_record::{CallOutcome, Word};
+use quench_bjit::call_record::CallOutcome;
+use quench_rows::session::{CalleeRuns, Session};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
 
@@ -82,17 +83,20 @@ impl LaneExit {
     }
 
     /// How a native run that returned `status` and wrote `word` ended: the one reader of the
-    /// status word. `returned_pc` names the record that completes the activation, read only then.
+    /// status word, through the callee's session (`CalleeRuns::complete`). `returned_pc` names the
+    /// record that completes the activation, read only then.
     ///
     /// The AOT completion path: the ahead trampoline (`ahead_entry`) returns a completion as
     /// `return_status(pc)`, which is read here as `At(pc)`, and its value is in the entry's result
     /// slot, the `word` the caller passes. `At` carries no value, so the value is read from that
     /// slot by the caller that holds it: `run_js_native_entry`'s linked step (`compiled.rs`).
-    ///
-    /// Readers of the status word: this function (lane bodies, OSR regions and bare stencils,
-    /// through `entry_protocol::exit`) decodes via `CallOutcome::decode`.
-    pub fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
-        match CallOutcome::<Word>::decode(status, word, || returned_pc() as u32) {
+    pub fn read(
+        callee: Session<CalleeRuns>,
+        status: u32,
+        word: u64,
+        returned_pc: impl FnOnce() -> usize,
+    ) -> Self {
+        match callee.complete(status, word, || returned_pc() as u32) {
             CallOutcome::Terminated => Self::Terminated,
             CallOutcome::Returned { pc, value } => Self::Returned {
                 pc: pc as usize,

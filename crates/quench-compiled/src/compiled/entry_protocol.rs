@@ -10,6 +10,8 @@
 
 use super::lane_body_abi::enter_body;
 use super::*;
+use quench_rows::call_facts::{ArgFacts, Forget};
+use quench_rows::session::{CalleeRuns, CallerSends, Session};
 
 /// Which driver built an entry descriptor, which says what its result means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,11 +68,19 @@ pub unsafe fn enter(context: &mut CallContext, descriptor: &EntryDescriptor) -> 
     }
 }
 
+/// The session of a call a driver makes into the entry of the lane (or region) context `context`: the
+/// caller sends the entry's arguments, which no caller's proof reaches (`Forget::Entry`), and the callee
+/// runs until `exit` completes the session. Opened before `enter`, and held across it.
+pub fn entry_call(context: u64) -> Session<CalleeRuns> {
+    Session::<CallerSends<ArgFacts>>::open(context).send_args(ArgFacts::forget(Forget::Entry))
+}
+
 /// Reads the return of a non-numeric entry as its run's exit: the one reader of a status and
-/// result word (`LaneExit::read`). `returned_pc` names the record that completes the
-/// activation, read only then.
+/// result word (`LaneExit::read`), through the entry's `callee` session (`entry_call`). `returned_pc`
+/// names the record that completes the activation, read only then.
 pub fn exit(
     descriptor: &EntryDescriptor,
+    callee: Session<CalleeRuns>,
     returned: BodyReturn,
     returned_pc: impl FnOnce() -> usize,
 ) -> LaneExit {
@@ -78,7 +88,7 @@ pub fn exit(
         descriptor.kind != EntryKind::Numeric,
         "a numeric entry's result is read by `numeric_result`, not as a leave"
     );
-    LaneExit::read(returned.status, returned.value, returned_pc)
+    LaneExit::read(callee, returned.status, returned.value, returned_pc)
 }
 
 /// The result of a numeric entry, returned as its body wrote it: status 0 is success and the

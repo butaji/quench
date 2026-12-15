@@ -86,12 +86,12 @@ fn window_pair_record(
 /// What the pair installs of one function read, gathered once per `fuse_rows`: its decoded instructions,
 /// liveness (`live`), whether the view installs loop sites (every JS view; no Wasm view), whether it has raw results,
 /// and its jump targets (`jump_targets`).
-struct PairInstall<'a> {
-    decoded: &'a [quench_runtime::bytecode::WideInstruction],
-    live: Option<&'a quench_runtime::compile::liveness::RegisterMasks>,
-    loop_sites: bool,
-    raw_results: bool,
-    targets: Option<quench_runtime::bitset::BitSet>,
+pub(super) struct PairInstall<'a> {
+    pub(super) decoded: &'a [quench_runtime::bytecode::WideInstruction],
+    pub(super) live: Option<&'a quench_runtime::compile::liveness::RegisterMasks>,
+    pub(super) loop_sites: bool,
+    pub(super) raw_results: bool,
+    pub(super) targets: Option<quench_runtime::bitset::BitSet>,
 }
 
 /// Gives each record whose row and next record's row are a pair of `staged::FUSED_ROWS` the
@@ -109,8 +109,7 @@ pub(crate) fn fuse_rows(
     loop_sites: bool,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
-    let window_pairs = window_pair_table();
-    let pairs = fused_pair_table();
+    let tables = FuseTables::new();
     let install = PairInstall {
         decoded,
         live,
@@ -120,7 +119,7 @@ pub(crate) fn fuse_rows(
     };
     let mut fused_records = Vec::new();
     for pc in 0..records.len().saturating_sub(1) {
-        let Some((row, word)) = fused_pair_record(records, &install, &window_pairs, &pairs, pc)
+        let Some((row, word)) = fused_pair_record(records, &install, &tables, pc)
         else {
             continue;
         };
@@ -131,22 +130,50 @@ pub(crate) fn fuse_rows(
     fused_records
 }
 
-/// A run of adjacent records in the lane algebra: its first record, its length, and the fused record a
-/// two-record run is (`LaneRecords::pair`).
+/// The pair length: the record every pair fuses and every chain is measured beyond.
+pub(super) const PAIR_LEN: usize = 2;
+
+/// The tables a fusion pass reads: the window pairs and table pairs of `FUSED_ROWS`, and the plain and window chains.
+pub(super) struct FuseTables {
+    window_pairs: [WindowPair; WINDOW_PAIR_COUNT],
+    pairs: [FusedPair; quench_runtime::staged::FUSED_ROWS.len()],
+    chains: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()],
+    window_chains: [ChainRow; WINDOW_CHAIN_COUNT],
+}
+
+impl FuseTables {
+    pub(super) fn new() -> Self {
+        Self {
+            window_pairs: window_pair_table(),
+            pairs: fused_pair_table(),
+            chains: plain_chain_table(),
+            window_chains: window_chain_table(),
+        }
+    }
+}
+
+/// A fused record: the record that replaces a run of records, its `mode` word, and the number of records it covers.
+#[derive(Clone, Copy)]
+pub(super) struct Fused {
+    pub(super) row: LaneRow,
+    pub(super) mode: u64,
+    pub(super) len: usize,
+}
+
+/// A run of adjacent records in the lane algebra: its first record, its length, and the longest fused record it is.
 #[derive(Clone, Copy)]
 struct PairRun {
     head: usize,
     len: usize,
-    fused: Option<(LaneRow, u64)>,
+    fused: Option<Fused>,
 }
 
-/// The lane records of a function as a row algebra: a row is the record at its index, and `seq` of two adjacent
-/// records is the fused record their pair names. A run of three or more records takes none.
-struct LaneRecords<'a> {
-    records: &'a [RecordDraft],
-    install: &'a PairInstall<'a>,
-    window_pairs: &'a [WindowPair],
-    pairs: &'a [FusedPair],
+/// The lane records of a function as a row algebra: a row is the record at its index, and `seq` extends a run by one
+/// record, keeping the longest fused record the run is (`LaneRecords::pair` for two, `LaneRecords::chain` for more).
+pub(super) struct LaneRecords<'a> {
+    pub(super) records: &'a [RecordDraft],
+    pub(super) install: &'a PairInstall<'a>,
+    pub(super) tables: &'a FuseTables,
 }
 
 impl LaneRecords<'_> {
@@ -162,10 +189,10 @@ impl LaneRecords<'_> {
         }
         let (first, second) = (self.records[pc].kind(), self.records[pc + 1].kind());
         let window = candidates & WINDOW_PAIR_BITS != 0;
-        let window = window.then(|| window_pair_record(self.window_pairs, first, second));
+        let window = window.then(|| window_pair_record(&self.tables.window_pairs, first, second));
         window.flatten().or_else(|| {
             let pair = table_bits(candidates)
-                .map(|index| &self.pairs[index])
+                .map(|index| &self.tables.pairs[index])
                 .find(|(_, _, _, fused)| pair_holds(fused[0], first, second, plain_row))?;
             pair_settings(self.records, self.install, pc, pair)
         })
@@ -194,8 +221,15 @@ impl Algebra for LaneRecords<'_> {
             (_, 0) => first,
             (1, 1) => PairRun {
                 head: first.head,
-                len: 2,
-                fused: self.pair(first.head),
+                len: PAIR_LEN,
+                fused: self
+                    .pair(first.head)
+                    .map(|(row, mode)| Fused { row, mode, len: PAIR_LEN }),
+            },
+            (a, 1) => PairRun {
+                head: first.head,
+                len: a + 1,
+                fused: self.chain(first.head, a + 1).or(first.fused),
             },
             (a, b) => PairRun {
                 head: first.head,
@@ -218,24 +252,29 @@ impl Algebra for LaneRecords<'_> {
     }
 }
 
-/// The fused record and its `mode` word of the pair at `pc`: `Combinator::seq` of its two records mapped through
-/// `LaneRecords`. `None` where the pair stays unfused, or where its index has no `RowRef` (`u16`).
+/// The longest fused record of the run of up to `leaves` records from `pc`: `Combinator::sequence` of their leaves,
+/// mapped through `LaneRecords`. `None` where the run's index has no `RowRef` (`u16`).
+pub(super) fn fused_run(
+    records: &[RecordDraft],
+    install: &PairInstall<'_>,
+    tables: &FuseTables,
+    pc: usize,
+    leaves: usize,
+) -> Option<Fused> {
+    let end = (pc + leaves).min(records.len());
+    u16::try_from(end).ok()?;
+    let term = Combinator::sequence((pc..end).map(|at| RowRef::new(at as u16, 0)));
+    map(&mut LaneRecords { records, install, tables }, &term).fused
+}
+
+/// The fused record and its `mode` word of the pair at `pc`, `pc + 1`.
 fn fused_pair_record(
     records: &[RecordDraft],
     install: &PairInstall<'_>,
-    window_pairs: &[WindowPair],
-    pairs: &[FusedPair],
+    tables: &FuseTables,
     pc: usize,
 ) -> Option<(LaneRow, u64)> {
-    let leaf = |at: usize| u16::try_from(at).ok().map(|op| Combinator::leaf(RowRef::new(op, 0)));
-    let term = Combinator::seq(leaf(pc)?, leaf(pc + 1)?);
-    let lanes = &mut LaneRecords {
-        records,
-        install,
-        window_pairs,
-        pairs,
-    };
-    map(lanes, &term).fused
+    fused_run(records, install, tables, pc, PAIR_LEN).map(|fused| (fused.row, fused.mode))
 }
 
 /// Whether the records `first`, `second` run the two rows the pair record `fused` composes (its image,

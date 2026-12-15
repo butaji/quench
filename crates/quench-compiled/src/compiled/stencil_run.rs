@@ -33,11 +33,12 @@ pub unsafe fn run_bare(
         registers: registers.cast::<u64>().cast_const(),
         entry: entry_code,
     };
+    let callee = entry_protocol::entry_call((&raw const context) as u64);
     let returned = unsafe { entry_protocol::enter(&mut context, &descriptor) };
     if let Some(Raised::Panic(panic)) = context.raised.take() {
         std::panic::resume_unwind(panic);
     }
-    RegionRun::own(entry_protocol::exit(&descriptor, returned, || {
+    RegionRun::own(entry_protocol::exit(&descriptor, callee, returned, || {
         unreachable!("a bare region reads no heap row, so it completes no activation")
     }))
 }

@@ -161,7 +161,7 @@ use quench_runtime::vm::engine_types::{BodyEntry, LaneExit};
     // SAFETY: the stub reads none of its arguments.
     let returned = unsafe { stub(std::ptr::null_mut(), 0, 0, std::ptr::null()) };
     assert_eq!(returned.status, LANE_BODY_NOT_ENTERED);
-    let exit = LaneExit::read(returned.status, returned.value, || {
+    let exit = LaneExit::read(crate::compiled::entry_protocol::entry_call(0), returned.status, returned.value, || {
         unreachable!("a stub does not complete")
     });
     assert_eq!(exit, LaneExit::Stub);

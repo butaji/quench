@@ -1,31 +1,35 @@
 //! A small set of layout ids: the layouts a slot's direct objects may have (`Referent::Layouts`), or the layouts a
-//! register may hold (`Proved::layouts`). A single layout is a set of one.
+//! register may hold (`Proved::layouts`). A single layout is a set of one. Past `LayoutSet::CAPACITY` a set is `Many`,
+//! the top of the lattice: the layout is unknown and only the shape is kept.
+
+use crate::typed_ir::Lattice;
 
 /// Up to `LayoutSet::CAPACITY` distinct layout ids, sorted ascending, the unused ids zero, so equal sets are equal words.
+/// `Many` names no layout the set can prove: it is the top, unknown beyond the shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LayoutSet {
-    ids: [u32; LayoutSet::CAPACITY],
-    len: u8,
+pub enum LayoutSet {
+    Set { ids: [u32; LayoutSet::CAPACITY], len: u8 },
+    Many,
 }
 
 impl LayoutSet {
-    /// The most layouts a set holds; a join past it keeps the shape alone (`Referent::join`).
+    /// The most layouts a set holds; a join past it is `Many`.
     pub const CAPACITY: usize = 4;
 
     /// The set of no layout.
-    pub const EMPTY: Self = Self {
+    pub const EMPTY: Self = Self::Set {
         ids: [0; LayoutSet::CAPACITY],
         len: 0,
     };
 
     /// Whether the set holds no layout.
     pub fn is_empty(self) -> bool {
-        self.len == 0
+        matches!(self, Self::Set { len: 0, .. })
     }
 
     /// The set of the one layout `layout`.
     pub fn one(layout: u32) -> Self {
-        Self {
+        Self::Set {
             ids: [layout, 0, 0, 0],
             len: 1,
         }
@@ -33,46 +37,65 @@ impl LayoutSet {
 
     /// The layout of a set of one, else `None`.
     pub fn single(self) -> Option<u32> {
-        (self.len == 1).then_some(self.ids[0])
+        match self {
+            Self::Set { ids, len: 1 } => Some(ids[0]),
+            Self::Set { .. } | Self::Many => None,
+        }
     }
 
-    /// The layouts of `self` and `other` together, or `None` where they hold more than `CAPACITY`.
-    pub fn union(self, other: Self) -> Option<Self> {
-        other.iter().try_fold(self, |set, layout| set.with(layout))
-    }
-
-    /// The layouts both sets hold, ascending: empty where they share none (`Referent::meet`).
-    pub fn intersection(self, other: Self) -> Self {
-        self.iter()
-            .filter(|&layout| other.contains(layout))
-            .fold(Self::EMPTY, |set, layout| set.with(layout).unwrap_or(set))
-    }
-
-    /// Every layout of the set, ascending.
+    /// Every layout of the set, ascending. `Many` names none.
     pub fn iter(self) -> impl Iterator<Item = u32> {
-        self.ids.into_iter().take(usize::from(self.len))
+        let (ids, len) = match self {
+            Self::Set { ids, len } => (ids, usize::from(len)),
+            Self::Many => ([0; LayoutSet::CAPACITY], 0),
+        };
+        ids.into_iter().take(len)
     }
 
     fn contains(self, layout: u32) -> bool {
         self.iter().any(|held| held == layout)
     }
 
-    /// The set with `layout` added, in its sorted place; `None` where the set is full.
-    fn with(self, layout: u32) -> Option<Self> {
-        if self.contains(layout) {
-            return Some(self);
+    /// The set with `layout` added, in its sorted place; `Many` where the set is full.
+    fn with(self, layout: u32) -> Self {
+        match self {
+            Self::Many => Self::Many,
+            Self::Set { .. } if self.contains(layout) => self,
+            Self::Set { len, .. } if usize::from(len) == Self::CAPACITY => Self::Many,
+            Self::Set { mut ids, len } => {
+                let len = usize::from(len);
+                let at = self.iter().take_while(|&held| held < layout).count();
+                ids.copy_within(at..len, at + 1);
+                ids[at] = layout;
+                Self::Set {
+                    ids,
+                    len: len as u8 + 1,
+                }
+            }
         }
-        let len = usize::from(self.len);
-        if len == Self::CAPACITY {
-            return None;
+    }
+}
+
+/// The layouts of a set form a lattice: `join` is the union, `Many` past `CAPACITY`; `meet` is the intersection, with
+/// `Many` the unit (an unknown layout narrows to the other set).
+impl Lattice for LayoutSet {
+    const TOP: Self = Self::Many;
+    const BOTTOM: Self = Self::EMPTY;
+
+    fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Many, _) | (_, Self::Many) => Self::Many,
+            _ => other.iter().fold(self, Self::with),
         }
-        let at = self.iter().take_while(|&held| held < layout).count();
-        let mut ids = self.ids;
-        ids.copy_within(at..len, at + 1);
-        ids[at] = layout;
-        Some(Self {
-            ids,
-            len: self.len + 1,
-        })
+    }
+
+    fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Many, set) | (set, Self::Many) => set,
+            _ => self
+                .iter()
+                .filter(|&layout| other.contains(layout))
+                .fold(Self::EMPTY, Self::with),
+        }
     }
 }

@@ -7,6 +7,7 @@
 
 mod family;
 mod fact;
+pub mod lattice;
 mod immediate;
 mod kind;
 mod predicate;
@@ -28,6 +29,7 @@ pub use family::{Family, direct_index, is_object_family};
 pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
+pub use lattice::Lattice;
 pub use proof::{Fact, Proven};
 pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};

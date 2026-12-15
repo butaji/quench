@@ -234,14 +234,14 @@ macro_rules! opcodes {
             }
 
             /// Whether the opcode's step may allocate or call guest code, so a collection may be due
-            /// after it (`Effects::MAY_ALLOC`).
+            /// after it (`Effects::ALLOCATES`).
             #[inline(always)] pub const fn may_allocate(self) -> bool {
-                self.effect().may_alloc
+                self.effect().contains(Effects::ALLOCATES)
             }
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
             #[inline(always)] pub const fn writes_heap(self) -> bool {
-                self.effect().writes_heap()
+                self.effect().contains(Effects::WRITES_HEAP)
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {

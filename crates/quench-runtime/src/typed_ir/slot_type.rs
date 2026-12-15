@@ -216,7 +216,7 @@ impl Lattice for Referent {
                     shape: other_shape,
                 },
             ) if shape == other_shape => {
-                layouts.union(other).map_or(Self::Shape(shape), |layouts| Self::Layouts { layouts, shape })
+                Self::with_layouts(layouts.join(other), shape)
             }
             (
                 Self::Layouts { shape, .. } | Self::Shape(shape),
@@ -238,7 +238,7 @@ impl Lattice for Referent {
                     shape: other_shape,
                 },
             ) if shape == other_shape => {
-                let layouts = layouts.intersection(other);
+                let layouts = layouts.meet(other);
                 if layouts.is_empty() { Self::Unseen } else { Self::Layouts { layouts, shape } }
             }
             (Self::Layouts { layouts, shape }, Self::Shape(other))
@@ -271,6 +271,14 @@ pub enum Referent {
 }
 
 impl Referent {
+    /// The referent of `layouts` direct objects of `shape`: the shape alone where the layouts are `Many` (unknown).
+    fn with_layouts(layouts: LayoutSet, shape: u32) -> Self {
+        match layouts {
+            LayoutSet::Many => Self::Shape(shape),
+            LayoutSet::Set { .. } => Self::Layouts { layouts, shape },
+        }
+    }
+
     /// The referent a store of a value of `class` joins without reading the heap: `Mixed` where the
     /// class holds direct objects, whose shapes the arena cannot read, and `Unseen` otherwise.
     #[inline(always)]

@@ -1,13 +1,25 @@
 //! Effects as data: what a row may do besides computing its result. Each step of a trace carries one `Effects` set
 //! (`trace` module); their union is a derived summary. Order is what a trace keeps, and what `commutes_with` asks about.
+//! One bitset serves every tier: the generic flags, and one read and one write bit per memory region (`reads_region`,
+//! `writes_region`), so a row names the regions it touches and the flags derive from them by the row's constructor.
 
 use core::marker::PhantomData;
 use core::ops::BitOr;
 
 use crate::lattice::Lattice;
 
+/// The bits of the generic flags, below the region bits.
+const FLAG_BITS: u32 = 8;
+/// The most memory regions an effect names: one read bit and one write bit each.
+pub const REGION_SLOTS: u32 = 16;
+/// The first read-region bit; write-region bits follow the read ones.
+const READ_REGION_BASE: u32 = FLAG_BITS;
+const WRITE_REGION_BASE: u32 = READ_REGION_BASE + REGION_SLOTS;
+/// Every bit an effect can carry: the top of the lattice.
+const ALL_BITS: u64 = (1 << (WRITE_REGION_BASE + REGION_SLOTS)) - 1;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Effects(u16);
+pub struct Effects(u64);
 
 mod sealed {
     pub trait Sealed {}
@@ -17,16 +29,16 @@ mod sealed {
 /// carries its signature (`typed::Term`), so composition unions signatures in the type; `EFFECTS` is the value.
 pub trait EffectSet: sealed::Sealed {
     /// The signature's bits, as `Effects` stores them.
-    const BITS: u16;
+    const BITS: u64;
     const EFFECTS: Effects = Effects(Self::BITS);
 }
 
 /// The signature of exactly the effects `E` (an `Effects` bitset).
-pub struct Eff<const E: u16>;
+pub struct Eff<const E: u64>;
 
-impl<const E: u16> sealed::Sealed for Eff<E> {}
-impl<const E: u16> EffectSet for Eff<E> {
-    const BITS: u16 = E;
+impl<const E: u64> sealed::Sealed for Eff<E> {}
+impl<const E: u64> EffectSet for Eff<E> {
+    const BITS: u64 = E;
 }
 
 /// What running `A`, then `B`, may do: the union of their signatures, computed by the type checker's constant folding.
@@ -34,7 +46,7 @@ pub struct Union<A, B>(PhantomData<fn() -> (A, B)>);
 
 impl<A: EffectSet, B: EffectSet> sealed::Sealed for Union<A, B> {}
 impl<A: EffectSet, B: EffectSet> EffectSet for Union<A, B> {
-    const BITS: u16 = A::BITS | B::BITS;
+    const BITS: u64 = A::BITS | B::BITS;
 }
 
 pub type Pure = Eff<0>;
@@ -56,8 +68,37 @@ impl Effects {
     pub const CONTROL: Effects = Effects(1 << 4);
     /// May leave the residual for the interpreter (a miss): the one exit every projection shares.
     pub const MAY_EXIT: Effects = Effects(1 << 5);
+    /// May run guest code: a call, a getter, a setter, a proxy trap or a conversion method.
+    pub const CALLS_JS: Effects = Effects(1 << 6);
+    /// May make a collection due: a safepoint, or a slow allocation helper.
+    pub const MAY_COLLECT: Effects = Effects(1 << 7);
 
-    pub const fn bits(self) -> u16 {
+    /// Reads memory region `region` (a region number below `REGION_SLOTS`).
+    pub const fn reads_region(region: u32) -> Self {
+        Effects(1 << (READ_REGION_BASE + region))
+    }
+
+    /// Writes memory region `region` (a region number below `REGION_SLOTS`).
+    pub const fn writes_region(region: u32) -> Self {
+        Effects(1 << (WRITE_REGION_BASE + region))
+    }
+
+    /// Reads every region of `mask`, one bit each.
+    pub const fn reads_regions(mask: u16) -> Self {
+        Effects((mask as u64) << READ_REGION_BASE)
+    }
+
+    /// Writes every region of `mask`, one bit each.
+    pub const fn writes_regions(mask: u16) -> Self {
+        Effects((mask as u64) << WRITE_REGION_BASE)
+    }
+
+    /// The regions this effect writes, one bit each.
+    pub const fn written_regions(self) -> u16 {
+        (self.0 >> WRITE_REGION_BASE) as u16
+    }
+
+    pub const fn bits(self) -> u64 {
         self.0
     }
     pub const fn contains(self, other: Effects) -> bool {
@@ -67,24 +108,34 @@ impl Effects {
         self.0 == 0
     }
 
+    /// The effects of `self` and `other` together.
+    pub const fn union(self, other: Effects) -> Self {
+        Effects(self.0 | other.0)
+    }
+
+    /// The effects of `self` that `other` does not name.
+    pub const fn without(self, other: Effects) -> Self {
+        Effects(self.0 & !other.0)
+    }
+
     /// Whether running `self` and `other` in either order is unobservable: neither writes the heap where the other
     /// reads or writes it, and neither allocates, throws, or leaves the straight line (those never commute).
     pub fn commutes_with(self, other: Effects) -> bool {
         let heap = Self::READS_HEAP.0 | Self::WRITES_HEAP.0;
-        let never = Self::ALLOCATES.0 | Self::MAY_THROW.0 | Self::CONTROL.0 | Self::MAY_EXIT.0;
-        let writes_into = |writer: u16, touched: u16| writer & Self::WRITES_HEAP.0 != 0 && touched & heap != 0;
-        (self.0 | other.0) & never == 0 && !writes_into(self.0, other.0) && !writes_into(other.0, self.0)
+        let never = Self::ALLOCATES.0 | Self::MAY_THROW.0 | Self::CONTROL.0 | Self::MAY_EXIT.0 | Self::CALLS_JS.0;
+        let writes_into = |writer: Effects, touched: Effects| writer.contains(Self::WRITES_HEAP) && touched.0 & heap != 0;
+        (self.0 | other.0) & never == 0 && !writes_into(self, other) && !writes_into(other, self)
     }
 }
 
 /// The effect lattice is the bitset order: `join` is the union of the effects, `meet` what both may do.
 impl Lattice for Effects {
-    /// Every effect bit (`MAY_EXIT` is the highest).
-    const TOP: Self = Effects(Self::MAY_EXIT.0 | (Self::MAY_EXIT.0 - 1));
+    /// Every effect bit, the flags and every region.
+    const TOP: Self = Effects(ALL_BITS);
     const BOTTOM: Self = Effects::PURE;
 
     fn join(self, other: Self) -> Self {
-        Effects(self.0 | other.0)
+        self.union(other)
     }
 
     fn meet(self, other: Self) -> Self {
