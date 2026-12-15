@@ -1,9 +1,12 @@
 //! Scalar replacement after convergence. The consuming rows decide whether
 //! the payload suffices. Keep the original facts until every use agrees.
 use super::{Abstract, AbstractFrame, Effect, Slot, Solved, Type};
-use crate::{ResidualProgram, bytecode::WideInstruction};
 use crate::staged::abstract_frame::Snapshot;
 use crate::staged::program_set::ProgramSet;
+use crate::staged::solved_fold::{RowAt, fold_forward};
+use crate::{ResidualProgram, bytecode::WideInstruction};
+use quench_rows::RowRef;
+use quench_rows::interpret::{M, Semantics};
 
 impl AbstractFrame {
     pub(in crate::staged) fn time_copy(&mut self, stage: &Abstract, slot: Slot) {
@@ -15,18 +18,8 @@ impl AbstractFrame {
 
 #[cold]
 pub(super) fn time_values(stage: &Abstract, set: &ProgramSet<'_>, solved: &mut [Option<Solved>]) {
-    if !stage.has_date_sites() {
+    if !stage.has_date_sites() || !fold_forward(set, solved, &Admits { stage }, true) {
         return;
-    }
-    for body in solved.iter().flatten() {
-        let code = set.record(body.source).instructions();
-        for (instruction, before) in code.zip(&body.before) {
-            if let Some(row) = before
-                && !admits(stage, instruction, row)
-            {
-                return;
-            }
-        }
     }
     for body in solved.iter_mut().flatten() {
         for row in body.before.iter_mut().flatten() {
@@ -36,6 +29,20 @@ pub(super) fn time_values(stage: &Abstract, set: &ProgramSet<'_>, solved: &mut [
             }
         }
         replace(stage, &mut body.returned);
+    }
+}
+
+/// Whether every reached row admits the time values' replacement (`admits`), as the state of a fold over the rows.
+struct Admits<'s> {
+    stage: &'s Abstract,
+}
+
+impl<'s> Semantics for Admits<'s> {
+    type State = bool;
+    type Event = RowAt<'s>;
+
+    fn step(&self, _: RowRef, admitted: bool, at: RowAt<'s>) -> M<bool> {
+        M::pure(admitted && admits(self.stage, at.instruction, at.before))
     }
 }
 
