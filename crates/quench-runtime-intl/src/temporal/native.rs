@@ -1,4 +1,5 @@
 use super::*;
+use crate::dispatch::temporal::DurationNative;
 
 const COMPARE_OPTIONS_ARG_INDEX: usize = 2;
 
@@ -7,45 +8,65 @@ impl Vm {
     pub(super) fn temporal_duration_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: DurationNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalDuration => {
+        match call {
+            DurationNative::TemporalDuration => {
                 Err(self.type_error(p, "Temporal.Duration requires new".into()))
             }
-            Native::TemporalDurationFrom => self.duration_from(p, args),
-            Native::TemporalDurationCompare => self.duration_compare(p, args),
-            Native::TemporalDurationTotal => self.temporal_duration_total(p, this, args),
-            Native::TemporalDurationRound => self.temporal_duration_round(p, this, args),
-            Native::TemporalDurationValueOf => Err(self.type_error(
+            DurationNative::TemporalDurationFrom => self.duration_from(p, args),
+            DurationNative::TemporalDurationCompare => self.duration_compare(p, args),
+            DurationNative::TemporalDurationAdd => {
+                self.duration_add_or_subtract(p, this, args, false)
+            }
+            DurationNative::TemporalDurationSubtract => {
+                self.duration_add_or_subtract(p, this, args, true)
+            }
+            DurationNative::TemporalDurationWith => self.duration_with(p, this, args),
+            DurationNative::TemporalDurationAbs => self.duration_negation(p, this, false),
+            DurationNative::TemporalDurationNegated => self.duration_negation(p, this, true),
+            DurationNative::TemporalDurationTotal => self.temporal_duration_total(p, this, args),
+            DurationNative::TemporalDurationRound => self.temporal_duration_round(p, this, args),
+            DurationNative::TemporalDurationToString => self.duration_to_string(p, this, args),
+            DurationNative::TemporalDurationToJSON => self.duration_to_json(p, this),
+            DurationNative::TemporalDurationValueOf => Err(self.type_error(
                 p,
                 "Temporal.Duration.prototype.valueOf is not allowed".into(),
             )),
-            _ => self.duration_receiver_native(p, native, this, args),
-        }
-    }
-
-    fn duration_receiver_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalDurationAbs | Native::TemporalDurationNegated => {
-                self.duration_negation(p, native, this)
+            DurationNative::TemporalDurationYearsGetter => {
+                self.duration_field_getter(p, this, DURATION_YEARS_FIELD)
             }
-            Native::TemporalDurationWith => self.duration_with(p, this, args),
-            Native::TemporalDurationAdd | Native::TemporalDurationSubtract => {
-                self.duration_add_or_subtract(p, native, this, args)
+            DurationNative::TemporalDurationMonthsGetter => {
+                self.duration_field_getter(p, this, DURATION_MONTHS_FIELD)
             }
-            Native::TemporalDurationToString | Native::TemporalDurationToJSON => {
-                self.duration_to_text(p, native, this, args)
+            DurationNative::TemporalDurationWeeksGetter => {
+                self.duration_field_getter(p, this, DURATION_WEEKS_FIELD)
             }
-            _ => self.duration_getter(p, native, this),
+            DurationNative::TemporalDurationDaysGetter => {
+                self.duration_field_getter(p, this, DURATION_DAYS_FIELD)
+            }
+            DurationNative::TemporalDurationHoursGetter => {
+                self.duration_field_getter(p, this, DURATION_HOURS_FIELD)
+            }
+            DurationNative::TemporalDurationMinutesGetter => {
+                self.duration_field_getter(p, this, DURATION_MINUTES_FIELD)
+            }
+            DurationNative::TemporalDurationSecondsGetter => {
+                self.duration_field_getter(p, this, DURATION_SECONDS_FIELD)
+            }
+            DurationNative::TemporalDurationMillisecondsGetter => {
+                self.duration_field_getter(p, this, DURATION_MILLISECONDS_FIELD)
+            }
+            DurationNative::TemporalDurationMicrosecondsGetter => {
+                self.duration_field_getter(p, this, DURATION_MICROSECONDS_FIELD)
+            }
+            DurationNative::TemporalDurationNanosecondsGetter => {
+                self.duration_field_getter(p, this, DURATION_NANOSECONDS_FIELD)
+            }
+            DurationNative::TemporalDurationSignGetter => self.duration_sign_getter(p, this),
+            DurationNative::TemporalDurationBlankGetter => self.duration_blank_getter(p, this),
         }
     }
 
@@ -59,11 +80,10 @@ impl Vm {
     fn duration_negation(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
+        negate: bool,
     ) -> Result<Value, JsError> {
         let mut fields = self.duration_fields(p, this)?;
-        let negate = native == Native::TemporalDurationNegated;
         for field in &mut fields {
             *field = if negate { -*field } else { field.abs() };
             if *field == 0.0 {
@@ -73,32 +93,32 @@ impl Vm {
         self.make_temporal_duration(p, fields)
     }
 
-    fn duration_getter(
+    fn duration_field_getter(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
+        index: usize,
     ) -> Result<Value, JsError> {
         let fields = self.duration_fields(p, this)?;
-        if native == Native::TemporalDurationSignGetter {
-            let sign = fields
-                .iter()
-                .find(|value| **value != 0.0)
-                .map_or(0.0, |value| value.signum());
-            return Ok(Value::number(sign));
-        }
-        if native == Native::TemporalDurationBlankGetter {
-            return Ok(if fields.iter().all(|value| *value == 0.0) {
-                Value::TRUE
-            } else {
-                Value::FALSE
-            });
-        }
-        let index = DURATION_GETTERS
-            .iter()
-            .position(|getter| *getter == native)
-            .unwrap_or_else(|| unreachable!("not a Temporal.Duration native"));
         Ok(Value::number(fields[index]))
+    }
+
+    fn duration_sign_getter(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+        let fields = self.duration_fields(p, this)?;
+        let sign = fields
+            .iter()
+            .find(|value| **value != 0.0)
+            .map_or(0.0, |value| value.signum());
+        Ok(Value::number(sign))
+    }
+
+    fn duration_blank_getter(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+        let fields = self.duration_fields(p, this)?;
+        Ok(if fields.iter().all(|value| *value == 0.0) {
+            Value::TRUE
+        } else {
+            Value::FALSE
+        })
     }
 
     fn duration_with(
@@ -132,9 +152,9 @@ impl Vm {
     fn duration_add_or_subtract(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
+        subtract: bool,
     ) -> Result<Value, JsError> {
         let left = self.duration_fields(p, this)?;
         let right = self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
@@ -146,8 +166,7 @@ impl Vm {
         {
             return Err(self.range_error(p, "relativeTo required for calendar units".into()));
         }
-        let fields =
-            balance_duration_time(&left, &right, native == Native::TemporalDurationSubtract);
+        let fields = balance_duration_time(&left, &right, subtract);
         self.validate_duration_fields(p, &fields)?;
         self.make_temporal_duration(p, fields)
     }
@@ -214,19 +233,20 @@ impl Vm {
         )
     }
 
-    fn duration_to_text(
+    fn duration_to_string(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let fields = self.duration_fields(p, this)?;
-        let text = if native == Native::TemporalDurationToString {
-            self.temporal_duration_to_string(p, &fields, args)?
-        } else {
-            format_duration(&fields)
-        };
+        let text = self.temporal_duration_to_string(p, &fields, args)?;
+        Ok(self.allocate_string(JsString::from_text(&text)))
+    }
+
+    fn duration_to_json(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+        let fields = self.duration_fields(p, this)?;
+        let text = format_duration(&fields);
         Ok(self.allocate_string(JsString::from_text(&text)))
     }
 
@@ -246,11 +266,6 @@ impl Vm {
             .copied()
             .ok_or_else(|| JsError("Intl.DurationFormat intrinsic is not installed".into()))?;
         let formatter = self.intl_duration_format_construct(p, args, constructor)?;
-        self.intl_duration_format_native(
-            p,
-            Native::IntlDurationFormatFormat,
-            formatter,
-            &[duration],
-        )
+        self.intl_duration_format_format(p, formatter, &[duration])
     }
 }

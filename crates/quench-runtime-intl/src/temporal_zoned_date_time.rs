@@ -182,16 +182,6 @@ const ZONED_DATE_TIME_METHODS: &[(&str, Native)] = &[
     ("valueOf", Native::TemporalZonedDateTimeValueOf),
 ];
 
-/// The clock getters of a ZonedDateTime, in the order of its hour-to-nanosecond fields.
-const ZONED_CLOCK_GETTERS: [Native; 6] = [
-    Native::TemporalZonedDateTimeHourGetter,
-    Native::TemporalZonedDateTimeMinuteGetter,
-    Native::TemporalZonedDateTimeSecondGetter,
-    Native::TemporalZonedDateTimeMillisecondGetter,
-    Native::TemporalZonedDateTimeMicrosecondGetter,
-    Native::TemporalZonedDateTimeNanosecondGetter,
-];
-
 fn zoned_iso_date(year: i32, month: i32, day: i32) -> crate::temporal_date::IsoDate {
     crate::temporal_date::IsoDate {
         year,

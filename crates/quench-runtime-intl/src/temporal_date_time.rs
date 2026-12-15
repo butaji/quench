@@ -9,10 +9,10 @@ use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
 pub(crate) mod arithmetic;
 pub(crate) mod fields;
 pub(crate) mod from;
-mod getters;
+pub(crate) mod getters;
 pub(crate) mod install;
 pub(crate) mod native;
-mod with;
+pub(crate) mod with;
 
 use self::getters::TemporalDateTimeGettersVm;
 use self::with::TemporalDateTimeWithVm;

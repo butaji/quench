@@ -371,7 +371,7 @@ impl Vm {
             | DurationNative::TemporalDurationNanosecondsGetter
             | DurationNative::TemporalDurationSignGetter
             | DurationNative::TemporalDurationBlankGetter => {
-                self.temporal_duration_native(p, call.native(), this, args)
+                self.temporal_duration_native(p, call, this, args)
             }
         }
     }
@@ -384,26 +384,61 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateNative::TemporalPlainDate
-            | PlainDateNative::TemporalPlainDateFrom
-            | PlainDateNative::TemporalPlainDateCompare
-            | PlainDateNative::TemporalPlainDateCalendarIdGetter
-            | PlainDateNative::TemporalPlainDateYearGetter
-            | PlainDateNative::TemporalPlainDateMonthGetter
-            | PlainDateNative::TemporalPlainDateMonthCodeGetter
-            | PlainDateNative::TemporalPlainDateDayGetter
-            | PlainDateNative::TemporalPlainDateEraGetter
-            | PlainDateNative::TemporalPlainDateEraYearGetter
-            | PlainDateNative::TemporalPlainDateDayOfWeekGetter
-            | PlainDateNative::TemporalPlainDateDayOfYearGetter
-            | PlainDateNative::TemporalPlainDateWeekOfYearGetter
-            | PlainDateNative::TemporalPlainDateYearOfWeekGetter
-            | PlainDateNative::TemporalPlainDateDaysInWeekGetter
-            | PlainDateNative::TemporalPlainDateDaysInMonthGetter
-            | PlainDateNative::TemporalPlainDateDaysInYearGetter
-            | PlainDateNative::TemporalPlainDateMonthsInYearGetter
-            | PlainDateNative::TemporalPlainDateInLeapYearGetter => {
-                self.temporal_plain_date_native(p, call.native(), this, args)
+            PlainDateNative::TemporalPlainDate => {
+                Err(self.type_error(p, "Temporal.PlainDate requires new".into()))
+            }
+            PlainDateNative::TemporalPlainDateFrom => {
+                let constructor = self.temporal_plain_date_constructor(p)?;
+                self.temporal_plain_date_from(p, constructor, args)
+            }
+            PlainDateNative::TemporalPlainDateCompare => self.temporal_plain_date_compare(p, args),
+            PlainDateNative::TemporalPlainDateCalendarIdGetter => {
+                self.temporal_plain_date_calendar_id_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateYearGetter => {
+                self.temporal_plain_date_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateMonthGetter => {
+                self.temporal_plain_date_month_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateMonthCodeGetter => {
+                self.temporal_plain_date_month_code_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDayGetter => {
+                self.temporal_plain_date_day_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateEraGetter => {
+                self.temporal_plain_date_era_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateEraYearGetter => {
+                self.temporal_plain_date_era_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDayOfWeekGetter => {
+                self.temporal_plain_date_day_of_week_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDayOfYearGetter => {
+                self.temporal_plain_date_day_of_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateWeekOfYearGetter => {
+                self.temporal_plain_date_week_of_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateYearOfWeekGetter => {
+                self.temporal_plain_date_year_of_week_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDaysInWeekGetter => {
+                self.temporal_plain_date_days_in_week_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDaysInMonthGetter => {
+                self.temporal_plain_date_days_in_month_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateDaysInYearGetter => {
+                self.temporal_plain_date_days_in_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateMonthsInYearGetter => {
+                self.temporal_plain_date_months_in_year_getter(p, this)
+            }
+            PlainDateNative::TemporalPlainDateInLeapYearGetter => {
+                self.temporal_plain_date_in_leap_year_getter(p, this)
             }
         }
     }
@@ -416,16 +451,32 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateConversionNative::TemporalPlainDateToString
-            | PlainDateConversionNative::TemporalPlainDateToJSON
-            | PlainDateConversionNative::TemporalPlainDateToLocaleString
-            | PlainDateConversionNative::TemporalPlainDateToPlainDateTime
-            | PlainDateConversionNative::TemporalPlainDateToPlainMonthDay
-            | PlainDateConversionNative::TemporalPlainDateToPlainYearMonth
-            | PlainDateConversionNative::TemporalPlainDateToZonedDateTime
-            | PlainDateConversionNative::TemporalPlainDateEquals
-            | PlainDateConversionNative::TemporalPlainDateWith => {
-                self.temporal_plain_date_native(p, call.native(), this, args)
+            PlainDateConversionNative::TemporalPlainDateToString => {
+                self.temporal_plain_date_to_string_method(p, this, args)
+            }
+            PlainDateConversionNative::TemporalPlainDateToJSON => {
+                self.temporal_plain_date_to_json(p, this)
+            }
+            PlainDateConversionNative::TemporalPlainDateToLocaleString => {
+                self.temporal_to_locale_string(p, this, args)
+            }
+            PlainDateConversionNative::TemporalPlainDateToPlainDateTime => {
+                crate::temporal_plain_date_time_conversion::convert(self, p, this, args)
+            }
+            PlainDateConversionNative::TemporalPlainDateToPlainMonthDay => {
+                crate::temporal_date_projection::to_plain_month_day(self, p, this)
+            }
+            PlainDateConversionNative::TemporalPlainDateToPlainYearMonth => {
+                crate::temporal_date_projection::to_plain_year_month(self, p, this)
+            }
+            PlainDateConversionNative::TemporalPlainDateToZonedDateTime => {
+                crate::temporal_date_projection::to_zoned_date_time(self, p, this, args)
+            }
+            PlainDateConversionNative::TemporalPlainDateEquals => {
+                self.temporal_plain_date_equals(p, this, args)
+            }
+            PlainDateConversionNative::TemporalPlainDateWith => {
+                self.temporal_plain_date_with(p, this, args)
             }
         }
     }
@@ -438,17 +489,24 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateMoreNative::TemporalPlainDateWithCalendar
-            | PlainDateMoreNative::TemporalPlainDateValueOf => {
-                self.temporal_plain_date_native(p, call.native(), this, args)
+            PlainDateMoreNative::TemporalPlainDateWithCalendar => {
+                self.temporal_plain_date_with_calendar(p, this, args)
             }
-            PlainDateMoreNative::TemporalPlainDateAdd
-            | PlainDateMoreNative::TemporalPlainDateSubtract => {
-                self.temporal_plain_date_arithmetic(p, call.native(), this, args)
+            PlainDateMoreNative::TemporalPlainDateValueOf => Err(self.type_error(
+                p,
+                "Temporal.PlainDate.prototype.valueOf is not allowed".into(),
+            )),
+            PlainDateMoreNative::TemporalPlainDateAdd => {
+                self.temporal_plain_date_arithmetic(p, false, this, args)
             }
-            PlainDateMoreNative::TemporalPlainDateUntil
-            | PlainDateMoreNative::TemporalPlainDateSince => {
-                self.temporal_plain_date_difference(p, call.native(), this, args)
+            PlainDateMoreNative::TemporalPlainDateSubtract => {
+                self.temporal_plain_date_arithmetic(p, true, this, args)
+            }
+            PlainDateMoreNative::TemporalPlainDateUntil => {
+                self.temporal_plain_date_difference(p, false, this, args)
+            }
+            PlainDateMoreNative::TemporalPlainDateSince => {
+                self.temporal_plain_date_difference(p, true, this, args)
             }
         }
     }
@@ -461,24 +519,57 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeNative::TemporalPlainDateTime
-            | PlainDateTimeNative::TemporalPlainDateTimeFrom
-            | PlainDateTimeNative::TemporalPlainDateTimeCompare
-            | PlainDateTimeNative::TemporalPlainDateTimeAdd
-            | PlainDateTimeNative::TemporalPlainDateTimeSubtract
-            | PlainDateTimeNative::TemporalPlainDateTimeRound
-            | PlainDateTimeNative::TemporalPlainDateTimeUntil
-            | PlainDateTimeNative::TemporalPlainDateTimeSince
-            | PlainDateTimeNative::TemporalPlainDateTimeToString
-            | PlainDateTimeNative::TemporalPlainDateTimeToJSON
-            | PlainDateTimeNative::TemporalPlainDateTimeToPlainDate
-            | PlainDateTimeNative::TemporalPlainDateTimeToPlainTime
-            | PlainDateTimeNative::TemporalPlainDateTimeValueOf
-            | PlainDateTimeNative::TemporalPlainDateTimeToZonedDateTime
-            | PlainDateTimeNative::TemporalPlainDateTimeWith
-            | PlainDateTimeNative::TemporalPlainDateTimeWithCalendar
-            | PlainDateTimeNative::TemporalPlainDateTimeWithPlainTime => {
-                self.temporal_plain_date_time_native(p, call.native(), this, args)
+            PlainDateTimeNative::TemporalPlainDateTime => {
+                Err(self.type_error(p, "Temporal.PlainDateTime requires new".into()))
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeFrom => {
+                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                self.temporal_plain_date_time_from(p, constructor, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeCompare => {
+                self.temporal_plain_date_time_compare(p, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeAdd => {
+                self.temporal_plain_date_time_arithmetic(p, false, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeSubtract => {
+                self.temporal_plain_date_time_arithmetic(p, true, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeRound => {
+                self.temporal_plain_date_time_round(p, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeUntil => {
+                self.temporal_plain_date_time_difference(p, false, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeSince => {
+                self.temporal_plain_date_time_difference(p, true, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeToString => {
+                self.temporal_plain_date_time_to_text(p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeToJSON => {
+                self.temporal_plain_date_time_to_text(p, this, Value::UNDEFINED)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeToPlainDate => {
+                self.temporal_plain_date_time_to_plain_date(p, this)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeToPlainTime => {
+                self.temporal_plain_date_time_to_plain_time(p, this)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeValueOf => {
+                Err(self.type_error(p, "Cannot convert PlainDateTime to a number".into()))
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeToZonedDateTime => {
+                self.temporal_plain_date_time_to_zoned_date_time(p, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeWith => {
+                self.temporal_plain_date_time_with(p, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeWithCalendar => {
+                self.temporal_plain_date_time_with_calendar(p, this, args)
+            }
+            PlainDateTimeNative::TemporalPlainDateTimeWithPlainTime => {
+                self.temporal_plain_date_time_with_plain_time(p, this, args)
             }
         }
     }
@@ -488,21 +579,40 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainDateTimeFieldNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeFieldNative::TemporalPlainDateTimeCalendarIdGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeYearGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeMonthGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeMonthCodeGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter
-            | PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => {
-                self.temporal_plain_date_time_native(p, call.native(), this, args)
+            PlainDateTimeFieldNative::TemporalPlainDateTimeCalendarIdGetter => {
+                self.temporal_plain_date_time_calendar_id_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeYearGetter => {
+                self.temporal_plain_date_time_year_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthGetter => {
+                self.temporal_plain_date_time_month_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthCodeGetter => {
+                self.temporal_plain_date_time_month_code_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter => {
+                self.temporal_plain_date_time_day_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter => {
+                self.temporal_plain_date_time_era_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter => {
+                self.temporal_plain_date_time_era_year_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => {
+                self.temporal_plain_date_time_day_of_week_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => {
+                self.temporal_plain_date_time_day_of_year_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => {
+                self.temporal_plain_date_time_week_of_year_getter(p, this)
+            }
+            PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => {
+                self.temporal_plain_date_time_year_of_week_getter(p, this)
             }
         }
     }
@@ -515,19 +625,41 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter
-            | PlainDateTimeMoreNative::TemporalPlainDateTimeEquals => {
-                self.temporal_plain_date_time_native(p, call.native(), this, args)
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => {
+                self.temporal_plain_date_time_days_in_week_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter => {
+                self.temporal_plain_date_time_days_in_month_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter => {
+                self.temporal_plain_date_time_days_in_year_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter => {
+                self.temporal_plain_date_time_months_in_year_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter => {
+                self.temporal_plain_date_time_in_leap_year_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter => {
+                self.temporal_plain_date_time_hour_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter => {
+                self.temporal_plain_date_time_minute_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => {
+                self.temporal_plain_date_time_second_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => {
+                self.temporal_plain_date_time_millisecond_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter => {
+                self.temporal_plain_date_time_microsecond_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter => {
+                self.temporal_plain_date_time_nanosecond_getter(p, this)
+            }
+            PlainDateTimeMoreNative::TemporalPlainDateTimeEquals => {
+                self.temporal_plain_date_time_equals(p, this, args)
             }
         }
     }
@@ -539,27 +671,71 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
+        let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
         match call {
-            PlainTimeNative::TemporalPlainTime
-            | PlainTimeNative::TemporalPlainTimeFrom
-            | PlainTimeNative::TemporalPlainTimeCompare
-            | PlainTimeNative::TemporalPlainTimeAdd
-            | PlainTimeNative::TemporalPlainTimeSubtract
-            | PlainTimeNative::TemporalPlainTimeEquals
-            | PlainTimeNative::TemporalPlainTimeHourGetter
-            | PlainTimeNative::TemporalPlainTimeMinuteGetter
-            | PlainTimeNative::TemporalPlainTimeSecondGetter
-            | PlainTimeNative::TemporalPlainTimeMillisecondGetter
-            | PlainTimeNative::TemporalPlainTimeMicrosecondGetter
-            | PlainTimeNative::TemporalPlainTimeNanosecondGetter
-            | PlainTimeNative::TemporalPlainTimeValueOf
-            | PlainTimeNative::TemporalPlainTimeRound
-            | PlainTimeNative::TemporalPlainTimeUntil
-            | PlainTimeNative::TemporalPlainTimeSince
-            | PlainTimeNative::TemporalPlainTimeToString
-            | PlainTimeNative::TemporalPlainTimeToJSON
-            | PlainTimeNative::TemporalPlainTimeWith => {
-                self.temporal_plain_time_native(p, call.native(), this, args)
+            PlainTimeNative::TemporalPlainTime => {
+                Err(self.type_error(p, "Temporal.PlainTime requires new".into()))
+            }
+            PlainTimeNative::TemporalPlainTimeFrom => self.temporal_plain_time_from(p, args),
+            PlainTimeNative::TemporalPlainTimeCompare => self.temporal_plain_time_compare(p, args),
+            PlainTimeNative::TemporalPlainTimeAdd => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_add(p, false, this, args)
+            }
+            PlainTimeNative::TemporalPlainTimeSubtract => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_add(p, true, this, args)
+            }
+            PlainTimeNative::TemporalPlainTimeEquals => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_equals(p, this, args)
+            }
+            // The fields in `PLAIN_TIME_FIELDS` order: hour, minute, second, millisecond,
+            // microsecond, nanosecond.
+            PlainTimeNative::TemporalPlainTimeHourGetter => {
+                self.temporal_plain_time_getter(p, this, 0)
+            }
+            PlainTimeNative::TemporalPlainTimeMinuteGetter => {
+                self.temporal_plain_time_getter(p, this, 1)
+            }
+            PlainTimeNative::TemporalPlainTimeSecondGetter => {
+                self.temporal_plain_time_getter(p, this, 2)
+            }
+            PlainTimeNative::TemporalPlainTimeMillisecondGetter => {
+                self.temporal_plain_time_getter(p, this, 3)
+            }
+            PlainTimeNative::TemporalPlainTimeMicrosecondGetter => {
+                self.temporal_plain_time_getter(p, this, 4)
+            }
+            PlainTimeNative::TemporalPlainTimeNanosecondGetter => {
+                self.temporal_plain_time_getter(p, this, 5)
+            }
+            PlainTimeNative::TemporalPlainTimeValueOf => {
+                Err(self.type_error(p, "Cannot convert PlainTime to a number".into()))
+            }
+            PlainTimeNative::TemporalPlainTimeRound => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_round(p, this, args)
+            }
+            PlainTimeNative::TemporalPlainTimeUntil => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_difference(p, false, this, args)
+            }
+            PlainTimeNative::TemporalPlainTimeSince => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_difference(p, true, this, args)
+            }
+            PlainTimeNative::TemporalPlainTimeToString => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_to_string(p, this, argument)
+            }
+            PlainTimeNative::TemporalPlainTimeToJSON => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_to_string(p, this, Value::UNDEFINED)
+            }
+            PlainTimeNative::TemporalPlainTimeWith => {
+                self.temporal_plain_time_brand(p, this)?;
+                self.temporal_plain_time_with(p, this, args)
             }
         }
     }
@@ -573,31 +749,77 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match call {
             CalendarProjectionNative::TemporalPlainMonthDay
-            | CalendarProjectionNative::TemporalPlainMonthDayFrom
-            | CalendarProjectionNative::TemporalPlainMonthDayCompare
-            | CalendarProjectionNative::TemporalPlainMonthDayCalendarIdGetter
-            | CalendarProjectionNative::TemporalPlainMonthDayDayGetter
-            | CalendarProjectionNative::TemporalPlainMonthDayMonthCodeGetter
-            | CalendarProjectionNative::TemporalPlainMonthDayEquals
-            | CalendarProjectionNative::TemporalPlainMonthDayToPlainDate
-            | CalendarProjectionNative::TemporalPlainMonthDayWith
-            | CalendarProjectionNative::TemporalPlainMonthDayValueOf
-            | CalendarProjectionNative::TemporalPlainYearMonth
-            | CalendarProjectionNative::TemporalPlainYearMonthFrom
-            | CalendarProjectionNative::TemporalPlainYearMonthCompare
-            | CalendarProjectionNative::TemporalPlainYearMonthCalendarIdGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthYearGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthMonthGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthMonthCodeGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthEraGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthReferenceISODayGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthDaysInMonthGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthDaysInYearGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthMonthsInYearGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthInLeapYearGetter
-            | CalendarProjectionNative::TemporalPlainYearMonthEquals => {
-                self.temporal_calendar_projection_native(p, call.native(), this, args)
+            | CalendarProjectionNative::TemporalPlainYearMonth => {
+                Err(self.incompatible_calendar_receiver(p))
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayFrom => {
+                self.plain_month_day_from(p, args)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayCompare => {
+                self.plain_month_day_compare(p, args)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayCalendarIdGetter => {
+                self.plain_month_day_calendar_id(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayDayGetter => {
+                self.plain_month_day_day(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayMonthCodeGetter => {
+                self.plain_month_day_month_code(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayEquals => {
+                self.plain_month_day_equals(p, this, args)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayToPlainDate => {
+                self.plain_month_day_to_plain_date(p, this, args)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayWith => {
+                self.plain_month_day_with(p, this, args)
+            }
+            CalendarProjectionNative::TemporalPlainMonthDayValueOf => {
+                self.plain_month_day_value_of(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthFrom => {
+                self.plain_year_month_from(p, args)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthCompare => {
+                self.plain_year_month_compare(p, args)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthCalendarIdGetter => {
+                self.plain_year_month_calendar_id(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthYearGetter => {
+                self.plain_year_month_year(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthMonthGetter => {
+                self.plain_year_month_month(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthMonthCodeGetter => {
+                self.plain_year_month_month_code(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthEraGetter => {
+                self.plain_year_month_era(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter => {
+                self.plain_year_month_era_year(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthReferenceISODayGetter => {
+                self.plain_year_month_reference_iso_day(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthDaysInMonthGetter => {
+                self.plain_year_month_days_in_month(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthDaysInYearGetter => {
+                self.plain_year_month_days_in_year(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthMonthsInYearGetter => {
+                self.plain_year_month_months_in_year(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthInLeapYearGetter => {
+                self.plain_year_month_in_leap_year(p, this)
+            }
+            CalendarProjectionNative::TemporalPlainYearMonthEquals => {
+                self.plain_year_month_equals(p, this, args)
             }
         }
     }
@@ -610,10 +832,14 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            CalendarProjectionArithmeticNative::TemporalPlainYearMonthAdd
-            | CalendarProjectionArithmeticNative::TemporalPlainYearMonthSubtract
-            | CalendarProjectionArithmeticNative::TemporalPlainYearMonthUntil => {
-                self.temporal_calendar_projection_native(p, call.native(), this, args)
+            CalendarProjectionArithmeticNative::TemporalPlainYearMonthAdd => {
+                self.plain_year_month_add(p, this, args, false)
+            }
+            CalendarProjectionArithmeticNative::TemporalPlainYearMonthSubtract => {
+                self.plain_year_month_add(p, this, args, true)
+            }
+            CalendarProjectionArithmeticNative::TemporalPlainYearMonthUntil => {
+                self.plain_year_month_difference(p, this, args, false)
             }
         }
     }
@@ -626,11 +852,17 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            CalendarProjectionMoreNative::TemporalPlainYearMonthSince
-            | CalendarProjectionMoreNative::TemporalPlainYearMonthWith
-            | CalendarProjectionMoreNative::TemporalPlainYearMonthValueOf
-            | CalendarProjectionMoreNative::TemporalPlainYearMonthToPlainDate => {
-                self.temporal_calendar_projection_native(p, call.native(), this, args)
+            CalendarProjectionMoreNative::TemporalPlainYearMonthSince => {
+                self.plain_year_month_difference(p, this, args, true)
+            }
+            CalendarProjectionMoreNative::TemporalPlainYearMonthWith => {
+                self.plain_year_month_with(p, this, args)
+            }
+            CalendarProjectionMoreNative::TemporalPlainYearMonthValueOf => {
+                self.plain_year_month_value_of(p, this)
+            }
+            CalendarProjectionMoreNative::TemporalPlainYearMonthToPlainDate => {
+                self.plain_year_month_to_plain_date(p, this, args)
             }
         }
     }
@@ -643,30 +875,72 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeNative::TemporalZonedDateTime
-            | ZonedDateTimeNative::TemporalZonedDateTimeFrom
-            | ZonedDateTimeNative::TemporalZonedDateTimeCompare
-            | ZonedDateTimeNative::TemporalZonedDateTimeEquals
-            | ZonedDateTimeNative::TemporalZonedDateTimeWith
-            | ZonedDateTimeNative::TemporalZonedDateTimeWithTimeZone
-            | ZonedDateTimeNative::TemporalZonedDateTimeWithCalendar
-            | ZonedDateTimeNative::TemporalZonedDateTimeWithPlainTime
-            | ZonedDateTimeNative::TemporalZonedDateTimeToInstant
-            | ZonedDateTimeNative::TemporalZonedDateTimeToPlainDate
-            | ZonedDateTimeNative::TemporalZonedDateTimeToPlainDateTime
-            | ZonedDateTimeNative::TemporalZonedDateTimeToPlainTime
-            | ZonedDateTimeNative::TemporalZonedDateTimeValueOf
-            | ZonedDateTimeNative::TemporalZonedDateTimeAdd
-            | ZonedDateTimeNative::TemporalZonedDateTimeSubtract
-            | ZonedDateTimeNative::TemporalZonedDateTimeGetTimeZoneTransition
-            | ZonedDateTimeNative::TemporalZonedDateTimeStartOfDay
-            | ZonedDateTimeNative::TemporalZonedDateTimeRound
-            | ZonedDateTimeNative::TemporalZonedDateTimeUntil
-            | ZonedDateTimeNative::TemporalZonedDateTimeSince
-            | ZonedDateTimeNative::TemporalZonedDateTimeToString
-            | ZonedDateTimeNative::TemporalZonedDateTimeToJSON
-            | ZonedDateTimeNative::TemporalZonedDateTimeToLocaleString => {
-                self.temporal_zoned_date_time_native(p, call.native(), this, args)
+            ZonedDateTimeNative::TemporalZonedDateTime => {
+                Err(self.type_error(p, "Temporal.ZonedDateTime requires new".into()))
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeFrom => self.zoned_date_time_from(p, args),
+            ZonedDateTimeNative::TemporalZonedDateTimeCompare => {
+                self.zoned_date_time_compare(p, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeEquals => {
+                self.zoned_date_time_equals(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeWith => {
+                self.temporal_zoned_date_time_with(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeWithTimeZone => {
+                self.zoned_date_time_with_time_zone(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeWithCalendar => {
+                self.temporal_zoned_date_time_with_calendar(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeWithPlainTime => {
+                self.temporal_zoned_date_time_with_plain_time(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToInstant => {
+                self.temporal_zoned_date_time_to_instant(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToPlainDate => {
+                self.temporal_zoned_date_time_to_plain_date(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToPlainDateTime => {
+                self.temporal_zoned_date_time_to_plain_date_time(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToPlainTime => {
+                self.temporal_zoned_date_time_to_plain_time(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeValueOf => {
+                self.temporal_zoned_date_time_value_of(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeAdd => {
+                self.temporal_zoned_date_time_arithmetic(p, false, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeSubtract => {
+                self.temporal_zoned_date_time_arithmetic(p, true, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeGetTimeZoneTransition => {
+                self.temporal_zoned_date_time_transition(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeStartOfDay => {
+                self.temporal_zoned_date_time_start_of_day(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeRound => {
+                self.temporal_zoned_date_time_round(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeUntil => {
+                self.temporal_zoned_date_time_difference(p, false, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeSince => {
+                self.temporal_zoned_date_time_difference(p, true, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToString => {
+                self.temporal_zoned_date_time_to_string_method(p, this, args)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToJSON => {
+                self.temporal_zoned_date_time_to_json(p, this)
+            }
+            ZonedDateTimeNative::TemporalZonedDateTimeToLocaleString => {
+                self.temporal_to_locale_string(p, this, args)
             }
         }
     }
@@ -676,15 +950,22 @@ impl Vm {
         p: &ResidualProgram,
         call: ZonedDateTimeFieldNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeEpochNanosecondsGetter
-            | ZonedDateTimeFieldNative::TemporalZonedDateTimeTimeZoneIdGetter
-            | ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter
-            | ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter
-            | ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => {
-                self.temporal_zoned_date_time_native(p, call.native(), this, args)
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeEpochNanosecondsGetter => {
+                self.temporal_zoned_date_time_epoch_nanoseconds_getter(p, this)
+            }
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeTimeZoneIdGetter => {
+                self.temporal_zoned_date_time_time_zone_id_getter(p, this)
+            }
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter => {
+                self.temporal_zoned_date_time_calendar_id_getter(p, this)
+            }
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter => {
+                self.temporal_zoned_date_time_year_getter(p, this)
+            }
+            ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => {
+                self.temporal_zoned_date_time_month_getter(p, this)
             }
         }
     }
@@ -694,33 +975,76 @@ impl Vm {
         p: &ResidualProgram,
         call: ZonedDateTimeMoreNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeEpochMillisecondsGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeHoursInDayGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetGetter
-            | ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetNanosecondsGetter => {
-                self.temporal_zoned_date_time_native(p, call.native(), this, args)
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => {
+                self.temporal_zoned_date_time_month_code_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => {
+                self.temporal_zoned_date_time_day_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter => {
+                self.temporal_zoned_date_time_hour_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter => {
+                self.temporal_zoned_date_time_minute_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter => {
+                self.temporal_zoned_date_time_second_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter => {
+                self.temporal_zoned_date_time_millisecond_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter => {
+                self.temporal_zoned_date_time_microsecond_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter => {
+                self.temporal_zoned_date_time_nanosecond_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => {
+                self.temporal_zoned_date_time_era_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => {
+                self.temporal_zoned_date_time_era_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => {
+                self.temporal_zoned_date_time_day_of_week_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => {
+                self.temporal_zoned_date_time_day_of_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => {
+                self.temporal_zoned_date_time_week_of_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => {
+                self.temporal_zoned_date_time_year_of_week_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => {
+                self.temporal_zoned_date_time_days_in_week_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => {
+                self.temporal_zoned_date_time_days_in_month_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => {
+                self.temporal_zoned_date_time_days_in_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => {
+                self.temporal_zoned_date_time_months_in_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => {
+                self.temporal_zoned_date_time_in_leap_year_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeEpochMillisecondsGetter => {
+                self.temporal_zoned_date_time_epoch_milliseconds_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeHoursInDayGetter => {
+                self.temporal_zoned_date_time_hours_in_day_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetGetter => {
+                self.temporal_zoned_date_time_offset_getter(p, this)
+            }
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetNanosecondsGetter => {
+                self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
         }
     }
@@ -750,7 +1074,7 @@ impl Vm {
             | InstantNative::TemporalInstantSince
             | InstantNative::TemporalInstantUntil
             | InstantNative::TemporalInstantToZonedDateTimeISO => {
-                self.temporal_instant_native(p, call.native(), this, args)
+                self.temporal_instant_native(p, call, this, args)
             }
         }
     }
@@ -759,7 +1083,6 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         call: NowNative,
-        this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
@@ -769,7 +1092,7 @@ impl Vm {
             | NowNative::TemporalNowPlainTimeISO
             | NowNative::TemporalNowTimeZoneId
             | NowNative::TemporalNowZonedDateTimeISO => {
-                self.temporal_now_native(p, call.native(), args)
+                self.temporal_now_native(p, call, args)
             }
         }
     }
@@ -788,7 +1111,7 @@ impl Vm {
             | ProjectionStringNative::TemporalPlainYearMonthToString
             | ProjectionStringNative::TemporalPlainYearMonthToJSON
             | ProjectionStringNative::TemporalPlainYearMonthToLocaleString => {
-                crate::temporal_date_projection::native(self, p, call.native(), this, args)
+                crate::temporal_date_projection::native(self, p, call, this, args)
             }
         }
     }

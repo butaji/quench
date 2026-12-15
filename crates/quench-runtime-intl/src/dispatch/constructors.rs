@@ -56,9 +56,7 @@ impl Vm {
             ConstructorNative::IntlListFormat => {
                 self.intl_list_format_construct(p, args, new_target)
             }
-            ConstructorNative::IntlLocale => {
-                self.intl_namespace_construct(p, call.native(), args, new_target)
-            }
+            ConstructorNative::IntlLocale => self.intl_locale_construct(p, args, new_target),
             ConstructorNative::IntlRelativeTimeFormat => {
                 self.intl_relative_time_format_construct(p, args, new_target)
             }
@@ -71,9 +69,11 @@ impl Vm {
             ConstructorNative::TemporalPlainDateTime => {
                 self.temporal_plain_date_time_construct(p, args, new_target)
             }
-            ConstructorNative::TemporalPlainMonthDay
-            | ConstructorNative::TemporalPlainYearMonth => {
-                self.temporal_calendar_projection_construct(p, call.native(), args, new_target)
+            ConstructorNative::TemporalPlainMonthDay => {
+                self.temporal_plain_month_day_construct(p, args, new_target)
+            }
+            ConstructorNative::TemporalPlainYearMonth => {
+                self.temporal_plain_year_month_construct(p, args, new_target)
             }
             ConstructorNative::TemporalZonedDateTime => {
                 self.temporal_zoned_date_time_construct(p, args, new_target)

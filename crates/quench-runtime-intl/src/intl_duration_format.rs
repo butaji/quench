@@ -211,25 +211,41 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn intl_duration_format_native(
+    pub(super) fn intl_duration_format_format_getter(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.duration_format_getter(p, this)
+    }
+
+    pub(super) fn intl_duration_format_format(
+        &mut self,
+        p: &ResidualProgram,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native != Native::IntlDurationFormatFormatGetter {
-            self.duration_format_locale(p, this)?;
-        }
-        match native {
-            Native::IntlDurationFormatFormatGetter => self.duration_format_getter(p, this),
-            Native::IntlDurationFormatFormat => self.duration_format_format(p, this, args),
-            Native::IntlDurationFormatFormatToParts => self.duration_format_to_parts(p, this, args),
-            Native::IntlDurationFormatResolvedOptions => {
-                self.duration_format_resolved_options(p, this)
-            }
-            _ => Err(JsError("invalid Intl.DurationFormat method".into())),
-        }
+        self.duration_format_locale(p, this)?;
+        self.duration_format_format(p, this, args)
+    }
+
+    pub(super) fn intl_duration_format_format_to_parts(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.duration_format_locale(p, this)?;
+        self.duration_format_to_parts(p, this, args)
+    }
+
+    pub(super) fn intl_duration_format_resolved_options(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.duration_format_locale(p, this)?;
+        self.duration_format_resolved_options(p, this)
     }
 
     fn duration_format_getter(

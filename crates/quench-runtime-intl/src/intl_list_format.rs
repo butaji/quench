@@ -120,36 +120,33 @@ impl Vm {
         Ok((style, kind))
     }
 
-    pub(super) fn intl_list_format_native(
+    pub(super) fn intl_list_format_format(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native == Native::IntlListFormatSupportedLocalesOf {
-            return self.intl_supported_locales_of(
-                p,
-                args,
-                crate::intl_number::is_supported_locale,
-            );
-        }
-        if native == Native::IntlListFormatResolvedOptions {
-            return self.list_format_resolved_options(p, this);
-        }
         self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
         let parts = self.list_format_parts(p, this, args.first().copied())?;
-        if native == Native::IntlListFormatFormat {
-            let text = parts
-                .iter()
-                .flat_map(|part| part.value.units().iter())
-                .collect::<Vec<_>>();
-            return Ok(self.allocate_string(JsString::from_units(&text)));
-        }
+        let text = parts
+            .iter()
+            .flat_map(|part| part.value.units().iter())
+            .collect::<Vec<_>>();
+        Ok(self.allocate_string(JsString::from_units(&text)))
+    }
+
+    pub(super) fn intl_list_format_format_to_parts(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
+        let parts = self.list_format_parts(p, this, args.first().copied())?;
         self.list_format_parts_array(parts)
     }
 
-    fn list_format_resolved_options(
+    pub(super) fn list_format_resolved_options(
         &mut self,
         p: &ResidualProgram,
         this: Value,

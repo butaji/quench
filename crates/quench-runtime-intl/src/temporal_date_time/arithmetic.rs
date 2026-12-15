@@ -8,13 +8,13 @@ impl Vm {
     pub(super) fn temporal_plain_date_time_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        subtract: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if native == Native::TemporalPlainDateTimeSubtract {
+        if subtract {
             duration.iter_mut().for_each(|field| *field = -*field);
         }
         self.validate_duration_fields(p, &duration)?;

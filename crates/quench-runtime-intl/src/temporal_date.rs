@@ -153,29 +153,7 @@ impl Vm {
         }))
     }
 
-    pub(super) fn temporal_plain_date_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainDateWith => self.temporal_plain_date_with(p, this, args),
-            Native::TemporalPlainDateWithCalendar => {
-                self.temporal_plain_date_with_calendar(p, this, args)
-            }
-            Native::TemporalPlainDateFrom => {
-                let constructor = self.temporal_plain_date_constructor(p)?;
-                self.temporal_plain_date_from(p, constructor, args)
-            }
-            Native::TemporalPlainDateCompare => self.temporal_plain_date_compare(p, args),
-            Native::TemporalPlainDateEquals => self.temporal_plain_date_equals(p, this, args),
-            _ => self.temporal_plain_date_native_other(p, native, this, args),
-        }
-    }
-
-    fn temporal_plain_date_with_calendar(
+    pub(super) fn temporal_plain_date_with_calendar(
         &mut self,
         p: &ResidualProgram,
         this: Value,

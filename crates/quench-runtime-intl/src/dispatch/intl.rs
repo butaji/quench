@@ -2,6 +2,7 @@
 //! every member of its family.
 
 use crate::intl_prelude::*;
+use crate::intl_datetime::RangeOutput;
 use quench_runtime::native_family;
 
 /// Intl.NumberFormat and the supported-locales lookups.
@@ -158,10 +159,14 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            IntlTextNative::IntlRelativeTimeFormat
-            | IntlTextNative::IntlRelativeTimeFormatFormat
-            | IntlTextNative::IntlRelativeTimeFormatFormatToParts => {
-                self.intl_relative_time_format_native(p, call.native(), this, args)
+            IntlTextNative::IntlRelativeTimeFormat => {
+                Err(self.type_error(p, "RelativeTimeFormat requires 'new'".into()))
+            }
+            IntlTextNative::IntlRelativeTimeFormatFormat => {
+                self.intl_relative_time_format_format(p, this, args)
+            }
+            IntlTextNative::IntlRelativeTimeFormatFormatToParts => {
+                self.intl_relative_time_format_format_to_parts(p, this, args)
             }
             IntlTextNative::IntlRelativeTimeFormatResolvedOptions => {
                 self.intl_relative_time_format_resolved_options(p, this)
@@ -169,21 +174,27 @@ impl Vm {
             IntlTextNative::IntlRelativeTimeFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            IntlTextNative::IntlSegmenterSupportedLocalesOf
-            | IntlTextNative::IntlSegmenterSegment
-            | IntlTextNative::IntlSegmenterResolvedOptions
-            | IntlTextNative::IntlSegmenterSegmentsIterator
-            | IntlTextNative::IntlSegmenterSegmentsContaining
-            | IntlTextNative::IntlSegmenterIteratorNext => {
-                self.intl_segmenter_native(p, call.native(), this, args)
+            IntlTextNative::IntlSegmenterSupportedLocalesOf => {
+                self.intl_supported_locales_of(p, args, crate::intl_segmenter::segmenter_locale_supported)
             }
-            IntlTextNative::IntlCollator
-            | IntlTextNative::IntlCollatorSupportedLocalesOf
-            | IntlTextNative::IntlCollatorCompareGetter
-            | IntlTextNative::IntlCollatorCompare
-            | IntlTextNative::IntlCollatorResolvedOptions => {
-                self.intl_collator_native(p, call.native(), this, args)
+            IntlTextNative::IntlSegmenterSegment => self.intl_segmenter_segment(p, this, args),
+            IntlTextNative::IntlSegmenterResolvedOptions => {
+                self.intl_segmenter_resolved_options(p, this)
             }
+            IntlTextNative::IntlSegmenterSegmentsIterator => {
+                self.intl_segments_iterator(p, this)
+            }
+            IntlTextNative::IntlSegmenterSegmentsContaining => {
+                self.intl_segments_containing(p, this, args)
+            }
+            IntlTextNative::IntlSegmenterIteratorNext => self.intl_segment_iterator_next(p, this),
+            IntlTextNative::IntlCollator => self.intl_collator_call(p, args),
+            IntlTextNative::IntlCollatorSupportedLocalesOf => {
+                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
+            }
+            IntlTextNative::IntlCollatorCompareGetter => self.collator_compare_getter(p, this),
+            IntlTextNative::IntlCollatorCompare => self.collator_compare(p, this, args),
+            IntlTextNative::IntlCollatorResolvedOptions => self.collator_resolved_options(p, this),
         }
     }
 
@@ -195,25 +206,36 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            IntlTextMoreNative::IntlDisplayNamesOf
-            | IntlTextMoreNative::IntlDisplayNamesResolvedOptions => {
-                self.intl_display_names_native(p, call.native(), this, args)
+            IntlTextMoreNative::IntlDisplayNamesOf => self.intl_display_names_of(p, this, args),
+            IntlTextMoreNative::IntlDisplayNamesResolvedOptions => {
+                self.intl_display_names_resolved_options(p, this)
             }
             IntlTextMoreNative::IntlDurationFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            IntlTextMoreNative::IntlDurationFormatFormatGetter
-            | IntlTextMoreNative::IntlDurationFormatFormat
-            | IntlTextMoreNative::IntlDurationFormatFormatToParts
-            | IntlTextMoreNative::IntlDurationFormatResolvedOptions => {
-                self.intl_duration_format_native(p, call.native(), this, args)
+            IntlTextMoreNative::IntlDurationFormatFormatGetter => {
+                self.intl_duration_format_format_getter(p, this)
             }
+            IntlTextMoreNative::IntlDurationFormatFormat => {
+                self.intl_duration_format_format(p, this, args)
+            }
+            IntlTextMoreNative::IntlDurationFormatFormatToParts => {
+                self.intl_duration_format_format_to_parts(p, this, args)
+            }
+            IntlTextMoreNative::IntlDurationFormatResolvedOptions => {
+                self.intl_duration_format_resolved_options(p, this)
+            }
+            IntlTextMoreNative::IntlListFormatFormat => self.intl_list_format_format(p, this, args),
+            // No getter is installed for ListFormat.format; this member answers as formatToParts.
             IntlTextMoreNative::IntlListFormatFormatGetter
-            | IntlTextMoreNative::IntlListFormatFormat
-            | IntlTextMoreNative::IntlListFormatFormatToParts
-            | IntlTextMoreNative::IntlListFormatResolvedOptions
-            | IntlTextMoreNative::IntlListFormatSupportedLocalesOf => {
-                self.intl_list_format_native(p, call.native(), this, args)
+            | IntlTextMoreNative::IntlListFormatFormatToParts => {
+                self.intl_list_format_format_to_parts(p, this, args)
+            }
+            IntlTextMoreNative::IntlListFormatResolvedOptions => {
+                self.list_format_resolved_options(p, this)
+            }
+            IntlTextMoreNative::IntlListFormatSupportedLocalesOf => {
+                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
         }
     }
@@ -226,11 +248,15 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PluralRulesNative::IntlPluralRulesSupportedLocalesOf
-            | PluralRulesNative::IntlPluralRulesSelect
-            | PluralRulesNative::IntlPluralRulesSelectRange
-            | PluralRulesNative::IntlPluralRulesResolvedOptions => {
-                self.intl_plural_rules_native(p, call.native(), this, args)
+            PluralRulesNative::IntlPluralRulesSupportedLocalesOf => {
+                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
+            }
+            PluralRulesNative::IntlPluralRulesSelect => self.plural_rules_select(p, this, args),
+            PluralRulesNative::IntlPluralRulesSelectRange => {
+                self.plural_rules_select_range(p, this, args)
+            }
+            PluralRulesNative::IntlPluralRulesResolvedOptions => {
+                self.plural_rules_resolved_options(p, this)
             }
         }
     }
@@ -243,35 +269,91 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            LocaleNamespaceNative::IntlGetCanonicalLocales
-            | LocaleNamespaceNative::IntlSupportedValuesOf
-            | LocaleNamespaceNative::IntlLocale => {
-                self.intl_namespace_native(p, call.native(), args)
+            LocaleNamespaceNative::IntlGetCanonicalLocales => {
+                self.intl_get_canonical_locales(p, args)
             }
-            LocaleNamespaceNative::IntlLocaleToString
-            | LocaleNamespaceNative::IntlLocaleMaximize
-            | LocaleNamespaceNative::IntlLocaleMinimize
-            | LocaleNamespaceNative::IntlLocaleGetCalendars
-            | LocaleNamespaceNative::IntlLocaleGetCollations
-            | LocaleNamespaceNative::IntlLocaleGetHourCycles
-            | LocaleNamespaceNative::IntlLocaleGetNumberingSystems
-            | LocaleNamespaceNative::IntlLocaleGetTimeZones
-            | LocaleNamespaceNative::IntlLocaleGetTextInfo
-            | LocaleNamespaceNative::IntlLocaleGetWeekInfo
-            | LocaleNamespaceNative::IntlLocaleBaseNameGetter
-            | LocaleNamespaceNative::IntlLocaleLanguageGetter
-            | LocaleNamespaceNative::IntlLocaleScriptGetter
-            | LocaleNamespaceNative::IntlLocaleRegionGetter
-            | LocaleNamespaceNative::IntlLocaleVariantsGetter
-            | LocaleNamespaceNative::IntlLocaleCalendarGetter
-            | LocaleNamespaceNative::IntlLocaleCollationGetter
-            | LocaleNamespaceNative::IntlLocaleHourCycleGetter
-            | LocaleNamespaceNative::IntlLocaleCaseFirstGetter
-            | LocaleNamespaceNative::IntlLocaleFirstDayOfWeekGetter
-            | LocaleNamespaceNative::IntlLocaleNumberingSystemGetter
-            | LocaleNamespaceNative::IntlLocaleNumericGetter => {
-                self.intl_locale_native(p, call.native(), this)
+            LocaleNamespaceNative::IntlSupportedValuesOf => self.intl_supported_values_of(p, args),
+            LocaleNamespaceNative::IntlLocale => {
+                Err(self.type_error(p, "Intl.Locale requires 'new'".into()))
             }
+            LocaleNamespaceNative::IntlLocaleToString => self.intl_locale_to_string(p, this),
+            LocaleNamespaceNative::IntlLocaleMaximize => self.intl_locale_maximize(p, this),
+            LocaleNamespaceNative::IntlLocaleMinimize => self.intl_locale_minimize(p, this),
+            LocaleNamespaceNative::IntlLocaleGetCalendars => {
+                self.intl_locale_keyword_list(p, this, "ca", CalendarId::Gregory.name())
+            }
+            LocaleNamespaceNative::IntlLocaleGetCollations => {
+                self.intl_locale_keyword_list(p, this, "co", "default")
+            }
+            LocaleNamespaceNative::IntlLocaleGetHourCycles => {
+                self.intl_locale_keyword_list(p, this, "hc", "h12")
+            }
+            LocaleNamespaceNative::IntlLocaleGetNumberingSystems => {
+                self.intl_locale_keyword_list(p, this, "nu", "latn")
+            }
+            LocaleNamespaceNative::IntlLocaleGetTimeZones => {
+                self.intl_locale_get_time_zones(p, this)
+            }
+            LocaleNamespaceNative::IntlLocaleGetTextInfo => self.intl_locale_get_text_info(p, this),
+            LocaleNamespaceNative::IntlLocaleGetWeekInfo => self.intl_locale_get_week_info(p, this),
+            LocaleNamespaceNative::IntlLocaleBaseNameGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| Some(locale_base_name(locale)))
+            }
+            LocaleNamespaceNative::IntlLocaleLanguageGetter => {
+                self.intl_locale_text_getter(p, this, |_, fields| Some(fields.language.to_owned()))
+            }
+            LocaleNamespaceNative::IntlLocaleScriptGetter => {
+                self.intl_locale_text_getter(p, this, |_, fields| {
+                    fields.script.map(str::to_owned)
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleRegionGetter => {
+                self.intl_locale_text_getter(p, this, |_, fields| {
+                    fields.region.map(str::to_owned)
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleVariantsGetter => {
+                self.intl_locale_text_getter(p, this, |_, fields| {
+                    (!fields.variants.is_empty()).then(|| fields.variants.join("-"))
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleCalendarGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "ca")
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleCollationGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "co")
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleHourCycleGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "hc")
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleCaseFirstGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "kf").map(|value| {
+                        if value == "true" {
+                            String::new()
+                        } else {
+                            value
+                        }
+                    })
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleFirstDayOfWeekGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "fw")
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleNumberingSystemGetter => {
+                self.intl_locale_text_getter(p, this, |locale, _| {
+                    unicode_locale_keyword(locale, "nu")
+                })
+            }
+            LocaleNamespaceNative::IntlLocaleNumericGetter => self.intl_locale_numeric(p, this),
             LocaleNamespaceNative::IntlDateTimeFormat => {
                 self.intl_date_time_format_call(p, this, args)
             }
@@ -286,14 +368,32 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            DateTimeFormatNative::IntlDateTimeFormatFormatGetter
-            | DateTimeFormatNative::IntlDateTimeFormatFormat
-            | DateTimeFormatNative::IntlDateTimeFormatFormatToParts
-            | DateTimeFormatNative::IntlDateTimeFormatFormatRange
-            | DateTimeFormatNative::IntlDateTimeFormatFormatRangeToParts
-            | DateTimeFormatNative::IntlDateTimeFormatSupportedLocalesOf
-            | DateTimeFormatNative::IntlDateTimeFormatResolvedOptions => {
-                self.intl_date_time_format_native(p, call.native(), this, args)
+            DateTimeFormatNative::IntlDateTimeFormatSupportedLocalesOf => {
+                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatFormatGetter => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_format_getter(p, receiver)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatFormat => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_format(p, receiver, args)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatFormatToParts => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_format_to_parts(p, receiver, args)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatFormatRange => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_format_range(p, receiver, args, RangeOutput::Text)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatFormatRangeToParts => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_format_range(p, receiver, args, RangeOutput::Parts)
+            }
+            DateTimeFormatNative::IntlDateTimeFormatResolvedOptions => {
+                let receiver = self.unwrap_date_time_format_receiver(p, this)?;
+                self.date_time_resolved_options(p, receiver)
             }
         }
     }

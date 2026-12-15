@@ -271,21 +271,7 @@ impl Vm {
         self.set_builtin_value_named(object, name, function)
     }
 
-    pub(super) fn intl_namespace_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlGetCanonicalLocales => self.intl_get_canonical_locales(p, args),
-            Native::IntlSupportedValuesOf => self.intl_supported_values_of(p, args),
-            Native::IntlLocale => Err(self.type_error(p, "Intl.Locale requires 'new'".into())),
-            _ => Err(JsError("invalid Intl namespace operation".into())),
-        }
-    }
-
-    fn intl_get_canonical_locales(
+    pub(super) fn intl_get_canonical_locales(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -361,7 +347,7 @@ impl Vm {
         self.allocate_array_of(prototype, &elements)
     }
 
-    fn intl_supported_values_of(
+    pub(super) fn intl_supported_values_of(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],

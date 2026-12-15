@@ -8,7 +8,7 @@ use with::TemporalPlainMonthDayWithVm;
 
 #[quench_macros::ext(TemporalPlainMonthDayVm)]
 impl Vm {
-    fn temporal_plain_month_day_construct(
+    pub(super) fn temporal_plain_month_day_construct(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -65,44 +65,111 @@ impl Vm {
         }
     }
 
-    fn temporal_plain_month_day_native(
+    /// The receiver as a PlainMonthDay: its month, day, calendar and reference year.
+    pub(super) fn plain_month_day_receiver(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        this: Value,
+    ) -> Result<(u32, u32, CalendarId, i32), JsError> {
+        let Some(Cell::TemporalPlainMonthDay {
+            month,
+            day,
+            calendar,
+            reference_iso_year,
+            ..
+        }) = self.heap_reads().get(this)
+        else {
+            return Err(self.incompatible_calendar_receiver(p));
+        };
+        Ok((*month, *day, *calendar, *reference_iso_year))
+    }
+
+    pub(super) fn plain_month_day_from(
+        &mut self,
+        p: &ResidualProgram,
         args: &[Value],
-        (month, day, calendar, reference_year): (u32, u32, CalendarId, i32),
     ) -> Result<Value, JsError> {
+        let constructor = self.native_value(Native::TemporalPlainMonthDay);
+        self.temporal_plain_month_day_from(p, constructor, args)
+    }
+
+    pub(super) fn plain_month_day_calendar_id(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (_, _, calendar, _) = self.plain_month_day_receiver(p, this)?;
+        Ok(self.allocate_string(calendar.name().into()))
+    }
+
+    pub(super) fn plain_month_day_day(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (month, day, calendar, reference_year) = self.plain_month_day_receiver(p, this)?;
         let calendar_fields =
             quench_intl::calendar_fields_from_iso(reference_year, month, day, calendar);
-        match native {
-            Native::TemporalPlainMonthDayCalendarIdGetter => {
-                Ok(self.allocate_string(calendar.name().into()))
-            }
-            Native::TemporalPlainMonthDayDayGetter => Ok(Value::number(f64::from(
-                calendar_fields.as_ref().map_or(day, |fields| fields.day),
-            ))),
-            Native::TemporalPlainMonthDayMonthCodeGetter => Ok(self.allocate_string(
-                calendar_fields
-                    .map_or_else(
-                        || format!("M{month:0width$}", width = ISO_MONTH_CODE_DIGITS),
-                        |fields| fields.month_code,
-                    )
-                    .into(),
-            )),
-            Native::TemporalPlainMonthDayEquals => {
-                self.month_day_equals(p, args, (month, day, calendar, reference_year))
-            }
-            Native::TemporalPlainMonthDayToPlainDate => {
-                self.month_day_to_plain_date(p, args, (month, day, calendar, reference_year))
-            }
-            Native::TemporalPlainMonthDayWith => {
-                self.temporal_plain_month_day_with(p, args, month, day, calendar, reference_year)
-            }
-            Native::TemporalPlainMonthDayValueOf => {
-                Err(self.type_error(p, "Cannot convert PlainMonthDay to a number".into()))
-            }
-            _ => Err(self.type_error(p, "Temporal.PlainMonthDay method not implemented".into())),
-        }
+        Ok(Value::number(f64::from(
+            calendar_fields.as_ref().map_or(day, |fields| fields.day),
+        )))
+    }
+
+    pub(super) fn plain_month_day_month_code(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (month, day, calendar, reference_year) = self.plain_month_day_receiver(p, this)?;
+        let calendar_fields =
+            quench_intl::calendar_fields_from_iso(reference_year, month, day, calendar);
+        Ok(self.allocate_string(
+            calendar_fields
+                .map_or_else(
+                    || format!("M{month:0width$}", width = ISO_MONTH_CODE_DIGITS),
+                    |fields| fields.month_code,
+                )
+                .into(),
+        ))
+    }
+
+    pub(super) fn plain_month_day_equals(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let fields = self.plain_month_day_receiver(p, this)?;
+        self.month_day_equals(p, args, fields)
+    }
+
+    pub(super) fn plain_month_day_to_plain_date(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let fields = self.plain_month_day_receiver(p, this)?;
+        self.month_day_to_plain_date(p, args, fields)
+    }
+
+    pub(super) fn plain_month_day_with(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let (month, day, calendar, reference_year) = self.plain_month_day_receiver(p, this)?;
+        self.temporal_plain_month_day_with(p, args, month, day, calendar, reference_year)
+    }
+
+    pub(super) fn plain_month_day_value_of(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.plain_month_day_receiver(p, this)?;
+        Err(self.type_error(p, "Cannot convert PlainMonthDay to a number".into()))
     }
 
     /// Whether another PlainMonthDay names the same month, day, calendar and reference year.
@@ -132,7 +199,6 @@ impl Vm {
         })
     }
 
-    /// The PlainDate that a PlainMonthDay takes its year from the argument's `year` field.
     /// The PlainDate that a PlainMonthDay takes its year from the argument's `year` field.
     fn month_day_to_plain_date(
         &mut self,

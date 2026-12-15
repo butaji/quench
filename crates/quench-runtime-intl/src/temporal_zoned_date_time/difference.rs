@@ -5,7 +5,7 @@ impl Vm {
     fn temporal_zoned_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -22,7 +22,7 @@ impl Vm {
             return Err(self.range_error(p, "ZonedDateTime calendars do not match".into()));
         }
         if zoned_date_time_unit_rank(options.largest) >= zoned_date_time_unit_rank("hour") {
-            return self.zoned_date_time_time_difference(p, native, &left, &other, &options);
+            return self.zoned_date_time_time_difference(p, since, &left, &other, &options);
         }
         if !zoned_time_zones_equivalent(&left.time_zone, &other.time_zone) {
             return Err(self.range_error(p, "ZonedDateTime time zones do not match".into()));
@@ -30,28 +30,28 @@ impl Vm {
         if left.epoch_nanoseconds == other.epoch_nanoseconds {
             return self.make_temporal_duration(p, [0.0; TEMPORAL_DURATION_FIELDS]);
         }
-        self.zoned_date_time_calendar_difference(p, native, &left, &other, &options)
+        self.zoned_date_time_calendar_difference(p, since, &left, &other, &options)
     }
 
     fn zoned_date_time_calendar_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        if elapsed_time_is_authoritative(native, left, right, options) {
+        if elapsed_time_is_authoritative(since, left, right, options) {
             // No calendar boundary is crossed before or after rounding;
             // elapsed time remains authoritative even during an overlap.
-            return self.zoned_date_time_time_difference(p, native, left, right, options);
+            return self.zoned_date_time_time_difference(p, since, left, right, options);
         }
         if options.smallest == "nanosecond"
             && options.increment == MIN_ROUNDING_INCREMENT
             && self.zoned_date_time_difference_uses_local_endpoints(left, right)
         {
             return self
-                .zoned_date_time_calendar_difference_unrounded(p, native, left, right, options);
+                .zoned_date_time_calendar_difference_unrounded(p, since, left, right, options);
         }
         let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
         let left_date_time =
@@ -59,14 +59,9 @@ impl Vm {
         let other_date_time =
             self.zoned_date_time_local_plain_date_time(p, date_time_constructor, right)?;
         let internal_options = self.zoned_local_difference_options(options)?;
-        let date_time_native = if native == Native::TemporalZonedDateTimeSince {
-            Native::TemporalPlainDateTimeSince
-        } else {
-            Native::TemporalPlainDateTimeUntil
-        };
         self.temporal_plain_date_time_difference(
             p,
-            date_time_native,
+            since,
             left_date_time,
             &[other_date_time, internal_options],
         )
@@ -115,13 +110,13 @@ impl Vm {
     fn zoned_date_time_calendar_difference_unrounded(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let (start, target) = (left, right);
-        let operation_sign = if native == Native::TemporalZonedDateTimeSince {
+        let operation_sign = if since {
             -1
         } else {
             1
@@ -269,7 +264,7 @@ impl Vm {
 /// Whether a difference rounded to a time unit keeps the endpoints in the same calendar date
 /// after rounding, in which case the elapsed time is the answer.
 fn elapsed_time_is_authoritative(
-    native: Native,
+    since: bool,
     left: &ZonedDateTimeRecord,
     right: &ZonedDateTimeRecord,
     options: &DifferenceOptions,
@@ -277,7 +272,7 @@ fn elapsed_time_is_authoritative(
     if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
         return false;
     }
-    let sign = if native == Native::TemporalZonedDateTimeSince {
+    let sign = if since {
         -1
     } else {
         1

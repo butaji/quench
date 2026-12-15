@@ -134,12 +134,12 @@ impl Vm {
     fn zoned_date_time_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if native == Native::TemporalZonedDateTimeSince {
+        let direction = if since {
             -1_i128
         } else {
             1_i128

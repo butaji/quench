@@ -3,6 +3,7 @@ mod resolved;
 pub(crate) mod select;
 
 use options::IntlPluralRulesOptionsVm;
+pub(crate) use resolved::IntlPluralRulesResolvedVm;
 pub(crate) use select::IntlPluralRulesSelectVm;
 
 use crate::intl_prelude::*;

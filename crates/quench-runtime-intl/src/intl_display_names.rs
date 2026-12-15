@@ -194,19 +194,23 @@ impl Vm {
         })
     }
 
-    pub(super) fn intl_display_names_native(
+    pub(super) fn intl_display_names_of(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let locale = self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
-        match native {
-            Native::IntlDisplayNamesOf => self.display_name_of(p, this, args, &locale),
-            Native::IntlDisplayNamesResolvedOptions => self.display_names_resolved_options(p, this),
-            _ => Err(JsError("invalid Intl.DisplayNames method".into())),
-        }
+        self.display_name_of(p, this, args, &locale)
+    }
+
+    pub(super) fn intl_display_names_resolved_options(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.display_names_slot(p, this, DISPLAY_NAMES_LOCALE_SLOT)?;
+        self.display_names_resolved_options(p, this)
     }
 
     fn display_name_of(

@@ -12,7 +12,7 @@ const DURATION_WEEK_FIELD: usize = 2;
 
 #[quench_macros::ext(TemporalPlainYearMonthVm)]
 impl Vm {
-    fn temporal_plain_year_month_construct(
+    pub(super) fn temporal_plain_year_month_construct(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -69,141 +69,252 @@ impl Vm {
         Ok(())
     }
 
-    fn temporal_plain_year_month_native(
+    pub(super) fn plain_year_month_from(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         args: &[Value],
-        (year, month, calendar, reference_day): (i32, u32, CalendarId, u32),
     ) -> Result<Value, JsError> {
+        let constructor = self.native_value(Native::TemporalPlainYearMonth);
+        self.temporal_plain_year_month_from(p, constructor, args)
+    }
+
+    pub(super) fn plain_year_month_calendar_id(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (_, _, calendar, _) = self.plain_year_month_receiver(p, this)?;
+        Ok(self.allocate_string(calendar.name().into()))
+    }
+
+    pub(super) fn plain_year_month_year(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(Value::number(f64::from(
+            fields.as_ref().map_or(year, |fields| fields.year),
+        )))
+    }
+
+    pub(super) fn plain_year_month_month(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(Value::number(f64::from(
+            fields.as_ref().map_or(month, |fields| fields.month),
+        )))
+    }
+
+    pub(super) fn plain_year_month_month_code(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(self.allocate_string(
+            fields
+                .map_or_else(
+                    || format!("M{month:0width$}", width = ISO_MONTH_CODE_DIGITS),
+                    |fields| fields.month_code,
+                )
+                .into(),
+        ))
+    }
+
+    pub(super) fn plain_year_month_era(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(fields
+            .and_then(|fields| fields.era)
+            .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into())))
+    }
+
+    pub(super) fn plain_year_month_era_year(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(fields
+            .and_then(|fields| fields.era_year)
+            .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year))))
+    }
+
+    pub(super) fn plain_year_month_reference_iso_day(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (_, _, _, reference_day) = self.plain_year_month_receiver(p, this)?;
+        Ok(Value::number(f64::from(reference_day)))
+    }
+
+    pub(super) fn plain_year_month_days_in_month(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(Value::number(f64::from(fields.as_ref().map_or_else(
+            || iso_days_in_month(year, month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS) as u32,
+            |fields| fields.days_in_month,
+        ))))
+    }
+
+    pub(super) fn plain_year_month_days_in_year(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(Value::number(f64::from(
+            fields
+                .as_ref()
+                .map_or_else(|| iso_days_in_year(year), |fields| fields.days_in_year),
+        )))
+    }
+
+    pub(super) fn plain_year_month_months_in_year(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(Value::number(f64::from(fields.as_ref().map_or(
+            crate::temporal_date::ISO_MONTHS_PER_YEAR as u32,
+            |fields| fields.months_in_year,
+        ))))
+    }
+
+    pub(super) fn plain_year_month_in_leap_year(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
+        Ok(
+            if fields.map_or_else(|| iso_is_leap_year(year), |fields| fields.is_leap_year) {
+                Value::TRUE
+            } else {
+                Value::FALSE
+            },
+        )
+    }
+
+    pub(super) fn plain_year_month_equals(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let fields = self.plain_year_month_receiver(p, this)?;
+        self.year_month_equals(p, args, fields)
+    }
+
+    pub(super) fn plain_year_month_to_plain_date(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        self.year_month_to_plain_date(p, args, (year, month, reference_day, calendar))
+    }
+
+    pub(super) fn plain_year_month_with(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
         let calendar_fields =
             quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        match native {
-            Native::TemporalPlainYearMonthEquals => {
-                self.year_month_equals(p, args, (year, month, calendar, reference_day))
-            }
-            Native::TemporalPlainYearMonthAdd
-            | Native::TemporalPlainYearMonthSubtract
-            | Native::TemporalPlainYearMonthUntil
-            | Native::TemporalPlainYearMonthSince => {
-                self.year_month_arithmetic(p, native, args, (year, month, reference_day, calendar))
-            }
-            Native::TemporalPlainYearMonthWith => {
-                self.year_month_with(p, args, calendar_fields, (year, month), calendar)
-            }
-            Native::TemporalPlainYearMonthToPlainDate => {
-                self.year_month_to_plain_date(p, args, (year, month, reference_day, calendar))
-            }
-            Native::TemporalPlainYearMonthValueOf => {
-                Err(self.type_error(p, "Cannot convert PlainYearMonth to a number".into()))
-            }
-            _ => self.year_month_getter(
-                p,
-                native,
-                calendar_fields,
-                (year, month, reference_day),
-                calendar,
-            ),
-        }
+        self.year_month_with(p, args, calendar_fields, (year, month), calendar)
     }
 
-    /// The calendar-id, field and era getters of a PlainYearMonth.
-    fn year_month_getter(
+    pub(super) fn plain_year_month_value_of(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
-        calendar_fields: Option<quench_intl::CalendarDate>,
-        (year, month, reference_day): (i32, u32, u32),
-        calendar: CalendarId,
+        this: Value,
     ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainYearMonthCalendarIdGetter => {
-                Ok(self.allocate_string(calendar.name().into()))
-            }
-            Native::TemporalPlainYearMonthYearGetter => Ok(Value::number(f64::from(
-                calendar_fields.as_ref().map_or(year, |fields| fields.year),
-            ))),
-            Native::TemporalPlainYearMonthMonthGetter => Ok(Value::number(f64::from(
-                calendar_fields
-                    .as_ref()
-                    .map_or(month, |fields| fields.month),
-            ))),
-            Native::TemporalPlainYearMonthMonthCodeGetter => Ok(self.allocate_string(
-                calendar_fields
-                    .map_or_else(
-                        || format!("M{month:0width$}", width = ISO_MONTH_CODE_DIGITS),
-                        |fields| fields.month_code,
-                    )
-                    .into(),
-            )),
-            Native::TemporalPlainYearMonthEraGetter => Ok(calendar_fields
-                .and_then(|fields| fields.era)
-                .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into()))),
-            Native::TemporalPlainYearMonthEraYearGetter => Ok(calendar_fields
-                .and_then(|fields| fields.era_year)
-                .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year)))),
-            _ => {
-                self.year_month_day_getter(p, native, calendar_fields, (year, month, reference_day))
-            }
-        }
+        self.plain_year_month_receiver(p, this)?;
+        Err(self.type_error(p, "Cannot convert PlainYearMonth to a number".into()))
     }
 
-    /// The reference-day, day-count and leap-year getters of a PlainYearMonth.
-    fn year_month_day_getter(
+    /// The `add` (or `subtract`) method of a PlainYearMonth.
+    pub(super) fn plain_year_month_add(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
-        calendar_fields: Option<quench_intl::CalendarDate>,
-        (year, month, reference_day): (i32, u32, u32),
+        this: Value,
+        args: &[Value],
+        subtract: bool,
     ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainYearMonthReferenceISODayGetter => {
-                Ok(Value::number(f64::from(reference_day)))
-            }
-            Native::TemporalPlainYearMonthDaysInMonthGetter => Ok(Value::number(f64::from(
-                calendar_fields.as_ref().map_or_else(
-                    || {
-                        iso_days_in_month(year, month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS)
-                            as u32
-                    },
-                    |fields| fields.days_in_month,
-                ),
-            ))),
-            Native::TemporalPlainYearMonthDaysInYearGetter => Ok(Value::number(f64::from(
-                calendar_fields
-                    .as_ref()
-                    .map_or_else(|| iso_days_in_year(year), |fields| fields.days_in_year),
-            ))),
-            _ => self.year_month_calendar_getter(p, native, calendar_fields, year),
-        }
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        self.temporal_plain_year_month_add(
+            p,
+            subtract,
+            args,
+            year,
+            month,
+            reference_day,
+            calendar,
+        )
     }
 
-    /// The months-in-year and leap-year getters of a PlainYearMonth.
-    fn year_month_calendar_getter(
+    /// The `until` (or `since`) method of a PlainYearMonth.
+    pub(super) fn plain_year_month_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
-        calendar_fields: Option<quench_intl::CalendarDate>,
-        year: i32,
+        this: Value,
+        args: &[Value],
+        since: bool,
     ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainYearMonthMonthsInYearGetter => {
-                Ok(Value::number(f64::from(calendar_fields.as_ref().map_or(
-                    crate::temporal_date::ISO_MONTHS_PER_YEAR as u32,
-                    |fields| fields.months_in_year,
-                ))))
-            }
-            Native::TemporalPlainYearMonthInLeapYearGetter => Ok(
-                if calendar_fields
-                    .map_or_else(|| iso_is_leap_year(year), |fields| fields.is_leap_year)
-                {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                },
-            ),
-            _ => Err(self.type_error(p, "Temporal.PlainYearMonth method not implemented".into())),
-        }
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        self.temporal_plain_year_month_difference_native(
+            p,
+            since,
+            args,
+            year,
+            month,
+            reference_day,
+            calendar,
+        )
+    }
+
+    /// The receiver as a PlainYearMonth: its year, month, calendar and reference day.
+    pub(super) fn plain_year_month_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<(i32, u32, CalendarId, u32), JsError> {
+        let Some(Cell::TemporalPlainYearMonth {
+            year,
+            month,
+            calendar,
+            reference_iso_day,
+            ..
+        }) = self.heap_reads().get(this)
+        else {
+            return Err(self.incompatible_calendar_receiver(p));
+        };
+        Ok((*year, *month, *calendar, *reference_iso_day))
     }
 
     /// Whether another PlainYearMonth names the same year, month, calendar and reference day.
@@ -309,7 +420,7 @@ impl Vm {
     fn year_month_add_span(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        subtract: bool,
         args: &[Value],
     ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
@@ -323,55 +434,24 @@ impl Vm {
         {
             return Err(self.range_error(p, "Invalid duration".into()));
         }
-        if native == Native::TemporalPlainYearMonthSubtract {
+        if subtract {
             duration[0] = -duration[0];
             duration[1] = -duration[1];
         }
         Ok((duration, overflow))
     }
 
-    /// Dispatches the PlainYearMonth methods that move the value or measure it against another.
-    fn year_month_arithmetic(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-        (year, month, reference_day, calendar): (i32, u32, u32, CalendarId),
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainYearMonthAdd | Native::TemporalPlainYearMonthSubtract => self
-                .temporal_plain_year_month_add(
-                    p,
-                    native,
-                    args,
-                    year,
-                    month,
-                    reference_day,
-                    calendar,
-                ),
-            _ => self.temporal_plain_year_month_difference_native(
-                p,
-                native,
-                args,
-                year,
-                month,
-                reference_day,
-                calendar,
-            ),
-        }
-    }
-
     fn temporal_plain_year_month_add(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        subtract: bool,
         args: &[Value],
         year: i32,
         month: u32,
         reference_day: u32,
         calendar: CalendarId,
     ) -> Result<Value, JsError> {
-        let (duration, overflow) = self.year_month_add_span(p, native, args)?;
+        let (duration, overflow) = self.year_month_add_span(p, subtract, args)?;
         if checked_iso_date(year, month as i32, reference_day as i32).is_none() {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
@@ -395,7 +475,7 @@ impl Vm {
     fn temporal_plain_year_month_difference_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         args: &[Value],
         year: i32,
         month: u32,
@@ -421,7 +501,7 @@ impl Vm {
         }
         self.temporal_plain_year_month_difference(
             p,
-            native,
+            since,
             (year, month, reference_day),
             (other_year, other_month, other_reference_day),
             calendar,

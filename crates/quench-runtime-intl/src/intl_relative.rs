@@ -94,31 +94,33 @@ impl Vm {
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
 
-    pub(super) fn intl_relative_time_format_native(
+    pub(super) fn intl_relative_time_format_format(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlRelativeTimeFormat => {
-                Err(self.type_error(p, "RelativeTimeFormat requires 'new'".into()))
-            }
-            Native::IntlRelativeTimeFormatFormat | Native::IntlRelativeTimeFormatFormatToParts => {
-                self.intl_relative_time_format_value(p, native, this, args)
-            }
-            _ => Err(JsError("invalid RelativeTimeFormat operation".into())),
-        }
+        let (parts, _) = self.relative_time_format_parts(p, this, args)?;
+        let text: String = parts.into_iter().map(|part| part.value).collect();
+        Ok(self.allocate_string(text.into()))
     }
 
-    fn intl_relative_time_format_value(
+    pub(super) fn intl_relative_time_format_format_to_parts(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
+        let (parts, unit) = self.relative_time_format_parts(p, this, args)?;
+        self.relative_parts_array(p, parts, unit)
+    }
+
+    fn relative_time_format_parts(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<(Vec<RelativeTimePart>, &'static str), JsError> {
         let slots = self.relative_format_slots(p, this)?;
         let value = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         if !value.is_finite() {
@@ -136,19 +138,7 @@ impl Vm {
             &slots.locale,
             &slots.numbering_system,
         );
-        match native {
-            Native::IntlRelativeTimeFormatFormat => Ok(self.allocate_string(
-                parts
-                    .into_iter()
-                    .map(|part| part.value)
-                    .collect::<String>()
-                    .into(),
-            )),
-            Native::IntlRelativeTimeFormatFormatToParts => {
-                self.relative_parts_array(p, parts, unit)
-            }
-            _ => Err(JsError("invalid RelativeTimeFormat operation".into())),
-        }
+        Ok((parts, unit))
     }
 
     fn relative_format_slots(

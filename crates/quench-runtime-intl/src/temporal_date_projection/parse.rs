@@ -1,43 +1,5 @@
 use super::*;
 
-pub(super) fn is_plain_month_day_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainMonthDayCalendarIdGetter
-            | Native::TemporalPlainMonthDayDayGetter
-            | Native::TemporalPlainMonthDayMonthCodeGetter
-            | Native::TemporalPlainMonthDayEquals
-            | Native::TemporalPlainMonthDayToPlainDate
-            | Native::TemporalPlainMonthDayWith
-            | Native::TemporalPlainMonthDayValueOf
-    )
-}
-
-pub(super) fn is_plain_year_month_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainYearMonthCalendarIdGetter
-            | Native::TemporalPlainYearMonthYearGetter
-            | Native::TemporalPlainYearMonthMonthGetter
-            | Native::TemporalPlainYearMonthMonthCodeGetter
-            | Native::TemporalPlainYearMonthEraGetter
-            | Native::TemporalPlainYearMonthEraYearGetter
-            | Native::TemporalPlainYearMonthReferenceISODayGetter
-            | Native::TemporalPlainYearMonthDaysInMonthGetter
-            | Native::TemporalPlainYearMonthDaysInYearGetter
-            | Native::TemporalPlainYearMonthMonthsInYearGetter
-            | Native::TemporalPlainYearMonthInLeapYearGetter
-            | Native::TemporalPlainYearMonthEquals
-            | Native::TemporalPlainYearMonthAdd
-            | Native::TemporalPlainYearMonthSubtract
-            | Native::TemporalPlainYearMonthUntil
-            | Native::TemporalPlainYearMonthSince
-            | Native::TemporalPlainYearMonthWith
-            | Native::TemporalPlainYearMonthValueOf
-            | Native::TemporalPlainYearMonthToPlainDate
-    )
-}
-
 pub(super) fn parse_plain_month_day_string(
     vm: &mut Vm,
     p: &ResidualProgram,

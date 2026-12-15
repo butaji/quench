@@ -1,4 +1,5 @@
 use super::*;
+use crate::dispatch::temporal::NowNative;
 
 use quench_runtime::host::{CapabilityId, HostContext};
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
@@ -36,17 +37,50 @@ impl Vm {
     pub(super) fn temporal_now_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: NowNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if native == Native::TemporalNowTimeZoneId {
-            return Ok(self.allocate_string("UTC".into()));
+        match call {
+            NowNative::TemporalNowTimeZoneId => Ok(self.allocate_string("UTC".into())),
+            NowNative::TemporalNowInstant => {
+                let epoch_nanoseconds = self.current_epoch_nanoseconds(p)?;
+                let constructor = self.temporal_instant_constructor(p)?;
+                self.make_temporal_instant(p, epoch_nanoseconds, constructor)
+            }
+            NowNative::TemporalNowPlainDateISO => {
+                let (_, _, fields) = self.temporal_now_reading(p, args)?;
+                let constructor = self.temporal_plain_date_constructor(p)?;
+                self.temporal_plain_date_construct(p, &date_args(fields), constructor)
+            }
+            NowNative::TemporalNowPlainDateTimeISO => {
+                let (_, _, fields) = self.temporal_now_reading(p, args)?;
+                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                let args: Vec<Value> = date_args(fields)
+                    .iter()
+                    .chain(&time_args(fields))
+                    .copied()
+                    .collect();
+                self.temporal_plain_date_time_construct(p, &args, constructor)
+            }
+            NowNative::TemporalNowPlainTimeISO => {
+                let (_, _, fields) = self.temporal_now_reading(p, args)?;
+                self.temporal_plain_time_construct(p, &time_args(fields))
+            }
+            NowNative::TemporalNowZonedDateTimeISO => {
+                let (epoch_nanoseconds, timezone, _) = self.temporal_now_reading(p, args)?;
+                self.temporal_now_zoned_date_time(p, epoch_nanoseconds, timezone)
+            }
         }
+    }
+
+    /// The current epoch, the time zone the call names (UTC by default) and the zoned fields of
+    /// that epoch in that zone.
+    fn temporal_now_reading(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<(i128, String, [i32; 9]), JsError> {
         let epoch_nanoseconds = self.current_epoch_nanoseconds(p)?;
-        if native == Native::TemporalNowInstant {
-            let constructor = self.temporal_instant_constructor(p)?;
-            return self.make_temporal_instant(p, epoch_nanoseconds, constructor);
-        }
         let timezone = match args.first().copied().unwrap_or(Value::UNDEFINED) {
             value if value.is_undefined() => "UTC".to_owned(),
             value => self.temporal_timezone_id(p, value)?,
@@ -54,7 +88,7 @@ impl Vm {
         let fields =
             crate::temporal_zoned_date_time::zoned_date_time_fields(epoch_nanoseconds, &timezone)
                 .ok_or_else(|| self.range_error(p, "Invalid current time".into()))?;
-        self.temporal_now_construct(p, native, epoch_nanoseconds, timezone, fields)
+        Ok((epoch_nanoseconds, timezone, fields))
     }
 
     fn current_epoch_nanoseconds(&mut self, p: &ResidualProgram) -> Result<i128, JsError> {
@@ -64,46 +98,6 @@ impl Vm {
             return Err(self.range_error(p, "Invalid current time".into()));
         }
         Ok(milliseconds.trunc() as i128 * NANOSECONDS_PER_MILLISECOND)
-    }
-
-    fn temporal_now_construct(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        epoch_nanoseconds: i128,
-        timezone: String,
-        fields: [i32; 9],
-    ) -> Result<Value, JsError> {
-        let [
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            millisecond,
-            microsecond,
-            nanosecond,
-        ] = fields;
-        let date_args = [year, month, day].map(|v| Value::number(f64::from(v)));
-        let time_args = [hour, minute, second, millisecond, microsecond, nanosecond]
-            .map(|v| Value::number(f64::from(v)));
-        match native {
-            Native::TemporalNowPlainDateISO => {
-                let constructor = self.temporal_plain_date_constructor(p)?;
-                self.temporal_plain_date_construct(p, &date_args, constructor)
-            }
-            Native::TemporalNowPlainDateTimeISO => {
-                let constructor = self.temporal_plain_date_time_constructor(p)?;
-                let args: Vec<Value> = date_args.iter().chain(&time_args).copied().collect();
-                self.temporal_plain_date_time_construct(p, &args, constructor)
-            }
-            Native::TemporalNowPlainTimeISO => self.temporal_plain_time_construct(p, &time_args),
-            Native::TemporalNowZonedDateTimeISO => {
-                self.temporal_now_zoned_date_time(p, epoch_nanoseconds, timezone)
-            }
-            _ => Err(self.type_error(p, "Invalid Temporal.Now method".into())),
-        }
     }
 
     fn temporal_now_zoned_date_time(
@@ -122,4 +116,15 @@ impl Vm {
         ];
         self.temporal_zoned_date_time_construct(p, &args, constructor)
     }
+}
+
+/// The year, month and day of zoned fields, as number values.
+fn date_args(fields: [i32; 9]) -> [Value; 3] {
+    [fields[0], fields[1], fields[2]].map(|v| Value::number(f64::from(v)))
+}
+
+/// The hour to nanosecond of zoned fields, as number values.
+fn time_args(fields: [i32; 9]) -> [Value; 6] {
+    [fields[3], fields[4], fields[5], fields[6], fields[7], fields[8]]
+        .map(|v| Value::number(f64::from(v)))
 }
