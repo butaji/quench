@@ -399,21 +399,14 @@ impl CodeMemory {
         length: usize,
         fill: impl FnOnce(*mut u8, &mut [u8]) -> Result<(), String>,
     ) -> Result<Self, String> {
-        let (memory, views) = {
-            let mut heap = heap();
-            let (block, granted) = heap.allocate(length)?;
-            let views = heap.regions[block.region as usize].views;
+        let (memory, views, offset) = {
+            let mut zone = heap();
+            let (block, granted) = zone.allocate(length)?;
+            let views = zone.regions[block.region as usize].views;
             let pointer = views.exec.wrapping_add(block.offset as usize);
-            (
-                Self {
-                    pointer,
-                    length: granted,
-                    block,
-                },
-                views,
-            )
+            let memory = Self::owned(pointer, granted, block, |block, bytes| heap().free(block, bytes));
+            (memory, views, block.offset as usize)
         };
-        let offset = memory.block.offset as usize;
         // SAFETY: `length <= granted` bytes of the writable view, owned by `memory`.
         let code = unsafe { std::slice::from_raw_parts_mut(views.writer(offset), length) };
         Views::writing(|| fill(memory.pointer, code))?;
@@ -423,11 +416,3 @@ impl CodeMemory {
         Ok(memory)
     }
 }
-
-
-#[unsafe(no_mangle)]
-fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {
-    heap().free(memory.block, memory.length);
-}
-const _: quench_runtime::vm::layer_hooks::signatures::drop_code_memory =
-    quench_engine_drop_code_memory;

@@ -141,7 +141,8 @@ pub struct World<'a> {
 pub struct CodeMemory {
     pub pointer: *mut u8,
     pub length: usize,
-    pub block: Block,
+    block: Block,
+    release: fn(Block, usize),
 }
 
 pub struct CompiledFunction {
@@ -184,6 +185,12 @@ impl CompiledProgram {
 }
 
 impl CodeMemory {
+    /// Pair an allocation with its owning heap before any fallible publication.
+    pub fn owned(pointer: *mut u8, length: usize, block: Block, release: fn(Block, usize)) -> Self {
+        Self { pointer, length, block, release }
+    }
+
+
     /// The bytes the zone holds for the body: its length rounded to the zone's granule.
     #[inline]
     pub fn length(&self) -> usize {
@@ -347,7 +354,7 @@ fn same_artifact_direct_hit_total(stats: &WasmJitDiagnostics) -> u64 {
 impl Drop for CodeMemory {
     #[inline]
     fn drop(&mut self) {
-        crate::vm::layer_hooks::drop_code_memory(self)
+        (self.release)(self.block, self.length);
     }
 }
 
