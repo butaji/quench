@@ -110,6 +110,7 @@ impl Type {
             .union(Languages::of(ValueType::Undefined))
             .bits(),
     ));
+    pub const UNDEFINED: Self = Self::language(ValueType::Undefined);
     pub const NUMBER: Self = Self::language(ValueType::Number);
     /// The integers of the whole int32 span, the widest range an int32-represented value holds.
     pub const INT32: Self = Self(TypeKind::Int(IntRange::FULL));

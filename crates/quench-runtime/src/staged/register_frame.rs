@@ -297,7 +297,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _function: S::Word,
-        _name: u32,
+        _name: Atom,
         _site: u16,
     ) -> Option<()> {
         None

@@ -424,6 +424,7 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
         depth: u16,
         slot: u16,
         value: u64,
+        _fact: Self::Fact,
     ) -> Option<()> {
         let at = self.bound_slot(depth, slot)?;
         self.hooks.slots[at] = value;

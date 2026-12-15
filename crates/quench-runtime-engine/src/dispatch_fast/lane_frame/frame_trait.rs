@@ -201,7 +201,7 @@ impl<const ACC: u8, const MODE: u8> Frame<Concrete> for LaneFrame<ACC, MODE> {
         &mut self,
         _stage: &mut Concrete<Arenas>,
         function: u64,
-        name: u32,
+        name: Atom,
         site: u16,
     ) -> Option<()> {
         let host = self.host?;

@@ -143,7 +143,7 @@ impl Fuses {
             },
             None => Proof::Popped { holder, subject },
         };
-        let breaks = match (self.records[fuse as usize], next) {
+        let breaks = match (&self.records[fuse as usize], &next) {
             (Proof::Intact { holder: held, .. }, Proof::Intact { holder: proved, .. }) => held != proved,
             (_, Proof::Popped { .. }) => true,
             (_, Proof::Intact { .. }) | (_, Proof::Unproved) => false,

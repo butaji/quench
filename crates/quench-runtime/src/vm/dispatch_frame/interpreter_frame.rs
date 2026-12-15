@@ -373,7 +373,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         &mut self,
         _stage: &mut Concrete<Arenas>,
         function: u64,
-        name: u32,
+        name: Atom,
         site: u16,
     ) -> Option<()> {
         let program = self.program;
@@ -382,7 +382,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
             .set_function_name(
                 program,
                 Value::from_bits(function),
-                (Atom::from_raw(name), site),
+                (name, site),
             );
         super::super::call_out::stash_raise(&mut self.raised, result)
     }

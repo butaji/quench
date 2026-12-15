@@ -31,7 +31,8 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
     };
     let value = frame.tagged(stage, source);
     stage.heap_write();
-    match frame.store_capture(stage, depth, slot, value) {
+    let fact = frame.tagged_fact(source);
+    match frame.store_capture(stage, depth, slot, value, fact) {
         Some(()) => Step::Value(value),
         None => Step::Unresolved,
     }
