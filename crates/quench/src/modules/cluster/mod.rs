@@ -37,6 +37,15 @@ pub(crate) enum Pending {
     },
 }
 
+/// Whether a shared server's listening handle is bound. A round-robin server binds on the
+/// primary when its first worker asks for it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ListenState {
+    #[default]
+    Pending,
+    Listening,
+}
+
 /// A listening server the primary shares, by Node's handle key.
 pub(crate) struct SharedServer {
     /// The primary's server (round-robin) or bare listening handle (shared).
@@ -45,7 +54,7 @@ pub(crate) struct SharedServer {
     workers: Vec<u32>,
     /// Workers whose add waits for the server to listen: (worker, queryServer message).
     waiting: Vec<(u32, RootId)>,
-    listening: bool,
+    listen: ListenState,
     /// Round-robin connections not yet handed off, and workers ready for one.
     connections: VecDeque<RootId>,
     free: VecDeque<u32>,

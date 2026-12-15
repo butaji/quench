@@ -84,7 +84,7 @@ impl Connection {
         };
         if end_stream {
             if let Some(stream) = self.streams.get_mut(&id) {
-                stream.close = stream.close.close_remote();
+                stream.state = stream.state.close_remote();
             }
         }
         self.events.push(Event::Headers {
@@ -108,9 +108,7 @@ impl Connection {
             return;
         }
         self.last_peer_stream = promised;
-        let mut pushed = self.open_stream();
-        pushed.close = pushed.close.close_local();
-        pushed.promised = true;
+        let pushed = self.open_stream(StreamPhase::ReservedRemote);
         self.insert_stream(promised, pushed);
         self.events.push(Event::Headers {
             stream: promised,
@@ -123,15 +121,16 @@ impl Connection {
     /// The category of a head on stream `id`, or `None` when the head ends with no event.
     fn block_category(&mut self, id: u32, end_stream: bool, fields: &[Field]) -> Option<Category> {
         match self.streams.get_mut(&id) {
-            Some(stream) if stream.close.is_remote_closed() => {
+            Some(stream) if stream.state.is_remote_closed() => {
                 self.reset(id, ErrorCode::StreamClosed as u32);
                 None
             }
-            Some(stream) if self.role == Role::Client && !stream.final_head => {
+            Some(stream) if self.role == Role::Client && stream.response == Response::Awaited => {
                 let informational = !end_stream && is_informational(fields);
-                stream.final_head = !informational;
-                let promised = std::mem::take(&mut stream.promised);
-                Some(if promised {
+                stream.response.receive(informational);
+                let pushed = stream.state == StreamPhase::ReservedRemote;
+                stream.state = stream.state.receive_head();
+                Some(if pushed {
                     Category::PushResponse
                 } else {
                     Category::Response
@@ -159,7 +158,7 @@ impl Connection {
             );
             return None;
         }
-        let stream = self.open_stream();
+        let stream = self.open_stream(StreamPhase::Open);
         self.insert_stream(id, stream);
         Some(Category::Request)
     }

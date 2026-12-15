@@ -390,11 +390,18 @@ fn getaddrinfo_request(
     Ok((request, result, family))
 }
 
+/// Whether a lookup's result is delivered to a callback or to a promise.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Callback,
+    Promise,
+}
+
 /// The request fields `onlookup` and `onlookupall` read when the binding completes.
 struct Completion {
     family: f64,
     all: bool,
-    promised: bool,
+    delivery: Delivery,
 }
 
 fn completion(c: &mut Context<'_>, this: RootId) -> Result<Completion, RootedError> {
@@ -404,7 +411,11 @@ fn completion(c: &mut Context<'_>, this: RootId) -> Result<Completion, RootedErr
     Ok(Completion {
         family: number(c, family).unwrap_or(0.0),
         all: c.truthy_rooted(all)?,
-        promised: !is_undefined(c, promise),
+        delivery: if is_undefined(c, promise) {
+            Delivery::Callback
+        } else {
+            Delivery::Promise
+        },
     })
 }
 
@@ -457,7 +468,7 @@ fn deliver_first_address(
 ) -> Result<(), RootedError> {
     let address = entries.first().copied().unwrap_or_else(|| c.undefined());
     let resolved_family = family_of(c, fields.family, address)?;
-    if fields.promised {
+    if fields.delivery == Delivery::Promise {
         let record = address_record(c, address, resolved_family)?;
         deliver(c, this, Ok(&[record]))
     } else {

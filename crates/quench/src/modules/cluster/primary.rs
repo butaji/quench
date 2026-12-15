@@ -2,7 +2,7 @@
 //! lifecycle events, and the servers it listens on for its workers.
 use super::{
     assign, function, next_tick, number, process, route, send, text, with_state, Pending,
-    SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
+    ListenState, SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
 };
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{call_method, emit, get, set, Context};

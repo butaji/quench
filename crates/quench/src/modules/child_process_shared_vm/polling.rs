@@ -3,7 +3,7 @@
 use super::hooks::{dispatch, dispatch_exit, Payload};
 use super::*;
 use crate::host::node_host::ChildProcessEvent; // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
-use crate::host::node_host::{ChildHandlePhase, ExitFact, SharedChildProcess};
+use crate::host::node_host::{ChildHandlePhase, CloseEvent, ExitFact, SharedChildProcess};
 use crate::modules::child_process_input_shared_vm::Progress as InputProgress;
 
 /// A child's exit as the waiter observed it: its code and signal name.
@@ -88,7 +88,7 @@ fn deliver_close(
         return Ok(false);
     };
     if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
-        process.close_dispatched = true;
+        process.close = CloseEvent::Dispatched;
     }
     dispatch_exit(runtime, program, child, "close", code, signal.as_deref())?;
     Ok(true)
@@ -255,7 +255,7 @@ fn record_exit(process: &mut SharedChildProcess, events: &[ChildProcessEvent]) -
 /// its close has not been dispatched.
 fn close_ready(process: &SharedChildProcess, raw_ipc_closed: bool, input: &InputProgress) -> bool {
     raw_ipc_closed  // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): replace this seven-term conjunction with one transition of ChildHandlePhase; each term becomes a state fact, not a per-poll test.
-        && !process.close_dispatched
+        && process.close == CloseEvent::Pending
         && process.stdout_terminal
         && process.stderr_terminal
         && process.handle_phase.exit().is_some()
@@ -347,7 +347,8 @@ fn retire_finished(
         .child_processes
         .get(&id)
         .is_some_and(|process| {
-            process.close_dispatched && matches!(process.handle_phase, ChildHandlePhase::Closed(_))
+            process.close == CloseEvent::Dispatched
+                && matches!(process.handle_phase, ChildHandlePhase::Closed(_))
         });
     if !finished {
         return false;

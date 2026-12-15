@@ -25,7 +25,15 @@ struct Entry {
     identity: HostWeakRoot,
     mode: Mode,
     phase: Phase,
-    close_requested: bool,
+    closing: Closing,
+}
+
+/// Whether a close arrived while the handle was busy; it then runs once the handle is ready.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Closing {
+    #[default]
+    Open,
+    Requested,
 }
 enum Phase {
     New,
@@ -139,7 +147,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
         identity,
         mode,
         phase: Phase::New,
-        close_requested: false,
+        closing: Closing::Open,
     });
     Ok(handle)
 }
@@ -153,7 +161,7 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     };
     let shared = node_state(c);
     if matches!(shared.borrow().native.zlib.entries[i].phase, Phase::Busy(_)) {
-        shared.borrow_mut().native.zlib.entries[i].close_requested = true;
+        shared.borrow_mut().native.zlib.entries[i].closing = Closing::Requested;
         return Ok(());
     }
     let entry = shared.borrow_mut().native.zlib.entries.remove(i);

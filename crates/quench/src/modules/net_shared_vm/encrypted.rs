@@ -37,6 +37,14 @@ pub(crate) enum Role {
     Client,
     Server,
 }
+
+/// Whether an encrypted session's handshake waits for its first write or has begun.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Start {
+    #[default]
+    Dormant,
+    Requested,
+}
 enum Phase {
     Dormant(Role),
     Handshaking(Role),
@@ -53,7 +61,7 @@ impl EncryptedStream {
         mut ssl: Ssl,
         stream: RawStream,
         role: Role,
-        started: bool,
+        start: Start,
     ) -> Result<Self, openssl::error::ErrorStack> {
         match role {
             Role::Client => ssl.set_connect_state(),
@@ -78,10 +86,9 @@ impl EncryptedStream {
                     ends: Ends::Open,
                 },
             )?,
-            phase: if started {
-                Phase::Handshaking(role)
-            } else {
-                Phase::Dormant(role)
+            phase: match start {
+                Start::Requested => Phase::Handshaking(role),
+                Start::Dormant => Phase::Dormant(role),
             },
             write_end: None,
         })

@@ -129,12 +129,12 @@ fn take_ready(c: &mut Context<'_>, i: usize) -> Result<Engine, RootedError> {
 }
 
 /// Hands `engine` back to entry `i` as ready; returns whether a close was requested meanwhile.
-fn restore_ready(c: &mut Context<'_>, i: usize, engine: Engine) -> bool {
+fn restore_ready(c: &mut Context<'_>, i: usize, engine: Engine) -> Closing {
     let shared = node_state(c);
     let mut state = shared.borrow_mut();
     let entry = &mut state.native.zlib.entries[i];
     entry.phase = Phase::Ready(engine);
-    entry.close_requested
+    entry.closing
 }
 
 /// Runs `engine` over the input and output views in place; `None` when a view is gone.
@@ -373,10 +373,10 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
         result,
         output,
     } = completed;
-    let close_requested = restore_ready(c, i, engine);
+    let closing = restore_ready(c, i, engine);
     let delivery = completion_delivery(c, data)?;
     complete(c, api, handle, delivery, &result, Some(&output), true)?;
-    if close_requested {
+    if closing == Closing::Requested {
         close_handle(c, api, handle)?;
     }
     Ok(c.undefined())

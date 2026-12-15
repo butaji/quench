@@ -24,7 +24,8 @@ pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
 pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
 pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
 pub(crate) use handles::{
-    ChildHandlePhase, ChildProcessEvent, ExitFact, LazyState, NetSocket, SharedChildProcess,
+    ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, LazyState, NetSocket,
+    SharedChildProcess,
 };
 pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
 

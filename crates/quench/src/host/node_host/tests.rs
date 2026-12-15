@@ -13,7 +13,7 @@ fn dummy_child_process(root: RootId) -> SharedChildProcess {
         cancel: crate::modules::child_process_shared_vm::Cancellation::OwnedChild(sender),
         handle_phase: ChildHandlePhase::Open,
         referenced: crate::modules::handle_state::RefState::Referenced,
-        close_dispatched: false,
+        close: CloseEvent::Pending,
         child: Some(root),
         stdout: None,
         stderr: None,

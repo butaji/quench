@@ -21,11 +21,19 @@ struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
 }
+/// Whether a pool's workers have been spawned.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Startup {
+    #[default]
+    NotStarted,
+    Started,
+}
+
 pub(crate) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<thread::JoinHandle<()>>,
     configured: Option<usize>,
-    started: bool,
+    startup: Startup,
 }
 fn worker_count(value: Option<&[u8]>) -> usize {
     let Some(value) = value.filter(|v| v.len() < LIBUV_ENV_BUFFER_BYTES) else {
@@ -62,7 +70,7 @@ impl Default for Pool {
             }),
             workers: Vec::new(),
             configured: None,
-            started: false,
+            startup: Startup::NotStarted,
         }
     }
 }
@@ -76,11 +84,11 @@ impl Pool {
             }),
             workers: Vec::new(),
             configured: Some(configured),
-            started: false,
+            startup: Startup::NotStarted,
         }
     }
     fn start(&mut self) -> io::Result<()> {
-        if self.started {
+        if self.startup == Startup::Started {
             return Ok(());
         }
         if self.shared.queue.lock().unwrap().stopped {
@@ -104,7 +112,7 @@ impl Pool {
                 }
             }
         }
-        self.started = true;
+        self.startup = Startup::Started;
         Ok(())
     }
     pub(crate) fn submit(&mut self, task: impl FnOnce() + Send + 'static) -> io::Result<()> {
@@ -159,9 +167,9 @@ impl Pool {
             shared: _,
             workers,
             configured: _,
-            started,
+            startup,
         } = self;
-        !started && workers.is_empty()
+        *startup == Startup::NotStarted && workers.is_empty()
     }
 }
 
