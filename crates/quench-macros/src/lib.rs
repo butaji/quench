@@ -4,6 +4,8 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_macro_input};
 
+#[path = "../../quench-runtime/src/fnv.rs"]
+mod fnv;
 #[path = "emitters.rs"]
 mod emitters;
 #[path = "native_exports.rs"]

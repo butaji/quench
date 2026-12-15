@@ -57,10 +57,6 @@ impl PartialEq for SourcePositions {
 }
 impl Eq for SourcePositions {}
 
-/// The payload bits of one LEB128 byte; the high bit marks a continuation.
-const LEB128_PAYLOAD_BITS: u32 = 7;
-const LEB128_CONTINUATION: u8 = 1 << LEB128_PAYLOAD_BITS;
-
 impl SourcePositions {
     pub(crate) fn last(&self) -> Option<SourceOffset> {
         self.last
@@ -149,21 +145,8 @@ impl SourcePositionsBuilder {
     }
 
     #[inline(always)]
-    fn write(&mut self, mut value: u64) {
-        // Most deltas fit one byte.
-        if value < u64::from(LEB128_CONTINUATION) {
-            self.bytes.push(value as u8);
-            return;
-        }
-        loop {
-            let byte = (value & u64::from(!LEB128_CONTINUATION)) as u8;
-            value >>= LEB128_PAYLOAD_BITS;
-            if value == 0 {
-                self.bytes.push(byte);
-                return;
-            }
-            self.bytes.push(byte | LEB128_CONTINUATION);
-        }
+    fn write(&mut self, value: u64) {
+        quench_layout::leb128::put_uleb(&mut self.bytes, value);
     }
 
     /// The table of the entries pushed so far, its bytes boxed to their exact length.
@@ -245,7 +228,7 @@ impl SourcePositionIter<'_> {
     fn read(&mut self) -> u64 {
         // Most deltas are one byte: no continuation, no loop.
         if let Some((&byte, rest)) = self.bytes.split_first()
-            && byte < LEB128_CONTINUATION
+            && byte < quench_layout::leb128::CONTINUATION
         {
             self.bytes = rest;
             return u64::from(byte);
@@ -260,13 +243,13 @@ impl SourcePositionIter<'_> {
             self.bytes = rest;
             // A stored table is validated after decoding; an overlong varint decodes to junk
             // the validation rejects rather than shifting past the value's width.
-            value |= u64::from(byte & !LEB128_CONTINUATION)
+            value |= u64::from(byte & !quench_layout::leb128::CONTINUATION)
                 .checked_shl(shift)
                 .unwrap_or(0);
-            if byte & LEB128_CONTINUATION == 0 {
+            if byte & quench_layout::leb128::CONTINUATION == 0 {
                 break;
             }
-            shift += LEB128_PAYLOAD_BITS;
+            shift += quench_layout::leb128::PAYLOAD_BITS;
         }
         value
     }

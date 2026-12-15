@@ -1,5 +1,6 @@
 //! Derives the native host exports, ABI marker and export macro from one opcode inventory.
 
+use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 use quote::quote;
 
 /// The `native_operation_exports` attribute: the ABI version and the export symbol prefix.
@@ -19,8 +20,6 @@ impl syn::parse::Parse for NativeExportLayout {
     }
 }
 
-const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV1A_PRIME: u64 = 0x100_0000_01b3;
 /// Ends each opcode name in the fingerprint, so ordered names stay unambiguous.
 const OPCODE_NAME_TERMINATOR: u8 = 0;
 
@@ -30,7 +29,7 @@ pub(super) fn derive_native_exports(
 ) -> syn::Result<proc_macro2::TokenStream> {
     let version = layout.version.base10_parse::<u32>()?;
     let prefix = layout.prefix;
-    let mut hash = FNV1A_OFFSET_BASIS;
+    let mut hash = FNV_OFFSET_BASIS;
     let mut exports = Vec::new();
     let mut export_arms = Vec::new();
     for (index, variant) in operations.variants.iter().enumerate() {
@@ -78,12 +77,10 @@ fn check_native_opcode(variant: &syn::Variant) -> syn::Result<()> {
 /// opcode names unambiguous. This is an ABI compatibility fingerprint, not an adversarial
 /// integrity check.
 fn fold_abi_fingerprint(hash: u64, symbol: &str) -> u64 {
-    symbol
-        .bytes()
-        .chain(std::iter::once(OPCODE_NAME_TERMINATOR))
-        .fold(hash, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(FNV1A_PRIME)
-        })
+    fnv_bytes(
+        fnv_bytes(hash, symbol.as_bytes()),
+        &[OPCODE_NAME_TERMINATOR],
+    )
 }
 
 /// The host entry point of one opcode, forwarding to the generic operation entry.
