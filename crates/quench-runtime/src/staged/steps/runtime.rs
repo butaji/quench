@@ -22,7 +22,7 @@ pub enum RowStep {
     Property,
     /// Deletes and element accesses.
     Keyed,
-    /// Comparisons, binaries, `void` and property keys (`generic::step`).
+    /// Comparisons, binaries, `void` and property keys (`generic::step_of`).
     Generic,
     /// A literal's allocation or array element definition (`Decoder::Literal`, `step_literal`).
     Literal,

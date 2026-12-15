@@ -109,6 +109,11 @@ pub enum InlineEmpty {
 }
 
 impl Allocation {
+    /// Whether this allocation constructs an object literal (`ObjectLiteral` or `ObjectPair`).
+    pub const fn is_object_literal(self) -> bool {
+        matches!(self, Self::ObjectLiteral { .. } | Self::ObjectPair { .. })
+    }
+
     /// No element or field needs initialization. Index origin matters to
     /// an array backing, but not to storage of ordinary named properties.
     pub fn empty_kind(self) -> Option<InlineEmpty> {

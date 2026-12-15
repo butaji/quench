@@ -3,6 +3,9 @@
 //! Replaces per-module `HashMap<u64, T>` + `next_id` counters with O(1) flat array indexing,
 //! ABA stale-handle rejection, bounded slot reuse, and IEEE-754 `f64`-exact 52-bit handles.
 
+mod map;
+pub(crate) use map::HandleMap;
+
 /// Bits reserved for the dense slot index (up to 16,777,216 live handles).
 const INDEX_BITS: u32 = 24;
 /// Mask selecting the low `INDEX_BITS` slot index.
@@ -14,7 +17,7 @@ const GENERATION_BITS: u32 = 28;
 /// wrapping and risking ABA aliasing.
 const MAX_GENERATION: u32 = (1u32 << GENERATION_BITS) - 1;
 /// Initial generation of every fresh slot: non-zero so handle `0` is never issued.
-const FIRST_GENERATION: u32 = 1;
+pub(super) const FIRST_GENERATION: u32 = 1;
 /// Generation of a permanently retired slot.
 const RETIRED_GENERATION: u32 = 0;
 
@@ -45,11 +48,16 @@ impl<T> Default for HandleTable<T> {
     }
 }
 
-fn pack(index: u32, generation: u32) -> u64 {
-    (u64::from(generation) << INDEX_BITS) | u64::from(index)
+pub(super) const fn pack(index: u32, generation: u32) -> u64 {
+    ((generation as u64) << INDEX_BITS) | (index as u64)
 }
 
-fn unpack(handle: u64) -> Option<(usize, u32)> {
+#[cfg(test)]
+pub(crate) const fn test_handle(index: u32) -> u64 {
+    pack(index, FIRST_GENERATION)
+}
+
+pub(super) fn unpack(handle: u64) -> Option<(usize, u32)> {
     let index = (handle & INDEX_MASK) as usize;
     let gen_raw = handle >> INDEX_BITS;
     if gen_raw == u64::from(RETIRED_GENERATION) || gen_raw > u64::from(MAX_GENERATION) {

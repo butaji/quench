@@ -15,27 +15,21 @@ use crate::host::shared_vm::operation;
 members!(
     Member,
     "streamConsumers",
-    [
-        ArrayBuffer,
-        Blob,
-        Buffer,
-        Bytes,
-        Json,
-        Text,
-        Stepped,
-        SyncValue,
-        Failed,
-    ]
+    Route,
+    {
+        Read(use Consume) [ArrayBuffer, Blob, Buffer, Bytes, Json, Text],
+        Step(Step) [Stepped, SyncValue, Failed],
+    }
 );
 
 /// What a consumer makes, in the module's export order.
-const CONSUMERS: [(&str, Member, Consume); 6] = [
-    ("arrayBuffer", Member::ArrayBuffer, Consume::ArrayBuffer),
-    ("blob", Member::Blob, Consume::Blob),
-    ("buffer", Member::Buffer, Consume::Buffer),
-    ("bytes", Member::Bytes, Consume::Bytes),
-    ("text", Member::Text, Consume::Text),
-    ("json", Member::Json, Consume::Json),
+const CONSUMERS: [(&str, Member); 6] = [
+    ("arrayBuffer", Member::ArrayBuffer),
+    ("blob", Member::Blob),
+    ("buffer", Member::Buffer),
+    ("bytes", Member::Bytes),
+    ("text", Member::Text),
+    ("json", Member::Json),
 ];
 
 const NOT_ASYNC_ITERABLE: &str = "stream is not async iterable";
@@ -55,24 +49,16 @@ use field::*;
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
-    for (name, member, _) in CONSUMERS {
+    for (name, member) in CONSUMERS {
         let function = crate::modules::webstreams_shared_vm::method_function(c, member, name, 1)?;
         put(c, module, name, function)?;
     }
     Ok(module)
 }
 
-fn kind_index(member: Member) -> f64 {
-    CONSUMERS
-        .iter()
-        .position(|(_, candidate, _)| *candidate == member)
-        .unwrap_or(0) as f64
-}
-
-fn kind_of(c: &mut Context<'_>, state: RootId) -> Result<(Member, Consume), RootedError> {
+fn kind_of(c: &mut Context<'_>, state: RootId) -> Result<Consume, RootedError> {
     let index = crate::modules::webstreams_shared_vm::num(c, state, KIND)? as usize;
-    let (_, member, consume) = CONSUMERS[index];
-    Ok((member, consume))
+    Ok(Consume::ALL[index])
 }
 
 fn symbol(c: &mut Context<'_>, name: &str) -> Outcome {
@@ -81,10 +67,10 @@ fn symbol(c: &mut Context<'_>, name: &str) -> Outcome {
     get(c, symbol, name)
 }
 
-/// Starts the `for await` over `stream` for the consumer `member`.
-fn consume(c: &mut Context<'_>, member: Member, stream: RootId) -> Outcome {
+/// Starts the `for await` over `stream` for the consumer `kind`.
+fn consume(c: &mut Context<'_>, kind: Consume, stream: RootId) -> Outcome {
     let promise = deferred(c)?;
-    match crate::modules::webstreams_shared_vm::attempt(begin(c, member, stream, promise))? {
+    match crate::modules::webstreams_shared_vm::attempt(begin(c, kind, stream, promise))? {
         Ok(()) => {}
         Err(error) => c.reject_promise_rooted(promise, error)?,
     }
@@ -130,14 +116,14 @@ fn iterator_of(c: &mut Context<'_>, stream: RootId, method: RootId) -> Outcome {
 
 fn begin(
     c: &mut Context<'_>,
-    member: Member,
+    kind: Consume,
     stream: RootId,
     promise: RootId,
 ) -> Result<(), RootedError> {
     let (method, sync) = iteration_method(c, stream)?;
     let iterator = iterator_of(c, stream, method)?;
-    let state = new_state(c, member, promise, iterator, sync)?;
-    if decodes_text(member) {
+    let state = new_state(c, kind, promise, iterator, sync)?;
+    if decodes_text(kind) {
         attach_decoder(c, state)?;
     }
     step(c, state)
@@ -146,14 +132,14 @@ fn begin(
 /// The consumption's record: its promise, iterator, `next`, chunks and text so far.
 fn new_state(
     c: &mut Context<'_>,
-    member: Member,
+    kind: Consume,
     promise: RootId,
     iterator: RootId,
     sync: bool,
 ) -> Outcome {
     let next = get(c, iterator, "next")?;
     let sync = c.boolean(sync);
-    let kind = c.number(kind_index(member));
+    let kind = c.number(kind as usize as f64);
     let chunks = c.array_rooted(&[])?;
     let text = c.string_rooted("");
     record(
@@ -237,12 +223,12 @@ fn chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), Rooted
 }
 
 /// Whether a consumer reads its chunks as decoded text (`text()`, `json()`) rather than bytes.
-fn decodes_text(member: Member) -> bool {
-    matches!(member, Member::Text | Member::Json)
+fn decodes_text(kind: Consume) -> bool {
+    matches!(kind, Consume::Text | Consume::Json)
 }
 
 fn accept_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Result<(), RootedError> {
-    if decodes_text(kind_of(c, state)?.0) {
+    if decodes_text(kind_of(c, state)?) {
         append_text(c, state, value)
     } else {
         append_chunk(c, state, value)
@@ -283,7 +269,7 @@ fn decode_chunk(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
 /// The loop ended: package what it gathered.
 fn done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let promise = get(c, state, PROMISE)?;
-    match kind_of(c, state)?.1 {
+    match kind_of(c, state)? {
         Consume::Text => {
             let text = decoded_text(c, state)?;
             c.resolve_promise_rooted(promise, text)
@@ -345,16 +331,11 @@ fn package_bytes(
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     let value = arg(c, args, 0);
-    match member {
-        Member::ArrayBuffer
-        | Member::Blob
-        | Member::Buffer
-        | Member::Bytes
-        | Member::Json
-        | Member::Text => consume(c, member, value),
-        Member::Stepped => stepped(c, value),
-        Member::SyncValue => sync_value(c, value),
-        Member::Failed => {
+    match member.route() {
+        Route::Read(kind) => consume(c, kind, value),
+        Route::Step(Step::Stepped) => stepped(c, value),
+        Route::Step(Step::SyncValue) => sync_value(c, value),
+        Route::Step(Step::Failed) => {
             let [state] = captured(c)?;
             fail(c, state, value)?;
             Ok(c.undefined())

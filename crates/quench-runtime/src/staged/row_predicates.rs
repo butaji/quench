@@ -92,26 +92,6 @@ pub(crate) const fn wasm_array_new_fixed(op: Op) -> bool {
     )
 }
 
-/// Whether `instruction` makes a constant array (`Allocation::ConstArray`), which a superinstruction
-/// fuses at its head.
-#[inline]
-pub(crate) fn makes_const_array(instruction: WideInstruction) -> bool {
-    matches!(
-        Allocation::decode(instruction, &[]),
-        Some((_, Allocation::ConstArray { .. }))
-    )
-}
-
-/// Whether `instruction` makes an object of two fields (`Allocation::ObjectPair`), which a
-/// superinstruction fuses at its tail.
-#[inline]
-pub(crate) fn makes_object_pair(instruction: WideInstruction) -> bool {
-    matches!(
-        Allocation::decode(instruction, &[]),
-        Some((_, Allocation::ObjectPair { .. }))
-    )
-}
-
 /// Whether `op` is a generic binary operation (`Binary`), the record a fused pair is built from.
 #[inline]
 pub const fn binary(op: Op) -> bool {

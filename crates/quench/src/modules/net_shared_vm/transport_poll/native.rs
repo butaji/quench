@@ -49,7 +49,7 @@ pub(super) fn queue_native_read(
 /// adoption, so a live `net` socket has no native reader here.
 fn native_reader(shared_state: &Rc<RefCell<SharedNodeState>>, socket: u64) -> Option<RootId> {
     let state = shared_state.borrow();
-    if state.net.sockets.contains_key(&socket) {
+    if state.net.sockets.contains_key(socket) {
         return None;
     }
     state.native.stream.readers.get(&socket).copied()

@@ -99,14 +99,14 @@ fn flush_pending_writes(
     for (socket, bytes, raw) in pending_writes {
         if net_shared_vm::is_connected(&host.tcp, socket) {
             net_shared_vm::write_with_completion(&mut host.tcp, socket, &bytes, raw)?;
-        } else if host.net.sockets.contains_key(&socket) {
+        } else if host.net.sockets.contains_key(socket) {
             deferred_writes.push((socket, bytes, raw));
         }
     }
     for (socket, raw) in pending_ends {
         if net_shared_vm::is_connected(&host.tcp, socket) {
             net_shared_vm::end(&mut host.tcp, socket, raw)?;
-        } else if host.net.sockets.contains_key(&socket) {
+        } else if host.net.sockets.contains_key(socket) {
             deferred_ends.push((socket, raw));
         }
     }
@@ -127,10 +127,10 @@ fn detach_destroyed(
     pending_destroys
         .into_iter()
         .filter_map(|(socket_id, was_connected)| {
-            let socket = host.net.sockets.remove(&socket_id)?;
+            let socket = host.net.sockets.remove(socket_id)?;
             host.net.closing_sockets.insert(socket_id, socket.root);
             let closed_server = socket.parent_server.and_then(|server_id| {
-                let closed = host.net.servers.get_mut(&server_id).is_some_and(|server| {
+                let closed = host.net.servers.get_mut(server_id).is_some_and(|server| {
                     server.connections.remove(&socket_id);
                     server.phase == NetServerPhase::Closing && server.connections.is_empty()
                 });
@@ -138,7 +138,7 @@ fn detach_destroyed(
                     .then(|| {
                         host.net
                             .servers
-                            .remove(&server_id)
+                            .remove(server_id)
                             .map(|server| server.root)
                     })
                     .flatten()

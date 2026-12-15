@@ -163,8 +163,7 @@ impl Store {
             Allocation::Empty => {
                 self.writes.insert_growing(atom.index());
             }
-            Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
-                if self.record(site) => {}
+            alloc if alloc.is_object_literal() && self.record(site) => {}
             _ => return None,
         }
         let stored = self.local(stage, value)?;

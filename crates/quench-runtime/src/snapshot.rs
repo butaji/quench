@@ -302,16 +302,7 @@ impl<'a> Reader<'a> {
 
 impl From<WireError> for SnapshotError {
     fn from(error: WireError) -> Self {
-        Self(
-            match error {
-                WireError::Truncated => "truncated snapshot",
-                WireError::Overflow => "snapshot overflow",
-                WireError::InvalidBool => "invalid snapshot flag",
-                WireError::InvalidText => "invalid snapshot text",
-                WireError::Trailing => "trailing snapshot bytes",
-            }
-            .into(),
-        )
+        Self(error.snapshot_message().into())
     }
 }
 

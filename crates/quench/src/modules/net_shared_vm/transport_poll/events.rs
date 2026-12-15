@@ -110,7 +110,7 @@ fn deliver_write_complete(
         .borrow_mut()
         .net
         .sockets
-        .get_mut(&socket)
+        .get_mut(socket)
         .and_then(|socket| socket.write_callbacks.pop_front());
     let Some(callback) = callback else {
         return Ok(false);
@@ -255,7 +255,7 @@ fn deliver_close_completed(
     let (root, callback) = {
         let mut state = shared_state.borrow_mut();
         (
-            state.net.closing_sockets.remove(&socket),
+            state.net.closing_sockets.remove(socket),
             state.net.socket_close_completed,
         )
     };
@@ -280,7 +280,7 @@ fn queue_native_close_callback(
         .borrow_mut()
         .net
         .handle_close_callbacks
-        .remove(&socket);
+        .remove(socket);
     let Some(handle) = raw_callback else {
         return Ok(false);
     };

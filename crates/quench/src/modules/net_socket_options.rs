@@ -151,7 +151,7 @@ pub(crate) fn initialize(
     let socket = args[0];
     let handle = get(context, socket, "_handle")?;
     if let Some(id) = super::net_reference_shared_vm::optional_handle_id(context, handle)? {
-        let already_registered = node_state(context).borrow().net.sockets.contains_key(&id);
+        let already_registered = node_state(context).borrow().net.sockets.contains_key(id);
         if !already_registered {
             super::net_shared_vm::register_socket(context, socket, id)?;
         }
