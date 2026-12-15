@@ -295,7 +295,7 @@ impl quench_runtime::Host for NodeHost {
         OPERATION_DESCRIPTORS.len()
     }
 
-    fn global_functions(&self) -> Vec<quench_runtime::HostFunctionId> {
+    fn global_functions(&self) -> std::borrow::Cow<'static, [quench_runtime::HostBinding<'static>]> {
         global_operations()
     }
 

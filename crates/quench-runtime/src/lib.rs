@@ -189,7 +189,7 @@ pub use api::{
     ArrayPrimordial, BoxedBrand, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
     CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
     DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback,
-    HostClosure, HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
+    HostClosure, HostFunction, HostFunctionDescriptor, HostFunctionId, HostBinding, HostWeakRoot, IntactBuiltin,
     META_HOOK_COUNT, MetaHook, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
     NativeContext, PreparedScript, PromiseRejectionEvent, PromiseSnapshot, RootScopeMark,
     RootedError, RootedIterator, Runtime, RuntimeError, SerializerDelegate, SourceKind,

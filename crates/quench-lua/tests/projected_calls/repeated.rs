@@ -264,3 +264,26 @@ fn each_closure_target_inherits_initialization_but_observes_later_resets() {
         );
     }
 }
+
+#[test]
+fn boolean_markers_and_object_payloads_stay_distinct_across_forwarding() {
+    use super::{Type, ValueType};
+    let bodies = project(
+        "local function put(t,v) t.value=v end
+         local function insert(t,v) put(t,v) end
+         local t={}
+         insert(t,true)
+         insert(t,false)
+         insert(t,{x=1})",
+    );
+    for source in [1, 2] {
+        let payloads: Vec<_> = bodies.iter().flatten()
+            .filter(|body| body.source == source)
+            .map(|body| body.entries[0].as_ref().unwrap().slots[1].ty)
+            .collect();
+        assert_eq!(payloads.len(), 2);
+        for kind in [ValueType::Boolean, ValueType::Object] {
+            assert!(payloads.contains(&Type::language(kind)));
+        }
+    }
+}

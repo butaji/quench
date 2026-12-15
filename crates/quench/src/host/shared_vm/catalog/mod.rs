@@ -23,12 +23,11 @@ macro_rules! host_row {
     ($kind:ident($($argument:expr),*)) => { Some(operation_index::host_rows::$kind($($argument),*)) };
 }
 
-/// Pushes a `global` operation's identity, by its mark; a `method` names no global.
-macro_rules! global_operation {
-    (global $name:literal, $globals:ident) => {
-        $globals.push(marked_operation!($name).id())
-    };
-    (method $name:literal, $globals:ident) => {};
+/// Keep the AOT reachability mark for each global independent of the
+/// descriptor projection. Methods are marked by the code that publishes them.
+macro_rules! mark_global {
+    (global $name:literal) => { let _ = marked_operation!($name).id(); };
+    (method $name:literal) => {};
 }
 
 /// `callbacks`, each linked (`Some`): the operation table of a host that keeps every operation.
@@ -78,10 +77,9 @@ macro_rules! node_bindings {
             &linked_all::<{ OPERATION_CALLBACKS.len() }>(OPERATION_CALLBACKS);
 
         /// The operations the runtime installs as globals, each marked (`marked_operation!`).
-        pub(in crate::host::shared_vm) fn global_operations() -> Vec<quench_runtime::HostFunctionId> {
-            let mut globals = Vec::new();
-            $($($(#[$attribute])* global_operation!($scope $name, globals);)*)*
-            globals
+        pub(in crate::host::shared_vm) fn global_operations() -> std::borrow::Cow<'static, [quench_runtime::HostBinding<'static>]> {
+            $($($(#[$attribute])* mark_global!($scope $name);)*)*
+            quench_runtime::host_functions!(@global_descriptors OPERATION_DESCRIPTORS)
         }
 
         /// Each operation's callback path, by index: the module that implements it.
