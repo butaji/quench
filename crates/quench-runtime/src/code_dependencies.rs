@@ -247,52 +247,8 @@ pub(crate) use readers::{
 };
 pub use readers::jones_count;
 
-/// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
-/// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape
-/// is one dependency whoever holds it.
-pub(crate) mod space {
-    use quench_rows::Space;
-    /// A shape's departure (`ValueArena::record_shape`).
-    pub(crate) const SHAPE: Space = Space::SHAPE;
-    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub(crate) const SLOT: Space = Space::SLOT;
-    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub(crate) const LAYOUT: Space = Space::LAYOUT;
-    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject.
-    pub(crate) const CHAIN_CELL: Space = Space::CHAIN_CELL;
-    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
-    pub(crate) const ROOT_CONSTANT: Space = Space::ROOT_CONSTANT;
-    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub(crate) const GLOBAL_SLOT: Space = Space::GLOBAL_SLOT;
-    pub(crate) const GLOBAL_BINDING: Space = Space::GLOBAL_BINDING;
-    /// A global table's object layout, by table.
-    pub(crate) const GLOBAL_LAYOUT: Space = Space::GLOBAL_LAYOUT;
-    /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub(crate) const THIS_HOLDER: Space = Space::THIS_HOLDER;
-    /// The typed views held (`heap::view_holders`): one owner.
-    pub(crate) const VIEW_HOLDER: Space = Space::VIEW_HOLDER;
-    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub(crate) const PROTOTYPE_VALUE: Space = Space::PROTOTYPE_VALUE;
-    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub(crate) const PROTOTYPE_LAYOUT: Space = Space::PROTOTYPE_LAYOUT;
-    /// A site's operand feedback (`retire_site_feedback`).
-    pub(crate) const SITE_FEEDBACK: Space = Space::SITE_FEEDBACK;
-    /// A field cache site's shape set (`retire_field_cache`).
-    pub(crate) const FIELD_CACHE: Space = Space::FIELD_CACHE;
-    /// An element store row's ordinary-elements fact (`retire_integrity`).
-    pub(crate) const INTEGRITY: Space = Space::INTEGRITY;
-    /// The heap's finished collections (`retire_collection`).
-    pub(crate) const COLLECTION: Space = Space::COLLECTION;
-    /// The field cache table's mapping (`retire_field_table`).
-    pub(crate) const FIELD_TABLE: Space = Space::FIELD_TABLE;
-    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): retires when the fuse pops, drops or changes layout.
-    pub(crate) const PROTOTYPE: Space = Space::PROTOTYPE;
-    pub(crate) const FUSE: Space = Space(20);
-    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes.
-    pub(crate) const FOR_IN_GC: Space = Space(21);
-    /// A call site's argument observation, by the site's dense owner: a widened observation retires its plans.
-    pub(crate) const CALL_ARGUMENTS: Space = Space(22);
-}
+/// All subscribers and publishers use the same owner identities as the solver.
+pub(crate) use quench_rows::binding::spaces as space;
 
 /// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
 /// the space rests on this number.

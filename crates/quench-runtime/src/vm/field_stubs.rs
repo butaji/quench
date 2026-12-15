@@ -13,13 +13,14 @@
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
+use quench_rows::binding::spaces;
 use quench_rows::depth_state::Zero;
 use quench_rows::lifecycle::{self, AffectedFrames, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
-use quench_rows::{Dep, Dependencies, Space, Stamp};
+use quench_rows::{Dep, Dependencies, Stamp};
 
 /// Bits of an entry's index (`shape_key_index`).
 const FIELD_STUB_BITS: u32 = 12;
@@ -102,7 +103,7 @@ impl FieldStubs {
     /// (`Specializations::retire`). A shape's retirement evicts the entries it rested on; any
     /// other dependency clears the table, since a holder's descriptors do not move its shape.
     pub(super) fn retire(&mut self, registry: &mut Dependencies, affected: &AffectedFrames) {
-        if affected.dependency.space() != Space::SHAPE {
+        if affected.dependency.space() != spaces::SHAPE {
             return self.flush(registry);
         }
         for (_, resident) in self.residents.follow(affected) {
