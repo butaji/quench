@@ -105,9 +105,9 @@ pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(
             let target = call.answers().target(stage, getter);
             if writes
                 && let Some(known) = &target
-                && let Some(value) = call.answers().read_answer(stage, known, base)
+                && let Some(value) =
+                    memoized_read_answer(stage, call.answers(), known, getter, base)
             {
-                call.answers().memoize(stage, known, getter, base);
                 return call.answer(stage, value);
             }
             call.call(stage, getter, base, target)
@@ -129,11 +129,24 @@ pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(
         GetterKind::Native => call.pure_native(stage, getter, base),
         GetterKind::Script => {
             let target = call.target(stage, getter)?;
-            let value = call.read_answer(stage, &target, base)?;
-            call.memoize(stage, &target, getter, base);
-            Some(value)
+            memoized_read_answer(stage, call, &target, getter, base)
         }
     }
+}
+
+/// A script getter's frameless read answer for `base` (`read_answer`), memoized for the receivers of
+/// its layout (`memoize`) once it answers; `None` where only its call answers.
+#[inline(always)]
+fn memoized_read_answer<S: Stage, A: GetterAnswer<S>>(
+    stage: &mut S,
+    answers: &mut A,
+    target: &A::Target,
+    getter: A::Value,
+    base: A::Value,
+) -> Option<A::Value> {
+    let value = answers.read_answer(stage, target, base)?;
+    answers.memoize(stage, target, getter, base);
+    Some(value)
 }
 
 /// A script getter's call through the one call row (`invoke`): the getter is the callee, a function
