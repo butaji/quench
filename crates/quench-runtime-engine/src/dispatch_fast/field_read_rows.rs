@@ -33,7 +33,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         => refresh Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, FieldBase(i.b)) })
             .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value))),
-            hold hold_holder_answer(cx, ip, i, object, value, lane_row!(row_get_field_holder_refresh::<THIS>)),
+            hold hold_holder_answer(cx, ip, i, object, value, lane_row!(row_get_field_holder_refresh::<THIS>), held_site_row::<THIS>()),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
@@ -82,8 +82,18 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(Register::from_raw(i.b));
         => refresh Some(value) = vm.cell_holder_field_hit(code, base, i.c),
-            hold hold_holder_answer(cx, ip, i, base, value, lane_row!(row_get_field_holder_cell_refresh)),
+            hold hold_holder_answer(cx, ip, i, base, value, lane_row!(row_get_field_holder_cell_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER, false)),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
+}
+
+/// The held row a holder refresh of a `THIS` base or a register returns its baked record to: the site's
+/// held read (`HELD_SITE_THIS`, `HELD_SITE_REGISTER`), whose miss takes the held read of any receiver.
+const fn held_site_row<const THIS: bool>() -> LaneRow {
+    if THIS {
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS, false)
+    } else {
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER, false)
+    }
 }
 
 /// The private field row of a private name's first read; a local base reads through the general private read.
