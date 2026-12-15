@@ -361,11 +361,11 @@ impl Vm {
 
     /// The value in `slot` of a planned object, read while no guest code has run since its
     /// plan was read; `None` where the slot holds none.
-    fn json_planned_value(&self, object: Value, slot: u32) -> Option<Value> {
+    fn json_planned_value(&self, object: Value, slot: quench_rows::SlotIndex) -> Option<Value> {
         let data = self.heap.object_record(object)?;
         // SAFETY: the plan's slots are its shape's, which the object keeps while no guest code
         // runs.
-        unsafe { self.heap.property_get_shaped(data, slot as usize) }
+        unsafe { self.heap.property_get_shaped(data, slot.index()) }
             .filter(|value| !value.is_deleted())
     }
 

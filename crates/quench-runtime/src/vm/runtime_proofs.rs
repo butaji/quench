@@ -18,7 +18,7 @@ pub struct RuntimeProofs {
     pub(super) array_species: std::rc::Rc<std::cell::RefCell<Option<array::ArraySpeciesProof>>>,
     /// An array shape no `@@isConcatSpreadable` reaches, while the cell of `Array.prototype`
     /// and `Object.prototype` holds (`Vm::concat_spreadable_absent`).
-    pub(super) concat_spreadable: Option<(u32, crate::heap::ChainCell)>,
+    pub(super) concat_spreadable: Option<HeldCache<ShapeId>>,
     pub(super) species_slot: std::cell::RefCell<Option<object_get::SpeciesSlotProof>>,
     /// That an iterator prototype's chain lacks a name (`Vm::iterator_lacks_property`): the
     /// prototype and the name (`PropertyKey::key32`), held on the chain it was proved over.
@@ -33,7 +33,7 @@ pub struct RuntimeProofs {
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.
     pub(super) instanceof_constructor_layouts:
-        [Option<(ShapeId, usize)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        [Option<(ShapeId, quench_rows::SlotIndex)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// What `key in object` answered of receiver shapes and keys (`in_presence`), direct-mapped; derived from
     /// shapes, so field-cache invalidation clears it.
     pub(super) in_presences: std::rc::Rc<std::cell::RefCell<in_presence::InPresenceTable>>,

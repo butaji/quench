@@ -64,10 +64,7 @@ impl Vm {
             .iter()
             .map(|root| self.heap.root_value(*root).unwrap())
             .collect::<Vec<_>>();
-        self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            elements,
-        )
+        self.heap.alloc_array_of(self.proto.array, &elements)
     }
 
     /// The value `kind` takes from the key `key` of the rooted `object`: the key itself for `Key`,
@@ -100,9 +97,9 @@ impl Vm {
     ) -> Value {
         match kind {
             EnumerableOwnPropertyKind::KeyValue => {
-                self.heap.alloc_new_array(
-                    Self::empty_object(self.proto.array),
-                    vec![self.heap.root_value(key).unwrap(), item],
+                self.heap.alloc_array_of(
+                    self.proto.array,
+                    &[self.heap.root_value(key).unwrap(), item],
                 )
             }
             EnumerableOwnPropertyKind::Key | EnumerableOwnPropertyKind::Value => item,

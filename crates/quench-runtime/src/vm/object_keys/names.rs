@@ -40,10 +40,7 @@ impl Vm {
             .into_iter()
             .filter(|key| self.heap.is_string(*key))
             .collect::<Vec<_>>();
-        Ok(self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            values,
-        ))
+        Ok(self.heap.alloc_array_of(self.proto.array, &values))
     }
 
 }

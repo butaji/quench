@@ -5,6 +5,7 @@
 //! Every add proof and site step shares one dependent (`SymbolWriteProofs::dependent`), held on the
 //! layouts of the chains the adds were proved over: a change to one clears both tables at the write.
 
+use crate::code_dependencies::DependentCode;
 use crate::vm::cache_dependents::ClearOnRetire;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -58,10 +59,10 @@ struct SiteSymbolWrite {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SymbolWriteStep {
     /// The shape holds `key` as a writable own data property in this slot.
-    Replace(u32),
+    Replace(quench_rows::SlotIndex),
     /// The shape lacks `key`, a receiver whose prototype is `prototype` gets it by the
     /// transition to `target`: the add a proof for that chain admitted (`holds`).
-    Add { prototype: Value, target: u32 },
+    Add { prototype: Value, target: ShapeId },
 }
 
 impl SymbolWriteProofs {

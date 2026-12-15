@@ -60,7 +60,7 @@ impl Vm {
                 return None;
             }
             if attributes.writable {
-                self.heap.property_set(object, slot, value);
+                self.heap.property_set(object, slot.index(), value);
             }
             return Some(attributes.writable);
         }
@@ -114,7 +114,7 @@ impl Vm {
                 .slot_attributes(data, slot)
                 .is_some_and(|attributes| !attributes.accessor && attributes.writable);
             if writable {
-                self.heap.property_set(object, slot, value);
+                self.heap.property_set(object, slot.index(), value);
             }
             return writable;
         }
@@ -145,7 +145,7 @@ impl Vm {
         }
         match self.proof.symbol_write.site_step(site, data.shape(), key) {
             Some(SymbolWriteStep::Replace(slot)) => {
-                self.heap.property_set(object, slot as usize, value)
+                self.heap.property_set(object, slot.index(), value)
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 let before = self.prototype_mutations_before_add();
@@ -188,7 +188,7 @@ impl Vm {
     fn symbol_write_step(
         &self,
         object: Value,
-        before: u32,
+        before: quench_edge::ShapeId,
         key: Value,
     ) -> Option<super::super::symbol_write_proof::SymbolWriteStep> {
         use super::super::symbol_write_proof::SymbolWriteStep;
@@ -214,7 +214,7 @@ impl Vm {
             return None;
         }
         // An own slot reads no prototype, so the step rests on the shape alone.
-        Some(SymbolWriteStep::Replace(slot.word()))
+        Some(SymbolWriteStep::Replace(slot))
     }
 
     /// Whether `slot` of `data` is an own data property a store may overwrite.

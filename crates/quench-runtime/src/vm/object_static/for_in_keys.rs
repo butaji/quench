@@ -34,7 +34,7 @@ pub(in crate::vm) struct ForInMemo {
 
 /// The chain `shape_for_in_keys` walks from its receiver, see `Vm::collect_for_in_chain`.
 struct ForInChain {
-    chain: smallvec::SmallVec<[(Value, u32); 4]>,
+    chain: smallvec::SmallVec<[(Value, ShapeId); 4]>,
     last: Option<usize>,
     receiver_slots: Option<EnumerableSlots>,
     slots_known: bool,
@@ -57,11 +57,11 @@ struct ActiveForIn {
 struct ForInWalk {
     keys: Option<Value>,
     epoch: u64,
-    chain: Vec<(Value, u32)>,
+    chain: Vec<(Value, ShapeId)>,
 }
 
 impl ForInWalk {
-    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, u32)]) {
+    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, ShapeId)]) {
         self.keys = Some(keys);
         self.epoch = epoch;
         self.chain.clear();
@@ -106,7 +106,7 @@ struct ForInOwnKeys {
     /// The key the last step over a receiver of `shape` yielded, with its snapshot index: a
     /// read of that key from such a receiver is a slot read (`Vm::enumerated_key_get`), as
     /// V8 loads a property with an enumerated key.
-    stepped: Cell<Option<(Value, usize)>>,
+    stepped: std::cell::Cell<Option<(Value, usize)>>,
     /// The valid slot of the states listed from this snapshot (`vm::for_in_valid`): current while the listed shape
     /// departs no object, the prototype chain keeps its layouts and no collection has finished. Reopened by
     /// `Vm::listed_valid_memo` where a write or a collection retired it.
@@ -224,7 +224,9 @@ impl Vm {
         }
         let valid = Valid::hold(|dependent| {
             let code: Rc<dyn DependentCode> = dependent.clone();
-            self.heap.subscribe_shape(shape, &code)
+            self.heap.record_shape(shape).is_some_and(|stamp| {
+                crate::code_dependencies::subscribe_stamps(&[stamp], &code)
+            })
                 && subscribe(space::FOR_IN_GC, 0, &code)
                 && self.hold_chain_to_end(prototype, dependent)
         })?;
@@ -310,7 +312,7 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        concrete_for_in_next(&self.heap, state, flags_base())
+        concrete_for_in_next(&self.heap, state, crate::vm::for_in_valid::base())
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -496,7 +498,7 @@ impl Vm {
             return None;
         }
         // SAFETY: the snapshot recorded this slot of `shape`, the receiver's shape.
-        Some(unsafe { self.heap.property_get_unchecked(data, slot as usize) })
+        Some(unsafe { self.heap.property_get_unchecked(data, slot.index()) })
     }
 
     /// `base[key]` of a string `key` that names no array index, where the shapes alone answer:

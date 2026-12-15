@@ -8,7 +8,7 @@ pub(super) type EnumerableKeys<T> = smallvec::SmallVec<[T; INLINE_ENUMERABLE_KEY
 /// Object literals and class instances mostly hold up to eight properties.
 const INLINE_ENUMERABLE_KEYS: usize = 8;
 mod memo_table;
-pub(super) use memo_table::{ShapeKeyTable, ShapeKeys};
+pub(super) use memo_table::ShapeKeyTable;
 mod kind;
 pub use kind::EnumerableOwnPropertyKind;
 mod plain;

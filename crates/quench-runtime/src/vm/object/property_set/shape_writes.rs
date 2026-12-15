@@ -140,7 +140,7 @@ impl Vm {
         shape: ShapeId,
         key: PropertyKey,
         attributes: PropertyAttributes,
-    ) -> (u32, ShapeAttributes) {
+    ) -> (ShapeId, ShapeAttributes) {
         let slot = u32::try_from(self.shapes[shape.index()].storage_len())
             .expect("object property index exceeds u32");
         let added = self.transition_data_property_shape(shape, key, DEFAULT_DATA_ATTRIBUTES);

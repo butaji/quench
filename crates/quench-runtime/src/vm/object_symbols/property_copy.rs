@@ -1,7 +1,6 @@
 //! Object symbol-keyed property: property copy.
 
 use crate::staged::Strict;
-use quench_rows::SlotIndex;
 
 use super::*;
 use crate::api::DescriptorFields;
@@ -377,7 +376,7 @@ impl Vm {
             if excluded.contains(&Some(*atom)) {
                 continue;
             }
-            let slot = SlotIndex::from_word(*slot);
+            let slot = *slot;
             if self
                 .slot_attributes(data, slot)
                 .is_none_or(|attributes| attributes.accessor)
@@ -476,7 +475,7 @@ impl Vm {
             let slot = if slots.contiguous() {
                 index
             } else {
-                slots[index].1 as usize
+                slots[index].1.index()
             };
             // SAFETY: `slots` lists slots of `data`'s non-dictionary shape, which the shape
             // guarantees exist, so the shaped read is in bounds and undeleted.

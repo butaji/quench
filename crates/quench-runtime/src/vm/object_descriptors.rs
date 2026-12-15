@@ -15,7 +15,7 @@ const DESCRIPTOR_FIELDS: usize = 6;
 pub(in crate::vm) struct DescriptorLayout {
     shape: ShapeId,
     prototype_shape: ShapeId,
-    slots: [Option<u32>; DESCRIPTOR_FIELDS],
+    slots: [Option<quench_rows::SlotIndex>; DESCRIPTOR_FIELDS],
 }
 
 pub(super) enum TypedArrayIndexKey {

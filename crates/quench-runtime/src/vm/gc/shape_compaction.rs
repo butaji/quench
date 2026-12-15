@@ -51,7 +51,6 @@ impl Vm {
         self.shape.attribute_memo.clear();
         self.shape.plain_copy.clear();
         self.shape.plain_assign.clear();
-        self.shape.adopted.clear();
         self.shape.embedding_record.clear();
         self.shape.function_name.clear();
         self.shape.object.reset();

@@ -72,7 +72,7 @@ pub(super) struct JsonWriter {
 #[derive(Clone, Copy)]
 pub(super) struct JsonMember {
     pub(super) atom: Atom,
-    pub(super) slot: u32,
+    pub(super) slot: quench_rows::SlotIndex,
     pub(super) key: (u32, u32),
 }
 

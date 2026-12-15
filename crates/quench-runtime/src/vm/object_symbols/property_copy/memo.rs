@@ -50,7 +50,7 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        before: Option<(u32, Value, bool)>,
+        before: Option<(ShapeId, Value, bool)>,
     ) {
         if let Some((target_shape, target_proto, false)) = before
             && let Some(shape) = self.object_data(target).map(Object::shape)

@@ -3,8 +3,7 @@
 use super::*;
 use quench_edge::ShapeId;
 
-use super::*;
-use crate::vm::cache_dependents::ClearOnRetire;
+use crate::vm::cache_dependents::HeldCache;
 
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
@@ -243,7 +242,7 @@ impl Vm {
     /// neither its own shape nor `Array.prototype` nor `Object.prototype` (the whole chain) has
     /// the key. Then `Get(item, @@isConcatSpreadable)` reads `undefined` without running guest
     /// code and IsArray holds, so `concat` spreads it. A proof for the item's shape holds while
-    /// the cell of the two prototypes does: a change to either one's layout retires it.
+    /// the dependency on the two prototypes holds: a change to either one's layout retires it.
     pub(super) fn concat_spreadable_absent(&mut self, item: Value, symbol: Value) -> bool {
         let Some(array) = self.heap.array(item) else {
             return false;
@@ -262,12 +261,8 @@ impl Vm {
     /// shape answers while it is not cleared (its dependent holds), else the proof is made.
     #[inline(always)]
     fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
-        self.proof
-            .concat_spreadable
-            .borrow()
-            .as_ref()
-            .is_some_and(|(proved, _)| *proved == shape);
-        proved || self.prove_concat_spreadable_absent(shape, symbol)
+        self.proof.concat_spreadable.as_ref().and_then(|held| held.with(|&proved| proved)) == Some(shape)
+            || self.prove_concat_spreadable_absent(shape, symbol)
     }
 
     #[cold]
@@ -290,12 +285,9 @@ impl Vm {
         }
         // The finding rests on the layouts of `Array.prototype` and `Object.prototype`, its
         // prototype: the dependent clears the proof when one of them changes.
-        let dependent = ClearOnRetire::clearing(&self.proof.concat_spreadable, |slot| {
-            slot.take();
+        self.proof.concat_spreadable = HeldCache::hold(shape, |dependent| {
+            self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, dependent)
         });
-        if self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, &dependent) {
-            *self.proof.concat_spreadable.borrow_mut() = Some((shape, dependent));
-        }
         true
     }
 

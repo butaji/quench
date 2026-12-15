@@ -99,7 +99,6 @@ impl Vm {
         self.shape.attribute_memo.clear();
         self.shape.plain_copy.clear();
         self.shape.plain_assign.clear();
-        self.shape.adopted.clear();
         self.shape.embedding_record.clear();
         self.shape.function_name.clear();
         self.proof.symbol_write.clear();
@@ -112,7 +111,7 @@ impl Vm {
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         *self.proof.species_slot.get_mut() = None;
-        self.proof.iterator_absence.set(None);
+        self.proof.iterator_absence.get_mut().take();
         self.proof.then_absence = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();

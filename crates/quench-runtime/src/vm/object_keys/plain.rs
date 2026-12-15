@@ -46,13 +46,12 @@ impl Vm {
         slots
             .iter()
             .map(|&(atom, slot)| {
-                let slot = slot as usize;
                 if self.slot_attributes(data, slot)?.accessor {
                     return None;
                 }
                 Some((
                     self.atom_value(atom).host_string().to_owned(),
-                    self.heap.property_get(data, slot)?,
+                    self.heap.property_get(data, slot.index())?,
                 ))
             })
             .collect()
@@ -102,12 +101,11 @@ impl Vm {
         slots
             .iter()
             .map(|&(_, slot)| {
-                let slot = slot as usize;
                 (data_only
                     || self
                         .slot_attributes(data, slot)
                         .is_some_and(|attributes| !attributes.accessor))
-                .then(|| self.heap.property_get(data, slot))
+                .then(|| self.heap.property_get(data, slot.index()))
                 .flatten()
             })
             .collect()
