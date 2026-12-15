@@ -1,6 +1,6 @@
 //! The default controller: its queue, its pulls and close, enqueue and error, and the stream algorithms it runs.
 
-use super::queue_sizes::{desired, dequeue, enqueue_with_size, queue_length, reset_queue};
+use crate::modules::webstreams_shared_vm::queue_sizes::{desired, dequeue, enqueue_with_size, queue_length, reset_queue};
 use super::*;
 
 /// `setupReadableStreamDefaultController`: `start` runs the start algorithm on the
