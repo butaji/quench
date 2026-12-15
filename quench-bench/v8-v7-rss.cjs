@@ -30,10 +30,10 @@ const { spawnSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..");
 const suite = path.join(__dirname, "js-engine-benchmark", "v8-v7");
-const FIXTURES = [
-  "richards", "deltablue", "crypto", "raytrace",
-  "earley-boyer", "regexp", "splay", "navier-stokes",
-];
+// The V8 v7 benches, from tools/lib/benches.py.
+const benchList = spawnSync("python3", [path.join(root, "tools", "lib", "benches.py"), "v8-v7"], { encoding: "utf8" });
+if (benchList.status !== 0) throw new Error(`benches.py v8-v7 failed: ${benchList.stderr}`);
+const FIXTURES = benchList.stdout.trim().split("\n");
 // The stock reporting runner, as run-quench-runtime.mjs appends it.
 const RUNNER = `
 let __quenchBenchSucceeded = true;

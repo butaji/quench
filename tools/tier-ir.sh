@@ -5,9 +5,9 @@
 # mispredicted branches per run (callgrind's branch simulator, Bcm + Bim): exact like Ir, and the count that
 # rises when a predicated select turns back into an unpredictable branch while Ir falls (P1, 2026-11-30).
 set -e
-CG="$(dirname "$0")/lib/callgrind.py"
+LIB="$(dirname "$0")/lib"; CG="$LIB/callgrind.py"
 Q=$1; JS=${2:-/tmp/claude-0/s1/rn.js}; shift 2 2>/dev/null || shift $#
-MODES=${*:-no-jit default b-jit u-jit}
+MODES=${*:-$(python3 "$LIB/tiers.py" names)}
 W=$(mktemp -d)
 # Each run gets its own empty cache: a shared one lets a run reuse what a concurrent run wrote, which moved
 # Ir/run by up to 0.8M depending on the race (exact counts are the gate).
@@ -18,7 +18,7 @@ export QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile
 case " $MODES " in *" aot "*) XDG_CACHE_HOME=$W/xdg-aot "$Q" compile "$JS" -o "$W/aot.image" > "$W/aot.compile" 2>&1 || true
   [ -e "$W/aot.image" ] || { echo "FAIL aot: compile refused or failed: $(head -n 1 "$W/aot.compile")"; MODES=$(echo " $MODES " | sed 's/ aot / /'); } ;; esac
 for m in $MODES; do
-  flag="--$m"; [ "$m" = default ] && flag=""
+  flag=; [ "$m" = aot ] || flag=$(python3 "$LIB/tiers.py" flag "$m")
   run="$Q $flag $JS"; [ "$m" = aot ] && run="$W/aot.image"
   for n in 2 6; do
     XDG_CACHE_HOME=$W/xdg-$m-$n setarch -R valgrind --tool=callgrind --branch-sim=yes --dump-instr=no --smc-check=all --callgrind-out-file=$W/$m$n.out $run $n > $W/$m$n.stdout 2> $W/$m$n.err &

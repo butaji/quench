@@ -30,6 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
+from tiers import TIERS
 TABLE = os.path.join(ROOT, "crates", "quench-rows", "src", "cost_table.txt")
 QUENCH = "target/experiment/quench"
 
@@ -69,14 +70,14 @@ class Micro:
 
 
 MICROS = {
-    "InterpPerBytecode": Micro(P1, ["--no-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BasePerBytecode": Micro(P1, ["--b-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "AheadPerBytecode": Micro(P1, ["--u-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "InterpPerBytecode": Micro(P1, TIERS["no-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "BasePerBytecode": Micro(P1, TIERS["b-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
+    "AheadPerBytecode": Micro(P1, TIERS["u-jit"], SYNC, product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
     # A u-jit body compiled without the mid-end: the wasm root-only mode (wasm_jit_modes.rs). Confirm the
     # root selection before trusting this row.
-    "QuickPerBytecode": Micro(P1, ["--u-jit"], dict(SYNC, QUENCH_DEV="wasm-root-only"),
+    "QuickPerBytecode": Micro(P1, TIERS["u-jit"], dict(SYNC, QUENCH_DEV="wasm-root-only"),
                               product(P1_LOOPS_PER_N, P1_BYTECODES_PER_LOOP)),
-    "BodyEntry": Micro(P14, ["--b-jit"], SYNC, P14_ENTRIES_PER_N,
+    "BodyEntry": Micro(P14, TIERS["b-jit"], SYNC, P14_ENTRIES_PER_N,
                        deduct=(("BasePerBytecode", P14_BYTECODES_PER_ENTRY),)),
 }
 # Kinds with no micro program wired yet: RegionEntry, CompilePerIr, PlanPerIr, GuardRead, ProbeRead,

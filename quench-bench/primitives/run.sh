@@ -17,7 +17,8 @@ Q=$(readlink -f "$1"); shift
 [ -x "$Q" ] || { echo "not executable: $Q" >&2; exit 2; }
 ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io p7_ordered_collection p8_proto_chain_call p9_int32_am3 p10_bignum_shift p11_float_vector p12_small_object_alloc p13_cons_list p14_closure_call p15_string_build p16_regexp_exec p17_splay_tree p18_f64_stencil p19_field_across_join p20_receiver_across_call p21_receiver_across_dispatch p22_tail_call p23_nullable_key_compare p24_forin_extend p25_growing_store p26_cons_mixed_kinds p27_number_text p28_escaped_lifetime p29_payload_leaves p30_plan_execute p50_nullable_union_null p51_inherited_override p52_closure_or_undefined p53_union_field_nullable p54_union_field_absent p55_ctor_site_kinds p56_closure_window_locals p57_loose_nullish_identity p58_arguments_length p59_static_capture_copy p60_arguments_kind_groups p61_static_trip_unroll p62_union_table_throw_arm p63_once_global_const p64_arguments_past_params p65_nullable_walk"
 FIX=${*:-$ALL}
-ENG="C no-jit b-jit u-jit default aot"
+TIERS=$(python3 "$DIR/../../tools/lib/tiers.py" names); CG="$DIR/../../tools/lib/callgrind.py"
+ENG="C $TIERS aot"
 command -v node >/dev/null && ENG="$ENG node-jitless node"
 command -v bun >/dev/null && ENG="$ENG bun-nojit bun"
 W=$(mktemp -d)
@@ -83,9 +84,10 @@ job() { # fixture engine N kind(cg|time)
     # Timed runs measure as shipped: the mode's own compile cache per fixture, which the first run fills and later
     # runs reuse (best of WALL_RUNS is a warm run, as a repeated `quench script.js` is). A startup fixture
     # (OPS_PER_ITER=0) also has the startup image beside the binary, warmed before the jobs (`warm_start`).
-    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$QR" "${flag[@]}" "$DIR/$f.js" "$n")
+    no-jit|b-jit|u-jit|default) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$QR" "${flag[@]}" "$DIR/$f.js" "$n")
        if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e");
        elif [ "$k" = cg ]; then envs=(XDG_CACHE_HOME="$(mktemp -d)"); else envs=(XDG_CACHE_HOME="$W/xdg-$e-$f"); fi ;;
+    *) echo "job: unknown engine $e" >&2; return 2 ;;
   esac
   if [ "$k" = cg ]; then
     # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
@@ -106,7 +108,7 @@ export -f job ops_of fixed_env settle_images
 # beside the binary by the first eligible run of each (host/startup_image.rs), which this waits for (bounded).
 warm_start() { # fixture
   local e flag
-  for e in no-jit b-jit u-jit default; do
+  for e in $TIERS; do
     flag=(); [ "$e" = default ] || flag=("--$e")
     # An image is per command line and environment: these are the timed runs' (N=6, as shipped); a profile settles its own.
     for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$QR" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
@@ -152,9 +154,9 @@ done
 ir() { # fixture engine -> Ir per op, or startup Ir for OPS_PER_ITER=0
   local f=$1 e=$2 ops a b
   ops=$(ops_of "$f")
-  a=$(grep -o 'Collected : [0-9]*' "$W/$f.$e.2.cg.err" 2>/dev/null | grep -o '[0-9]*$')
+  a=$(python3 "$CG" total "$W/$f.$e.2.cg.err" 2>/dev/null)
   if [ "$ops" = 0 ]; then echo "${a:-ERR}"; return; fi
-  b=$(grep -o 'Collected : [0-9]*' "$W/$f.$e.6.cg.err" 2>/dev/null | grep -o '[0-9]*$')
+  b=$(python3 "$CG" total "$W/$f.$e.6.cg.err" 2>/dev/null)
   [ -n "$a" ] && [ -n "$b" ] || { echo ERR; return; }
   awk -v a="$a" -v b="$b" -v o="$ops" 'BEGIN { printf "%.2f", (b - a) / 4 / o }'
 }
@@ -170,7 +172,7 @@ echo "== Table 1: Ir per op (Quench modes and C; p0 shows startup Ir at N=2)"
 printf '%-18s %10s %10s %10s %10s %10s %10s  %s\n' fixture no-jit b-jit u-jit default aot C notes
 for f in $FIX; do
   declare -A v=()
-  for e in C no-jit b-jit u-jit default aot; do v[$e]=$(ir "$f" "$e"); done
+  for e in C $TIERS aot; do v[$e]=$(ir "$f" "$e"); done
   notes=""
   # Tier order (user rule): no-jit > b-jit > u-jit, default <= the best of them, in Ir per op.
   if [ "$(ops_of "$f")" != 0 ] && [ "${v[b-jit]}" != ERR ] && [ "${v[u-jit]}" != ERR ] && [ "${v[default]}" != ERR ]; then
