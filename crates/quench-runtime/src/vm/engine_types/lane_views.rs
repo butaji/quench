@@ -84,6 +84,9 @@ pub struct LaneView {
     /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
     /// view owns them, so each lives as long as the records it resets.
     pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
+    /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
+    pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
 }
 
 /// A field record's target hint, as a dependent of the prototype it reads through (`Dep::prototype`): the registry
@@ -186,6 +189,15 @@ impl LaneView {
         if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
             self.clear_hints(&[pc]);
         }
+        if let Some(unheld) = self.baked_hints.borrow_mut().remove(&pc) {
+            crate::vm::rewrite::region(&self.records, pc as usize, unheld, crate::vm::rewrite::Rule::Retire);
+        }
+    }
+
+    /// Records that the answer of the field record at `pc` is baked into it, which retires with its hint: the record
+    /// takes `unheld` once `reset_field_hint` resets the hint.
+    pub fn bake_hint(&self, pc: u32, unheld: LaneRow) {
+        self.baked_hints.borrow_mut().insert(pc, unheld);
     }
 
     /// Gives every operator record that reads a speculative int32 register its checked form

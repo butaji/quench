@@ -100,15 +100,6 @@ impl Vm {
             .is_some_and(HeldCache::is_held)
     }
 
-    /// The operand of string hint `index` for a read of `atom` (`IcOp::HeldString`): its value's
-    /// bits; `None` where no `String.prototype` hint of that atom is held.
-    #[inline(always)]
-    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom && hint.holder == self.proto.string).then(|| hint.value.to_bits())
-        })
-    }
-
     /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
     /// bits; `None` where no `Number.prototype` hint of that atom is held.
     #[inline(always)]

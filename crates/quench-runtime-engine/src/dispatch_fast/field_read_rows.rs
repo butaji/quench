@@ -45,7 +45,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
-            hold set_prototype_hint(cx, ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK))
+            hold hold_string_answer(cx, ip, vm, i, value)
 }
 
 miss_projection! {
@@ -248,7 +248,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         Some(single_base_handler(
             i.b,
             protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false),
+            lane_row!(row_get_field_string_refresh),
             protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
         ))
     } else if string_base {

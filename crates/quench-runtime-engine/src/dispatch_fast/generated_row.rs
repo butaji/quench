@@ -271,10 +271,9 @@ view_handler! {
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 frame.plan = Some(RecordPlan::getter(guard, slot, machine.heap_reads().live_object_records() as u64));
             } else if const { FLAG == crate::dispatch_fast::STRING_SITE } {
-                // A string receiver's read through the record's `String.prototype` hint.
-                let machine = unsafe { vm(script) };
-                let Some(value) = machine.string_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
-                frame.plan = Some(RecordPlan::held_string(value));
+                // A string receiver's read through the `String.prototype` answer baked into the record at
+                // install (`hold_string_answer`); its hint's retirement takes the record off this row.
+                frame.plan = Some(RecordPlan::held_string(i.mode));
             } else if const { FLAG == crate::dispatch_fast::NUMBER_SITE } {
                 // A number receiver's read through the record's `Number.prototype` hint.
                 let machine = unsafe { vm(script) };
