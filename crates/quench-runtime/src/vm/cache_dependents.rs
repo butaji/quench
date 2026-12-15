@@ -4,7 +4,7 @@
 //! (`code_dependencies::readers`), so the cache that owns the dependent holds it strongly, and the dependent holds
 //! what it clears weakly or by value, so no cycle forms.
 
-use super::{Value, Vm};
+use super::{FieldKey, FieldRest, Value, Vm};
 use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
 use crate::heap::ProtoLink;
 use std::cell::Cell;
@@ -85,5 +85,33 @@ impl Vm {
             depth,
         };
         self.heap.subscribe_prototype_chain(chain, &code)
+    }
+}
+
+impl Vm {
+    /// The live dependent of `key` (`FieldKey`), subscribed at its first fill and again after a write retired it. It
+    /// retires with the values of the key's holder shape (`hold_values`) and with the chain of the key's depth from its
+    /// link (`hold_chain`); its clear empties the entries resting on the key (`FieldFactTables::forget_resting_on`).
+    /// `None` where the reader table is full.
+    pub(in crate::vm) fn field_fact_dependent(&mut self, key: FieldKey) -> Option<Rc<ClearOnRetire>> {
+        if let Some(dependent) = self.field.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
+            return Some(Rc::clone(dependent));
+        }
+        let dependent = ClearOnRetire::clearing(&self.field.tables, move |tables| {
+            tables.borrow_mut().forget_resting_on(key);
+        });
+        if let Some(shape) = key.holder_shape() && !hold_values(&dependent, shape) {
+            return None;
+        }
+        if key.depth() > 0 && !self.hold_chain(key.link().prototype(), key.depth(), &dependent) {
+            return None;
+        }
+        self.field.owners.borrow_mut().insert(key, Rc::clone(&dependent));
+        Some(dependent)
+    }
+
+    /// Records that the entry at `rest` rests on `key`, so the key's dependent empties it when the key's fact retires.
+    pub(in crate::vm) fn rest_on(&self, key: FieldKey, rest: FieldRest) {
+        self.field.tables.borrow_mut().rest(key, rest);
     }
 }

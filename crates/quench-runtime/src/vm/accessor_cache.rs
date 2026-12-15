@@ -64,7 +64,7 @@ impl Vm {
             return None;
         }
         let (receiver, cache) = self.receiver_entry(object, atom, site)?;
-        self.entry_accessors(cache, receiver)
+        self.entry_accessors(&cache, receiver)
     }
 
     /// The accessor functions `cache` names, which proves `receiver`'s shape and chain.
@@ -92,30 +92,26 @@ impl Vm {
         }
     }
 
-    /// `object`'s record and the site's entry for it, while the cell of the chain it was proved
-    /// over still holds. An ordinary receiver matches its entry by layout, which holds its
-    /// shape and prototype: a recorded layout is of a shaped receiver outside dictionary mode,
-    /// so a match proves what `shape_property_lookup` would.
+    /// `object`'s record and the site's entry for it. An entry is live while it holds its fact
+    /// (`Vm::field_fact_dependent`), which empties it at the write that breaks it. An ordinary
+    /// receiver matches its entry by layout, which holds its shape and prototype: a recorded
+    /// layout is of a shaped receiver outside dictionary mode, so a match proves what
+    /// `shape_property_lookup` would.
     fn receiver_entry(
         &self,
         object: Value,
         atom: Atom,
         site: usize,
-    ) -> Option<(&Object, &AccessorFieldCache)> {
+    ) -> Option<(&Object, AccessorFieldCache)> {
         if let Some(receiver) = self.heap.object_record(object) {
             let layout = receiver.layout_id();
-            return Some((
-                receiver,
-                self.site_entry(site, |cache| layout == cache.layout && cache.cell.holds())?,
-            ));
+            return Some((receiver, self.site_entry(site, |cache| layout == cache.layout)?));
         }
         let receiver = self.shape_property_lookup(object, atom)?;
         let (shape, proto) = (receiver.shape(), receiver.proto());
         Some((
             receiver,
-            self.site_entry(site, |cache| {
-                shape == cache.receiver && proto == cache.prototype && cache.cell.holds()
-            })?,
+            self.site_entry(site, |cache| shape == cache.receiver && proto == cache.prototype)?,
         ))
     }
 
@@ -124,12 +120,13 @@ impl Vm {
         &self,
         site: usize,
         matches: impl Fn(&AccessorFieldCache) -> bool,
-    ) -> Option<&AccessorFieldCache> {
+    ) -> Option<AccessorFieldCache> {
+        let tables = self.field.tables.borrow();
         let mut index = self.field.accessor_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
-            let cache = self.field.accessors.get(index as usize)?;
+            let cache = tables.accessors.get(index as usize)?;
             if matches(cache) {
-                return Some(cache);
+                return Some(*cache);
             }
             index = cache.next;
         }
@@ -137,8 +134,8 @@ impl Vm {
     }
 
     /// One walk of the site's accessor entries at cache index `site` for `object`
-    /// (getters-as-calls.md): the entry of its layout, while the cell of the chain it was proved
-    /// over holds, names the getter its holder holds now. Where that is the getter the
+    /// (getters-as-calls.md): the entry of its layout, which is live while its fact holds,
+    /// names the getter its holder holds now. Where that is the getter the
     /// entry's forward was recognized from (`AccessorForward`), the forward is the call's
     /// value; else the getter is the one to call, found without the fact table's probe or a
     /// second walk (`cached_getter_after_miss`). `Miss` leaves the read to `cached_getter_after_miss`.
@@ -153,12 +150,12 @@ impl Vm {
         };
         let layout = receiver.layout_id();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field.accessors.get(index as usize) else {
+            let Some(entry) = self.field.tables.borrow().accessors.get(index as usize).copied() else {
                 return GetterEntryRead::Miss;
             };
-            if entry.layout == layout && entry.cell.holds() {
+            if entry.layout == layout {
                 let Some(getter) = self
-                    .entry_accessors(entry, receiver)
+                    .entry_accessors(&entry, receiver)
                     .and_then(|(getter, _)| getter)
                 else {
                     return GetterEntryRead::Miss;
@@ -207,11 +204,12 @@ impl Vm {
         }
         let layout = receiver.layout_id();
         let mut index = self.field.accessor_indices.get(site);
+        let mut tables = self.field.tables.borrow_mut();
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field.accessors.get_mut(index as usize) else {
+            let Some(entry) = tables.accessors.get_mut(index as usize) else {
                 return;
             };
-            if entry.layout == layout && entry.cell.holds() {
+            if entry.layout == layout {
                 (entry.getter, entry.answer) = (getter, answer);
                 return;
             }

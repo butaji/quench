@@ -220,16 +220,13 @@ impl Vm {
         if !self.field_cache_records(site) {
             return;
         }
-        let index = self.field.add_indices.get(site);
-        if index == NO_FIELD_ADD_SET {
+        if self.field.add_indices.get(site) == NO_FIELD_ADD_SET {
             self.note_field_cache_write(site);
-            self.field
-                .add_indices
-                .set(site, self.field.add_sets.len() as u32);
-            self.field.add_sets.push(FieldAddCacheSet::EMPTY);
+            let set = self.field.tables.borrow_mut().new_add_set();
+            self.field.add_indices.set(site, set as u32);
         }
         let index = self.field.add_indices.get(site) as usize;
-        self.field.add_sets[index].insert(cache);
+        self.field.tables.borrow_mut().add_sets[index].insert(cache);
     }
 
     /// The add entry a class field define records once per transition (`define_field_missed`), from
@@ -322,13 +319,9 @@ impl Vm {
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes `cache`
-    /// recorded, with the chain's cell that proof then holds under; `Some(None)` where a link
-    /// has no subject, so the walk proves only this add.
-    pub(super) fn prove_add_chain(
-        &mut self,
-        cache: &FieldAddCache,
-        link: ProtoLink,
-    ) -> Option<Option<crate::heap::ChainCell>> {
+    /// recorded, and the chain's fact then holds for it (`Vm::field_fact_dependent`): `Some`
+    /// with the fact the caller rests the entry on.
+    pub(super) fn prove_add_chain(&mut self, cache: &FieldAddCache, link: ProtoLink) -> Option<FieldKey> {
         let (proto, depth) = (link.prototype(), cache.prototype_depth);
         // Entries record only non-dictionary source and prototype shapes, a shape's
         // dictionary state is fixed when it is created, and shape compaction clears these
@@ -338,8 +331,10 @@ impl Vm {
             return None;
         }
         // Marking a link that was no prototype yet changes no layout, so the walk made before
-        // it holds under the cell made after.
-        Some(self.chain_cell(proto, depth))
+        // it holds under the subscription made after.
+        let key = FieldKey::chain(link, depth);
+        self.field_fact_dependent(key)?;
+        Some(key)
     }
 
     /// A keyed `[[Set]]` adding the plain name `atom` (`plain_named_key`) to `object` by the
@@ -358,18 +353,16 @@ impl Vm {
             return false;
         }
         let index = shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS);
-        let cache = self.field.keyed_adds[index];
+        let cache = self.field.tables.borrow().keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
         }
-        if !cache.proof_holds(link) {
-            let Some(proved) = self.prove_add_chain(&cache, link) else {
+        if !cache.proved_for(link) {
+            let Some(key) = self.prove_add_chain(&cache, link) else {
                 return false;
             };
-            if let Some(cell) = proved {
-                self.field.keyed_adds[index].proved = Some(cell);
-                self.field.keyed_adds[index].proved_prototype = link;
-            }
+            self.field.tables.borrow_mut().keyed_adds[index].proved = Some(link);
+            self.rest_on(key, FieldRest::Keyed(index));
         }
         self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
         true
@@ -422,7 +415,7 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.field.keyed_adds[shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS)] = FieldAddCache {
+        self.field.tables.borrow_mut().keyed_adds[shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS)] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

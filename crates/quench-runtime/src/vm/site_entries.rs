@@ -6,10 +6,9 @@ use super::*;
 /// prototype chain still has exactly the `prototype_depth` shapes interned at `chain`
 /// (`Vm::field_add_chains`) gains `atom` at `slot` and moves to `target_shape`.
 ///
-/// 48 bytes: proved chain cell (16), atom, source and target shapes, chain, proved prototype
-/// (20), layouts (8), slot and depth (3), padded; an inline `[u32; FIELD_ADD_CACHE_MAX_PROTO_DEPTH]`
-/// made it 72, though recorded adds prove at most a few prototypes and the sites of one
-/// constructor's stores share one chain.
+/// 36 bytes: atom, source and target shapes, chain (16), layouts (8), proved link (8), slot and
+/// depth (3), padded. The chain proof is no cell: the entry rests on its chain's fact (`FieldKey`).
+///
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) atom: Atom,
@@ -22,17 +21,15 @@ pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) prototype_depth: u8,
     /// Where the chain's prototype shapes are interned (`Vm::field_add_chains`).
     pub(in crate::vm) chain: u32,
-    /// The cell of the chain from `proved_prototype` a walk last proved (`Vm::chain_cell`), or
-    /// `None`; while it holds the chain needs no walk. A change to another prototype leaves it.
-    pub(in crate::vm) proved: Option<crate::heap::ChainCell>,
-    /// The receiver's prototype link the proof holds for, compared undecoded; its death
-    /// retires the cell, so it never outlives the record it names.
-    pub(in crate::vm) proved_prototype: ProtoLink,
+    /// The receiver's prototype link a walk last proved the chain for, or `None`. The proof rests on
+    /// the chain's fact (`FieldKey::chain`): a change to the chain empties the entry, so a set entry
+    /// that holds a link is proved.
+    pub(in crate::vm) proved: Option<ProtoLink>,
 }
 
 // Keep the entry compact: a monomorphic add site's set is its first entry, a length and a box.
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<FieldAddCache>() == 48);
+const _: () = assert!(size_of::<FieldAddCache>() == 36);
 
 /// The prototype shapes a cached add must find again (`Vm::add_prototype_guard`), nearest
 /// first, before an entry interns them as its chain.
@@ -62,7 +59,6 @@ impl FieldAddCache {
         prototype_depth: 0,
         chain: 0,
         proved: None,
-        proved_prototype: ProtoLink::NULL,
     };
     /// The shape transition the entry caches, as the staged add row takes it.
     #[inline(always)]
@@ -74,11 +70,15 @@ impl FieldAddCache {
             layouts: self.layouts,
         }
     }
-    /// Whether the chain proof (`proved`, `proved_prototype`) holds for a receiver whose
-    /// prototype `link` names: then the chain needs no walk.
+    /// Whether the entry's chain was proved for a receiver whose prototype `link` names.
     #[inline(always)]
-    pub(in crate::vm) fn proof_holds(&self, link: ProtoLink) -> bool {
-        self.proved_prototype == link && self.proved.is_some_and(crate::heap::ChainCell::holds)
+    pub(in crate::vm) fn proved_for(&self, link: ProtoLink) -> bool {
+        self.proved == Some(link)
+    }
+
+    /// Whether this entry's proof rests on `key`: its chain proved under the key's link and depth.
+    pub(in crate::vm) fn rests_on(&self, key: FieldKey) -> bool {
+        self.proved == Some(key.link()) && self.prototype_depth == key.depth()
     }
 }
 
@@ -112,13 +112,13 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: u32, atom: Atom) -> Option<&FieldAddCache> {
+    pub(in crate::vm) fn find(&self, source_shape: u32, atom: Atom) -> Option<FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {
-            return Some(&self.first);
+            return Some(self.first);
         }
-        self.rest().iter().find(matches)
+        self.rest().iter().find(matches).copied()
     }
     /// `find`, preferring the entry whose chain proof holds for a receiver whose prototype
     /// `link` names: receivers of one shape under different prototypes (subclasses whose
@@ -130,20 +130,32 @@ impl FieldAddCacheSet {
         source_shape: u32,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<(&FieldAddCache, bool)> {
+    ) -> Option<(FieldAddCache, bool)> {
         let first = self.find(source_shape, atom)?;
-        if first.proof_holds(link) {
+        if first.proved_for(link) {
             return Some((first, true));
         }
         let proved = |cache: &&FieldAddCache| {
-            cache.source_shape == source_shape && cache.atom == atom && cache.proof_holds(link)
+            cache.source_shape == source_shape && cache.atom == atom && cache.proved_for(link)
         };
         Some(
             self.rest()
                 .iter()
                 .find(proved)
-                .map_or((first, false), |cache| (cache, true)),
+                .map_or((first, false), |cache| (*cache, true)),
         )
+    }
+    /// Empties the entries whose proof rests on `key` (`FieldAddCache::rests_on`).
+    pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey) {
+        let len = usize::from(self.len);
+        if len > 0 && self.first.rests_on(key) {
+            self.first = FieldAddCache::EMPTY;
+        }
+        if let Some(rest) = self.rest.as_deref_mut() {
+            for entry in rest[..len.saturating_sub(1)].iter_mut().filter(|entry| entry.rests_on(key)) {
+                *entry = FieldAddCache::EMPTY;
+            }
+        }
     }
     /// The indexes of the entries for receivers of `source_shape` adding `atom`, one per
     /// prototype chain the site recorded.

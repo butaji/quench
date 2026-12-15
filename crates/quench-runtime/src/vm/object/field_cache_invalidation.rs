@@ -11,11 +11,7 @@ impl Vm {
     }
 
     fn clear_field_tables(&mut self) {
-        self.field.add_sets.clear();
-        self.field.keyed_adds.clear();
-        self.field.add_chains.clear();
         self.field.megamorphic.clear();
-        self.field.accessors.clear();
     }
 
     fn clear_shape_derived(&mut self) {
