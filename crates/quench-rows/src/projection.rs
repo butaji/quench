@@ -54,7 +54,7 @@ pub trait Facts {
 }
 
 /// A tier: a specializer of code `C` on the snapshot's facts. Its code is the residual (`Spec::Code`), and its facts are
-/// the snapshot passed through. The one entry each tier has; raw emitters are private to its implementation.
-pub trait Projection<C>: Sealed + for<'s> Spec<C, &'s Snapshot, Facts = &'s Snapshot> {
+/// the snapshot passed through, owned. The one entry each tier has; raw emitters are private to its implementation.
+pub trait Projection<C>: Sealed + Spec<C, Snapshot, Facts = Snapshot> {
     const TIER: Tier;
 }

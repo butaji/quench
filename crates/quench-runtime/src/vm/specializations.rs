@@ -101,7 +101,7 @@ impl Specializations {
         &mut self,
         specialization: &Specialization,
         leaf: RowRef,
-        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
+        build: impl FnOnce(&GuardedLeaf, Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
         let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
@@ -110,7 +110,7 @@ impl Specializations {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
                     let snapshot = Snapshot::single((*specialization).into());
-                    build(&request, &snapshot)
+                    build(&request, snapshot)
                 })
                 .ok()
                 .map(|entry| *entry.residual())

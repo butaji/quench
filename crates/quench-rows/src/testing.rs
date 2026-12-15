@@ -12,7 +12,7 @@ use crate::projection::Projection;
 use crate::combinator::{Test, Trip};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
-use crate::spec::{Spec, Staged};
+use crate::spec::{Extends, Spec, Staged};
 use crate::{Combinator, Ir, Effects, RowRef, RowTable, Tier};
 
 /// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
@@ -93,12 +93,12 @@ pub struct Relabel;
 
 quench_stack::projection!(Relabel => Concrete);
 
-impl<'p, 's> Spec<&'p Program, &'s Snapshot> for Relabel {
+impl<'p> Spec<&'p Program, Snapshot> for Relabel {
     type Code = Program;
-    type Facts = &'s Snapshot;
+    type Facts = Snapshot;
     type Refusal = Infallible;
 
-    fn spec(&mut self, input: Staged<&'p Program, &'s Snapshot>) -> Result<Staged<Program, &'s Snapshot>, Infallible> {
+    fn spec(&mut self, input: Staged<&'p Program, Snapshot>) -> Result<Staged<Program, Snapshot>, Infallible> {
         let regions = input.code.regions.iter().map(relabel_region).collect();
         Ok(Staged::new(Program { regions, entry: input.code.entry }, input.facts))
     }
@@ -110,8 +110,7 @@ impl Projection<&Program> for Relabel {
 
 /// `rows` projected by `Relabel` as the one-function program it is, then its body.
 pub fn project(rows: &Combinator) -> Combinator {
-    let snapshot = Snapshot::new(Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let Ok(staged) = Relabel.spec(Staged::new(&program(rows.clone()), &snapshot));
+    let Ok(staged) = Relabel.spec(Staged::new(&program(rows.clone()), <Snapshot as Extends<()>>::embed(())));
     body(&staged.code)
 }
 

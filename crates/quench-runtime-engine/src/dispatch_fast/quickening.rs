@@ -75,18 +75,18 @@ impl<'s> SiteEdge<'s> {
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
         self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
-            specialize(*request, snapshot, &mut Quickening { candidate })
+            specialize(Staged::new(*request, snapshot), &mut Quickening { candidate })
         })
     }
 }
 
 /// A quickened form is the one row a guard names: a site's fact must hold for it, and the candidate must be that row.
-impl<'s> Spec<GuardedLeaf, &'s Snapshot> for Quickening {
+impl Spec<GuardedLeaf, Snapshot> for Quickening {
     type Code = LaneRow;
-    type Facts = &'s Snapshot;
+    type Facts = Snapshot;
     type Refusal = NoForm;
 
-    fn spec(&mut self, input: Staged<GuardedLeaf, &'s Snapshot>) -> Result<Staged<LaneRow, &'s Snapshot>, NoForm> {
+    fn spec(&mut self, input: Staged<GuardedLeaf, Snapshot>) -> Result<Staged<LaneRow, Snapshot>, NoForm> {
         let fact = SiteFact::from_id(input.code.fact).ok_or(NoForm)?;
         if !input.facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
