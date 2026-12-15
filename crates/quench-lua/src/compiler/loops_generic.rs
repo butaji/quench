@@ -2,7 +2,6 @@
 
 use super::Compiler;
 use super::scope::{LoopFrame, ScopeKind, VarStorage};
-use super::stmt::Flow;
 use crate::ast::{Block, Expr};
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
