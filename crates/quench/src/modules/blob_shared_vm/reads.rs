@@ -106,7 +106,7 @@ pub(super) fn stream_step(c: &mut Context<'_>, read: RootId) -> Result<(), Roote
         }
         let first = pulls.remove(0);
         set_pending_pulls(c, read, &pulls)?;
-        return web::settle_undefined(c, first);
+        return crate::modules::js::settle_undefined(c, first);
     };
     web::put_num(c, read, NEXT, (next + 1) as f64)?;
     if c.view_bytes_rooted(view)

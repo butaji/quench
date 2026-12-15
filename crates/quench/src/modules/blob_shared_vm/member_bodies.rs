@@ -207,7 +207,7 @@ fn stream_cancel(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let [read] = captured(c)?;
     let reason = arg(c, args, 0);
     for pending in pending_pulls(c, read)? {
-        web::fail(c, pending, reason)?;
+        crate::modules::js::fail(c, pending, reason)?;
     }
     set_pending_pulls(c, read, &[])?;
     Ok(c.undefined())
@@ -232,7 +232,7 @@ fn settle_first_pull(c: &mut Context<'_>, read: RootId) -> Result<(), RootedErro
     if !pulls.is_empty() {
         let first = pulls.remove(0);
         set_pending_pulls(c, read, &pulls)?;
-        web::settle_undefined(c, first)?;
+        crate::modules::js::settle_undefined(c, first)?;
     }
     Ok(())
 }

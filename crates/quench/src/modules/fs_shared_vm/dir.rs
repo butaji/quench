@@ -5,6 +5,8 @@ use super::api::{Reply, PAIR_CAPTURES};
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members;
 use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
@@ -90,13 +92,14 @@ pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), Root
     for (name, _, kind) in super::stats::TYPE_PREDICATES {
         let key = c.string_rooted(name);
         let data = c.number(f64::from(kind));
-        classes::method(
+        host_members::method(
             c,
             prototype,
             key,
-            crate::host::shared_vm::marked_operation!("fsDirentIs"),
             name,
+            crate::host::shared_vm::marked_operation!("fsDirentIs"),
             Some(data),
+            Attrs::HIDDEN,
         )?;
     }
     Ok((constructor, prototype))
@@ -135,34 +138,37 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
     classes::hidden_accessor(c, prototype, "path", getter, None)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
-        classes::method(c, prototype, key, operation, name, None)?;
+        host_members::method(c, prototype, key, name, operation, None, Attrs::HIDDEN)?;
     }
     let dispose = classes::well_known_symbol(c, "dispose", "nodejs.dispose")?;
-    classes::method(
+    host_members::method(
         c,
         prototype,
         dispose,
-        crate::host::shared_vm::marked_operation!("fsDirDispose"),
         "[nodejs.dispose]",
+        crate::host::shared_vm::marked_operation!("fsDirDispose"),
         None,
+        Attrs::HIDDEN,
     )?;
     let async_dispose = classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
-    classes::method(
+    host_members::method(
         c,
         prototype,
         async_dispose,
-        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
         "[nodejs.asyncDispose]",
+        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
         None,
+        Attrs::HIDDEN,
     )?;
     let iterator = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    classes::method(
+    host_members::method(
         c,
         prototype,
         iterator,
-        crate::host::shared_vm::marked_operation!("fsDirEntries"),
         "entries",
+        crate::host::shared_vm::marked_operation!("fsDirEntries"),
         None,
+        Attrs::HIDDEN,
     )?;
     Ok((constructor, prototype))
 }

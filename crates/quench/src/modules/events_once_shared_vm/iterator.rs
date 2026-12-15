@@ -3,6 +3,7 @@
 use super::*;
 use crate::modules::stream_shared_vm::iterator_result;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
+use crate::modules::js::{new_resolved, rejected};
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -36,12 +37,6 @@ fn water_mark(
         MIN_WATER_MARK,
         maximum,
     )
-}
-
-fn resolved(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
-    let promise = c.pending_promise_rooted()?;
-    c.resolve_promise_rooted(promise, value)?;
-    Ok(promise)
 }
 
 /// `on(emitter, event, options)`: an async iterator of the event's argument lists. Events
@@ -234,14 +229,12 @@ pub(crate) fn on_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
             put_flag(c, state, field::PAUSED, false)?;
         }
         let result = iterator_result(c, value, false)?;
-        return resolved(c, result);
+        return new_resolved(c, result);
     }
     if flag(c, state, field::HAS_ERROR)? {
         put_flag(c, state, field::HAS_ERROR, false)?;
         let error = get(c, state, field::ERROR)?;
-        let promise = c.pending_promise_rooted()?;
-        c.reject_promise_rooted(promise, error)?;
-        return Ok(promise);
+        return rejected(c, error);
     }
     if flag(c, state, field::FINISHED)? {
         return close(c, state);
@@ -380,5 +373,5 @@ fn close(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
         c.resolve_promise_rooted(waiter, done)?;
     }
     let done = iterator_result(c, undefined, true)?;
-    resolved(c, done)
+    new_resolved(c, done)
 }

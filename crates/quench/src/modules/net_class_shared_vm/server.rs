@@ -282,7 +282,7 @@ pub(crate) fn server_announce_close(c: &mut Context<'_>, _: RootId, _: &[RootId]
 /// `[Symbol.asyncDispose]()`: close the server unless it no longer listens.
 pub(crate) fn server_async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     if !truthy(c, this, "_handle")? {
-        return crate::modules::util_module_shared_vm::disposed_promise(c);
+        return crate::modules::js::resolved_undefined(c);
     }
     crate::modules::util_module_shared_vm::close_promise(c, this)
 }

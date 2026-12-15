@@ -1,6 +1,6 @@
 //! `process.allowedNodeEnvironmentFlags`: the frozen flag set that answers for Node's flags, its
 //! read-only overrides, and the accessor that first replaces itself with the set.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{self, define_data};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 
@@ -80,9 +80,8 @@ fn define_flag_set_methods(
     inner: RootId,
 ) -> Result<(), RootedError> {
     for &(name, operation_name) in FLAG_SET_MEMBERS {
-        let function = c.host_function_named_with_data(operation_name.id(), name, inner)?;
         let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+        host_members::method(c, prototype, key, name, operation_name, Some(inner), Attrs::HIDDEN)?;
     }
     Ok(())
 }

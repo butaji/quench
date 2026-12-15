@@ -39,12 +39,15 @@ pub(crate) use promises::*;
 pub(crate) use validation::*;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{
+    Context, Done, Outcome, arg, fail, get, is_nullish, is_pending, is_undefined, put, rejected,
+    resolved, resolved_undefined, settle, settle_undefined,
+};
 use crate::{
     modules::host_members::{self, Members},
     modules::js::node_state,
 };
-use quench_runtime::{PromiseSnapshot, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 /// The `builtin_cache` key of the realm's streams intrinsics.
 const INTRINSICS: &str = "\0webstreams:intrinsics";
