@@ -19,6 +19,8 @@ mod message;
 mod numbers;
 #[path = "function/plans.rs"]
 mod plans;
+#[path = "function/reps.rs"]
+mod reps;
 
 use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
@@ -31,7 +33,7 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
+    Handler, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
@@ -70,105 +72,9 @@ fn proven<T>(module: &Unit<'_>, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
     module.world.proven(query)
 }
 
-/// Each register's representation over function `index`: the join of what every definition of it leaves in it
-/// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
-    let source = source_of(module, index)?;
-    let function = module.set.record(source);
-    let mut reps = vec![Reps::default(); usize::from(function.registers)];
-    let code: Vec<WideInstruction> = module.set.instructions(source);
-    for (pc, instruction) in code.iter().enumerate() {
-        if !proven(module, |proofs| proofs.reached(index, pc)) {
-            continue;
-        }
-        let (row, returning) = instruction.split_return();
-        let Some(register) = row.defined_register() else {
-            continue;
-        };
-        let at = usize::from(register);
-        let op = instruction.op();
-        reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
-            .map_err(|why| Refused::at_instruction(pc, op, why))?;
-    }
-    catch::bind_reps(module, index, &function.handlers, &mut reps)?;
-    let wraps = match function.handlers.is_empty() {
-        true => wrapped(module, index, &code, &reps),
-        false => Wraps::default(),
-    };
-    let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
-    for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
-        let at = usize::from(register);
-        reps[at] = reps[at].with(Some(Rep::Int32))?;
-    }
-    if !module.is_root(index) {
-        parameter_reps(module, index, &mut reps)?;
-    }
-    Ok((reps, wraps))
-}
-
-fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
-    let function = module.set.record(source_of(module, index)?);
-    if proven(module, |proofs| proofs.reached(index, 0)) {
-        for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
-            let at = usize::from(home);
-            let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, 0, home)))
-                .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
-            reps[at] = reps[at].with(rep)?;
-        }
-    }
-    Ok(())
-}
-
-/// A join can mix unrelated temporaries after their last use. Only a live
-/// result needs a home there. The row still runs, including all its effects.
-/// A return always contributes to the ABI, even without a local successor.
-fn definition_reps(
-    module: &Unit<'_>,
-    index: u32,
-    (pc, instruction): (usize, WideInstruction),
-    (register, returning): (Register, bool),
-    mut reps: Reps,
-) -> Result<Reps, Missing> {
-    let source = source_of(module, index)?;
-    if returning {
-        return reps.with(homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))?);
-    }
-    for next in instruction_successors(pc, instruction) {
-        // An unreached successor defines nothing: its proof is `None`.
-        let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, next, register))).or_else(|why| {
-            let (program, local) = module.set.function(source);
-            let masks = program.register_root_masks(local);
-            if masks.is_some_and(|live| !live.is_live(next, register)) {
-                Ok(Some(Rep::Static))
-            } else {
-                Err(why)
-            }
-        })?;
-        reps = reps.with(rep)?;
-    }
-    Ok(reps)
-}
-
-/// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
-/// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Unit<'_>, index: u32, code: &[WideInstruction], reps: &[Reps]) -> Wraps {
-    let Some(source) = proven(module, |proofs| proofs.source_of(index)) else {
-        return Wraps::default();
-    };
-    let (program, _) = module.set.function(source);
-    let int32 = |pc: usize, operand: Operand| match operand.register_index() {
-        Some(register) => {
-            proven(module, |proofs| proofs.holds_int32(index, pc, register))
-                && reps[usize::from(register)].at(HeldClass::Int32) == Some(Rep::Int32)
-        }
-        None => homes::constant_is_int32(program, operand),
-    };
-    proven(module, |proofs| proofs.wraps_of(index, code, reps.len(), int32)).unwrap_or_default()
-}
-
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
 pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refused> {
-    let (reps, wraps) = reps(module, index)?;
+    let (reps, wraps) = reps::representations(module, index)?;
     let mut signature = Signature {
         params: Vec::new(),
         returns: Vec::new(),

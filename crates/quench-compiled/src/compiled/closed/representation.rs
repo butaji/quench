@@ -2,7 +2,6 @@
 //! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
 use super::{Builder, Rep, closed_code as code, ir};
 use quench_runtime::typed_ir::Lattice;
-use quench_runtime::staged::proofs::join_reps;
 use quench_runtime::ValueType;
 use quench_runtime::typed_ir::Type;
 
@@ -13,11 +12,6 @@ pub fn optional() -> Type {
 }
 
 pub use quench_runtime::staged::abstract_program::closure;
-
-/// The representation a home keeps for two definitions: the solver's join (`join_reps`).
-pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
-    join_reps(a, b)
-}
 
 /// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
 /// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its

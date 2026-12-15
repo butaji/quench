@@ -9,7 +9,7 @@
 //! A `finally` needs no completion-kind dispatch: the compiler emits its body as copies (`try_statement.rs`), one on
 //! normal fallthrough, one at the catch-all target that rethrows the error local, and one inline before each abrupt
 //! exit. The only dynamic entry is a generator's `return()` resumed at a suspension (`resumed_by_suspension`).
-use super::super::homes::{self, Reps};
+use super::super::homes;
 use super::super::module::Unit;
 use super::super::refusal::{Missing, Refused};
 use super::{Definer, proven};
@@ -62,22 +62,21 @@ pub(super) fn catch_blocks(
 }
 
 /// Every handler's binding register holds the thrown payload, as the class `bound` names: a definition of that class,
-/// so the register has its home (`Reps`). The solve's proof at the handler's target decides whether a catch may bind it
-/// (`Definer::bind_catch`).
+/// so the register has its home. Returned as the closed facts' writers of their registers (`function/reps.rs`). The
+/// solve's proof at the handler's target decides whether a catch may bind it (`Definer::bind_catch`).
 pub(super) fn bind_reps(
     module: &Unit<'_>,
     index: u32,
     handlers: &[Handler],
-    reps: &mut [Reps],
-) -> Result<(), Missing> {
+) -> Result<Vec<(Register, Rep)>, Missing> {
+    let mut bound_reps = Vec::new();
     for handler in handlers {
         if let Some(ThrownValueSlot::Register(register)) = handler.slot {
-            let at = usize::from(register);
             let rep = proven(module, |proofs| bound(proofs, index, handler.target as usize, register))?.rep();
-            reps[at] = reps[at].with(Some(rep))?;
+            bound_reps.push((register, rep));
         }
     }
-    Ok(())
+    Ok(bound_reps)
 }
 
 /// How the handler at `target` binds its register `register`, from the kinds of the throws that enter it. A Number alone

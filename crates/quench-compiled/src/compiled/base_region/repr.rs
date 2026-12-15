@@ -2,6 +2,10 @@ use super::*;
 use crate::compiled::lane_interface::OperandKinds;
 use crate::compiled::lane_types::OperandClass;
 use quench_runtime::typed_ir::{Rep, Type, at_least, widest};
+use std::convert::Infallible;
+
+pub mod fixpoint;
+use fixpoint::{RepFacts, fixpoint, raise};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
@@ -288,8 +292,96 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
     })
 }
 
-/// The representation of every web the region names, to a fixed point: where the compile
-/// began (`seen`, the entry's observed types; dead at the header: none yet), then each writer's result.
+/// The u-jit's facts of a region's rows: each writer's result from the row's decoded operation, its operands'
+/// representations so far, and the feedback its site observed (`settle_row`).
+struct Feedback<'a> {
+    span: &'a Span,
+    decoded: &'a [Decoded],
+    widened: &'a [usize],
+    kinds: &'a [Option<OperandKinds>],
+    /// Whether one loaded value that left for its int32 speculation widens every loaded value at once: the next
+    /// compile need not discover them one leave at a time.
+    loads_widened: bool,
+    webs: &'a Webs,
+    /// Each web's entry representation (`entry_repr`).
+    entry: Vec<Option<Rep>>,
+}
+
+impl<'a> Feedback<'a> {
+    /// The facts of `decoded`'s rows, entered with the types the compile observed (`seen`; dead at the header: none yet).
+    fn new(
+        span: &'a Span,
+        decoded: &'a [Decoded],
+        (widened, kinds): (&'a [usize], &'a [Option<OperandKinds>]),
+        seen: &[Type],
+        webs: &'a Webs,
+    ) -> Self {
+        let entered = webs.entry_live(span);
+        let entry = webs
+            .orig
+            .iter()
+            .enumerate()
+            .map(|(web, register)| entry_repr(entered.contains(&web), *register, seen))
+            .collect();
+        Self {
+            span,
+            decoded,
+            widened,
+            kinds,
+            loads_widened: loads_widened(decoded, widened, kinds),
+            webs,
+            entry,
+        }
+    }
+
+    /// One row's share of a round: its `also` and its destination take the representation their values need.
+    /// Whether either moved up is the round's change.
+    fn settle_row(&self, k: usize, reprs: &mut [Option<Rep>]) -> Result<bool, Infallible> {
+        let row = &self.decoded[k];
+        let site = self.kinds.get(k).and_then(Option::as_ref);
+        let also_moved = settle_also(row, reprs) | settle_stored(row, site, reprs);
+        let Some(dst) = row.dst else {
+            return Ok(also_moved);
+        };
+        let numbers = self
+            .span
+            .number_registers()
+            .contains(&self.webs.orig[usize::from(dst)])
+            || row.global.is_some_and(Access::numeric);
+        let result = if concat_site(row, site) {
+            Some(Rep::Tagged)
+        } else {
+            let loads = self.loads_widened && row.heap.is_some();
+            let widened = row_widened(self.widened, k, loads, site);
+            result_repr(row, reprs, widened, numbers)
+        };
+        let dst_moved = raise(&mut reprs[usize::from(dst)], result)?;
+        Ok(also_moved || dst_moved)
+    }
+}
+
+impl RepFacts for Feedback<'_> {
+    type Value = Rep;
+    type Refusal = Infallible;
+
+    fn webs(&self) -> usize {
+        self.webs.orig.len()
+    }
+
+    fn rows(&self) -> usize {
+        self.decoded.len()
+    }
+
+    fn entry(&self, web: usize) -> Result<Option<Rep>, Infallible> {
+        Ok(self.entry[web])
+    }
+
+    fn settle(&self, row: usize, reprs: &mut [Option<Rep>]) -> Result<bool, Infallible> {
+        self.settle_row(row, reprs)
+    }
+}
+
+/// The representation of every web the region names: the fixed point of its VM feedback (`Feedback`).
 pub fn representations(
     span: &Span,
     decoded: &[Decoded],
@@ -297,76 +389,12 @@ pub fn representations(
     seen: &[Type],
     webs: &Webs,
 ) -> Reprs {
-    // One loaded value that left for its int32 speculation widens every loaded value at once: the
-    // next compile need not discover them one leave at a time.
-    let loads_widened = loads_widened(decoded, widened, kinds);
-    let entered = webs.entry_live(span);
-    let mut reprs: Reprs = webs
-        .orig
-        .iter()
-        .enumerate()
-        .map(|(web, register)| entry_repr(entered.contains(&web), *register, seen))
-        .collect();
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (k, row) in decoded.iter().enumerate() {
-            let moved = settle_row(
-                span,
-                webs,
-                (widened, kinds, loads_widened),
-                k,
-                row,
-                &mut reprs,
-            );
-            changed |= moved;
-        }
-    }
-    reprs
-}
-
-/// One row's share of a round: its `also` and its destination take the representation their values
-/// need. Whether either moved up is the round's change.
-fn settle_row(
-    span: &Span,
-    webs: &Webs,
-    (widened, kinds, loads_widened): (&[usize], &[Option<OperandKinds>], bool),
-    k: usize,
-    row: &Decoded,
-    reprs: &mut Reprs,
-) -> bool {
-    let site = kinds.get(k).and_then(Option::as_ref);
-    let also_moved = settle_also(row, reprs) | settle_stored(row, site, reprs);
-    let Some(dst) = row.dst else {
-        return also_moved;
-    };
-    let numbers = span
-        .number_registers()
-        .contains(&webs.orig[usize::from(dst)])
-        || row.global.is_some_and(Access::numeric);
-    let result = if concat_site(row, site) {
-        Some(Rep::Tagged)
-    } else {
-        result_repr(
-            row,
-            reprs,
-            row_widened(
-                widened,
-                k,
-                loads_widened && row.heap.is_some(),
-                site,
-            ),
-            numbers,
-        )
-    };
-    let raised = widest(reprs[usize::from(dst)], result);
-    let dst_moved = raised != reprs[usize::from(dst)];
-    reprs[usize::from(dst)] = raised;
-    also_moved || dst_moved
+    let facts = Feedback::new(span, decoded, (widened, kinds), seen, webs);
+    fixpoint(&facts).unwrap_or_else(|never| match never {})
 }
 
 /// Raises a row's `also` to a tagged word, where it is not one already. Whether it was raised is the change.
-fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
+fn settle_also(row: &Decoded, reprs: &mut [Option<Rep>]) -> bool {
     let Some(also) = row
         .also
         .filter(|also| !at_least(reprs[usize::from(*also)], Rep::Tagged))
@@ -380,7 +408,7 @@ fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
 /// Raises a field store's value to a tagged word where the store's site declines (`declines`): the store writes that
 /// word into the object's slot, so a producer that speculates an unboxed form only to box it at the store keeps the
 /// tagged one. Whether it was raised is the change.
-fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut Reprs) -> bool {
+fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut [Option<Rep>]) -> bool {
     let Some(Source::Register(value)) = row
         .a
         .filter(|_| matches!(row.heap, Some(Heap::SiteStore | Heap::ThisStore)))
