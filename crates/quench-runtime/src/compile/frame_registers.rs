@@ -44,8 +44,8 @@ pub(super) fn drop_unread_self_binding<'a>(
     let Some(slot) = function.self_binding_slot else {
         return;
     };
-    if function.is_generator
-        || function.is_async
+    if function.kind.is_generator()
+        || function.kind.is_async()
         || !function.plain_local_context_is_safe()
         || function.contains_with_statement(|atom| atom_name(atom) == Some(WITH_ENTER_BINDING))
     {

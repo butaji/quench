@@ -15,8 +15,8 @@ use super::call_plan::inline::{Callee, Context, InlineSite};
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::*;
 use quench_runtime::bytecode::Function;
-use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
 use std::rc::Rc;
@@ -108,9 +108,8 @@ fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::valu
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
         .map(|(_, index)| index);
-    let operand = |operand: quench_runtime::bytecode::Operand| {
-        operand.constant_index().map(usize::from)
-    };
+    let operand =
+        |operand: quench_runtime::bytecode::Operand| operand.constant_index().map(usize::from);
     let binary = RowFacts::of(instruction).binary_arithmetic
         || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
             crate::compiled::decoded(instruction).as_ref(),
@@ -194,8 +193,8 @@ impl ThisForm {
     /// (`Vm::bind_ahead_calls`): the one derivation of both.
     pub fn of(callee: &Function) -> Self {
         Self {
-            sloppy: !callee.strict && !callee.is_arrow,
-            lexical: callee.is_arrow,
+            sloppy: !callee.strict && !callee.kind.is_arrow(),
+            lexical: callee.kind.is_arrow(),
         }
     }
 }

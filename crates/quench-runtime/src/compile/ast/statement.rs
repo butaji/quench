@@ -228,7 +228,7 @@ impl FunctionCompiler<'_, '_> {
     /// and bound to its pattern.
     fn using_variables(&mut self, declaration: &VariableDeclaration<'_>) {
         let asynchronous = declaration.kind == VariableDeclarationKind::AwaitUsing;
-        if asynchronous && !self.async_function {
+        if asynchronous && !self.kind.is_async() {
             self.owner
                 .reject(declaration.span, "await using requires an async function");
             return;

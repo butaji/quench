@@ -51,12 +51,11 @@ pub(super) fn rest_alias<'a>(
 fn excluded(options: &FunctionOptions<'_>) -> bool {
     options.rest_override
         || options.implicit_body.is_some()
-        || options.class_constructor
-        || options.derived_constructor
-        || options.class_initializer
+        || options.kind.is_class_constructor()
+        || options.kind.class_initializer()
         || options.instance_fields.is_some()
-        || options.async_function
-        || options.generator
+        || options.kind.is_async()
+        || options.kind.is_generator()
         || options.with_depth != 0
 }
 

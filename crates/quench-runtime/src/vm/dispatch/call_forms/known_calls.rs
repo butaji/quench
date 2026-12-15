@@ -76,8 +76,14 @@ impl Vm {
         {
             return step;
         }
-        let value =
-            self.call_user_maybe_async(p, function, parent, Value::UNDEFINED, args, CallContext::Internal)?;
+        let value = self.call_user_maybe_async(
+            p,
+            function,
+            parent,
+            Value::UNDEFINED,
+            args,
+            CallContext::Internal,
+        )?;
         Ok(self.call_completion(f, i, value))
     }
 
@@ -145,7 +151,7 @@ impl Vm {
             self.js_tail_call_allowed(p, f, i, pc)
         };
         tail_call
-            && !p.function(function_index).is_async
-            && !p.function(function_index).is_generator
+            && !p.function(function_index).kind.is_async()
+            && !p.function(function_index).kind.is_generator()
     }
 }

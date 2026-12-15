@@ -147,7 +147,7 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn emit_return_value(&mut self, value: Register) {
-        let value = if self.async_function && self.generator {
+        let value = if self.kind.is_async() && self.kind.is_generator() {
             let awaited = self.reg();
             self.emit(Op::Await, awaited, value, 0, 0);
             awaited

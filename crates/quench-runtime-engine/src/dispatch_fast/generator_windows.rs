@@ -7,10 +7,10 @@ use super::*;
 pub(crate) mod plans;
 mod step_results;
 mod window_plans;
+use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, Gen, GeneratorRecord, generator_state};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
-use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use step_results::{
     delegate_in_place_in_lane, generator_returned_in_lane, suspend_generator_in_lane,
 };
@@ -136,7 +136,11 @@ pub(crate) fn resume_called_generator(
         generator,
         method,
         sent,
-        (Completion::Steps, super::lane_frames::SidePayload::None, Entering::Resumes),
+        (
+            Completion::Steps,
+            super::lane_frames::SidePayload::None,
+            Entering::Resumes,
+        ),
     )
 }
 
@@ -172,15 +176,16 @@ pub(crate) fn start_passed_generator(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let returns = i.returns_from_frame();
-    if !unsafe { hosts_script_calls_in_lane(cx) }
-        || returns && !returning_call_admitted(cx)
-    {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || returns && !returning_call_admitted(cx) {
         return None;
     }
     let (program, function, env) = vm.same_realm_user_target(callee)?;
     // SAFETY: the context's program outlives the lane run.
     let body = unsafe { &*(*cx).code }.function_get(function as usize)?;
-    if program != unsafe { (*cx).program } || !body.is_generator || body.parameter_end_pc != 0 {
+    if program != unsafe { (*cx).program }
+        || !body.kind.is_generator()
+        || body.parameter_end_pc != 0
+    {
         return None;
     }
     let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);

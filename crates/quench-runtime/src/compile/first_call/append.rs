@@ -150,7 +150,7 @@ fn compile_appended(
         name,
         appended
             .nested
-            .then_some((&chunk.text, usize::from(!header.is_arrow && !method))),
+            .then_some((&chunk.text, usize::from(!header.kind.is_arrow() && !method))),
         window.checked(),
     )?;
     let declared = window.declared();
@@ -360,7 +360,7 @@ impl<'a> Compiler<'a> {
         method: bool,
     ) -> Option<u32> {
         let parent = header.parent?;
-        Some(if header.is_arrow {
+        Some(if header.kind.is_arrow() {
             self.compile_chunk_arrow(wrapped_arrow_function(program)?, parent)
         } else if method {
             self.compile_chunk_method(chunk_object_method(program)?, parent)

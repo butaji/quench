@@ -38,7 +38,7 @@ impl FunctionCompiler<'_, '_> {
             super_home: self.supers.home,
             super_home_atom: self.supers.home_atom,
             inherited_strict: self.strict,
-            class_initializer: self.class_initializer,
+            enclosure: Enclosure::of(self.kind.in_class_initializer()),
             lexical_this_atom,
             super_call_binds_this: self.supers.call_binds_this,
             with_depth: self.with_depth,

@@ -250,7 +250,7 @@ impl Frame {
         &mut self,
         function: &crate::bytecode::Function,
     ) {
-        if function.is_generator || function.is_async {
+        if function.kind.is_generator() || function.kind.is_async() {
             self.registers.clear();
             self.registers.reserve(
                 usize::from(function.registers)
@@ -273,8 +273,8 @@ impl Frame {
         self.js_jit_skip_entry_once = false;
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
-            || function.is_generator
-            || function.is_async
+            || function.kind.is_generator()
+            || function.kind.is_async()
             || function.initial_register != crate::bytecode::InitialRegister::Undefined
         {
             self.reserve_suspension_window(function);

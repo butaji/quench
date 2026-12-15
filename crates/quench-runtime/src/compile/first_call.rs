@@ -98,7 +98,7 @@ impl Engine {
 /// Whether a stub's function is a class method's: the only stub neither an arrow nor
 /// constructible (`compile_first_call_method_stub`).
 pub(super) fn stub_is_method(header: &crate::bytecode::FunctionHeader) -> bool {
-    !header.is_arrow && !header.constructible
+    !header.kind.is_arrow() && !header.kind.constructible()
 }
 
 /// The rest parameter that holds a stub's arguments.
@@ -358,7 +358,7 @@ impl Compiler<'_> {
             name,
             parent: Some(context.parent),
             source_span,
-            constructible: true,
+            kind: FunctionKind::Ordinary(Body::Plain),
         };
         let id = self.templated_stub(own, |compiler| {
             compiler.compile_function(
@@ -371,7 +371,8 @@ impl Compiler<'_> {
                     source_span,
                     rest_override: true,
                     implicit_body: Some(ImplicitBody::FirstCallStub),
-                    strict,
+                    kind: FunctionKind::Ordinary(Body::Plain),
+                    strictness: Strictness::of(strict),
                     ..FunctionOptions::default()
                 },
             )
@@ -400,16 +401,12 @@ impl Compiler<'_> {
             name: None,
             parent: context.parent,
             source_span,
-            constructible: true,
+            kind: FunctionKind::Arrow(Body::Plain),
         };
         let id = self.templated_stub(own, |compiler| {
             compiler.compile_arrow_stub_function(context, source_span, strict)
         });
         self.set_stub_length(id, &arrow.params);
-        if let Some(stub) = self.functions.get_mut(id) {
-            stub.is_arrow = true;
-            stub.constructible = false;
-        }
         id
     }
 
@@ -431,7 +428,8 @@ impl Compiler<'_> {
                 source_span,
                 rest_override: true,
                 implicit_body: Some(ImplicitBody::FirstCallArrowStub),
-                strict,
+                kind: FunctionKind::Arrow(Body::Plain),
+                strictness: Strictness::of(strict),
                 ..FunctionOptions::default()
             },
         )
@@ -451,7 +449,7 @@ impl Compiler<'_> {
             super_home: false,
             super_home_atom: None,
             inherited_strict: false,
-            class_initializer: false,
+            enclosure: Enclosure::Free,
             lexical_this_atom: None,
             super_call_binds_this: false,
             with_depth: 0,

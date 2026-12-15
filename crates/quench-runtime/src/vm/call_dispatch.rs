@@ -315,7 +315,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let uncallable_class = program
             .function_get(id as usize)
-            .is_some_and(|function| function.is_class_constructor)
+            .is_some_and(|function| function.kind.is_class_constructor())
             && !self
                 .call
                 .construct_target

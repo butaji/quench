@@ -234,7 +234,7 @@ impl Compiler<'_> {
     ) -> Option<NestedStub> {
         let span = arrow.span.start..arrow.span.end;
         let plain = context.lexical_this_atom.is_none()
-            && !context.class_initializer
+            && context.enclosure == Enclosure::Free
             && !self.names.invoked_functions.contains(arrow.span.start)
             && !self
                 .private_name_ids

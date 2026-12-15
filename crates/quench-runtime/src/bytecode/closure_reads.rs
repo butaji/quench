@@ -193,7 +193,7 @@ impl ClosureReads {
                 .map(|(function, reads)| {
                     FunctionReads::new(
                         function.parent,
-                        function.is_arrow,
+                        function.kind.is_arrow(),
                         reads.map(|mut reads| {
                             reads.sort_unstable();
                             reads.dedup();
@@ -268,7 +268,7 @@ impl ClosureReads {
         {
             return false;
         }
-        if closure.is_arrow && reads_lexical() {
+        if closure.kind.is_arrow() && reads_lexical() {
             return false;
         }
         let mut owner = closure.enclosing();
@@ -455,7 +455,10 @@ mod tests {
         assert!(!reads.environment_unobservable(2, || false));
         // The root is no closure, and an arrow reading implicit bindings keeps its environment.
         assert!(!reads.environment_unobservable(0, || false));
-        functions[1].is_arrow = true;
+        functions[1].kind = crate::bytecode::FunctionKind::Arrow(
+            crate::bytecode::Body::Plain,
+            crate::bytecode::Enclosure::Free,
+        );
         let reads = ClosureReads::derive(&functions);
         assert!(!reads.environment_unobservable(1, || true));
         assert!(reads.environment_unobservable(1, || false));

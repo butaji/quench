@@ -47,7 +47,7 @@ impl Vm {
         let parts = self.closure_parts(plan, id, realm);
         let layout = self.closure_layout(&parts);
         let (function, named_shape) = self.alloc_closure(&parts, env, layout);
-        if plan.is_class_constructor {
+        if plan.kind.is_class_constructor() {
             self.note_class_evaluation(id, function, parts.prototype);
         }
         self.record_top_level_closure(p, plan, id, function);
@@ -110,9 +110,10 @@ impl Vm {
         realm: Value,
     ) -> ClosureParts {
         let has_instance_prototype =
-            (plan.constructible || plan.is_generator) && !plan.prototype_unobservable;
+            (plan.kind.constructible() || plan.kind.is_generator()) && !plan.prototype_unobservable;
         let prototype = has_instance_prototype.then(|| self.alloc_instance_prototype(plan, realm));
-        let intrinsic = Native::function_constructor(plan.is_async, plan.is_generator);
+        let intrinsic =
+            Native::function_constructor(plan.kind.is_async(), plan.kind.is_generator());
         let plan_name = plan.name.or(plan.inferred_name);
         // Names are the compiled functions' own, so keeping each one's string is bounded by
         // the code loaded, while every closure of a module function would otherwise make one.
@@ -131,7 +132,9 @@ impl Vm {
             length_value: Value::number(plan.length as f64),
             name_value,
             plan_name,
-            ordinary: !plan.is_async && !plan.is_generator && !plan.is_class_constructor,
+            ordinary: !plan.kind.is_async()
+                && !plan.kind.is_generator()
+                && !plan.kind.is_class_constructor(),
         }
     }
 
@@ -142,13 +145,13 @@ impl Vm {
         plan: &crate::bytecode::FunctionHeader,
         realm: Value,
     ) -> Value {
-        let parent = if plan.is_generator {
+        let parent = if plan.kind.is_generator() {
             self.realm
                 .intrinsics
                 .iterator_prototypes
                 .get(&realm)
                 .map_or(Value::NULL, |prototypes| {
-                    if plan.is_async {
+                    if plan.kind.is_async() {
                         prototypes.async_generator
                     } else {
                         prototypes.generator
@@ -284,7 +287,8 @@ impl Vm {
         }
         let prototype = parts.function_object_prototype;
         let (extras, elements) = self.heap.arenas_mut();
-        let run_header = crate::heap::InlineObjectHeader::of_run(prototype, shape, extras, elements);
+        let run_header =
+            crate::heap::InlineObjectHeader::of_run(prototype, shape, extras, elements);
         self.call.closure_templates[closure_template_index(self.active.program, parts.id)] =
             Some(ClosureTemplate {
                 program: self.active.program,
@@ -367,11 +371,11 @@ impl Vm {
                 function,
                 atom,
                 prototype,
-                plan.is_class_constructor,
-                plan.is_generator,
+                plan.kind.is_class_constructor(),
+                plan.kind.is_generator(),
             )?;
         }
-        let Some(prototype) = prototype.filter(|_| !plan.is_generator) else {
+        let Some(prototype) = prototype.filter(|_| !plan.kind.is_generator()) else {
             return Ok(None);
         };
         if prototype_atom.is_none() {

@@ -59,7 +59,7 @@ impl FactTables for ResidualProgram {
     fn function_is_arrow(&self, function: usize) -> Option<bool> {
         self.functions
             .get(function)
-            .map(|slot| slot.header().is_arrow)
+            .map(|slot| slot.header().kind.is_arrow())
     }
 
     fn superinstructions(&self) -> &[Superinstruction] {

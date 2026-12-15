@@ -9,6 +9,7 @@ mod encode;
 mod function;
 mod function_code;
 mod function_read;
+mod kind_flags;
 mod header;
 mod module;
 mod reader;

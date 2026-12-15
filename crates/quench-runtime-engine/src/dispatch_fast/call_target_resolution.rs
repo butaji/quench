@@ -156,7 +156,7 @@ impl Vm {
         body: &quench_runtime::bytecode::Function,
         env: Value,
     ) -> Option<Option<Option<Value>>> {
-        if !body.is_arrow {
+        if !body.kind.is_arrow() {
             return Some(None);
         }
         let this = self.captured_lexical_this(env);
@@ -278,7 +278,7 @@ impl Vm {
                 entry,
                 constructs,
                 initializes: constructs
-                    && !body.derived_constructor
+                    && !body.kind.derived()
                     && body.only_initializes_this_fields(&code.constants),
                 leaf: (entry == CallEntry::Activates)
                     .then(|| leaf_body(body, code, |atom| self.is_private_name(atom)))
@@ -320,7 +320,7 @@ impl Vm {
                 tier_prologue_row(),
                 site.function,
                 body.params,
-                !body.is_arrow,
+                !body.kind.is_arrow(),
             );
         }
     }

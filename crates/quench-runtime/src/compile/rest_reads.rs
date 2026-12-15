@@ -50,13 +50,13 @@ pub(super) fn rewrite(
 fn rest_candidate(function: &Function) -> bool {
     function.rest
         && function.wide.is_empty()
-        && !function.is_async
-        && !function.is_generator
+        && !function.kind.is_async()
+        && !function.kind.is_generator()
         && !function.has_dynamic_scope_access()
         && function.arguments_slot.is_none()
         && function.has_restricted_legacy_caller_access()
-        && !function.is_class_constructor
-        && !function.derived_constructor
+        && !function.kind.is_class_constructor()
+        && !function.kind.derived()
 }
 
 /// The pcs of a body (and its end) that a jump enters other than from the pc before.

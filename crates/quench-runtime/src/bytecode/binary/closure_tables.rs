@@ -38,7 +38,7 @@ fn write_closure_reads(out: &mut BinaryWriter, reads: Option<&crate::bytecode::C
     out.u32(reads.functions.len() as u32);
     for function in reads.functions.iter() {
         out.option_u32(function.enclosing());
-        out.u8(u8::from(function.is_arrow));
+        out.u8(u8::from(function.kind.is_arrow()));
         out.u8(u8::from(function.reads.is_some()));
         if let Some(pairs) = &function.reads {
             out.u32(pairs.len() as u32);

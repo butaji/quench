@@ -14,13 +14,13 @@ impl ClosureReads {
         distance: u32,
     ) -> Option<(u32, &FunctionReads, bool)> {
         let mut owner = function;
-        let mut lexical_this = self.functions.get(function as usize)?.is_arrow;
+        let mut lexical_this = self.functions.get(function as usize)?.kind.is_arrow();
         for level in 0..distance {
             if level != 0 {
                 lexical_this &= self
                     .functions
                     .get(owner as usize)
-                    .is_some_and(|f| f.is_arrow);
+                    .is_some_and(|f| f.kind.is_arrow());
             }
             owner = self
                 .functions

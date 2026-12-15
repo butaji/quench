@@ -54,7 +54,9 @@ fn window_bindings(
 ) -> Vec<(quench_runtime::bytecode::Atom, Value)> {
     let mut bindings = bindings.unwrap_or_default();
     let body = code.function(function as usize);
-    if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code)
+    if !body.kind.is_arrow()
+        && body.activation_bindings_observable(code)
+        && body.maker_bindings_read(code)
     {
         bindings.insert(0, (vm.atom.runtime.lexical_this, this));
     }
@@ -101,8 +103,8 @@ pub(super) unsafe fn window_slots_taken(
     unsafe {
         let captured =
             std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_CAPTURED)));
-        let in_place =
-            std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_SLOTS))) as *const usize;
+        let in_place = std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_SLOTS)))
+            as *const usize;
         let locals = entries.add(usize::from(WINDOW_LOCALS));
         let window = EnvironmentWindow {
             locals: quench_runtime::tier_surface::EnvironmentRuns::storage_len(in_place) as u16,

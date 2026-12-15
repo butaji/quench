@@ -50,7 +50,7 @@ impl Vm {
             return None;
         }
         let func = p.function(id as usize);
-        if func.is_async || func.is_generator || func.is_class_constructor {
+        if func.kind.is_async() || func.kind.is_generator() || func.kind.is_class_constructor() {
             return None;
         }
         self.push_in_loop_known(p, f, pc, id, env, args, i.result_register())

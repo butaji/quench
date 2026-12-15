@@ -81,9 +81,9 @@ pub(super) fn promotion_eligible(
 ) -> bool {
     function.parent.is_some()
         // A suspension saves the frame's registers, so async and generator bodies promote too.
-        && !function.derived_constructor
+        && !function.kind.derived()
         // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
-        && !(function.class_initializer && !function.is_arrow)
+        && !function.kind.class_initializer()
         // A rest parameter is promoted where the list binds its names directly
         // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
         // its names apart promotes its hidden argument slots.

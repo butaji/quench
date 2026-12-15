@@ -16,11 +16,7 @@ use quench_runtime::typed_ir::Type;
 
 /// The frame registers of the pinned int32 and double webs the body's entry guards at its header (`entry_rows`'s pin
 /// rows, which every entry runs): `(int32s, doubles)`.
-pub fn entry_pins(
-    homes: &Homes,
-    webs: &Webs,
-    span: &Span,
-) -> (Vec<Register>, Vec<Register>) {
+pub fn entry_pins(homes: &Homes, webs: &Webs, span: &Span) -> (Vec<Register>, Vec<Register>) {
     let entered = webs.entry_live(span);
     let held = |web: &Register| entered.contains(&usize::from(*web));
     let ints = homes
@@ -90,8 +86,8 @@ pub(super) fn unseeded() -> Seeds<'static> {
 /// `arguments` object.
 pub(super) fn is_modelled(function: &Function) -> bool {
     function.handlers.is_empty()
-        && !function.is_generator
-        && !function.is_async
+        && !function.kind.is_generator()
+        && !function.kind.is_async()
         && !function.has_dynamic_scope_access()
         && function.arguments_slot.is_none()
 }

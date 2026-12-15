@@ -161,9 +161,9 @@ impl Vm {
                     program.functions.get(function as usize).map(|function| {
                         let header = function.header();
                         if brand == B::AsyncFunction {
-                            header.is_async
+                            header.kind.is_async()
                         } else {
-                            header.is_generator
+                            header.kind.is_generator()
                         }
                     })
                 })
@@ -367,11 +367,7 @@ impl Vm {
                 brand: B::Date,
                 value: Value::number(*milliseconds),
             }),
-            Some(Cell::ArrayBuffer {
-                bytes,
-                state,
-                ..
-            }) => Some(D::Bytes {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Some(D::Bytes {
                 brand: if state.shared() {
                     B::SharedArrayBuffer
                 } else {
@@ -422,7 +418,9 @@ fn weak_or_buffer_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand)
         B::WeakSet => matches!(cell, Some(Cell::WeakSet { .. })),
         B::Proxy => matches!(cell, Some(Cell::Proxy { .. })),
         B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if !state.shared()),
-        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared()),
+        B::SharedArrayBuffer => {
+            matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared())
+        }
         B::AnyArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { .. })),
         _ => false,
     }

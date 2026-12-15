@@ -313,7 +313,7 @@ impl FunctionCompiler<'_, '_> {
         finalizer: &BlockStatement<'_>,
         return_atom: Atom,
     ) -> Option<u32> {
-        if context.return_edges.is_empty() && !self.generator {
+        if context.return_edges.is_empty() && !self.kind.is_generator() {
             return None;
         }
         let return_target = self.code.len() as u32;
@@ -337,7 +337,7 @@ impl FunctionCompiler<'_, '_> {
         return_target: Option<u32>,
         return_atom: Atom,
     ) -> (Option<u32>, Option<u16>) {
-        let return_target = return_target.filter(|_| self.generator);
+        let return_target = return_target.filter(|_| self.kind.is_generator());
         (
             return_target,
             return_target.and_then(|_| self.local_slot(return_atom)),

@@ -155,7 +155,7 @@ impl Compiler<'_> {
             lexicals,
             atoms,
             rest_alias,
-            strict: self.root_strict || source.options.strict,
+            strict: self.root_strict || source.options.strictness.is_strict(),
         }
     }
 
@@ -280,7 +280,7 @@ impl Compiler<'_> {
             layout,
             arguments,
             parameter_slot,
-            source.parent.is_none() || source.options.class_initializer,
+            source.parent.is_none() || source.options.kind.class_initializer(),
             parameter_shadows_arguments,
             has_arguments_binding,
         );
@@ -312,7 +312,7 @@ impl Compiler<'_> {
         );
         let promotion = self.promoted_local_plan(
             promote_plain_locals,
-            options.async_function || options.generator,
+            options.kind.is_async() || options.kind.is_generator(),
             forms.hidden.then_some(params.len()),
             Some((body.strict, params)),
             source.body,

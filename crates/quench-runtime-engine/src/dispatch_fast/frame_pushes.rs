@@ -51,7 +51,7 @@ impl Vm {
         match activation.script().map(|script| script.completion) {
             Some(completion)
                 if completion.constructs()
-                    && code.function(activation.function() as usize).derived_constructor =>
+                    && code.function(activation.function() as usize).kind.derived() =>
             {
                 CallCompletion::DerivedConstructor
             }
@@ -88,7 +88,10 @@ impl Vm {
         frame: &ActivationFrame,
         pending: &mut Vec<PendingGeneralCall>,
         ret: &mut ReturnRecord,
-    ) -> (FrameHandle<Live>, Option<quench_runtime::stack::GuestCallGuard>) {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         match *frame.activation.kind() {
             // A windowed activation's frame is its owner's, which takes the iterators its loops pushed.
             ActivationKind::Script(script) if script.completion.is_windowed() => {
@@ -120,7 +123,10 @@ impl Vm {
         &mut self,
         frame: &ActivationFrame,
         env: Value,
-    ) -> (FrameHandle<Live>, Option<quench_runtime::stack::GuestCallGuard>) {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         let (callee, call_guard) = self.push_wasm_frame_with_registers(
             frame.code,
             env,
@@ -137,7 +143,10 @@ impl Vm {
         run: &MaterializeRun,
         frame: &ActivationFrame,
         script: ScriptActivation,
-    ) -> (FrameHandle<Live>, Option<quench_runtime::stack::GuestCallGuard>) {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         let owned = run
             .iterators
             .iter()
@@ -186,7 +195,10 @@ impl Vm {
         script: ScriptActivation,
         pending: &mut Vec<PendingGeneralCall>,
         ret: &mut ReturnRecord,
-    ) -> (FrameHandle<Live>, Option<quench_runtime::stack::GuestCallGuard>) {
+    ) -> (
+        FrameHandle<Live>,
+        Option<quench_runtime::stack::GuestCallGuard>,
+    ) {
         let argc = usize::from(script.argc);
         let passed = Self::passed_values(frame, script);
         if script.completion == Completion::Forwarder {

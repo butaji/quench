@@ -207,7 +207,7 @@ impl Function {
     /// resumption reads again (`Vm::window_this`).
     #[inline]
     pub(super) fn suspends_in_record(&self) -> bool {
-        self.is_generator || self.is_async
+        self.kind.is_generator() || self.kind.is_async()
     }
 
     /// Whether its locals and the environment its closures capture can live in a window past

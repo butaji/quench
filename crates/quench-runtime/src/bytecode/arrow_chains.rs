@@ -29,7 +29,7 @@ fn arrow_reads(code: &ResidualProgram, id: u32, depth: u8, this_reads: bool) -> 
     let Some(function) = code.function_get(id as usize) else {
         return true;
     };
-    function.is_arrow
+    function.kind.is_arrow()
         && function
             .instructions()
             .any(|instruction| instruction_reads(code, instruction, depth, this_reads))
@@ -60,9 +60,12 @@ fn instruction_reads(
             | Op::StoreVarBinding
             | Op::LoadGlobalLexical
             | Op::StoreGlobalLexical => true,
-            Op::MakeClosure => {
-                arrow_reads(code, instruction.closure_function_index(), depth, this_reads)
-            }
+            Op::MakeClosure => arrow_reads(
+                code,
+                instruction.closure_function_index(),
+                depth,
+                this_reads,
+            ),
             _ => this_reads && reads_receiver(code, instruction),
         }
 }

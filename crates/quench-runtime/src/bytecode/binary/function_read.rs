@@ -1,6 +1,7 @@
 //! A function's record as the decoder reads it: the parts `write_function` writes, in its order,
 //! and the function they assemble into.
 
+use super::kind_flags::{KindFlags, kind_of_flags};
 use super::*;
 
 /// The parts of a function's identity and parameters, read first (`write_function`).
@@ -8,7 +9,8 @@ struct Head {
     parent: Option<u32>,
     name: Option<crate::bytecode::Atom>,
     inferred_name: Option<crate::bytecode::Atom>,
-    is_arrow: bool,
+    /// The arrow flag, which the kind flags of the signature complete.
+    arrow: bool,
     self_binding_slot: Option<u16>,
     source_span: Option<crate::bytecode::SourceSpan>,
     params: u16,
@@ -21,15 +23,10 @@ struct Head {
 /// The flags and class fields of a function's signature.
 struct Signature {
     rest: bool,
-    is_async: bool,
-    is_generator: bool,
-    is_class_constructor: bool,
-    derived_constructor: bool,
+    kind: crate::bytecode::FunctionKind,
     instance_initializer: Option<u32>,
     constant_fields: Vec<crate::bytecode::ConstantField>,
     super_home_atom: Option<crate::bytecode::Atom>,
-    constructible: bool,
-    class_initializer: bool,
     prototype_unobservable: bool,
     parameter_eval_arguments_error: bool,
     unaliased_arguments: bool,
@@ -110,7 +107,7 @@ pub(super) fn read_function(
 ) -> Result<crate::bytecode::Function, String> {
     debug_assert_eq!(header.is_some(), input.packed);
     let head = read_head(input, header)?;
-    let signature = read_signature(input)?;
+    let signature = read_signature(input, head.arrow)?;
     let frame = read_frame(input)?;
     let scope = read_scope(input)?;
     let body = read_body(input, header, frame.locals)?;
@@ -129,7 +126,7 @@ fn read_head(
     input: &mut BinaryReader<'_>,
     header: Option<&crate::bytecode::FunctionHeader>,
 ) -> Result<Head, String> {
-    let (parent, name, inferred_name, is_arrow) = read_head_names(input, header)?;
+    let (parent, name, inferred_name, arrow) = read_head_names(input, header)?;
     let self_binding_slot = read_optional_slot(input)?;
     let source_span = match header {
         Some(header) => header.source_span,
@@ -147,7 +144,7 @@ fn read_head(
         parent,
         name,
         inferred_name,
-        is_arrow,
+        arrow,
         self_binding_slot,
         source_span,
         params,
@@ -174,7 +171,7 @@ fn read_head_names(
         header.parent,
         header.name,
         header.inferred_name,
-        header.is_arrow,
+        header.kind.is_arrow(),
     ))
 }
 
@@ -200,17 +197,26 @@ fn read_flagged_source_span(
 }
 
 /// The flags of a function's signature and its class fields, in the order they are written.
-fn read_signature(input: &mut BinaryReader<'_>) -> Result<Signature, String> {
+fn read_signature(input: &mut BinaryReader<'_>, arrow: bool) -> Result<Signature, String> {
     let rest = input.flag("rest")?;
     let is_async = input.flag("async function")?;
     let is_generator = input.flag("generator function")?;
-    let is_class_constructor = input.flag("class constructor")?;
-    let derived_constructor = input.flag("derived constructor")?;
+    let class_constructor = input.flag("class constructor")?;
+    let derived = input.flag("derived constructor")?;
     let instance_initializer = input.option_u32()?;
     let constant_fields = read_constant_fields(input)?;
     let super_home_atom = input.option_atom()?;
     let constructible = input.flag("constructible function")?;
     let class_initializer = input.flag("class field initializer")?;
+    let kind = kind_of_flags(KindFlags {
+        arrow,
+        is_async,
+        is_generator,
+        class_constructor,
+        derived,
+        constructible,
+        class_initializer,
+    })?;
     let prototype_unobservable = input.flag("prototype observability")?;
     let parameter_eval_arguments_error = input.flag("parameter eval")?;
     let (unaliased_arguments, rest_alias) = read_alias_flags(input)?;
@@ -218,15 +224,10 @@ fn read_signature(input: &mut BinaryReader<'_>) -> Result<Signature, String> {
     let strict = input.flag("strict function")?;
     Ok(Signature {
         rest,
-        is_async,
-        is_generator,
-        is_class_constructor,
-        derived_constructor,
+        kind,
         instance_initializer,
         constant_fields,
         super_home_atom,
-        constructible,
-        class_initializer,
         prototype_unobservable,
         parameter_eval_arguments_error,
         unaliased_arguments,
@@ -367,7 +368,6 @@ fn function_identity(
         parent: head.parent,
         name: head.name,
         inferred_name: head.inferred_name,
-        is_arrow: head.is_arrow,
         self_binding_slot: head.self_binding_slot,
         source_span: head.source_span,
         params: head.params,
@@ -386,15 +386,10 @@ fn function_signature(
 ) -> crate::bytecode::Function {
     crate::bytecode::Function {
         rest: signature.rest,
-        is_async: signature.is_async,
-        is_generator: signature.is_generator,
-        is_class_constructor: signature.is_class_constructor,
-        derived_constructor: signature.derived_constructor,
+        kind: signature.kind,
         constant_fields: signature.constant_fields.into(),
         super_home_atom: signature.super_home_atom,
-        constructible: signature.constructible,
         prototype_unobservable: signature.prototype_unobservable,
-        class_initializer: signature.class_initializer,
         parameter_eval_arguments_error: signature.parameter_eval_arguments_error,
         unaliased_arguments: signature.unaliased_arguments,
         rest_alias: signature.rest_alias,
@@ -480,12 +475,23 @@ pub(super) fn read_function_header(
         source_span,
         length,
         dispatch,
-        is_arrow: input.flag("arrow function")?,
-        is_async: input.flag("async function")?,
-        is_generator: input.flag("generator function")?,
-        is_class_constructor: input.flag("class constructor")?,
-        constructible: input.flag("constructible function")?,
+        kind: read_header_kind(input)?,
         prototype_unobservable: input.flag("prototype observability")?,
         inherited_with_scope: input.flag("inherited with-scope")?,
     })
+}
+
+/// A header's kind, from the flags `write_function_header` writes. A header holds no heritage or
+/// class initializer flag: the record's signature supplies them when it decodes.
+fn read_header_kind(input: &mut BinaryReader<'_>) -> Result<crate::bytecode::FunctionKind, String> {
+    let flags = KindFlags {
+        arrow: input.flag("arrow function")?,
+        is_async: input.flag("async function")?,
+        is_generator: input.flag("generator function")?,
+        class_constructor: input.flag("class constructor")?,
+        derived: false,
+        constructible: input.flag("constructible function")?,
+        class_initializer: false,
+    };
+    kind_of_flags(flags)
 }

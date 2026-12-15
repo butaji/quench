@@ -449,7 +449,7 @@ fn admitted_static_module_analysis(
         plan: Some(crate::compile::StaticModulePlan {
             link_plan: program.module_link_plan.clone(),
             requests: program.module_requests.clone(),
-            has_top_level_await: program.function(0).is_async,
+            has_top_level_await: program.function(0).kind.is_async(),
         }),
     }
 }

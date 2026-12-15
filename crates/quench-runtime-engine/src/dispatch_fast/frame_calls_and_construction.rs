@@ -1,8 +1,8 @@
 //! dispatch_fast: frame calls and construction.
 #![allow(unused_imports)]
+use super::lane_native_calls::call_deferred_native_in_lane;
 use super::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
-use super::lane_native_calls::call_deferred_native_in_lane;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
 /// the frame parked at the call (the lane's own, or the one the innermost activation becomes,
@@ -168,7 +168,7 @@ pub(super) fn super_forwarded_parent_in_lane(
     };
     let code = vm.programs.residual(program)?;
     let body = code.function_get(function as usize)?;
-    if !body.derived_constructor {
+    if !body.kind.derived() {
         return None;
     }
     // The parent first: a class whose parent is no native the lane constructs, as every
@@ -277,8 +277,8 @@ pub(super) fn keeping_binding_in_lane<'a>(
     if !target.forwards() {
         return Err(None);
     }
-    let this =
-        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
+    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c))
+        .ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
 

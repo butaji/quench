@@ -28,8 +28,8 @@ pub(super) fn promote(
     // object materialization proof. Keep their original residual program.
     if !function.wide.is_empty()
         || !function.handlers.is_empty()
-        || function.is_async
-        || function.is_generator
+        || function.kind.is_async()
+        || function.kind.is_generator()
         || function.has_dynamic_scope_access()
     {
         return;

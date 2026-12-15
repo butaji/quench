@@ -116,8 +116,8 @@ impl Function {
         let Some(slot) = self.arguments_slot else {
             return false;
         };
-        !self.is_generator
-            && !self.is_async
+        !self.kind.is_generator()
+            && !self.kind.is_async()
             && (!self.arguments_alias_parameters()
                 || (0..usize::from(self.params))
                     .all(|parameter| !self.local_slot_uses_environment(parameter)))
@@ -176,12 +176,12 @@ impl Function {
     /// generator.
     #[inline]
     pub(super) fn may_forward_super(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.handlers.is_empty()
             && self.arguments_slot.is_none()
             && self.instance_initializer().is_none()
-            && !self.is_async
-            && !self.is_generator
+            && !self.kind.is_async()
+            && !self.kind.is_generator()
     }
 
     /// The first `shaped_records` records of a body whose record count fits its forwarding

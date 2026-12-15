@@ -82,8 +82,8 @@ pub(super) fn promotes_plain_locals(
 ) -> bool {
     parent.is_some()
         && (direct_parameters || hidden_parameters)
-        && !options.derived_constructor
-        && !options.class_initializer
+        && !options.kind.derived()
+        && !options.kind.class_initializer()
         && options.implicit_body.is_none()
         && options.with_depth == 0
         // A constructor runs its instance fields' initializers inline, where a function

@@ -4,9 +4,9 @@
 //! general loop suspends the activation with.
 
 use super::call_out::{CallSite, HostControl, HostFrame, HostRegisters, OwnerRegisters};
-use crate::staged::Arenas;
 use super::*;
 use crate::bytecode::WideInstruction;
+use crate::staged::Arenas;
 use crate::staged::{
     CallFrame, Concrete, DelegationStep, Operation, Step, SuspendEffect, Suspending,
 };
@@ -155,7 +155,12 @@ impl<R: HostRegisters> CallFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     }
 
     fn asynchronous(&self) -> Option<bool> {
-        Some(self.program.function(self.site.function as usize).is_async)
+        Some(
+            self.program
+                .function(self.site.function as usize)
+                .kind
+                .is_async(),
+        )
     }
 
     fn object_test(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<bool> {

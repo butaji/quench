@@ -64,7 +64,7 @@ impl Vm {
         self.programs
             .residual(program)
             .and_then(|code| code.function_get(function as usize))
-            .is_some_and(|code| !(code.is_async || code.is_generator))
+            .is_some_and(|code| !(code.kind.is_async() || code.kind.is_generator()))
     }
 
     /// Applies the lifetime `L` to `value`, the object a site just allocated. The site's form chooses `L` once, at

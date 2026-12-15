@@ -184,7 +184,7 @@ fn activation_new_target(code: &ResidualProgram, activation: &ActivationView) ->
     let script = activation.script()?;
     let function = activation.function();
     if function == quench_runtime::vm::ROOT_FUNCTION_ID
-        || code.function_get(function as usize)?.is_arrow
+        || code.function_get(function as usize)?.kind.is_arrow()
     {
         return None;
     }

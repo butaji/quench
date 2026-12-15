@@ -94,7 +94,11 @@ script_handler! {
 /// would read the `this` the lane does not store in the environment), and whose `super(...)` does not return from
 /// the frame.
 #[inline]
-fn super_caller_in_lane(cx: *mut LaneContext, vm: &mut Vm, i: &LaneInstruction) -> Option<ActivationView> {
+fn super_caller_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    i: &LaneInstruction,
+) -> Option<ActivationView> {
     let top = vm.lane_stack.top_frame()?;
     // SAFETY: the context's program is the running one, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -103,7 +107,7 @@ fn super_caller_in_lane(cx: *mut LaneContext, vm: &mut Vm, i: &LaneInstruction) 
     let registers = unsafe { (*cx).registers };
     let admitted = registers.0 == top.window_ptr()
         && top.completion() == Some(Completion::Constructs)
-        && function.derived_constructor
+        && function.kind.derived()
         && !function.makes_arrows_reading_implicit_bindings(code)
         && registers.this().is_deleted()
         && !i.returns_from_frame()
@@ -147,7 +151,9 @@ fn initializer_after_super(cx: *mut LaneContext, vm: &Vm) -> Option<(u32, Value)
     let function = vm.lane_stack.top_frame()?.function();
     // SAFETY: the context's program is the running one, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let initializer = code.function_get(function as usize)?.instance_initializer()?;
+    let initializer = code
+        .function_get(function as usize)?
+        .instance_initializer()?;
     // SAFETY: the running lane's context.
     Some((initializer, unsafe { (*cx).registers }.env()))
 }
@@ -176,7 +182,12 @@ pub(crate) fn initializer_returned_in_lane(cx: *mut LaneContext) -> Option<Resum
     let vm = unsafe { vm(cx) };
     let frame = vm.lane_stack.pop_activation()?;
     let (memory, _) = restore_caller_in_lane(cx, &frame);
-    Some(resume_at_in_lane(&frame, memory, following(frame.call()), None))
+    Some(resume_at_in_lane(
+        &frame,
+        memory,
+        following(frame.call()),
+        None,
+    ))
 }
 
 /// The receiver `super(...)` gives the parent `target`: `this` uninitialized for a derived parent, which binds its
@@ -278,7 +289,9 @@ fn bind_this_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> 
     let stepped = general_step(cx, r, ip, view);
     if let Resumed::At(r, ..) = stepped {
         // SAFETY: the running lane's context.
-        let this = vm.current_this(unsafe { (*cx).frame() }).unwrap_or(Value::DELETED);
+        let this = vm
+            .current_this(unsafe { (*cx).frame() })
+            .unwrap_or(Value::DELETED);
         crate::dispatch_fast::note_lane_this(vm, this, || true);
         r.set_this(this);
     }

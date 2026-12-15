@@ -1,5 +1,5 @@
 use super::*;
-use crate::bytecode::Instr;
+use crate::bytecode::{Body, FunctionKind, Instr};
 
 #[test]
 fn fixed_transfers_match_the_general_uses() {
@@ -60,7 +60,7 @@ macro_rules! function_literal {
             parent: None,
             name: None,
             inferred_name: None,
-            is_arrow: false,
+            kind: FunctionKind::Ordinary(Body::Plain),
             self_binding_slot: None,
             source_span: None,
             params: 0,
@@ -71,14 +71,8 @@ macro_rules! function_literal {
             declared_functions: Default::default(),
             declared_captures: Default::default(),
             rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
             constant_fields: Default::default(),
             super_home_atom: None,
-            constructible: true,
-            class_initializer: false,
             parameter_eval_arguments_error: false,
             unaliased_arguments: false,
             rest_alias: false,

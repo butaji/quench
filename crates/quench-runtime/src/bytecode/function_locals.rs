@@ -17,7 +17,7 @@ impl Function {
     /// proper tail call: the caller must still catch the callee's abrupt completion.
     #[inline]
     pub(crate) fn permits_js_tail_call_at(&self, pc: u32) -> bool {
-        self.strict && !self.class_initializer && self.handler_at(pc).is_none()
+        self.strict && !self.kind.in_class_initializer() && self.handler_at(pc).is_none()
     }
 
     #[inline]
@@ -70,19 +70,18 @@ impl Function {
     pub fn rest_view(&self) -> bool {
         self.rest
             && self.lazy_flag(LazyFlag::RestView, || {
-                self.instructions_of(Op::reads_rest_values).next()
-                    .is_some()
+                self.instructions_of(Op::reads_rest_values).next().is_some()
             })
     }
 
     #[inline]
     pub(crate) fn has_restricted_legacy_caller_access(&self) -> bool {
-        self.strict || !self.constructible || self.is_class_constructor
+        self.strict || !self.kind.constructible() || self.kind.is_class_constructor()
     }
 
     #[inline]
     pub(crate) fn arguments_are_mapped(&self) -> bool {
-        !self.is_arrow && !self.strict && self.simple_parameters
+        !self.kind.is_arrow() && !self.strict && self.simple_parameters
     }
 
     /// Whether the `arguments` object's indices alias the parameters: a mapped object
@@ -332,26 +331,22 @@ impl Function {
     pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::MakerBindings, || {
             self.activation_binding_reads(code)
-                || self
-                    .instructions_of(Op::makes_closure)
-                    .any(|instruction| {
-                        let id = instruction.closure_function_index();
-                        code.function_is_arrow(id as usize)
-                            .is_none_or(|is_arrow| is_arrow)
-                            && arrow_chain_reads_implicit_bindings(code, id)
-                    })
+                || self.instructions_of(Op::makes_closure).any(|instruction| {
+                    let id = instruction.closure_function_index();
+                    code.function_is_arrow(id as usize)
+                        .is_none_or(|is_arrow| is_arrow)
+                        && arrow_chain_reads_implicit_bindings(code, id)
+                })
         })
     }
 
     pub(super) fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.activation_binding_reads(tables)
-            || self
-                .instructions_of(Op::makes_closure)
-                .any(|instruction| {
-                    tables
-                        .function_is_arrow(instruction.closure_function_index() as usize)
-                        .is_none_or(|is_arrow| is_arrow)
-                })
+            || self.instructions_of(Op::makes_closure).any(|instruction| {
+                tables
+                    .function_is_arrow(instruction.closure_function_index() as usize)
+                    .is_none_or(|is_arrow| is_arrow)
+            })
     }
 
     /// Whether an arrow the body makes reads an implicit binding of the activation, `this` among them
@@ -384,10 +379,13 @@ impl Function {
     /// answers itself (`activation_new_target`: the callee of a `new`). The body's own reads of
     /// `new.target` need no frame; an arrow's still do, as its closure's environment holds none.
     pub fn construct_reads_bindings_beside_new_target(&self, tables: &ResidualProgram) -> bool {
-        self.is_async
-            || self.is_generator
+        self.kind.is_async()
+            || self.kind.is_generator()
             || self.evals_in_scope()
-            || self.instructions_of(|op| op == Op::CloneEnv).next().is_some()
+            || self
+                .instructions_of(|op| op == Op::CloneEnv)
+                .next()
+                .is_some()
             || self.reads_implicit_bindings_but(tables, true)
             || self
                 .instructions_of(|op| op == Op::MakeClosure)
@@ -403,7 +401,7 @@ impl Function {
     /// operation, or must keep them for its kind of activation.
     #[inline]
     pub(super) fn activation_binding_reads(&self, tables: &impl FactTables) -> bool {
-        self.is_class_constructor || self.binding_reads_beside_class(tables)
+        self.kind.is_class_constructor() || self.binding_reads_beside_class(tables)
     }
 
     /// `activation_binding_reads` but for a class constructor's own kind: a base class
@@ -411,7 +409,7 @@ impl Function {
     /// and the like read hidden names) needs none to run frameless when constructed.
     #[inline]
     pub(super) fn binding_reads_beside_class(&self, tables: &impl FactTables) -> bool {
-        self.is_async || self.is_generator || self.body_binding_reads(tables)
+        self.kind.is_async() || self.kind.is_generator() || self.body_binding_reads(tables)
     }
 
     /// `binding_reads_beside_class` but for a suspendable kind's own: what the body itself
@@ -460,11 +458,15 @@ impl Function {
 
     /// `reads_implicit_bindings`, where `new_target_answered` leaves out the body's reads of
     /// `new.target` (`activation_new_target` answers them for a construction).
-    fn reads_implicit_bindings_but(&self, tables: &impl FactTables, new_target_answered: bool) -> bool {
-        self.derived_constructor
+    fn reads_implicit_bindings_but(
+        &self,
+        tables: &impl FactTables,
+        new_target_answered: bool,
+    ) -> bool {
+        self.kind.derived()
             // A field initializer or static block keeps its instance's implicit bindings; an
             // arrow inside one (also `class_initializer`) binds none of its own.
-            || (self.class_initializer && !self.is_arrow)
+            || self.kind.class_initializer()
             || self.instance_initializer().is_some()
             || self.inherited_with_scope
             || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {

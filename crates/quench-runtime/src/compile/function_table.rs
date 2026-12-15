@@ -176,8 +176,11 @@ impl<'a> FunctionTable<'a> {
     /// Whether function `id` is an arrow, from its record or its released header.
     pub(super) fn is_arrow(&self, id: u32) -> Option<bool> {
         self.get(id)
-            .map(|function| function.is_arrow)
-            .or_else(|| self.header_without_record(id).map(|header| header.is_arrow))
+            .map(|function| function.kind.is_arrow())
+            .or_else(|| {
+                self.header_without_record(id)
+                    .map(|header| header.kind.is_arrow())
+            })
     }
 
     /// Names a released function made from an anonymous definition.
@@ -237,7 +240,9 @@ impl<'a> FunctionTable<'a> {
             } => (program.len() as u32..next)
                 .map(|id| entries.remove(&id).ok_or(id))
                 .collect(),
-            Self::Replay { record, .. } => Ok(record.into_iter().map(FunctionEntry::Compiled).collect()),
+            Self::Replay { record, .. } => {
+                Ok(record.into_iter().map(FunctionEntry::Compiled).collect())
+            }
         }
     }
 
@@ -314,5 +319,4 @@ impl<T: Clone + Default> FunctionRecords<T> {
     pub(super) fn into_vec(self) -> Vec<T> {
         self.entries
     }
-
 }

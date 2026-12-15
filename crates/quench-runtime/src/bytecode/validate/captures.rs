@@ -83,8 +83,8 @@ pub(super) fn selective_capture_layout_is_eligible(
         captured,
     );
     activation_splits
-        && !function.is_async
-        && !function.is_generator
+        && !function.kind.is_async()
+        && !function.kind.is_generator()
         && function.construction_is_private()
         // The compiler splits a rest list that binds directly and a list binding its names
         // apart too (`selective_layout_is_safe`).

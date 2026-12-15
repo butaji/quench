@@ -33,7 +33,7 @@ impl FunctionCompiler<'_, '_> {
         label: Option<Atom>,
     ) {
         self.clear_statement_completion();
-        if item.r#await && !self.async_function {
+        if item.r#await && !self.kind.is_async() {
             self.owner
                 .reject(item.span, "for-await-of requires an async function");
             return;

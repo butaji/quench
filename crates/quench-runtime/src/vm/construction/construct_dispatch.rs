@@ -30,7 +30,9 @@ impl Vm {
                 self.programs.get(program_id).is_some_and(|program| {
                     program.functions.get(id as usize).is_some_and(|function| {
                         let header = function.header();
-                        header.constructible && !header.is_async && !header.is_generator
+                        header.kind.constructible()
+                            && !header.kind.is_async()
+                            && !header.kind.is_generator()
                     })
                 })
             }
@@ -140,7 +142,7 @@ impl Vm {
                         self.programs.get(program_id).is_some_and(|program| {
                             program
                                 .function_get(id as usize)
-                                .is_some_and(|function| function.derived_constructor)
+                                .is_some_and(|function| function.kind.derived())
                         })
                     }
                     _ => false,
@@ -167,16 +169,16 @@ impl Vm {
         let Some(function) = program.function_get(id as usize) else {
             return Err(self.type_error(p, "function index is outside its program".into()));
         };
-        if !function.constructible {
+        if !function.kind.constructible() {
             return Err(self.type_error(
                 p,
                 super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into(),
             ));
         }
-        if function.is_async {
+        if function.kind.is_async() {
             return Err(JsError("async function is not a constructor".into()));
         }
-        if function.is_generator {
+        if function.kind.is_generator() {
             return Err(JsError("generator function is not a constructor".into()));
         }
         if self
@@ -370,7 +372,7 @@ impl Vm {
     ) -> super::super::ConstructKind {
         if !Self::inline_constructible(function) {
             super::super::ConstructKind::No
-        } else if function.derived_constructor {
+        } else if function.kind.derived() {
             super::super::ConstructKind::Derived
         } else {
             super::super::ConstructKind::Base

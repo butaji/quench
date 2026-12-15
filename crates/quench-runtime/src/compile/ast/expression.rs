@@ -282,16 +282,18 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_with_debug_name(&value.expression, debug_name)
             }
             Expression::ImportExpression(value) => self.dynamic_import(value),
-            Expression::AwaitExpression(value) if self.async_function => {
+            Expression::AwaitExpression(value) if self.kind.is_async() => {
                 let source = self.expression(&value.argument);
                 let destination = self.reg();
                 self.emit(Op::Await, destination, source, 0, 0);
                 destination
             }
-            Expression::YieldExpression(value) if self.generator && value.delegate => {
+            Expression::YieldExpression(value) if self.kind.is_generator() && value.delegate => {
                 self.delegated_yield(value)
             }
-            Expression::YieldExpression(value) if self.generator => self.yield_value(value),
+            Expression::YieldExpression(value) if self.kind.is_generator() => {
+                self.yield_value(value)
+            }
             _ => {
                 self.owner.reject(
                     expression.span(),

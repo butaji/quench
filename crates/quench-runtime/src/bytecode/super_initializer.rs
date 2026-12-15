@@ -163,7 +163,7 @@ impl Function {
     /// nothing a `SuperInitializer` leaves out: no handler, `arguments`, rest list, or fields
     /// and private elements of its own.
     fn constructs_parent_plainly(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.handlers.is_empty()
             && self.arguments_slot.is_none()
             && self.instance_initializer().is_none()
@@ -175,7 +175,7 @@ impl Function {
     /// nothing a forwarding `SuperInitializer` leaves out: no handler, `arguments`, or fields
     /// and private elements of its own.
     fn constructs_parent_with_rest(&self) -> bool {
-        self.derived_constructor
+        self.kind.derived()
             && self.rest
             && self.params == 1
             && self.handlers.is_empty()

@@ -180,8 +180,8 @@ impl FunctionCompiler<'_, '_> {
     /// capture the name needs no local slot for it (`frame_registers::drop_unread_self_binding`).
     /// A generator or async body resumes after its call returned, so it keeps reading its slot.
     pub(super) fn reads_own_callee(&self, atom: Atom) -> bool {
-        !self.generator
-            && !self.async_function
+        !self.kind.is_generator()
+            && !self.kind.is_async()
             && self.owner.atoms[atom as usize].contains(crate::bytecode::SELF_BINDING_MARKER)
     }
 

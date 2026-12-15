@@ -266,7 +266,7 @@ impl<'a> Compiler<'a> {
             let nameable = unnamed_definition(
                 function.name,
                 function.inferred_name,
-                function.is_class_constructor,
+                function.kind.is_class_constructor(),
             );
             if nameable {
                 function.inferred_name = Some(name);
@@ -284,7 +284,7 @@ impl<'a> Compiler<'a> {
         let nameable = unnamed_definition(
             header.name,
             header.inferred_name,
-            header.is_class_constructor,
+            header.kind.is_class_constructor(),
         );
         if nameable {
             self.functions.name_released(id, name);
@@ -308,7 +308,7 @@ impl<'a> Compiler<'a> {
             let mut distance = 0;
             let mut current = function;
             loop {
-                if !current.is_arrow {
+                if !current.kind.is_arrow() {
                     return false;
                 }
                 distance += 1;
@@ -470,7 +470,9 @@ fn unnamed_definition(
 
 /// Whether a replayed definition, which the load named when it could, takes `name` as its name.
 fn replayed_name_fits(header: &crate::bytecode::FunctionHeader, name: Atom) -> bool {
-    header.name.is_none() && !header.is_class_constructor && header.inferred_name == Some(name)
+    header.name.is_none()
+        && !header.kind.is_class_constructor()
+        && header.inferred_name == Some(name)
 }
 
 /// Whether a body's locals may be promoted to registers at all.

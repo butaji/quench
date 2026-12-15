@@ -20,8 +20,7 @@ pub(in crate::compile) fn open_function<'c, 'a>(
             scopes: scopes.clone(),
             function_id: source.id,
             super_flags: (options.super_static, options.super_home),
-            async_function: options.async_function,
-            generator: options.generator,
+            kind: options.kind,
             parameter_arguments_slot: plan.arguments.parameter_slot,
             parameter_local_count: layout.parameter_local_count,
             with_depth: options.with_depth,
@@ -53,14 +52,13 @@ fn configure_function(
     } else {
         options.source_span.map(|span| span.start)
     };
-    function.supers.call_binds_this = options.derived_constructor
+    function.supers.call_binds_this = options.kind.derived()
         || (source.parent.is_none()
             && function
                 .owner
                 .eval_context
                 .is_some_and(|context| context.super_calls));
     function.strict = plan.body.strict;
-    function.class_initializer = options.class_initializer;
     if plan.capture_script_completion {
         track_script_completion(function, options.directive_completion);
     }
@@ -117,16 +115,13 @@ pub(in crate::compile) fn emit_prologue(
 ) -> u32 {
     let options = source.options;
     initialize_body_tdz(function, source, &plan.body.atoms);
-    if let Some(fields) = options
-        .instance_fields
-        .filter(|_| !options.derived_constructor)
-    {
+    if let Some(fields) = options.instance_fields.filter(|_| !options.kind.derived()) {
         // A base class constructor's receiver is its own [[Construct]]'s, fresh; a derived
         // class's fields run in their initializer on the receiver `super()` returned.
         function.emit_instance_fields(
             fields,
             options.instance_private_methods.unwrap_or_default(),
-            options.class_constructor,
+            options.kind.is_class_constructor(),
         );
     }
     if let Some(defaults) = options.defaults {

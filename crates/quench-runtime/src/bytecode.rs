@@ -368,12 +368,18 @@ pub use operand_layouts::*;
 mod opcode_rows;
 #[path = "bytecode/operator_rows.rs"]
 mod operator_rows;
-pub use operator_rows::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY};
 pub use opcode_rows::*;
+pub use operator_rows::{
+    BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY,
+};
 
 #[path = "bytecode/declarations.rs"]
 mod declarations;
 pub use declarations::*;
+
+#[path = "bytecode/function_kind.rs"]
+mod function_kind;
+pub use function_kind::*;
 
 #[path = "bytecode/function.rs"]
 mod function;
@@ -464,9 +470,9 @@ pub use residual_program::*;
 #[path = "bytecode/code_buffer.rs"]
 mod code_buffer;
 mod conditions;
-pub use conditions::{ConditionCompiler, ConditionExits, Test};
-pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub(crate) use code_buffer::locals_to_environment;
+pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
+pub use conditions::{ConditionCompiler, ConditionExits, Test};
 #[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;

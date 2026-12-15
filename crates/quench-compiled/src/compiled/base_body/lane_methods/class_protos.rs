@@ -59,13 +59,16 @@ impl Vm {
         let data = self.object_data(prototype)?;
         let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
         let constructor = self.heap_reads().property_get(data, slot)?;
-        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) =
-            self.function_record(constructor).map(quench_runtime::tier_surface::FunctionRecord::kind)
+        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
+            .function_record(constructor)
+            .map(quench_runtime::tier_surface::FunctionRecord::kind)
         else {
             return None;
         };
         let body = program.function_get(index as usize)?;
-        if !body.is_class_constructor || body.source_span.map(|span| span.start) != Some(class) {
+        if !body.kind.is_class_constructor()
+            || body.source_span.map(|span| span.start) != Some(class)
+        {
             return None;
         }
         let members = self.class_members(code, (register, shape, prototype));
@@ -89,7 +92,9 @@ impl Vm {
         code: &[WideInstruction],
         (register, shape, instance): (Register, u32, Value),
     ) -> bool {
-        let arena = self.object_data(instance).and_then(|data| data.plain_property_storage())
+        let arena = self
+            .object_data(instance)
+            .and_then(|data| data.plain_property_storage())
             == Some(PlainPropertyStorage::Arena);
         arena
             && code

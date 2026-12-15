@@ -105,7 +105,8 @@ pub(super) fn analyze_function(
 /// The parameter count the calls type one to one: none for a rest, generator or async function, whose
 /// parameters the calls do not type (`types::parameters`).
 fn arity_of(function: &Function) -> Option<u16> {
-    (!function.rest && !function.is_generator && !function.is_async).then_some(function.params)
+    (!function.rest && !function.kind.is_generator() && !function.kind.is_async())
+        .then_some(function.params)
 }
 
 impl Dataflow for Solver<'_> {

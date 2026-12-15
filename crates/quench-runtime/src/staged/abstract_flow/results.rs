@@ -4,14 +4,19 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
-use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
+use crate::staged::abstract_frame::NormalResults;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
-    pub fn normal_result(&self, pc: usize, instruction: WideInstruction, register: Register) -> Option<Slot> {
+    pub fn normal_result(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        register: Register,
+    ) -> Option<Slot> {
         let index = usize::from(register);
         if let Some(after) = self.before.get(pc)?.as_ref()?.returned.as_deref() {
             return Some(after.slots[index]);
@@ -125,8 +130,12 @@ impl Flow<'_> {
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((program, ..)) = self.program.as_ref() else { return false };
-        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
+        let Some((program, ..)) = self.program.as_ref() else {
+            return false;
+        };
+        if !program.function(source as usize).handlers.is_empty()
+            || self.code[pc].returns_from_frame()
+        {
             return false;
         }
         for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
@@ -135,14 +144,23 @@ impl Flow<'_> {
             }
             match Operation::<(), ()>::decode(row, self.context) {
                 Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
-                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
+                Some(Operation::StoreEnvLocal {
+                    slot,
+                    initialize: true,
+                    ..
+                }) => return slot == opened,
                 _ => return false,
             }
         }
         false
     }
 
-    fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
+    fn observed(
+        &mut self,
+        pc: usize,
+        frame: &mut AbstractFrame,
+        effect: Option<Effect>,
+    ) -> Option<Effect> {
         if let Some(Effect::Open(slot)) = effect
             && self.overwritten_open(frame.at.0, pc, slot)
         {
@@ -150,7 +168,9 @@ impl Flow<'_> {
         }
         // Under nullish-or-false truth every number is present. Both
         // successors must discard the original numeric payload.
-        let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
+        let Some(Effect::Recognize { callee, .. }) = effect else {
+            return effect;
+        };
         let result = self.code[pc].result_register();
         if !self.presence_only(frame.at.0, pc, result) {
             return Some(Effect::Callee(callee));
@@ -165,12 +185,21 @@ impl Flow<'_> {
         if self.code[pc].returns_from_frame() || self.blocks.leaders.contains(branch) {
             return false;
         }
-        let Some(&next) = self.code.get(branch) else { return false };
-        let Some(Operation::JumpIf { register, truth: crate::staged::TruthRule::NullishOrFalse, .. }) =
-            Operation::<(), ()>::decode(next, self.context)
-        else { return false };
+        let Some(&next) = self.code.get(branch) else {
+            return false;
+        };
+        let Some(Operation::JumpIf {
+            register,
+            truth: crate::staged::TruthRule::NullishOrFalse,
+            ..
+        }) = Operation::<(), ()>::decode(next, self.context)
+        else {
+            return false;
+        };
         let edges = crate::bytecode::instruction_successors(branch, next);
-        let &[fallthrough, taken] = edges.as_slice() else { return false };
+        let &[fallthrough, taken] = edges.as_slice() else {
+            return false;
+        };
         result == register
             && self.dead_after(source, fallthrough, result)
             && self.dead_after(source, taken, result)
@@ -185,9 +214,11 @@ impl Flow<'_> {
         if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
             return false;
         }
-        let Some(body) = self.callee_body(pc) else { return true };
+        let Some(body) = self.callee_body(pc) else {
+            return true;
+        };
         let function = program.function(calls.source(body) as usize);
-        function.is_async || function.is_generator || calls.resume(body, frame)
+        function.kind.is_async() || function.kind.is_generator() || calls.resume(body, frame)
     }
 
     /// The effect the row at `pc` proved. Only a program's solve records effects (`before`).
@@ -199,7 +230,9 @@ impl Flow<'_> {
     fn callee_body(&self, pc: usize) -> Option<u32> {
         match self.effect_at(pc)? {
             Effect::Direct(body) => Some(body),
-            Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
+            Effect::Callee(slot) => {
+                super::super::abstract_program::closure(&self.stage.borrow(), slot)
+            }
             _ => None,
         }
     }
@@ -208,7 +241,12 @@ impl Flow<'_> {
     /// A completely projected call has only its normal results. An
     /// unresolved callee may throw any word.
     pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
-        if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
+        if !call
+            || self
+                .effect_at(pc)
+                .and_then(Effect::normal_results)
+                .is_some()
+        {
             return;
         }
         let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
@@ -220,7 +258,12 @@ impl Flow<'_> {
 
     /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
     /// row always raises (`Effect::Abrupt`).
-    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+    pub(super) fn escapes(
+        &mut self,
+        block: usize,
+        frame: &AbstractFrame,
+        control: Option<AbstractControl>,
+    ) {
         if let Some(AbstractControl::Raise(register)) = control {
             self.escape(block, frame.slot(register));
         }

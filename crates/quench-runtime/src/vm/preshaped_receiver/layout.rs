@@ -106,7 +106,7 @@ impl Vm {
 /// `None` where the body is not a base class constructor or names no layout.
 fn constant_layout_fields(program: &ResidualProgram, body: &Function) -> Option<Vec<LayoutField>> {
     // A derived constructor binds no receiver of its own; its base's construction makes it.
-    if !body.is_class_constructor || body.derived_constructor {
+    if !body.kind.is_class_constructor() || body.kind.derived() {
         return None;
     }
     let class_start = body.source_span.map(|span| span.start);

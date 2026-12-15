@@ -27,7 +27,7 @@ impl Vm {
         this: Value,
         parent: Value,
     ) -> Option<Value> {
-        if !body.is_arrow {
+        if !body.kind.is_arrow() {
             return Some(this);
         }
         match self.captured_lexical_this(parent) {

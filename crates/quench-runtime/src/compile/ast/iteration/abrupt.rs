@@ -88,7 +88,7 @@ impl FunctionCompiler<'_, '_> {
         iterator: Atom,
         await_values: bool,
     ) -> (Option<u32>, Option<u16>) {
-        if !self.generator {
+        if !self.kind.is_generator() {
             return (None, None);
         }
         let return_atom = self.frame_temporary("for-of-body-return");

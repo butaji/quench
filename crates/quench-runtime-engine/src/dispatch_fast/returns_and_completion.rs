@@ -40,9 +40,15 @@ pub(super) const fn returning_completion(
 /// lane (`derived_return_completes`).
 #[inline(always)]
 pub(super) fn is_derived_construct(cx: *mut LaneContext, top: &ActivationView) -> bool {
-    let constructs = top.completion().is_some_and(|completion| completion.constructs());
+    let constructs = top
+        .completion()
+        .is_some_and(|completion| completion.constructs());
     // SAFETY: the context's program is the running one, which outlives the lane run.
-    constructs && unsafe { &*(*cx).code }.function(top.function() as usize).derived_constructor
+    constructs
+        && unsafe { &*(*cx).code }
+            .function(top.function() as usize)
+            .kind
+            .derived()
 }
 
 /// Whether the derived rules (`Vm::derived_construct_value`) complete a derived constructor's return of `value`
@@ -79,7 +85,9 @@ pub(super) fn return_from_in_lane<
     let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();
     if completion != Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
-        || (CONSTRUCTS && is_derived_construct(cx, &top) && !derived_return_completes(cx, vm, value))
+        || (CONSTRUCTS
+            && is_derived_construct(cx, &top)
+            && !derived_return_completes(cx, vm, value))
     {
         return None;
     }

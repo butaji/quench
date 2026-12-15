@@ -1,7 +1,7 @@
 use super::liveness::{RegisterSet, register_dead};
 use crate::bytecode::{
-    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK, Traits,
-    specialized_numeric_op, the_op,
+    Body, Function, FunctionKind, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK,
+    Traits, specialized_numeric_op, the_op,
 };
 
 use super::rewrite::{
@@ -285,7 +285,7 @@ mod tests {
                 parent: None,
                 name: None,
                 inferred_name: None,
-                is_arrow: false,
+                kind: FunctionKind::Ordinary(Body::Plain),
                 self_binding_slot: None,
                 source_span: None,
                 params: 0,
@@ -294,14 +294,8 @@ mod tests {
                 parameter_atoms: vec![].into(),
                 rare: None,
                 rest: false,
-                is_async: false,
-                is_generator: false,
-                is_class_constructor: false,
-                derived_constructor: false,
                 constant_fields: Default::default(),
                 super_home_atom: None,
-                constructible: true,
-                class_initializer: false,
                 parameter_eval_arguments_error: false,
                 unaliased_arguments: false,
                 rest_alias: false,

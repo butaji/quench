@@ -135,7 +135,7 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         iterator: BindingIterator,
     ) -> (Option<u32>, Option<u16>) {
-        if !self.generator {
+        if !self.kind.is_generator() {
             return (None, None);
         }
         let return_atom = self.hidden_local("\0quench:binding-iterator-return");

@@ -89,7 +89,7 @@ impl Vm {
             FunctionKind::User(program, id) => {
                 let program = self.programs.get(program)?;
                 let function = program.functions.get(id as usize)?.header();
-                Native::function_constructor(function.is_async, function.is_generator)
+                Native::function_constructor(function.kind.is_async(), function.kind.is_generator())
             }
             FunctionKind::Native(Native::FunctionBoundCall) => return None,
             FunctionKind::Native(_) => Native::Function,

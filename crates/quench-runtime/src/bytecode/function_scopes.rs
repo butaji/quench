@@ -119,8 +119,8 @@ impl Function {
                     .addressed_local_slots()
                     .any(|addressed| addressed == slot)
         });
-        if self.is_generator
-            || self.is_async
+        if self.kind.is_generator()
+            || self.kind.is_async()
             || (self.arguments_alias_parameters() && self.params != 0 && !reads_only_length)
             || self.local_registers.iter().any(|entry| entry.local == slot)
             || self.has_dynamic_scope_access()
@@ -302,8 +302,8 @@ impl Function {
     pub(crate) fn locals_use_environment(&self) -> bool {
         self.lazy_flag(LazyFlag::LocalsUseEnvironment, || {
             self.parent.is_none()
-                || self.is_generator
-                || self.is_async
+                || self.kind.is_generator()
+                || self.kind.is_async()
                 || self.has_dynamic_scope_access()
                 || self.makes_closure()
                 || self

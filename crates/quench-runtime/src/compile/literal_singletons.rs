@@ -37,7 +37,7 @@ impl Owner<'_, '_> {
         if self.parent.is_none()
             || self.binds_dynamically
             || options.with_depth != 0
-            || options.class_initializer
+            || options.kind.class_initializer()
             || options.implicit_body.is_some()
         {
             return Vec::new();
