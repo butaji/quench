@@ -18,14 +18,12 @@ pub struct Restarts<'a> {
 }
 
 /// The assertions at the entry of the program: the `Inst::Assert`s from `entry` on, in order.
-pub fn leading_asserts(insts: &[Inst], entry: u32) -> Vec<AssertionTest> {
+pub fn leading_asserts(insts: &[Inst], entry: u32) -> impl Iterator<Item = AssertionTest> + '_ {
     let rest = insts.get(entry as usize..).unwrap_or(&[]);
-    rest.iter()
-        .map_while(|inst| match inst {
-            Inst::Assert(test) => Some(*test),
-            _ => None,
-        })
-        .collect()
+    rest.iter().map_while(|inst| match inst {
+        Inst::Assert(test) => Some(*test),
+        _ => None,
+    })
 }
 
 /// The first start after `failed` that a search tries, up to `last`: past the units its leading
@@ -48,7 +46,7 @@ pub fn next_restart<M: Machine<Test = UnitTest>>(
     };
     let one = machine.constant(1);
     let first = machine.plus(from, one);
-    let start = machine.scan_while(first, 1, |machine, at| {
+    let start = machine.scan_while(first, 1, #[inline(always)] |machine, at| {
         let within = at_most(machine, at, last);
         let holds = starts_at(machine, at, within, restarts);
         machine.guarded(within, |machine| machine.not(holds))
@@ -69,9 +67,11 @@ fn starts_at<M: Machine<Test = UnitTest>>(
         Some(admission) => machine.guarded(within, |machine| admits(machine, admission, at)),
         None => within,
     };
-    restarts.leading.iter().fold(admitted, |held, test| {
-        machine.guarded(held, |machine| assertion_holds(machine, *test, at))
-    })
+    let mut held = admitted;
+    for &test in restarts.leading {
+        held = machine.guarded(held, |machine| assertion_holds(machine, test, at));
+    }
+    held
 }
 
 /// Whether `at` is at or before `last`.

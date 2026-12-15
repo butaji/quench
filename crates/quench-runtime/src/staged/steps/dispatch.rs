@@ -1,6 +1,7 @@
 //! The dispatch of `step`: each `step_of` link runs the arms of one group of operations and hands the
 //! rest to the next link, so each arm keeps its own `KIND` admission in a function of its own.
 use crate::staged::op_kind::{KindGroup, kind_group};
+use core::ops::ControlFlow;
 use super::calls::call_step_of;
 use super::guards::guard_step_of;
 use super::locals::inc_dec_local;
@@ -35,18 +36,20 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    control_then::<KIND, _, _>(stage, frame, operation, step_of_numeric::<KIND, _, _>)
+    match control_step::<KIND, _, _>(stage, frame, operation) {
+        ControlFlow::Break(step) => step,
+        ControlFlow::Continue(rest) => step_of_numeric::<KIND, _, _>(stage, frame, rest),
+    }
 }
 
 /// Both flow projections take the same control edges. Only their remaining rows differ.
 #[inline(always)]
-pub(super) fn control_then<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn control_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
-    next: impl FnOnce(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>,
-) -> Step<S::Word, F::Control> {
-    match operation {
+) -> ControlFlow<Step<S::Word, F::Control>, Operation<S::Word, S::Proof>> {
+    ControlFlow::Break(match operation {
         Operation::Jump => admitted_arm!(
             KIND,
             super::op_kind::kind_types::Jump_,
@@ -71,8 +74,8 @@ pub(super) fn control_then<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
             super::op_kind::kind_types::Throw_,
             raise_step(stage, frame, source)
         ),
-        rest => next(stage, frame, rest),
-    }
+        rest => return ControlFlow::Continue(rest),
+    })
 }
 
 /// The Number and local-increment arms of `step_of`, after its control arms.

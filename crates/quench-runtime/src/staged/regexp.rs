@@ -330,7 +330,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             NativeRestarts::Every => None,
             NativeRestarts::Admitted(admission) => Some(admission),
         };
-        let leading = leading_asserts(&self.plan.insts, self.plan.entry);
+        let leading: Vec<_> = leading_asserts(&self.plan.insts, self.plan.entry).collect();
         let restarts = Restarts {
             admission,
             skip: self.plan.restart_skip,
