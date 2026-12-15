@@ -29,15 +29,15 @@ pub(super) fn wasm_plans_admitted(plans: &[Option<Plan>], root: Option<usize>) -
 pub(super) fn within_function_limit(
     selected: &BitSet,
     root: usize,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> bool {
     let selected_count = selected.iter().count();
     if selected_count > MAX_JIT_ROOT_FUNCTIONS {
-        if diagnostics_enabled {
-            eprintln!(
+        diagnostics.report(|| {
+            format!(
                 "QUENCH_WASM_JIT_ROOT_REJECTION root={root} functions={selected_count} limit={MAX_JIT_ROOT_FUNCTIONS}"
-            );
-        }
+            )
+        });
         return false;
     }
     true

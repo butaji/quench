@@ -8,22 +8,22 @@ pub(super) fn root_only_selection(
     code: &ResidualProgram,
     root: usize,
     count: usize,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> Option<BitSet> {
     let mut selected = BitSet::new(count);
     let Some(function) = code.function_get(root) else {
-        if diagnostics_enabled {
-            eprintln!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={root}");
-        }
+        diagnostics.report(|| {
+            format!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={root}")
+        });
         return None;
     };
     if function.code.len() > MAX_JIT_ROOT_BYTECODES_PER_FUNCTION {
-        if diagnostics_enabled {
-            eprintln!(
+        diagnostics.report(|| {
+            format!(
                 "QUENCH_WASM_JIT_ROOT_REJECTION root={root} function={root} bytecodes={} limit={MAX_JIT_ROOT_BYTECODES_PER_FUNCTION}",
                 function.code.len()
-            );
-        }
+            )
+        });
         return None;
     }
     selected.insert(root);
@@ -36,13 +36,13 @@ pub(super) fn close_selection(
     root: usize,
     selected: &mut BitSet,
     pending: &mut Vec<usize>,
-    diagnostics_enabled: bool,
+    diagnostics: Diagnostics,
 ) -> Option<()> {
     while let Some(index) = pending.pop() {
         if index >= selected.len() {
-            if diagnostics_enabled {
-                eprintln!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={index}");
-            }
+            diagnostics.report(|| {
+                format!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={index}")
+            });
             return None;
         }
         if selected.contains(index) {
@@ -50,12 +50,12 @@ pub(super) fn close_selection(
         }
         let function = code.function_get(index)?;
         if function.code.len() > MAX_JIT_ROOT_BYTECODES_PER_FUNCTION {
-            if diagnostics_enabled {
-                eprintln!(
+            diagnostics.report(|| {
+                format!(
                     "QUENCH_WASM_JIT_ROOT_REJECTION root={root} function={index} bytecodes={} limit={MAX_JIT_ROOT_BYTECODES_PER_FUNCTION}",
                     function.code.len()
-                );
-            }
+                )
+            });
             return None;
         }
         selected.insert(index);
