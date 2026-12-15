@@ -160,6 +160,7 @@ fn base_body(
         registers,
         known,
         realm: Some(calls.realm),
+        // A loop region is no function's entry: no caller's proof keys it, so it is always the generic body.
         key: ArgFacts::UNKNOWN,
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.
         widened: &[],

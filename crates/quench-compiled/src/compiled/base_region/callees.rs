@@ -153,6 +153,8 @@ pub struct Callees {
     /// image's body calls it: through the site's image record (`Symbol::CallRecord`), whose run-time
     /// words the loader binds (`aot_image::bound::BoundCalls::bind`). Empty for a body of this process.
     proven: Vec<Option<DirectFacts>>,
+    /// The keyed direct callees and demands the body's plans choose (`keyed_calls::choose`).
+    pub keyed: super::keyed_calls::KeyedCalls,
 }
 
 /// What holds a call site's callee register, so that the register need not be checked: a Stable global cell
@@ -269,6 +271,7 @@ impl Callees {
             stable,
             natives,
             proven: Vec::new(),
+            keyed: Default::default(),
         }
     }
 

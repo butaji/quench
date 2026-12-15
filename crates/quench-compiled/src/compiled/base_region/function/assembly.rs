@@ -77,6 +77,7 @@ pub(super) fn assemble(
         reads: sites.known.reads,
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
+        keyed: &sites.callees.keyed,
     };
     let placed = place_rows(&layout, &rows, helpers)?;
     Ok(body_of(&layout, placed, rows, &sites, spec))

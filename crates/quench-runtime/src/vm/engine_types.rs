@@ -86,6 +86,8 @@ mod lane_stack;
 pub use lane_stack::*;
 mod lane_views;
 pub use lane_views::*;
+mod keyed_bodies;
+pub use keyed_bodies::*;
 mod loop_regions;
 pub use loop_regions::*;
 mod osr;

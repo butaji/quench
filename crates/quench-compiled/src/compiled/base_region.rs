@@ -35,6 +35,7 @@ use std::sync::Mutex;
 
 pub mod adds;
 pub mod arg_facts;
+pub mod keyed_calls;
 pub mod call_args;
 pub mod call_plan;
 pub mod callees;

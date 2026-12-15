@@ -64,6 +64,8 @@ pub struct Layout<'a> {
     pub identities: Vec<(u16, u64)>,
     /// Per caller PC, the builtin its callee is, where the b-jit runs it on a row (`Callees::builtins`).
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
+    /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
+    pub keyed: &'a super::keyed_calls::KeyedCalls,
 }
 
 impl Layout<'_> {

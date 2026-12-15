@@ -79,6 +79,14 @@ pub struct LaneView {
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
+    /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
+    pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
+    /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
+    pub keyed_retired: std::cell::RefCell<Vec<Box<KeyedBody>>>,
+    /// The callers' demands for keyed bodies of this view (`demand_keyed`), served at its next specialization.
+    pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
+    /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
+    pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
 }
 
 impl LaneView {
