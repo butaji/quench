@@ -1,7 +1,8 @@
 //! JSON Web Key import and export: the members of RSA, EC, OKP and AKP keys.
 //! JWK strings are transient projections; decoded private components are owned by `Jwk`
 //! and scrubbed as soon as they are no longer needed.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
 
@@ -219,26 +220,10 @@ pub(crate) fn export_owned_jwk(
         .export_jwk_with_flags(allow_rsa_pss)
         .map_err(|e| native_error(c, e))?;
     let value = c.string_rooted(&jwk.kty);
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Name("kty"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, target, &[(Key::Name("kty"), value)], Attrs::ENUMERABLE)?;
     if let Some(alg) = &jwk.alg {
         let value = c.string_rooted(alg);
-        install_members(
-            c,
-            target,
-            &[
-                Member::Data(Key::Name("alg"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, target, &[(Key::Name("alg"), value)], Attrs::ENUMERABLE)?;
     }
     for name in jwk_export_member_names(&jwk.kty) {
         if *name == "crv" {
@@ -246,7 +231,12 @@ pub(crate) fn export_owned_jwk(
                 let value = c.string_rooted(crv);
                 {
                     let member_key = c.string_rooted(name);
-                    install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+                    define_data(
+                        c,
+                        target,
+                        &[(Key::Rooted(member_key), value)],
+                        Attrs::ENUMERABLE,
+                    )?;
                 }
             }
         } else if let Some(bytes) = jwk.fields.get(*name) {
@@ -282,7 +272,7 @@ fn define_base64_member(
     crate::modules::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
     {
         let member_key = c.string_rooted(name);
-        install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])
+        define_data(c, target, &[(Key::Rooted(member_key), value)], Attrs::ENUMERABLE)
     }
 }
 
@@ -301,13 +291,5 @@ fn define_other_primes(
         values.push(item);
     }
     let value = c.array_rooted(&values)?;
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Name("oth"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(c, target, &[(Key::Name("oth"), value)], Attrs::ENUMERABLE)
 }
