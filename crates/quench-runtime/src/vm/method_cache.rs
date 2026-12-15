@@ -276,7 +276,7 @@ impl Vm {
                 return None;
             }
         }
-        self.method.note_site(key, site);
+        self.method.facts.rest(key, site);
         Some(MethodFact {
             owner,
             depth,
@@ -386,40 +386,26 @@ impl MethodSites {
     /// with the values of its holder shape, and with the chain its fill held (`Vm::hold_chain`). Its clear empties
     /// the entries resting on `key` at the sites that recorded them. `None` where the reader table is full.
     pub(super) fn dependent_of(&self, key: MethodKey) -> Option<Rc<ClearOnRetire>> {
-        if let Some(dependent) = self.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
-            return Some(Rc::clone(dependent));
-        }
-        let (caches, megamorphic, resting) = (Rc::clone(&self.caches), Rc::clone(&self.megamorphic), Rc::clone(&self.resting));
-        let dependent = ClearOnRetire::new(move || forget_resting_on(&caches, &megamorphic, &resting, key));
-        if !hold_values(&dependent, key.0) {
-            return None;
-        }
-        self.owners.borrow_mut().insert(key, Rc::clone(&dependent));
-        Some(dependent)
-    }
-
-    /// Records that `site` holds an entry resting on `key`, once.
-    pub(super) fn note_site(&self, key: MethodKey, site: usize) {
-        let mut resting = self.resting.borrow_mut();
-        let sites = resting.entry(key).or_default();
-        if !sites.contains(&site) {
-            sites.push(site);
-        }
+        let (caches, megamorphic) = (Rc::clone(&self.caches), Rc::clone(&self.megamorphic));
+        self.facts.dependent(
+            key,
+            move |fact, sites| forget_resting_on(&caches, &megamorphic, fact, &sites),
+            |dependent| hold_values(dependent, key.0),
+        )
     }
 }
 
-/// Empties the entries resting on `key` at the sites that recorded one (`MethodSites::note_site`): the ways of each
-/// site and its megamorphic set. The sites are taken, since the dependent of `key` retires once.
+/// Empties the entries resting on `key` at the `sites` that recorded one (`OwnedFacts::rest`): the ways of each
+/// site and its megamorphic set.
 fn forget_resting_on(
     caches: &std::cell::RefCell<table::MethodCacheTable>,
     megamorphic: &std::cell::RefCell<Vec<MethodCacheSet>>,
-    resting: &std::cell::RefCell<FxHashMap<MethodKey, Vec<usize>>>,
     key: MethodKey,
+    sites: &[usize],
 ) {
-    let sites = resting.borrow_mut().remove(&key).unwrap_or_default();
     let mut caches = caches.borrow_mut();
     let mut megamorphic = megamorphic.borrow_mut();
-    for site in sites {
+    for &site in sites {
         if let Some(ways) = caches.recorded_ways_mut(site) {
             forget_resting(ways, key);
         }

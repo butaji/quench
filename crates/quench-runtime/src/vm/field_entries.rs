@@ -118,7 +118,7 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// entry proves (the receiver's for `OWN_ACCESSOR`, else the prototype holder's, which the
     /// cell covers) fixes it.
     pub(in crate::vm) slot_accessor: SlotAccessor,
-    /// The fact the entry rests on (`FieldFactTables::resting`): the holder's values and the chain
+    /// The fact the entry rests on (`OwnedFacts::rest`): the holder's values and the chain
     /// from `prototype` to `holder`. `None` for an own accessor, which rests on no prototype.
     pub(in crate::vm) fact: Option<FieldKey>,
     /// The site's next older entry in `Vm::accessor_fields`, or `NO_ACCESSOR_FIELD`.
@@ -246,8 +246,6 @@ pub(in crate::vm) struct FieldFactTables {
     pub(in crate::vm) accessors: Vec<AccessorFieldCache>,
     /// Inherited reads, each site's chain linked newest first through `next` (`FieldSites::inherited_indices`).
     pub(in crate::vm) inherited: Vec<InheritedFieldCache>,
-    /// The places whose entries rest on each fact, each place once.
-    resting: FxHashMap<FieldKey, Vec<FieldRest>>,
 }
 
 impl FieldFactTables {
@@ -257,7 +255,6 @@ impl FieldFactTables {
             keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
             accessors: Vec::new(),
             inherited: Vec::new(),
-            resting: FxHashMap::default(),
         }
     }
 
@@ -267,18 +264,10 @@ impl FieldFactTables {
         self.add_sets.len() - 1
     }
 
-    /// Records that the entry at `rest` rests on `key`.
-    pub(in crate::vm) fn rest(&mut self, key: FieldKey, rest: FieldRest) {
-        let places = self.resting.entry(key).or_default();
-        if !places.contains(&rest) {
-            places.push(rest);
-        }
-    }
-
-    /// Empties the entries resting on `key` (the dependent of `key` retired): each place named for it is visited once,
-    /// and the entries there that rest on `key` are emptied.
-    pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey) {
-        for rest in self.resting.remove(&key).unwrap_or_default() {
+    /// Empties the entries resting on `key` at the `places` named for it (the dependent of `key` retired, and took
+    /// them from `OwnedFacts`): each place is visited once, and the entries there that rest on `key` are emptied.
+    pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey, places: &[FieldRest]) {
+        for &rest in places {
             match rest {
                 FieldRest::Add(set) => {
                     if let Some(set) = self.add_sets.get_mut(set) {

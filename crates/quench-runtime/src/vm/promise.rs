@@ -1,7 +1,6 @@
 use super::module::ModuleRecord;
 use super::module_graph::DynamicImportJob;
 use super::*;
-use crate::vm::cache_dependents::ClearOnRetire;
 use crate::HostExecutionContext;
 use crate::bitset::BitSet;
 use std::collections::VecDeque;
@@ -15,13 +14,11 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 /// of one shape and prototype (`Vm::promise_species_proved`). The walk that proved it found
 /// `constructor` in a data slot of a prototype and the constructor's own `@@species` holding the
 /// intrinsic getter. The entry rests on the values of the holder and the constructor and on the
-/// layouts of the chain up to the holder and of the constructor: `_dependent` clears the slot at
+/// layouts of the chain up to the holder and of the constructor: the slot's `HeldCache` clears at
 /// the write or layout change that breaks one. A use reads no slot: a layout id and the realm.
 pub(super) struct PromiseSpeciesProof {
     layout: LayoutId,
     realm: Value,
-    /// Held for its lifetime: the dependent that clears the slot.
-    _dependent: std::rc::Rc<ClearOnRetire>,
 }
 
 /// That promises of one layout read `then` as plain data inherited from their prototype,
