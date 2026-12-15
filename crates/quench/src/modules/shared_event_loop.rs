@@ -128,8 +128,8 @@ struct SharedCallbacks {
     immediates: VecDeque<SharedImmediate>,
     next_immediate_id: u64,
     immediate_ref: ImmediateRefState,
-    /// The queued timers in firing order.
-    queued_timers: BTreeMap<TimerPlace, SharedTimer>,
+    /// The queued timers in firing order, each with its ref state.
+    queued_timers: BTreeMap<TimerPlace, QueuedTimer>,
     /// Each live timer's lifecycle state, by id.
     timer_states: HashMap<u64, TimerState>,
     /// The ids in `TimerState::Firing`: the few whose callbacks are running.
@@ -161,10 +161,16 @@ pub enum ExitEventOrigin {
 type TimerPlace = (std::time::Instant, u64);
 
 /// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
-/// The loop holds a queued timer's ref state here, beside its place.
+/// A queued timer's ref state travels with it in the queue.
 enum TimerState {
-    Queued { place: TimerPlace, refed: RefState },
+    Queued { place: TimerPlace },
     Firing(SharedFiringTimer),
+}
+
+/// A queued timer with the loop's copy of its handle's ref state.
+struct QueuedTimer {
+    timer: SharedTimer,
+    refed: RefState,
 }
 
 /// A firing timer: the loop's copy of its handle's ref state, kept by `set_shared_timer_ref`,
