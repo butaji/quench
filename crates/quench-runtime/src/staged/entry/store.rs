@@ -83,14 +83,14 @@ fn proven_shape_matches<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     offset: S::Imm,
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    site_tables(stage, tables, miss)?;
-    let (id, record, entry) = site_record(stage, tables, object, offset, miss)?;
+    site_tables(stage, entries, miss)?;
+    let (id, record, entry) = site_record(stage, entries, object, offset, miss)?;
     let own = own_entry(stage, entry);
     stage.guard(own, miss)?;
     receiver_matches(stage, record, entry, miss)?;

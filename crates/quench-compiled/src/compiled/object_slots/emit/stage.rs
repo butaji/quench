@@ -390,13 +390,12 @@ impl ArenaStage for Emit<'_, '_> {
     /// residual.
     fn walk_prototypes(
         &mut self,
-        records: ir::Value,
         object: ir::Value,
         target: ir::Value,
         max_depth: u32,
     ) -> (ir::Value, ir::Value) {
         let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
-        quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
+        quench_runtime::staged::object::walk_prototypes(self, object, target, links)
     }
 
     fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
@@ -407,6 +406,10 @@ impl ArenaStage for Emit<'_, '_> {
                     super::super::super::emit_js_property_values(self.builder, payload).0
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
+            },
+            Table::ObjectRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the object records has its payload"),
             },
             Table::ExtrasRecords => match self.payload {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),

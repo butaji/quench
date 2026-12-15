@@ -142,7 +142,7 @@ impl<W, C> Reached<W, C> {
 }
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-/// The value `ops` read from `start`, prototypes found in the record table at `records`, or
+/// The value `ops` read from `start`, prototypes found in the object record table, or
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
 #[inline(always)]
@@ -150,11 +150,10 @@ pub(crate) fn run<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     for op in ops {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }
@@ -171,7 +170,6 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     // The first ops one by one, then any rest in a loop: a stencil row's list is a constant of at most
@@ -180,7 +178,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     macro_rules! step {
         ($index:expr) => {
             let op = ops.get($index)?;
-            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+            if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
                 return read;
             }
         };
@@ -190,7 +188,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
     step!(2);
     step!(3);
     for op in ops.get(UNROLLED..).unwrap_or(&[]) {
-        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, records, miss) {
+        if let core::ops::ControlFlow::Break(read) = run_op(stage, op, &mut at, miss) {
             return read;
         }
     }

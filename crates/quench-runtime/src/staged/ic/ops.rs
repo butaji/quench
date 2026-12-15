@@ -77,7 +77,6 @@ pub(super) fn run_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     at: &mut Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     match *op {
@@ -86,7 +85,7 @@ pub(super) fn run_op<S: ArenaStage>(
         | IcOp::GuardShapeFormed(_)
         | IcOp::GuardImageLayout(_)
         | IcOp::GuardFormed { .. } => run_guard_op(stage, op, at, miss),
-        IcOp::Prototype => step_prototype(stage, at, records, miss),
+        IcOp::Prototype => step_prototype(stage, at, miss),
         IcOp::LoadSlot { .. }
         | IcOp::LoadPrototypeSlot(_)
         | IcOp::PrototypeConstants(_)
@@ -108,15 +107,13 @@ pub(super) fn run_op<S: ArenaStage>(
 fn step_prototype<S: ArenaStage>(
     stage: &mut S,
     at: &mut Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let link = proto_link(stage, at.record);
     let Some(id) = proto_object_record_id(stage, link, miss) else {
         return core::ops::ControlFlow::Break(None);
     };
-    let records = records.expect("a read through a prototype has the record table");
-    *at = Reached::bare(object_record_at(stage, records, id));
+    *at = Reached::bare(object_record_at(stage, id));
     core::ops::ControlFlow::Continue(())
 }
 

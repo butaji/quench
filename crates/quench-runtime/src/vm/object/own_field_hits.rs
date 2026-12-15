@@ -61,16 +61,13 @@ impl Vm {
     /// `primary_own_field_store_hit::<false>` makes first.
     #[inline(always)]
     pub(super) fn primary_site_store(&mut self, object: Value, value: Value, site: u16) -> bool {
-        let Some(records) = self.heap.object_record_base() else {
-            return false;
-        };
         let offset =
             usize::from(site) as u64 * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, with the heap that owns the record table.
         unsafe {
             crate::staged::concrete_site_store(
                 &self.heap,
-                (self.active.field_entries as u64, records as u64),
+                self.active.field_entries as u64,
                 object,
                 offset,
                 value,

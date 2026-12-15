@@ -26,17 +26,18 @@ const LOW_BYTE_MASK: u64 = 0xff;
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// extras records, element runs, environment runs and function records.
+/// object records, extras records, element runs, environment runs and function records.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 5]);
+pub struct Arenas([u64; 6]);
 
 impl Arenas {
-    /// The five bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, extras records, element runs, environment runs and function records (zero
-    /// where the heap has none).
+    /// The six bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, object records, extras records, element runs, environment runs and function
+    /// records (zero where the heap has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
+        objects: u64,
         extras: &crate::heap::extras_arena::ExtrasArena,
         elements: &crate::heap::ElementArena,
         environment: &crate::heap::EnvironmentRuns,
@@ -44,6 +45,7 @@ impl Arenas {
     ) -> Self {
         Self([
             values.values_base() as u64,
+            objects,
             extras.records_base() as u64,
             elements.runs_base() as u64,
             environment.base() as u64,
@@ -113,6 +115,7 @@ impl Concrete<Arenas> {
     pub fn reading(heap: &crate::heap::Heap) -> Self {
         Self::over(Arenas::of(
             &heap.properties,
+            heap.object_record_base().map_or(0, |base| base as u64),
             &heap.extras_arena,
             &heap.element_arena,
             &heap.environment_runs,
@@ -157,22 +160,22 @@ impl ArenaStage for Concrete<Arenas> {
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
-        records: u64,
         object: u64,
         target: u64,
         max_depth: u32,
     ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
+        super::object::walk_prototypes_loop(self, object, target, max_depth)
     }
 
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             Table::PropertyValues => self.arenas.0[0],
-            Table::ExtrasRecords => self.arenas.0[1],
-            Table::ElementRuns => self.arenas.0[2],
-            Table::EnvironmentRuns => self.arenas.0[3],
-            Table::FunctionRecords => self.arenas.0[4],
+            Table::ObjectRecords => self.arenas.0[1],
+            Table::ExtrasRecords => self.arenas.0[2],
+            Table::ElementRuns => self.arenas.0[3],
+            Table::EnvironmentRuns => self.arenas.0[4],
+            Table::FunctionRecords => self.arenas.0[5],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

@@ -44,14 +44,13 @@ impl Vm {
     /// own or prototype-held, over the running program's field table and the heap's record table.
     #[inline(always)]
     fn primary_site_read(&self, object: Value, site: u16) -> Option<Value> {
-        let records = self.heap.object_record_base()? as u64;
         let offset = u64::from(site) * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`: the active table, the site one of its sites, and the
         // heap's own record table and arena; the read ends here.
         unsafe {
             crate::staged::concrete_site_read(
                 &self.heap,
-                (self.active.field_entries as u64, records),
+                self.active.field_entries as u64,
                 object,
                 offset,
             )

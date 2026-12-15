@@ -466,14 +466,13 @@ pub trait ArenaStage: Stage {
 
     /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
     /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
-    /// first are followed, in the object record table at `records`, and a link naming no object
+    /// first are followed, and a link naming no object
     /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
     /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
     /// specializer emits it; a stage that knows its words loops.
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
@@ -481,7 +480,7 @@ pub trait ArenaStage: Stage {
     where
         Self: Sized,
     {
-        super::object::walk_prototypes(self, records, object, target, max_depth)
+        super::object::walk_prototypes(self, object, target, max_depth)
     }
     /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
     /// code can make, so a table base is reached through a family's id and nowhere else.

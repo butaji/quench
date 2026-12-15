@@ -3,7 +3,7 @@
 //! specializer emits them.
 
 use super::region::Region;
-use super::stage::{Family, IdField, id_of_bits, id_of_index, load_id};
+use super::stage::{Family, IdField, family_base, id_of_bits, id_of_index, load_id};
 use super::{ArenaStage, Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 
@@ -36,6 +36,15 @@ struct Layouts;
 impl Family for Layouts {
     const TABLE: Table = Table::Layouts;
     const STRIDE: u64 = LAYOUT_ENTRY_BYTES;
+}
+
+/// The object arena's records: an object's record id names one by its index.
+#[derive(Clone, Copy)]
+pub(crate) struct ObjectRecords;
+
+impl Family for ObjectRecords {
+    const TABLE: Table = Table::ObjectRecords;
+    const STRIDE: u64 = OBJECT.record_size as u64;
 }
 
 /// The extras arena's records: an object's extras id names one by its index.
@@ -222,7 +231,6 @@ pub(crate) fn storage_form<S: Stage>(stage: &mut S, word: S::Word, bit: u32) -> 
 #[inline(always)]
 fn instance_answer<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     value: S::Word,
     target: S::Word,
 ) -> S::Word {
@@ -232,9 +240,9 @@ fn instance_answer<S: ArenaStage>(
         #[inline(always)]
         |stage| {
             let id = super::value::direct_object_id(stage, value);
-            let record = object_record_at(stage, records, id);
+            let record = object_record_at(stage, id);
             let (decided, holds) =
-                stage.walk_prototypes(records, record, target, INSTANCEOF_WALK_LINKS);
+                stage.walk_prototypes(record, target, INSTANCEOF_WALK_LINKS);
             let (fails, holding, undecided) = (
                 stage.constant(WALK_FAILS),
                 stage.constant(WALK_HOLDS),
@@ -255,29 +263,28 @@ fn instance_answer<S: ArenaStage>(
     )
 }
 
-/// The address of object record `id` in the record table at `records`.
+/// The address of object record `id`, resolved through the object arena's family.
 #[inline(always)]
-pub fn object_record_at<S: Stage>(stage: &mut S, records: S::Word, id: S::Word) -> S::Word {
-    let offset = stage.mul_imm(id, OBJECT.record_size as u64);
-    stage.add(records, offset)
+pub fn object_record_at<S: ArenaStage>(stage: &mut S, id: S::Word) -> S::Word {
+    id_of_index::<_, ObjectRecords>(id).resolve(stage)
 }
 
-/// The id and address of the object record the direct object reference `bits` names, in the
-/// record table at `records`; `miss` for any other word, or where the VM has no table (zero).
+/// The id and address of the object record the direct object reference `bits` names; `miss` for
+/// any other word, or where the VM has no table (zero).
 /// The Cranelift projection of the same read is `ObjectRecord::prove`.
 #[inline(always)]
-pub(crate) fn direct_object_record<S: Stage>(
+pub(crate) fn direct_object_record<S: ArenaStage>(
     stage: &mut S,
     bits: S::Word,
-    records: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
     stage.guard(object, miss)?;
-    let present = stage.ne_imm(records, 0u32);
+    let present = family_base::<S, ObjectRecords>(stage);
+    let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
     let id = stage.and_imm(bits, u64::from(u32::MAX));
-    Some((id, object_record_at(stage, records, id)))
+    Some((id, object_record_at(stage, id)))
 }
 
 /// The address of the first arena value of the run starting at `start`.
