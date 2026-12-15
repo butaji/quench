@@ -32,10 +32,14 @@ fn probe(c: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, R
 }
 
 /// Calls each `(operation, alive)` guest function, drops its roots, and checks the remembered
-/// constructor's liveness after collection. Roots are released after each activation returns,
+/// value's liveness after collection. Roots are released after each activation returns,
 /// avoiding conservative roots held by an active guest frame's locals or registers.
-fn assert_remembered_liveness(program: &ResidualProgram, steps: &[(&str, bool)]) {
-    let mut runtime = Runtime::new(constructor_provenance_host());
+fn assert_remembered_liveness(
+    host: fn() -> TestHost,
+    program: &ResidualProgram,
+    steps: &[(&str, bool)],
+) {
+    let mut runtime = Runtime::new(host());
     runtime.execute(program).unwrap();
     for &(operation, alive) in steps {
         let global = runtime.global_root().unwrap();

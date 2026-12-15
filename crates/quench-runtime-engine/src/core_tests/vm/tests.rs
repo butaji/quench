@@ -163,13 +163,21 @@ fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
 
 #[cfg(not(quench_profiled))]
 /// Runs `source` interpreted, then compiled under every memory policy: each compiled run must
-/// print what the interpreted run printed.
-fn assert_compiled_matches_interpreted(source: &str, file: &str) {
+/// print what the interpreted run printed, and the interpreted run must print `expected`, when
+/// one is given. Returns what the interpreted run printed.
+fn assert_compiled_matches_interpreted(
+    source: &str,
+    file: &str,
+    expected: Option<&[&str]>,
+) -> Vec<String> {
     let program = Engine::specialize(source, file).unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
         .unwrap();
+    if let Some(expected) = expected {
+        assert_eq!(interpreted_output.borrow().as_slice(), expected);
+    }
     for policy in quench_runtime::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -182,6 +190,7 @@ fn assert_compiled_matches_interpreted(source: &str, file: &str) {
             "{policy:?}"
         );
     }
+    interpreted_output.take()
 }
 
 /// Runs `source` interpreted and compiled, each printing into its own buffer: each run must

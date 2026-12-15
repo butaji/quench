@@ -2,27 +2,6 @@
 
 use super::*;
 
-fn assert_output_after_serialization(source: &str, stem: &str, expected: &[&str]) {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let name = format!("{stem}.js");
-        let program = compile(source, &name).unwrap();
-        let path = std::env::temp_dir().join(format!("quench-{stem}-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), expected);
-        }
-    }
-}
-
 #[test]
 fn regression_generator_loop_return_closes_before_finally_and_awaits_async_cleanup() {
     assert_output_in_execution_modes(
@@ -211,7 +190,7 @@ checkDisposal().then(()=>print('done'), e=>{print('unexpected');print(e);});
 fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
     let mut expected = vec!["true"; 35];
     expected.push("done");
-    assert_output_after_serialization(DISPOSAL_FALLBACK_SCRIPT, "disposal-fallback", &expected);
+    assert_output_in_program_forms(DISPOSAL_FALLBACK_SCRIPT, "disposal-fallback.js", &expected);
 }
 
 const GENERATOR_START_ABRUPT_COMPLETION_SCRIPT: &str = r#"var log=[], reason={token:7};
@@ -233,9 +212,9 @@ check();
 
 #[test]
 fn regression_generator_start_abrupt_completion_skips_body_handlers() {
-    assert_output_after_serialization(
+    assert_output_in_program_forms(
         GENERATOR_START_ABRUPT_COMPLETION_SCRIPT,
-        "generator-completion",
+        "generator-completion.js",
         &[
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
             "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",

@@ -52,15 +52,6 @@ const SOURCE_TEXT_IMPORT_MODULES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Writes `program` to a temporary binary and reads back the decoded residual.
-fn residual_binary_round_trip(program: &ResidualProgram, stem: &str) -> ResidualProgram {
-    let path = std::env::temp_dir().join(format!("{stem}-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    decoded
-}
-
 fn source_text_import_modules(host: TestHost) -> TestHost {
     host.with_modules(
             |specifier: &str| -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
@@ -85,7 +76,7 @@ fn regression_source_text_modules_reject_source_imports_before_execution() {
         Engine::specialize_unspecialized,
     ] {
         let program = compile(SOURCE_TEXT_IMPORT_SOURCE, "module-source-probe.js").unwrap();
-        let decoded = residual_binary_round_trip(&program, "quench-module-source");
+        let decoded = binary_round_trip(&program, "module-source");
         for program in [program, decoded] {
             let host = TestHost::default().with_test262();
             let output = host.clone();
@@ -108,7 +99,7 @@ fn assert_root_import_source_rejected() {
             "import source x from './task20-module-source-fixtures/leaf.mjs';print('unexpected root execution');",
             "module-source-root.mjs",
         ).unwrap();
-        let decoded = residual_binary_round_trip(&program, "quench-module-source-root");
+        let decoded = binary_round_trip(&program, "module-source-root");
         for program in [program, decoded] {
             let host = TestHost::default().with_test262();
             let output = host.clone();

@@ -449,7 +449,7 @@ fn constructor_provenance_roots_only_live_nonprototype_instances_across_shape_co
         Engine::specialize_unspecialized(source, "constructor-provenance.js").unwrap(),
         Engine::specialize(source, "constructor-provenance.js").unwrap(),
     ] {
-        assert_remembered_liveness(&program, &steps);
+        assert_remembered_liveness(constructor_provenance_host, &program, &steps);
     }
 }
 
