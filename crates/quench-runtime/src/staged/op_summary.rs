@@ -1,6 +1,6 @@
-//! The effects and cost of each opcode, as its staged row declares them. An opcode's row runs once over a summary
-//! stage (`Summarized`) with a fresh abstract frame (`run_op`), and the summary it leaves is the opcode's. The tables
-//! are built on first use. Only the opcodes with no staged row keep their declared effects by hand.
+//! Each requested summary runs the same opcode row on a fresh abstract frame. Its table is built once.
+//! Inline the lookups so rustc can leave an unused projection out of code generation. In particular,
+//! an effects-only build can skip the entire `Summarized<Ir>` dispatch.
 
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::AbstractValue;
@@ -33,11 +33,13 @@ static EFFECTS: OnceLock<[Effects; Op::COUNT]> = OnceLock::new();
 static COSTS: OnceLock<[Ir; Op::COUNT]> = OnceLock::new();
 
 /// What an opcode's row may do (`Effects`), memoized per opcode.
+#[inline]
 pub fn effects_of_op(op: Op) -> Effects {
     EFFECTS.get_or_init(|| op_table(effect_of))[op as usize]
 }
 
 /// What one execution of an opcode's row costs (`Ir`), memoized per opcode.
+#[inline]
 pub fn cost_of_op(op: Op) -> Ir {
     COSTS.get_or_init(|| op_table(summarize))[op as usize]
 }
