@@ -13,10 +13,6 @@ use super::proofs::RepProof;
 use super::value_encoding::ValueLayout;
 use crate::typed_ir::{ANY_LANGUAGES, Type};
 
-/// The word `null` holds in a word home (`ValueLayout`'s `null` is 0 in a word, `undefined` is `UNDEFINED_WORD`).
-const NULL_WORD: i64 = 0;
-/// The word `undefined` holds in a word home.
-const UNDEFINED_WORD: i64 = ValueLayout::UNDEFINED_WORD;
 /// The languages a record pointer holds in a word home. Their class words are not the closed encoding's yet, so a
 /// set that holds one of them is `EdgeTest::Untested` in a word home.
 const RECORDS: u16 = OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
@@ -121,7 +117,7 @@ fn test_of(bits: u16, rep: RepProof, records: Option<ErrorClasses>) -> EdgeTest 
 
 /// The constant words of the `null` and `undefined` languages `bits` declares, in a word home.
 fn nullish_words(bits: u16) -> Vec<i64> {
-    [(NULL, NULL_WORD), (UNDEFINED, UNDEFINED_WORD)]
+    [(NULL, ValueLayout::NULL_WORD), (UNDEFINED, ValueLayout::UNDEFINED_WORD)]
         .into_iter()
         .filter(|&(language, _)| bits & language != 0)
         .map(|(_, word)| word)

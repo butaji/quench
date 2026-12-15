@@ -12,9 +12,6 @@ use super::Rep;
 use quench_runtime::Value;
 use quench_runtime::staged::value_encoding::ValueLayout;
 
-/// The word of `null` among objects and strings: 0, below every record's address. It is the closed world's own
-/// word, not a `ValueLayout` constant, since the runtime encodes `null` as a tag.
-const WORD_NULL: i64 = 0;
 /// The `Byte` representation's word of `true`; `false` is 0 (`Value::as_bool`'s `u64::from`).
 const BYTE_TRUE: u64 = 1;
 
@@ -105,7 +102,7 @@ fn decode_maybe_number(word: u64) -> Option<u64> {
 /// (see the module doc), so it is `None` here.
 fn encode_word(value: Value) -> Option<u64> {
     if value.is_null() {
-        Some(WORD_NULL as u64)
+        Some(ValueLayout::NULL_WORD as u64)
     } else if value.is_undefined() {
         Some(ValueLayout::UNDEFINED_WORD as u64)
     } else {
@@ -115,7 +112,7 @@ fn encode_word(value: Value) -> Option<u64> {
 
 fn decode_word(word: u64) -> Option<u64> {
     match word as i64 {
-        WORD_NULL => Some(Value::NULL.to_bits()),
+        ValueLayout::NULL_WORD => Some(Value::NULL.to_bits()),
         ValueLayout::UNDEFINED_WORD => Some(Value::UNDEFINED.to_bits()),
         _ => None,
     }
@@ -174,7 +171,7 @@ mod tests {
         assert_eq!(word(Rep::Optional, Value::NULL), Some(ValueLayout::NULL_INT32 as u64));
         assert_eq!(word(Rep::MaybeNumber, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_NUMBER));
         assert_eq!(word(Rep::MaybeNumber, Value::NULL), Some(ValueLayout::NULL_NUMBER));
-        assert_eq!(word(Rep::Word, Value::NULL), Some(0));
+        assert_eq!(word(Rep::Word, Value::NULL), Some(ValueLayout::NULL_WORD as u64));
         assert_eq!(word(Rep::Word, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_WORD as u64));
     }
 

@@ -97,7 +97,7 @@ pub extern "C" fn quench_argument_string(index: f64) -> *const u8 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_string_value_number(string: *const u8) -> f64 {
     match string.addr() as i64 {
-        0 => 0.0,
+        ValueLayout::NULL_WORD => 0.0,
         ValueLayout::UNDEFINED_WORD => f64::NAN,
         // SAFETY: the caller's contract.
         _ => super::number_text::parse(unsafe { string_text(string) }),
