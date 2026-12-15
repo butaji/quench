@@ -29,6 +29,7 @@ use files::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
 use std::path::{Path, PathBuf};
+use quench_runtime::ResidualProgram;
 use quench_runtime::staged::closed_world::Stage;
 use refusal::{ProgramRefusal, Rule};
 

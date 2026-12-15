@@ -7,7 +7,6 @@ use quench_rows::region::Region;
 use super::files::Closed;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The fact every AOT residual assumes (`quench_edge::ClosedWorld`): the program is the whole world (no `eval`, no code
@@ -18,45 +17,33 @@ pub(super) const CLOSED_WORLD: u32 = 0;
 /// changed script, never patched).
 const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
 
+/// The snapshot an image is specialized against: the image contract, proven of every file's program at the edge, or
+/// why a file is outside it.
+///
 /// The image contract: all an AOT residual may assume, and nothing more. An image is the program and the support
 /// object (`replay_support`) alone, so it assumes that
 /// - the program is the whole world: it constructs no code at run time (`eval`, `new Function`, `with`; the engine
 ///   image runs those, behind `--engine-for-dynamic-code`), so every fact the closed solve proves of it holds on
-///   every run (`CLOSED_WORLD`);
+///   every run (`CLOSED_WORLD`, proven by `quench_edge::prove_closed_world`);
 /// - values cross to the support object in the one value encoding (`staged::value_encoding::ValueLayout`), which
 ///   both include from one file;
 /// - the target is the one it is projected for (`NativeTarget`).
 ///
 /// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
-/// environment, standard input and the clock. The contract is the one fact an edge proves of the program
-/// (`contract`); the projection takes no other.
-#[derive(Clone, Copy)]
-struct ClosedWorld;
-
-impl quench_rows::Fact for ClosedWorld {
-    type Subject = ResidualProgram;
-    fn holds(self, program: &ResidualProgram) -> bool {
-        program.dynamic_code().is_none()
-    }
-}
-
-/// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
-/// changed script, never patched).
-const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
-
-/// The snapshot an image is specialized against: the closed world, proven of every file's program at the edge, or why
-/// a file is outside the contract.
+/// environment, standard input and the clock. The contract is the one fact an edge proves of the program; the
+/// projection takes no other.
 pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let proofs = Edge::scope(|edge| {
-        closed
-            .files()
-            .iter()
-            .map(|file| edge.check(ClosedWorld, &file.program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)))
-            .collect::<Option<Vec<Proof>>>()
-    });
+    let proofs = closed
+        .files()
+        .iter()
+        .map(|file| {
+            quench_edge::prove_closed_world(file.program.dynamic_code())
+                .map(|proven| Proof::new(CLOSED_WORLD, proven, stamp))
+        })
+        .collect::<Option<Vec<Proof>>>();
     match proofs {
         Some(proofs) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), proofs)),
         None => {
