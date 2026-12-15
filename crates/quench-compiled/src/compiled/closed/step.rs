@@ -33,19 +33,19 @@ pub fn step(
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
-    let Some(operation) = decoded_operation(plans, instruction, context, homes.row()) else {
+    let Some(operation) = decoded_operation(&plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
     // A projected no-op has no residual access requiring a plan.
-    if !matches!(operation, staged::Operation::Nop) && !admitted(plans, instruction.op().staged()) {
+    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
-    settle(builder, homes, plans, instruction, step, called)
+    let (step, called) = run_row(builder, &mut *homes, (&plans, facts), miss, context, operation)?;
+    settle(builder, homes, &plans, instruction, step, called)
 }
 
 /// Complete local initialization and known-value reads from the frame's facts.
@@ -84,7 +84,7 @@ fn complete_plans(
 fn run_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &Facts),
+    (plans, facts): (&ClosedPlans, &Facts),
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -101,7 +101,7 @@ fn run_row(
 fn execute(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &Facts),
+    (plans, facts): (&ClosedPlans, &Facts),
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -148,7 +148,7 @@ fn word_step<W, T, C>(step: staged::Step<(W, T), C>) -> staged::Step<W, C> {
 }
 
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).
-fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
+fn admitted(plans: &ClosedPlans, decoder: Option<Decoder>) -> bool {
     match decoder {
         Some(Decoder::Flow) => true,
         Some(Decoder::Value) => value_admitted(plans),
@@ -163,7 +163,7 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
 }
 
 /// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.
-fn value_admitted(plans: ClosedPlans) -> bool {
+fn value_admitted(plans: &ClosedPlans) -> bool {
     plans.this
         || plans.slot.is_some()
         || plans.host.is_some()
@@ -171,12 +171,12 @@ fn value_admitted(plans: ClosedPlans) -> bool {
 }
 
 /// Whether the plans admit the environment and frame-local rows: the caller's frame slots, a store, a slot or a cleanup.
-fn environment_admitted(plans: ClosedPlans) -> bool {
+fn environment_admitted(plans: &ClosedPlans) -> bool {
     plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
 }
 
 /// Whether the plans admit the access rows: properties, calls, generic operators, proved names and branch tables.
-fn access_admitted(plans: ClosedPlans, decoder: Decoder) -> bool {
+fn access_admitted(plans: &ClosedPlans, decoder: Decoder) -> bool {
     match decoder {
         Decoder::Property => plans.field.is_some() || plans.store.is_some(),
         Decoder::Call => plans.call,
@@ -190,7 +190,7 @@ fn access_admitted(plans: ClosedPlans, decoder: Decoder) -> bool {
 /// The operation an admitted instruction decodes to under the plans' facts: a literal and a name read decode under
 /// their proofs (`EmitProof`), any other under the decode context.
 fn decoded_operation<W>(
-    plans: ClosedPlans,
+    plans: &ClosedPlans,
     instruction: WideInstruction,
     context: DecodeContext<'_>,
     facts: Option<&RowFacts>,
@@ -205,7 +205,7 @@ fn decoded_operation<W>(
         operation
             .projected(facts)
             .initialized(plans.initialized)
-            .defined(&plans)
+            .defined(plans)
             .decided(plans.truth)
             .resumed(plans.resumes)
     })
@@ -216,7 +216,7 @@ fn decoded_operation<W>(
 fn settle(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    plans: ClosedPlans,
+    plans: &ClosedPlans,
     instruction: WideInstruction,
     step: staged::Step<ir::Value, Flow>,
     called: Option<staged::Invocation>,

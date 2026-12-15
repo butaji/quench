@@ -3,7 +3,7 @@
 //! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
 //! packing rule.
 use super::{CellWrite, Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::lifetime::{ConstantKind, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{ConstantKind, ProofTable, StoredProof, StoredValue};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
 use quench_runtime::staged::proofs::{EnvironmentCell, Site};
@@ -209,6 +209,7 @@ impl Storage {
     pub fn cell(
         &self,
         cell: Option<EnvironmentCell>,
+        proofs: &mut ProofTable<StoredProof>,
         address: impl FnOnce() -> Option<ir::Value>,
     ) -> Result<Option<SlotAt>, String> {
         let Some(cell) = cell else {
@@ -226,7 +227,7 @@ impl Storage {
         // A write carries the cell's representation and its store proof: a write the rule refuses has no home to enter.
         let write = match (write, cell.store()) {
             (false, _) => None,
-            (true, Some(store)) => Some(CellWrite { rep, store }),
+            (true, Some(store)) => Some(CellWrite { rep, store: proofs.push(store) }),
             (true, None) => return Err("an environment write of a value no heap home holds".into()),
         };
         Ok(Some(SlotAt::Sealed {

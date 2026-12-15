@@ -2,7 +2,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
     /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.
     fn constant_operand(&mut self, operand: Operand) -> Option<quench_runtime::Value> {
@@ -155,7 +155,8 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.miss
     }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        decoded.by_facts(|operand| self.homes.int32_home(operand), self.plans.truncated_sum)
+        let proof = self.plans.truncated_sum.map(|ticket| self.plans.proofs.wraps.mint(ticket));
+        decoded.by_facts(|operand| self.homes.int32_home(operand), proof)
     }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
     fn general_operators(&self) -> bool {
@@ -173,7 +174,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
+impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {}
 
 /// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
 /// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
@@ -190,11 +191,12 @@ pub fn number(
         gate: None,
         payload: None,
     };
+    let plans = ClosedPlans::default();
     let mut frame = ClosedFrame {
         homes,
         miss,
         residue: false,
-        plans: ClosedPlans::default(),
+        plans: &plans,
         called: None,
         context: DecodeContext::EMPTY,
     };

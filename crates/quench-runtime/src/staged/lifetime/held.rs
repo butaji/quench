@@ -7,6 +7,7 @@
 //! `Heap` (with `Static` below `Heap`), and `Region` and `Register` each join only with themselves. Any other join is
 //! `Mixed`, which no home or escape accepts.
 
+use super::ticket::Minted;
 use super::{Evidence, Placed};
 
 /// The lifetime a register's value may have: the join of its sites' lifetimes.
@@ -38,17 +39,19 @@ pub struct Returnable(HeldLifetime);
 #[derive(Debug, PartialEq, Eq)]
 pub struct Passable(HeldLifetime);
 
-/// The proof that a value may be stored into a home: `value.may_hold(home)`, the runtime form of `Holds<D>`. Copy: a
-/// `StoredProof` is carried by value in the closed plans (`ClosedPlans`), which the property frame keeps `Copy`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The proof that a value may be stored into a home: `value.may_hold(home)`, the runtime form of `Holds<D>`. Linear: a
+/// plan names it by ticket (`ProofTable`), and a query mints it fresh.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct StoreProof {
     value: HeldLifetime,
     home: HeldLifetime,
 }
 
 /// What a field store's value carries into the store: a record's word with its `StoreProof`, or a scalar word that
-/// names no record and needs none. Built only by `Proofs::store_proof`. Copy, as `StoreProof` is, for the same reason.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// names no record and needs none. Built only by `Proofs::store_proof`. Linear, as `StoreProof` is.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum StoredProof {
     /// A value no record backs (`HeldLifetime::Unallocated`): a number, a string, a value the build holds whole.
     Scalar,
@@ -202,6 +205,15 @@ pub enum ConstantKind {
     Text,
     /// A record's class word, an integer the build names.
     Class,
+}
+
+impl Minted for StoredProof {
+    fn fresh(&self) -> Self {
+        match self {
+            Self::Scalar => Self::Scalar,
+            Self::Record(proof) => Self::Record(StoreProof { value: proof.value, home: proof.home }),
+        }
+    }
 }
 
 impl StoredProof {

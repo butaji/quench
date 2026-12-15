@@ -3,7 +3,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     type Fact = Rep;
     type Control = Flow;
 
@@ -198,7 +198,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
     fn local_step(
         &mut self,
@@ -277,7 +277,7 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
     }
 }
 
-impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     fn environment_copy(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -301,7 +301,7 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
         &mut self,
@@ -331,7 +331,8 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             value
         };
-        let stored = staged::lifetime::StoredValue::with(value, write.store);
+        let proof = self.plans.proofs.stored.mint(write.store);
+        let stored = staged::lifetime::StoredValue::with(value, proof);
         staged::sealed::write_element(stage, array, write.place, stored);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, stored.word())

@@ -224,7 +224,7 @@ impl IncDecOperation {
     /// increment row checks the source representation when it reads it.
     #[inline]
     fn by_result(mut self, int32: impl Fn(Operand) -> bool, proof: Option<WrapProof>) -> Self {
-        if proof.is_some_and(WrapProof::wraps) {
+        if proof.is_some_and(|proof| proof.wraps()) {
             self.overflow = Overflow::Wrap;
         } else if !int32(Operand::register(self.destination)) {
             self.overflow = Overflow::Widen;

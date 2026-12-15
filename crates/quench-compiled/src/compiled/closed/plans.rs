@@ -1,6 +1,11 @@
 //! The plans the caller reads off its layout facts for one instruction (`ClosedPlans`), and the planned places and facts
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
+use quench_runtime::staged::demand::WrapProof;
+use quench_runtime::staged::lifetime::{ProofTable, StoredProof, Ticket};
+
+/// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
+pub type StoredTicket = Ticket<StoredProof>;
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
 /// record's place, or a value the caller already holds (a method or prototype the build knows, `None`,
@@ -16,13 +21,13 @@ pub enum FieldAt {
 /// (a store the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
-    Sealed(staged::sealed::Place, staged::lifetime::StoredProof),
+    Sealed(staged::sealed::Place, StoredTicket),
     /// A field a register keeps in `variable`, of representation `rep`: the store defines the variable from the value's
     /// word converted to `rep`, under `proof` (`ClosedFrame::variable_store`).
     Variable {
         variable: quench_emit::Variable,
         rep: Rep,
-        proof: staged::lifetime::StoredProof,
+        proof: StoredTicket,
     },
     Folded,
 }
@@ -133,7 +138,7 @@ impl Absent {
 #[derive(Debug, Clone, Copy)]
 pub struct CellWrite {
     pub rep: Option<staged::proofs::RepProof>,
-    pub store: staged::lifetime::StoredProof,
+    pub store: StoredTicket,
 }
 
 /// A slot of an environment record (`ClosedPlans::slot`): the record `links` parent links out from `record` (each
@@ -157,7 +162,7 @@ pub struct ElementWrite {
     pub place: staged::sealed::Place,
     pub widen: bool,
     /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
-    pub store: staged::lifetime::StoredProof,
+    pub store: StoredTicket,
     pub kept: Option<quench_emit::Variable>,
 }
 
@@ -169,7 +174,7 @@ pub struct ElementStore {
     pub place: staged::sealed::Place,
     pub widen: bool,
     /// The proof the value may be held in the array's home (`Proofs::element_store_proof`).
-    pub store: staged::lifetime::StoredProof,
+    pub store: StoredTicket,
     /// A growing array's store: the element at the key among the values its header holds in `through`, read after the
     /// value is computed and after any growth.
     pub through: Option<Register>,
@@ -196,15 +201,15 @@ pub struct StepAt {
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
 /// whether the operands' facts decide a generic step's domain (`generic`: a comparison of two numbers or two
 /// objects' addresses).
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct ClosedPlans {
     pub field: Option<FieldAt>,
     pub store: Option<StoreAt>,
     pub call: bool,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The proof at this row's pc (`Wraps::proof_at`): a sum whose proof `wraps` is an `Overflow::Wrap`.
-    pub truncated_sum: Option<quench_runtime::staged::demand::WrapProof>,
+    /// The proof at this row's pc (`Wraps::proof_at`), by ticket: a sum whose proof `wraps` is an `Overflow::Wrap`.
+    pub truncated_sum: Option<Ticket<WrapProof>>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -263,6 +268,16 @@ pub struct ClosedPlans {
     /// The blocks of the running instruction's ordinary successors, in `instruction_successors` order (a conditional
     /// jump's fall-through, then its taken target), where a flow row realizes its jump or branch itself (`step`).
     pub successors: [Option<ir::Block>; 2],
+    /// The proofs the plans name by ticket: each query mints the proof it reads (`ClosedProofs`).
+    pub proofs: ClosedProofs,
+}
+
+/// The proofs a `ClosedPlans` names by ticket: its store proofs and its wrap proof. A plan holds only the ticket, so the
+/// plan is `Copy` and each query mints its proof from here (`ProofTable::mint`).
+#[derive(Default)]
+pub struct ClosedProofs {
+    pub stored: ProofTable<StoredProof>,
+    pub wraps: ProofTable<WrapProof>,
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
@@ -298,7 +313,7 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
         match self.store? {
-            StoreAt::Sealed(_, proof) | StoreAt::Variable { proof, .. } => Some(proof),
+            StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.stored.mint(ticket)),
             StoreAt::Folded => None,
         }
     }

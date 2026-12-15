@@ -6,7 +6,7 @@ use super::*;
 
 pub use staged::proofs::text_word;
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn word_type(&self, operand: Operand) -> Option<Type> {
         if let Some(register) = operand.register_index() {
             return self.homes.proven_type(register);

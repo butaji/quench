@@ -21,7 +21,7 @@ use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
 use super::module::{Edge, FIRST_FILE, Unit};
 use super::refusal::{Missing, Refused};
-use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
+use quench_layers::engine::closed::{self, ClosedPlans, ClosedProofs, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
     Builder, FunctionBuilderContext, Variable,
 };
@@ -400,9 +400,13 @@ impl<'f> Definer<'_, '_, 'f> {
         successors
     }
 
-    fn environment_plan(&mut self, cell: Option<EnvironmentCell>) -> Result<Option<closed::SlotAt>, Missing> {
+    fn environment_plan(
+        &mut self,
+        cell: Option<EnvironmentCell>,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(cell, || {
+        module.storage.cell(cell, &mut tickets.stored, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
@@ -414,23 +418,27 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &RowFacts,
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
-        let (field, store) = self.field_plans(pc, instruction)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc)?;
+        let mut tickets = ClosedProofs::default();
+        let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
+        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets)?;
         let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
             Some(Making::Array(site)) => Some(self.allocate_array(site)?),
             None => None,
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
+        let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
+        let unobserved = self.proven(|proofs| proofs.unobserved_return_count(self.source));
+        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
             named,
-            slot: self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)))?,
+            slot: environment,
             environment: true,
             generic: true,
             call: true,
-            unobserved_return_count: self.proven(|proofs| proofs.unobserved_return_count(self.source)),
-            truncated_sum: self.signature.wraps.proof_at(pc),
+            unobserved_return_count: unobserved,
+            truncated_sum,
             host,
             field,
             store,
@@ -439,6 +447,7 @@ impl<'f> Definer<'_, '_, 'f> {
             element_write,
             this: self.this.is_some(),
             successors: self.successors(pc, instruction),
+            proofs: tickets,
             ..ClosedPlans::default()
         })
     }

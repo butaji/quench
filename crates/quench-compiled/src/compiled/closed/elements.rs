@@ -58,7 +58,7 @@ fn element_or_absent(
     stage.builder.seal_block(join);
     word
 }
-impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
         &mut self,
@@ -120,7 +120,8 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
-        let stored = staged::lifetime::StoredValue::with(word, store.store);
+        let proof = self.plans.proofs.stored.mint(store.store);
+        let stored = staged::lifetime::StoredValue::with(word, proof);
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, stored);
         }
@@ -141,7 +142,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The element of the literal at `base` that `place` names (`ElementAt::Sealed`).
     fn sealed_read(
         &mut self,
@@ -192,9 +193,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Plans = ClosedPlans;
-    fn plans(&self) -> ClosedPlans {
+impl<'p, H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, 'p, H> {
+    type Plans = &'p ClosedPlans;
+    fn plans(&self) -> &'p ClosedPlans {
         self.plans
     }
     /// A closed function's `this` is bound by its Static fact: no test.

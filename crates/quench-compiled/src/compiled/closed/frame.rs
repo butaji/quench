@@ -22,18 +22,19 @@ fn enter(stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep, held: staged::se
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
 /// homes, its facts their representations, Static. A row that reads a register no word holds marks
 /// the frame `residue`.
-pub(super) struct ClosedFrame<'h, H: Homes> {
+pub(super) struct ClosedFrame<'h, 'p, H: Homes> {
     pub(super) homes: &'h mut H,
     pub(super) miss: ir::Block,
     pub(super) residue: bool,
-    pub(super) plans: ClosedPlans,
+    /// The plans the running instruction reads, borrowed: a property query hands out `Copy` handles to them.
+    pub(super) plans: &'p ClosedPlans,
     /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
     pub(super) called: Option<staged::Invocation>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The element of the words at `array` at the int32 `key`, read at `place` past that element's address.
     pub(super) fn keyed_read(
         &mut self,
@@ -132,7 +133,8 @@ impl<H: Homes> ClosedFrame<'_, H> {
         let (record, place, write) = self.slot_record(stage, at)?;
         let write = write?;
         let value = enter(stage, value, from, place.held, write);
-        staged::sealed::write(stage, record, place, staged::lifetime::StoredValue::with(value, write.store));
+        let proof = self.plans.proofs.stored.mint(write.store);
+        staged::sealed::write(stage, record, place, staged::lifetime::StoredValue::with(value, proof));
         Some(())
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
@@ -181,7 +183,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// A name the caller proved unbound (`ClosedPlans::unbound`); any other is no fact here.
     fn global_binding(&mut self, _proof: EmitProof) -> staged::GlobalBinding {
         match self.plans.unbound {
@@ -202,7 +204,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Some(())
     }
 }
-impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
     /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
     /// closed function (or host edge) its facts name (`Stepped::Call`).
@@ -240,7 +242,7 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// Materialize only the two result words and the discriminating address.
     fn select_literal(
         &mut self,

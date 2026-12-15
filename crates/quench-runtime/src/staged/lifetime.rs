@@ -17,9 +17,11 @@ mod confined;
 mod containment;
 mod held;
 mod register;
+mod ticket;
 
 pub use confined::{Confined, Evidence};
 pub use held::{ConstantKind, HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
+pub use ticket::{Minted, ProofTable, Ticket};
 
 use super::Allocation;
 use super::abstract_flow::Solved;

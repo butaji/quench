@@ -196,7 +196,7 @@ pub(super) struct Registers<'a> {
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
+        self.wrapped.as_ref().is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
     }
 
     /// The facts the solve proves of `register` before the step, asked once for the whole read (`Proofs::register_facts`).

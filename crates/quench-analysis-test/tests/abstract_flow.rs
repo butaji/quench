@@ -249,7 +249,7 @@ fn a_truncating_reader_requires_proven_int32_inputs() {
     let wrapped = solve(true);
     let sum = wrapped.wrapping_proofs().next().expect("a wrapping sum");
     let after = wrapped.proof_at(sum.pc() + 1).expect("the sum's successor");
-    assert!(wrapped.reads_low(after, code[sum.pc()].defined_register().unwrap()));
+    assert!(wrapped.reads_low(&after, code[sum.pc()].defined_register().unwrap()));
     assert!(!solve(false).wrapping_proofs().any(|proof| proof.pc() == sum.pc()));
 }
 
