@@ -1,0 +1,289 @@
+//! The laws of the reactive typed partial evaluator, as data. Each `LAWS` row names a law and the check that decides it
+//! on one program; a check answers `Holds`, `NotApplicable` (the law's premise is absent), `Unverified` (the premise is
+//! present but the trace lacks the record that would decide it), or a `Violation`. One test runs every row over every
+//! program and reports all violations together.
+//!
+//! Law 1, `SameAnswer`: every depth cap observes what the interpreter observes (`Depth::Zero`).
+//! Law 1, `Identity`: a program that installs nothing by default changes nothing at any cap.
+//! Law 1, `Composition`: two fresh scopes of a program run as the concatenation of its outputs, at every cap.
+//! Law 2, `OnlyChanged`: each retirement follows a changed generation (a mutation); no retirement without one.
+//! Law 3, `Pays`: each installed unit's run count times its saving covers its threshold.
+use super::{ARGUMENT, Interpreter, Program, disagreement_report, finished, outcome, source_path, tiers};
+use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ};
+use std::collections::BTreeMap;
+use std::process::Command;
+
+/// One law of the partial evaluator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Law {
+    SameAnswer,
+    Identity,
+    Composition,
+    OnlyChanged,
+    Pays,
+}
+
+/// What a check found on one program, when the law did not break.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Holds,
+    /// The law's premise is absent for this program (for example, no code is installed, so nothing can retire).
+    NotApplicable(&'static str),
+    /// The premise holds, but the trace lacks the record that would decide the law.
+    Unverified(&'static str),
+}
+
+/// A law broken by one program, with what the check saw.
+#[derive(Debug)]
+pub struct Violation {
+    law: Law,
+    program: String,
+    detail: String,
+}
+
+impl Violation {
+    fn render(&self) -> String {
+        format!("{:?} {}: {}", self.law, self.program, self.detail)
+    }
+}
+
+type Check = fn(&Program) -> Result<Verdict, Violation>;
+
+/// Every law and its check. A check is pure over the program; it runs the binary and reads its trace, nothing else.
+pub const LAWS: &[(Law, Check)] = &[
+    (Law::SameAnswer, same_answer),
+    (Law::Identity, identity),
+    (Law::Composition, composition),
+    (Law::OnlyChanged, only_changed),
+    (Law::Pays, pays),
+];
+
+/// The trace records the laws read. `QUENCH_BJIT_EXITS` is printed once per installed body or region
+/// (`compiled/checks_certificate.rs`); the other two are not printed yet (see `only_changed` and `pays`).
+const INSTALL: &str = "QUENCH_BJIT_EXITS";
+const RETIRE_RECORD: &str = "QUENCH_RETIRE";
+const INSTALL_RECORD: &str = "QUENCH_INSTALL";
+
+/// The runtime caps an install census runs under. AOT has no install event (its image is built ahead), so its output
+/// is covered by `SameAnswer` alone.
+const CAP_FLAGS: [&str; 3] = ["--no-jit", "--b-jit", "--u-jit"];
+
+/// A traced run: what the program observed, and the `QUENCH_` report lines printed on stderr.
+struct Traced {
+    observation: Observation,
+    trace: Vec<String>,
+}
+
+fn judge(law: Law, program: &Program, breaches: Vec<String>) -> Result<Verdict, Violation> {
+    if breaches.is_empty() {
+        return Ok(Verdict::Holds);
+    }
+    Err(Violation {
+        law,
+        program: program.path.display().to_string(),
+        detail: breaches.join("; "),
+    })
+}
+
+/// Runs `source` under `flag` with `QUENCH_TRACE=jones` and the synchronous compile, so every install is in the trace.
+fn traced_run(flag: &str, source: Source<'_>) -> Traced {
+    let path = source_path(&format!("traced{}", flag.trim_start_matches('-')), source);
+    std::fs::write(&path, source.text).expect("write program");
+    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .args(std::iter::once(flag).filter(|flag| !flag.is_empty()))
+        .arg(&path)
+        .arg(ARGUMENT)
+        .env_remove("NODE_OPTIONS")
+        .env("QUENCH_TRACE", "jones")
+        .env("QUENCH_DEV", "sync-compile")
+        .output()
+        .expect("run quench");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Traced {
+        observation: Observation {
+            output: String::from_utf8_lossy(&output.stdout).into_owned(),
+            outcome: outcome(output.status, &stderr),
+        },
+        trace: stderr.lines().filter(|line| line.starts_with("QUENCH_")).map(str::to_owned).collect(),
+    }
+}
+
+/// The oracle and every tier, the oracle first: every depth cap a run may use.
+fn caps() -> Vec<&'static dyn RunDyn> {
+    std::iter::once(&Interpreter as &'static dyn RunDyn).chain(tiers()).collect()
+}
+
+fn installs(trace: &[String]) -> usize {
+    trace.iter().filter(|line| line.starts_with(INSTALL)).count()
+}
+
+/// The number after `key` in a trace line's whitespace-separated tokens.
+fn field(line: &str, key: &str) -> Option<u64> {
+    line.split_whitespace().find_map(|token| token.strip_prefix(key)?.parse().ok())
+}
+
+fn same_answer(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    if program.v8 && !finished(&Interpreter.run(source)) {
+        let breach = "the oracle did not finish its V8 bench".to_owned();
+        return judge(Law::SameAnswer, program, vec![breach]);
+    }
+    let differing = differ(&Interpreter, &tiers(), source);
+    let breaches = if differing.is_empty() {
+        Vec::new()
+    } else {
+        vec![disagreement_report(program, &differing)]
+    };
+    judge(Law::SameAnswer, program, breaches)
+}
+
+fn identity(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    let default = traced_run("", source);
+    if installs(&default.trace) > 0 {
+        return Ok(Verdict::NotApplicable("installs code by default: the program has hot code"));
+    }
+    let oracle = Interpreter.run(source);
+    let mut breaches: Vec<String> = identity_breach("", &oracle, &default).into_iter().collect();
+    breaches.extend(CAP_FLAGS.iter().filter_map(|flag| identity_breach(flag, &oracle, &traced_run(flag, source))));
+    judge(Law::Identity, program, breaches)
+}
+
+/// A cap breaks identity when its observation differs from the oracle's, or it installs code for a program without
+/// hot code.
+fn identity_breach(flag: &str, oracle: &Observation, run: &Traced) -> Option<String> {
+    let installed = installs(&run.trace);
+    if run.observation != *oracle {
+        Some(format!("{flag:?}: observed {:?}, the oracle observed {oracle:?}", run.observation))
+    } else {
+        (installed > 0).then(|| format!("{flag:?}: {installed} installs for a program without hot code"))
+    }
+}
+
+fn composition(program: &Program) -> Result<Verdict, Violation> {
+    let source = program.source();
+    if let Some(reason) = composable_skip(program) {
+        return Ok(Verdict::NotApplicable(reason));
+    }
+    let alone = Interpreter.run(source);
+    if !matches!(alone.outcome, Outcome::Returned(_)) {
+        return Ok(Verdict::NotApplicable("the program does not return when run alone"));
+    }
+    let scoped = scoped(source.text);
+    let twice = format!("{scoped}\n{scoped}");
+    let composed = Source { text: &twice, extension: source.extension };
+    let expected = format!("{}{}", alone.output, alone.output);
+    let breaches = caps()
+        .into_iter()
+        .filter_map(|run| {
+            let observed = run.run_dyn(composed);
+            let agrees = observed.output == expected && observed.outcome == alone.outcome;
+            let declined = matches!(observed.outcome, Outcome::Refused(_));
+            (!agrees && !declined).then(|| format!("{:?}: composed {observed:?}, expected output {expected:?}", run.tier()))
+        })
+        .collect();
+    judge(Law::Composition, program, breaches)
+}
+
+/// A program in its own function scope, so a second copy shares no binding with the first.
+fn scoped(text: &str) -> String {
+    format!("(function () {{\n{text}\n}})();")
+}
+
+fn composable_skip(program: &Program) -> Option<&'static str> {
+    let source = program.source();
+    if program.v8 {
+        Some("a V8 bench")
+    } else if !matches!(source.extension, "js" | "cjs") {
+        Some("not a script")
+    } else if source.text.lines().any(|line| line.starts_with("import ") || line.starts_with("export ")) {
+        Some("module syntax does not nest in a scope")
+    } else {
+        None
+    }
+}
+
+fn only_changed(program: &Program) -> Result<Verdict, Violation> {
+    let traced = traced_run("", program.source());
+    if installs(&traced.trace) == 0 {
+        return Ok(Verdict::NotApplicable("nothing is installed, so nothing can retire"));
+    }
+    let retires: Vec<&String> = traced.trace.iter().filter(|line| line.starts_with(RETIRE_RECORD)).collect();
+    if retires.is_empty() {
+        return Ok(Verdict::Unverified(
+            "code is installed but no QUENCH_RETIRE line is printed (lifecycle::invalidate)",
+        ));
+    }
+    judge(Law::OnlyChanged, program, unchanged_retires(&retires))
+}
+
+/// Each `QUENCH_RETIRE dep=D generation=G` follows a bump of dependency `D` to a generation above its last one. A
+/// retirement that names no advance (or a malformed line) breaks the law.
+fn unchanged_retires(retires: &[&String]) -> Vec<String> {
+    let mut last: BTreeMap<u64, u64> = BTreeMap::new();
+    let mut breaches = Vec::new();
+    for line in retires {
+        let (Some(dep), Some(generation)) = (field(line, "dep="), field(line, "generation=")) else {
+            breaches.push(format!("malformed retirement: {line}"));
+            continue;
+        };
+        let previous = last.insert(dep, generation).unwrap_or(0);
+        if generation <= previous {
+            breaches.push(format!("dep {dep} retired at generation {generation} after {previous}: no change"));
+        }
+    }
+    breaches
+}
+
+fn pays(program: &Program) -> Result<Verdict, Violation> {
+    let traced = traced_run("", program.source());
+    let records: Vec<&String> = traced.trace.iter().filter(|line| line.starts_with(INSTALL_RECORD)).collect();
+    if records.is_empty() {
+        return Ok(if installs(&traced.trace) == 0 {
+            Verdict::NotApplicable("nothing is installed")
+        } else {
+            Verdict::Unverified("installs carry no run count, saving or threshold (no QUENCH_INSTALL line)")
+        });
+    }
+    let breaches = records.into_iter().filter_map(|line| unpaid(line)).collect();
+    judge(Law::Pays, program, breaches)
+}
+
+/// An install record that does not cover its threshold: `remaining x saving < threshold`, all in Ir.
+fn unpaid(line: &str) -> Option<String> {
+    let (Some(remaining), Some(saving), Some(threshold)) =
+        (field(line, "remaining="), field(line, "saving="), field(line, "threshold="))
+    else {
+        return Some(format!("malformed install: {line}"));
+    };
+    let gained = u128::from(remaining) * u128::from(saving);
+    (gained < u128::from(threshold))
+        .then(|| format!("{remaining} runs x {saving} saving = {gained} < threshold {threshold}"))
+}
+
+/// Every law over every program, all violations reported together. Unverified laws are summarized once per reason.
+#[test]
+fn every_law_holds_for_every_program() {
+    let programs = super::corpus();
+    let mut violations = Vec::new();
+    let mut unverified: BTreeMap<String, usize> = BTreeMap::new();
+    for program in &programs {
+        for (law, check) in LAWS {
+            match check(program) {
+                Ok(Verdict::Unverified(reason)) => *unverified.entry(format!("{law:?}: {reason}")).or_default() += 1,
+                Ok(_) => {}
+                Err(violation) => violations.push(violation.render()),
+            }
+        }
+    }
+    for (reason, count) in &unverified {
+        eprintln!("unverified in {count} program(s), {reason}");
+    }
+    assert!(
+        violations.is_empty(),
+        "{} law violations over {} programs:\n\n{}",
+        violations.len(),
+        programs.len(),
+        violations.join("\n\n")
+    );
+}
