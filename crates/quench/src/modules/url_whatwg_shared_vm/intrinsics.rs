@@ -1,10 +1,7 @@
 //! Building the `URL` and `URLSearchParams` classes and their prototypes once, at startup.
 use super::*;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
-    WellKnown, install_members,
-};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, WellKnown, install_members, plain_method_keyed};
 
 /// The `URLSearchParams.prototype` methods, in Node's order, with the arguments each
 /// requires (`ERR_MISSING_ARGS`) and its length.
@@ -85,9 +82,10 @@ fn custom_inspect(
 ) -> Result<(), RootedError> {
     let primordials = crate::modules::util_shared_vm::primordials(c)?;
     let key = get(c, primordials, "custom")?;
-    let member = Member::Method(
-        Method::keyed(Key::Rooted(key), operation, MethodData::Plain)
-            .with_function_name(FunctionName::Exact("[nodejs.util.inspect.custom]")),
+    let member = plain_method_keyed(
+        Key::Rooted(key),
+        operation,
+        FunctionName::Exact("[nodejs.util.inspect.custom]"),
     );
     install_members(c, target, &[member], Attrs::HIDDEN, &[])
 }

@@ -6,9 +6,7 @@
 
 use super::errors;
 use super::{intrinsic, iterator_result, on, remove_listener, Slot};
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData, plain_method_keyed};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome,
 };
@@ -56,13 +54,10 @@ fn create(c: &mut Context<'_>, stream: RootId, options: RootId) -> Outcome {
     let nop = intrinsic(c, |i| i.nop)?;
     put(c, record, "callback", nop)?;
     let iterator = c.object_rooted()?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
-            crate::host::shared_vm::marked_operation!("streamIteratorSelf"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+    let members = [plain_method_keyed(
+        MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
+        crate::host::shared_vm::marked_operation!("streamIteratorSelf"),
+        FunctionName::Exact("[Symbol.asyncIterator]"),
     )];
     install_members(c, iterator, &members, Attrs::ENUMERABLE, &[])?;
     define_request_methods(c, iterator, record)?;

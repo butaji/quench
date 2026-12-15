@@ -336,6 +336,24 @@ pub(in crate::modules) enum Member {
     Descriptor { key: Key, fields: DescriptorSlots },
 }
 
+/// A plain method under `key` that runs `op`, its function named by `function`.
+pub(in crate::modules) const fn plain_method_keyed(
+    key: Key,
+    op: MarkedOperation,
+    function: FunctionName,
+) -> Member {
+    Member::Method(Method::keyed(key, op, MethodData::Plain).with_function_name(function))
+}
+
+/// A plain method named `name` that runs `op`, its function named by `function`.
+pub(in crate::modules) const fn plain_method(
+    name: &'static str,
+    op: MarkedOperation,
+    function: FunctionName,
+) -> Member {
+    plain_method_keyed(Key::Name(name), op, function)
+}
+
 impl Member {
     /// A method member named `name`, with `data`.
     pub(in crate::modules) const fn method(
@@ -638,9 +656,10 @@ pub(in crate::modules) fn install_tag_and_inspect(
         let registry = get(c, symbol, "for")?;
         let description = c.string_rooted("nodejs.util.inspect.custom");
         let key = c.call_rooted(registry, symbol, &[description])?;
-        let inspect = Member::Method(
-            Method::keyed(Key::Rooted(key), operation, MethodData::Plain)
-                .with_function_name(FunctionName::Exact("[nodejs.util.inspect.custom]")),
+        let inspect = plain_method_keyed(
+            Key::Rooted(key),
+            operation,
+            FunctionName::Exact("[nodejs.util.inspect.custom]"),
         );
         install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])?;
     }

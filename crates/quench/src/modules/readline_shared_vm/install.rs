@@ -3,9 +3,7 @@
 use super::slot::Slot;
 use super::slot;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
-};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, FunctionName, Key, Member, MethodData, install_members, plain_method_keyed};
 use crate::modules::js::{Context, Outcome, memo};
 use crate::modules::stream_shared_vm::{Class, inherit};
 use quench_runtime::{RootId, RootedError};
@@ -60,10 +58,7 @@ pub(super) const LATE_METHODS: [(Slot, MarkedOperation); 2] = [
 
 /// A method keyed by a symbol the interface holds at run time, named `name` exactly.
 fn keyed_method(key: RootId, name: &'static str, op: MarkedOperation) -> Member {
-    Member::Method(
-        Method::keyed(Key::Rooted(key), op, MethodData::Plain)
-            .with_function_name(FunctionName::Exact(name)),
-    )
+    plain_method_keyed(Key::Rooted(key), op, FunctionName::Exact(name))
 }
 
 /// The internal methods `methods` name: each keyed by its slot's symbol and named

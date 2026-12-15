@@ -2,10 +2,7 @@
 //! prototype methods, listener aliases and accessors, defined in Node's order.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
-use crate::modules::stream_shared_vm::plain_method;
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member, plain_method_keyed};
 
 pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) -> Outcome {
     let (constructor, prototype) = build_constructor(c, stream, state_class)?;
@@ -64,13 +61,10 @@ fn define_statics(c: &mut Context<'_>, constructor: RootId) -> Result<(), Rooted
 
 /// Destruction, the writes (`push`, `unshift`) and the pause query.
 fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("destroy"),
-            crate::host::shared_vm::marked_operation!("streamDestroy"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("destroy")),
+    let members = [plain_method(
+        "destroy",
+        crate::host::shared_vm::marked_operation!("streamDestroy"),
+        FunctionName::Exact("destroy"),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     crate::modules::stream_shared_vm::destroy::define_default_destroy_methods(c, prototype)?;
@@ -139,13 +133,10 @@ fn define_listener_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(),
         DataValue::Capture(0),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[on])?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("removeListener"),
-            crate::host::shared_vm::marked_operation!("streamReadableRemoveListener"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    let members = [plain_method(
+        "removeListener",
+        crate::host::shared_vm::marked_operation!("streamReadableRemoveListener"),
+        FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     let remove = get(c, prototype, "removeListener")?;
@@ -194,29 +185,20 @@ fn define_flow_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Roo
 /// The well-known symbol methods: rejection capture, `asyncDispose` and `asyncIterator`.
 fn define_symbol_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::Rejection))?),
-                crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method_keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::Rejection))?),
+            crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncDispose))?),
-                crate::host::shared_vm::marked_operation!("streamReadableAsyncDispose"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method_keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncDispose))?),
+            crate::host::shared_vm::marked_operation!("streamReadableAsyncDispose"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
-                crate::host::shared_vm::marked_operation!("streamReadableAsyncIterator"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method_keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncIterator))?),
+            crate::host::shared_vm::marked_operation!("streamReadableAsyncIterator"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])

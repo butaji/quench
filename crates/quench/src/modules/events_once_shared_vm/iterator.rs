@@ -3,7 +3,7 @@
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::modules::stream_shared_vm::iterator_result;
-use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
 use crate::modules::js::{new_resolved, rejected};
 
 /// `on`'s default low water mark.
@@ -118,13 +118,10 @@ fn iterator_object(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedE
             crate::host::shared_vm::marked_operation!("eventsOnThrow"),
             MethodData::Capture(0),
         )),
-        Member::Method(
-            Method::keyed(
-                Key::Rooted(key),
-                crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("[Symbol.asyncIterator]")),
+        plain_method_keyed(
+            Key::Rooted(key),
+            crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+            FunctionName::Exact("[Symbol.asyncIterator]"),
         ),
     ];
     install_members(c, iterator, &members, Attrs::ENUMERABLE, &[state])?;

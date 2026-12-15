@@ -3,10 +3,8 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member};
 use crate::modules::js::{memo, Context, Outcome};
 
 use super::{module, utils};
@@ -52,32 +50,24 @@ fn define_extras(
     Ok(())
 }
 
-/// An export function named `function_name`, reached under `name`.
-const fn export(name: &'static str, op: MarkedOperation, function_name: FunctionName) -> Member {
-    Member::Method(
-        Method::keyed(MemberKey::Name(name), op, MethodData::Plain)
-            .with_function_name(function_name),
-    )
-}
-
-const LEGACY_MEMBERS: [Member; 1] = [export(
+const LEGACY_MEMBERS: [Member; 1] = [plain_method(
     "prependListener",
     marked_operation!("streamPrependListener"),
     FunctionName::Exact("prependListener"),
 )];
 
 const STATE_MEMBERS: [Member; 3] = [
-    export(
+    plain_method(
         "getHighWaterMark",
         marked_operation!("streamGetHighWaterMark"),
         FunctionName::Exact("getHighWaterMark"),
     ),
-    export(
+    plain_method(
         "getDefaultHighWaterMark",
         marked_operation!("streamGetDefaultHighWaterMark"),
         FunctionName::Exact("getDefaultHighWaterMark"),
     ),
-    export(
+    plain_method(
         "setDefaultHighWaterMark",
         marked_operation!("streamSetDefaultHighWaterMark"),
         FunctionName::Exact("setDefaultHighWaterMark"),
@@ -85,27 +75,27 @@ const STATE_MEMBERS: [Member; 3] = [
 ];
 
 const DESTROY_MEMBERS: [Member; 5] = [
-    export(
+    plain_method(
         "construct",
         marked_operation!("streamConstructImpl"),
         FunctionName::Exact("construct"),
     ),
-    export(
+    plain_method(
         "destroyer",
         marked_operation!("streamDestroyer"),
         FunctionName::Exact("destroyer"),
     ),
-    export(
+    plain_method(
         "destroy",
         marked_operation!("streamDestroy"),
         FunctionName::Exact("destroy"),
     ),
-    export(
+    plain_method(
         "undestroy",
         marked_operation!("streamUndestroy"),
         FunctionName::Exact("undestroy"),
     ),
-    export(
+    plain_method(
         "errorOrDestroy",
         marked_operation!("streamErrorOrDestroy"),
         FunctionName::Exact("errorOrDestroy"),
@@ -113,12 +103,12 @@ const DESTROY_MEMBERS: [Member; 5] = [
 ];
 
 const PIPELINE_MEMBERS: [Member; 2] = [
-    export(
+    plain_method(
         "pipelineImpl",
         marked_operation!("streamPipelineImpl"),
         FunctionName::Exact("pipelineImpl"),
     ),
-    export(
+    plain_method(
         "pipeline",
         marked_operation!("streamPipeline"),
         FunctionName::Exact("pipeline"),
@@ -126,12 +116,12 @@ const PIPELINE_MEMBERS: [Member; 2] = [
 ];
 
 const ADD_ABORT_SIGNAL_MEMBERS: [Member; 2] = [
-    export(
+    plain_method(
         "addAbortSignal",
         marked_operation!("streamAddAbortSignal"),
         FunctionName::Exact("addAbortSignal"),
     ),
-    export(
+    plain_method(
         "addAbortSignalNoValidate",
         marked_operation!("streamAddAbortSignalNoValidate"),
         FunctionName::Empty,

@@ -5,10 +5,7 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
-    install_members,
-};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members, plain_method};
 use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
@@ -249,10 +246,7 @@ fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedErro
     ]
     .into_iter()
     .map(|(name, operation)| {
-        Member::Method(
-            Method::named(name, operation, MethodData::Plain)
-                .with_function_name(FunctionName::Empty),
-        )
+        plain_method(name, operation, FunctionName::Empty)
     })
     .collect();
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
