@@ -174,3 +174,21 @@ fn square_root_uses_float_results_even_for_perfect_squares() {
     assert!(effects(root).any(|e| matches!(e, Effect::Constant(v)
         if v.as_int().is_none() && v.as_number() == Some(2.0))));
 }
+
+#[test]
+fn trigonometric_rows_keep_float_results_and_signed_zero() {
+    use quench_runtime::staged::host_rows::{ExactUnary, ParsedNumber::{Float, Int}};
+    for (name, op, apply) in [
+        ("sin", ExactUnary::Sin, f64::sin as fn(f64) -> f64),
+        ("cos", ExactUnary::Cos, f64::cos),
+    ] {
+        for n in [Int(i64::MAX), Float(-0.0), Float(0.1), Float(-3.75)] {
+            let expected = apply(n.float());
+            assert!(matches!(op.apply(n), Float(x) if x.to_bits() == expected.to_bits()));
+        }
+        let bodies = project(&format!("local f=math.{name} return f(1)"));
+        assert!(effects(bodies[0].as_ref().unwrap()).any(|e| matches!(e,
+            Effect::Constant(v) if v.as_int().is_none() && v.as_number() == Some(apply(1.0))
+        )));
+    }
+}
