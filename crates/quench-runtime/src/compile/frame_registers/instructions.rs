@@ -30,7 +30,7 @@ pub(super) fn rewrite_promoted(
             Rewritten::Changed(WideInstruction::new(
                 REGISTER_MOVE,
                 instruction.a(),
-                source,
+                source.raw(),
                 0,
                 0,
             ))

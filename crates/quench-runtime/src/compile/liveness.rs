@@ -23,8 +23,9 @@ pub(super) use roots::live_masks;
 #[cfg(test)]
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
-use solve::LiveMask;
-pub(crate) use solve::Narrow;
+mod mask_width;
+use mask_width::LiveMask;
+pub(crate) use mask_width::Narrow;
 pub(super) use solve::analyze_successors;
 pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 
@@ -45,7 +46,7 @@ pub fn register_dead(set: RegisterSet, register: usize) -> bool {
     register < RegisterSet::BITS as usize && !register_in(set, register)
 }
 
-pub(crate) type MethodSite = (u32, u16, Vec<Register>, Option<(u32, u16)>);
+pub(crate) use super::MethodSiteSpec as MethodSite;
 
 /// The argument registers of each method site, by site index: the compiler's site specs, or
 /// a finished program's site table.
@@ -197,7 +198,7 @@ impl FixedTransfer {
         let mut index = 0;
         while index < InstructionField::ALL.len() {
             if fields.contains(index) {
-                set |= register_bit(instruction.field_value(InstructionField::ALL[index]));
+                set |= register_bit(Register::from_raw(instruction.field_value(InstructionField::ALL[index])));
             }
             index += 1;
         }

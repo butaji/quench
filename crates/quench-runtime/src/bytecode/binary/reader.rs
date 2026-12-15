@@ -110,7 +110,7 @@ impl<'a> BinaryReader<'a> {
     /// The immediate of an instruction of `op` with field `b`, an atom when it names one.
     #[inline]
     pub(crate) fn immediate(&mut self, op: Op, b: u16) -> Result<u32, String> {
-        if op.immediate_names_atom(b) { self.atom() } else { self.u32() }
+        if op.immediate_names_atom(b) { self.atom().map(Atom::raw) } else { self.u32() }
     }
     #[inline]
     pub(crate) fn take(&mut self, len: usize) -> Result<&'a [u8], String> {

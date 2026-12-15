@@ -308,5 +308,5 @@ pub(crate) struct KeptChunkRoom {
     pub(crate) direct_stubs: bool,
     pub(crate) next_site: u16,
     /// The load's name-shared sites, as (store, atom, site).
-    pub(crate) name_shared: Vec<(bool, u32, u16)>,
+    pub(crate) name_shared: Vec<(bool, Atom, u16)>,
 }

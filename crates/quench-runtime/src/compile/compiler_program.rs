@@ -132,7 +132,7 @@ impl<'a> Compiler<'a> {
             return *marker;
         }
         let prefix = kind.map_or(CATCH_CAPTURE_PREFIX, |kind| kind.capture_prefix());
-        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source as usize]));
+        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source.index()]));
         self.names.capture_markers.insert((kind, source), marker);
         marker
     }
@@ -314,10 +314,10 @@ impl<'a> Compiler<'a> {
     pub(super) fn emitted_cache_site(
         &mut self,
         op: Op,
-        base: Register,
-        site: Register,
+        base: u16,
+        site: u16,
         imm: u32,
-    ) -> Register {
+    ) -> u16 {
         if site != crate::bytecode::SHARED_UNCACHED_SITE {
             return site;
         }
@@ -332,7 +332,7 @@ impl<'a> Compiler<'a> {
             } else {
                 return site;
             };
-        self.name_shared_cache_site(access, imm)
+        self.name_shared_cache_site(access, Atom::from_raw(imm))
     }
 
     pub(super) fn template_site(&mut self) -> u32 {

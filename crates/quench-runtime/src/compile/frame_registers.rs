@@ -11,7 +11,7 @@ use super::rewrite::relocate;
 
 use crate::bytecode::initialization;
 use crate::bytecode::{
-    EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
+    Atom, EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
     REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
     WITH_ENTER_BINDING, WideInstruction, the_op,
 };
@@ -223,7 +223,7 @@ fn exclude_unpromotable_slots(
             by_name.push(instruction.atom_index());
         }
         if let Some(target) = instruction.numeric_local_target() {
-            exclude(target.index());
+            exclude(usize::from(target));
         }
         if let Some(slot) = instruction
             .immediate_as(ImmediateRole::LocalSlot)
@@ -240,7 +240,7 @@ fn exclude_unpromotable_slots(
 /// resolve them.
 fn exclude_resolved_locals(
     function: &Function,
-    by_name: &mut Vec<u32>,
+    by_name: &mut Vec<Atom>,
     eligible: &mut crate::bitset::BitSet,
 ) {
     by_name.sort_unstable();
@@ -287,7 +287,7 @@ fn number_promoted_slots(
     eligible: &crate::bitset::BitSet,
     scratch: &mut CompileScratch,
     registers: &mut Vec<Option<Register>>,
-) -> Register {
+) -> u16 {
     let uncovered = function.registers >= ROOT_MAP_REGISTERS;
     // A slot no instruction or handler names (a local compilation already promoted) needs no
     // register: nothing reads or writes it, and each register costs every activation a fill.
@@ -299,7 +299,7 @@ fn number_promoted_slots(
     registers.resize(eligible.len(), None);
     for (slot, register) in registers.iter_mut().enumerate() {
         if eligible.contains(slot) && accessed.contains(slot) && register_fits(next, uncovered) {
-            *register = Some(next);
+            *register = Some(Register::from_raw(next));
             next += 1;
         }
     }
@@ -326,7 +326,7 @@ fn mark_accessed_slots(function: &Function, accessed: &mut crate::bitset::BitSet
 
 /// Whether a promoted slot may take the register `next`: past the root map's width only when
 /// `uncovered`, and always within what an operand can name.
-fn register_fits(next: Register, uncovered: bool) -> bool {
+fn register_fits(next: u16, uncovered: bool) -> bool {
     (uncovered || next < ROOT_MAP_REGISTERS)
         && next <= Operand::PAYLOAD_MASK
         && next <= REGISTER_MASK
@@ -439,7 +439,7 @@ fn push_entry_loads(
         {
             let load = WideInstruction::new(
                 LOAD_CONST_OP,
-                target,
+                target.raw(),
                 0,
                 0,
                 undefined_constant,

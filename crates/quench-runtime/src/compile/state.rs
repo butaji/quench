@@ -38,7 +38,7 @@ pub(super) enum NameSharedSites<'a> {
     Chunk(&'a NameSharedSiteMap, &'a replay::ChunkNameSites),
 }
 
-pub(super) type NameSharedSiteMap = FxHashMap<(NamedAccess, u32), u16>;
+pub(super) type NameSharedSiteMap = FxHashMap<(NamedAccess, Atom), u16>;
 
 pub(super) struct Compiler<'a> {
     pub(super) source: &'a str,
@@ -252,7 +252,7 @@ impl crate::bytecode::FactTables for LoadTables<'_, '_> {
     }
 }
 
-pub(super) type MethodSiteSpec = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
+pub(crate) type MethodSiteSpec = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
 
 /// The name prefix of a catch parameter's capture marker (`Compiler::capture_marker`).
 pub(super) const CATCH_CAPTURE_PREFIX: &str = "\0quench:catch-capture:";

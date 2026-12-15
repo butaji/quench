@@ -136,7 +136,7 @@ fn write_function_frame(out: &mut BinaryWriter, function: &Function) {
     out.u32(function.local_registers.len() as u32);
     for local_register in &function.local_registers {
         out.u16(local_register.local);
-        out.u16(local_register.register.raw());
+        out.register(local_register.register);
     }
     write_atoms(out, &function.environment_atoms);
     // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
