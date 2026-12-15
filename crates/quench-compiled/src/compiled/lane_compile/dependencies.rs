@@ -52,25 +52,6 @@ impl LaneDependencies {
     }
 }
 
-/// The shapes whose departure retires the body: each loaded object's shape, and the shapes its direct callees depend on.
-fn departure_shapes_of(
-    loads: impl Iterator<Item = std::rc::Rc<NativeFieldLoad>>,
-    direct: &[DirectCallee],
-) -> Vec<ShapeId> {
-    let mut shapes: Vec<ShapeId> = loads
-        .flat_map(|load| load.holder.map(ShapeId::from_raw).into_iter().chain(load.ty.object_shape()))
-        .chain(
-            direct
-                .iter()
-                .filter_map(|callee| callee.body.as_ref())
-                .flat_map(|body| body.dependencies.departure_shapes.iter().copied()),
-        )
-        .collect();
-    shapes.sort_unstable();
-    shapes.dedup();
-    shapes
-}
-
 /// The field cache sites the loads and the direct callees' bodies read, each once: a step of any of their shape sets
 /// retires the body (`LaneDependencies::record`).
 fn field_cache_owners(

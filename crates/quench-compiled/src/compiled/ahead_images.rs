@@ -75,9 +75,6 @@ fn unit_of(program: &ResidualProgram, function: u32, facts: &AotFacts) -> Option
     )
 }
 
-#[path = "ahead_images/call_sites.rs"]
-mod call_sites;
-
 /// The slot observations the guessed field reads of `code` depend on (`fields`): the typed reads'
 /// guards (`GuardAccess::read`) depend on their slot's type whatever it is: the read takes the
 /// slot's words as its field's class, which a store of anything else widens.
