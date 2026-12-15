@@ -311,3 +311,27 @@ fn constructor_versions_keep_independent_initializer_readers() {
         }
     }
 }
+
+#[test]
+fn distinct_factory_calls_keep_their_record_sites_through_updates() {
+    let bodies = project(
+        "local function new() return {root=nil} end
+         local function node(value) return {value=value} end
+         local function put(t,v)
+             local x=t.root
+             if x then x.value=v else t.root=node(v) end
+         end
+         local marks=new()
+         local points=new()
+         put(marks,true)
+         put(points,{x=1})",
+    );
+    for source in [1, 2] {
+        let records: Vec<_> = bodies.iter().flatten()
+            .filter(|body| body.source == source)
+            .map(|body| body.returned.value.points)
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_ne!(records[0], records[1]);
+    }
+}

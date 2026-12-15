@@ -58,13 +58,27 @@ pub(crate) fn operation(
         "randomFillSync" => random_fill(c, args),
         "setFipsCrypto" => set_fips_crypto(c, args),
         "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
+        _ => inventory_operation(c, &op),
+    }
+}
+
+/// The inventories an `operation` name answers: the digests, the ciphers and the MACs.
+fn inventory_operation(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
+    match op {
         "getHashes" => super::crypto_secret_job_shared_vm::digest_inventory(c, false),
         "getCachedAliases" => super::crypto_secret_job_shared_vm::digest_inventory(c, true),
+        "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
+        "getMacs" => algorithm_inventory(c, native::Kind::Mac),
+        _ => fact_operation(c, op),
+    }
+}
+
+/// The native facts an `operation` name reports: the FIPS state and the secure heap.
+fn fact_operation(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
+    match op {
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
         "getFipsCryptoGeneration" => Ok(c.bigint_rooted(i128::from(native::fips_generation()))),
         "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
-        "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
-        "getMacs" => algorithm_inventory(c, native::Kind::Mac),
         "getFipsCrypto" => Ok(flag_number(c, native::fips_enabled())),
         "testFipsCrypto" => Ok(flag_number(c, native::test_fips_provider())),
         _ => Err(RootedError::host("Unknown native crypto provider fact")),

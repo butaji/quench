@@ -92,7 +92,7 @@ pub(super) fn return_from_in_lane<
     // SAFETY: the call record belongs to the caller's live view.
     let destination = unsafe { (*top.call()).a };
     if !INTO_BODY && quench_runtime::vm::engine_types::returns_from_frame_bits(destination) {
-        return chain_return::<CROSSES, CONSTRUCTS, SETTLES>(cx, value);
+        return chain_return_fallback::<CROSSES, CONSTRUCTS, SETTLES>(cx, value);
     }
     let (caller_registers, next) = pop_returning_frame::<CROSSES>(cx, top);
     if SETTLES {
@@ -100,6 +100,17 @@ pub(super) fn return_from_in_lane<
     }
     caller_registers.set(quench_runtime::bytecode::Register::from_raw(destination & quench_runtime::bytecode::REGISTER_MASK), value);
     Some((caller_registers, next))
+}
+
+/// The chained return of [`return_from_in_lane`], out of line: a return whose destination leaves the lane's
+/// frame takes this path, so the inlined completion stays the hit test alone.
+#[cold]
+#[inline(never)]
+fn chain_return_fallback<const CROSSES: bool, const CONSTRUCTS: bool, const SETTLES: bool>(
+    cx: *mut LaneContext,
+    value: Value,
+) -> Option<(Registers, Ip)> {
+    chain_return::<CROSSES, CONSTRUCTS, SETTLES>(cx, value)
 }
 
 /// The `then` a settling return's resolution reads (`settled_then_in_lane`): `undefined` for a return that settles

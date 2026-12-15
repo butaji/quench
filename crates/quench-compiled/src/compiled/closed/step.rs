@@ -126,14 +126,25 @@ fn execute(
     if let Some(site) = operation.super_invocation() {
         return (staged::Step::Unresolved, frame.guarded_call(&mut stage, &site), false);
     }
+    let step = guided_step(&mut stage, &mut frame, facts, operation);
+    (step, frame.called, frame.residue)
+}
+
+/// The row's step under the guided frame over `frame`'s homes, its value the word it carries.
+fn guided_step<H: Homes>(
+    stage: &mut Emit<'_, '_>,
+    frame: &mut ClosedFrame<'_, '_, H>,
+    facts: &Facts,
+    operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
+) -> staged::Step<ir::Value, Flow> {
     let registers = frame.homes.register_count();
-    let mut guided = GuidedFrame::new(&mut frame, registers, |frame, register| {
+    let mut guided = GuidedFrame::new(&mut *frame, registers, |frame, register| {
         frame.homes.slot(register)
     });
-    let step = Guided::run(&mut stage, facts, |stage| {
+    let step = Guided::run(stage, facts, |stage| {
         staged::step(stage, &mut guided, operation)
     });
-    (word_step(step), frame.called, frame.residue)
+    word_step(step)
 }
 
 /// The step of a row whose value is its word: the word without the tag it carries beside it.

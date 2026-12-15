@@ -63,7 +63,7 @@ impl Abstract {
     /// their own declarations even when represented by an empty record.
     pub(in crate::staged) fn typed_table(&self, site: Site) -> bool {
         let (position, allocation) = self.sites[site as usize];
-        self.objects.key_rule == crate::bytecode::KeyRule::TypedValue
+        self.typed_keys()
             && matches!(position, Position::Allocation(..))
             && matches!(
                 allocation,

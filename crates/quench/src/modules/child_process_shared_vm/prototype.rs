@@ -363,7 +363,7 @@ fn cleanup_failed_initialization(context: &mut NativeContext<'_>, started: RootI
         .ok()
         .and_then(|root| context.rooted_value(root).and_then(|v| v.as_number()))
         .map(|v| v as u64);
-    let process = id.and_then(|id| node_state(context).borrow_mut().child_processes.remove(&id));
+    let process = id.and_then(|id| node_state(context).borrow_mut().child_processes.remove(id));
     if let Some(process) = process {
         let _ = process.cancel.cancel();
         for root in [

@@ -276,13 +276,21 @@ fn pushed_frame_in_lane(
             });
             enter_pushed_frame_in_lane(cx, vm, frame)
         }
-        failed => {
-            if let Some(Err(error)) = failed {
-                vm.lane.completion.raise(error);
-            }
-            Resumed::Exit(exit(cx, LaneExit::At(ip as usize)))
-        }
+        failed => push_failed_in_lane(cx, vm, failed, ip),
     }
+}
+
+/// A push that made no frame: a guest error it raised is the call's, and the lane exits at the call.
+fn push_failed_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    failed: Option<Result<StepResult, JsError>>,
+    ip: Ip,
+) -> Resumed {
+    if let Some(Err(error)) = failed {
+        vm.lane.completion.raise(error);
+    }
+    Resumed::Exit(exit(cx, LaneExit::At(ip as usize)))
 }
 
 /// Enters the frame a push made above `caller`: the pushed frame's guard narrows the activations

@@ -108,19 +108,7 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::ElementWrite {
             value, base, key, ..
         } => arms.element_write(*value, *base, *key),
-        Operation::GetField {
-            lookup:
-                FieldLookup::Atom {
-                    atom,
-                    base,
-                    cache_site,
-                },
-            ..
-        } => arms.get_field(*atom, *base, *cache_site),
-        Operation::GetField {
-            lookup: FieldLookup::Site(_),
-            ..
-        } => false,
+        Operation::GetField { lookup, .. } => get_field_arm(arms, lookup),
         Operation::LogicalNot {
             destination,
             source,
@@ -134,6 +122,18 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::LoadName { .. } | Operation::GlobalTypeof { .. } | Operation::SetField { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::Prologue { .. } |
         Operation::BodyEntry { .. } => false,
+    }
+}
+
+/// The frame arm of a field read: an atom lookup is direct, a site lookup has no frame arm.
+fn get_field_arm(arms: &mut impl DirectArms, lookup: &FieldLookup) -> bool {
+    match lookup {
+        FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        } => arms.get_field(*atom, *base, *cache_site),
+        FieldLookup::Site(_) => false,
     }
 }
 

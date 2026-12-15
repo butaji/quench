@@ -83,8 +83,19 @@ fn order(
     map: impl BufRead,
     trace: impl BufRead,
     prefix: &str,
-    mut output: impl Write,
+    output: impl Write,
 ) -> io::Result<()> {
+    let sections = read_sections(map)?;
+    let mut groups = Region::ALL.map(|_| Vec::<&str>::new());
+    let mut seen = BTreeSet::new();
+    seed_prefix(prefix, &mut groups, &mut seen);
+    let mut observed = Region::ALL.map(|_| false);
+    observe_trace(trace, &sections, &mut groups, &mut seen, &mut observed)?;
+    write_script(output, &groups, &observed)
+}
+
+/// The input sections of a link map, by base address.
+fn read_sections(map: impl BufRead) -> io::Result<Vec<(u64, Section)>> {
     let mut sections = Vec::new();
     for row in map.lines() {
         if let Some((base, section)) = input(&row?) {
@@ -92,8 +103,11 @@ fn order(
         }
     }
     sections.sort_unstable_by_key(|&(base, _)| base);
-    let mut groups = Region::ALL.map(|_| Vec::new());
-    let mut seen = BTreeSet::new();
+    Ok(sections)
+}
+
+/// Seeds each region with the prefix's selected names, each name once.
+fn seed_prefix<'a>(prefix: &'a str, groups: &mut [Vec<&'a str>], seen: &mut BTreeSet<&'a str>) {
     // A prefix is another link's order, never another link's addresses.
     for name in prefix.lines() {
         if let Some(region) = selector(name)
@@ -102,7 +116,16 @@ fn order(
             groups[region as usize].push(name);
         }
     }
-    let mut observed = Region::ALL.map(|_| false);
+}
+
+/// Adds the input section of each traced data access, once, to its region.
+fn observe_trace<'a>(
+    trace: impl BufRead,
+    sections: &'a [(u64, Section)],
+    groups: &mut [Vec<&'a str>],
+    seen: &mut BTreeSet<&'a str>,
+    observed: &mut [bool],
+) -> io::Result<()> {
     for line in trace.lines() {
         let Some(at) = address(&line?) else { continue };
         let end = sections.partition_point(|&(base, _)| base <= at);
@@ -116,6 +139,11 @@ fn order(
             }
         }
     }
+    Ok(())
+}
+
+/// Writes the OVERWRITE_SECTIONS script, failing on a region the trace never touched.
+fn write_script(mut output: impl Write, groups: &[Vec<&str>], observed: &[bool]) -> io::Result<()> {
     writeln!(output, "OVERWRITE_SECTIONS {{")?;
     for region in Region::ALL {
         let entries = &groups[region as usize];

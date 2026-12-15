@@ -284,12 +284,22 @@ impl Vm {
         let array = crate::heap::ArrayObject::new(Self::empty_object(self.proto.array), values, extras, arena);
         let result = self.alloc_exec_result(array, index, input_value, groups)?;
         if has_indices {
-            let indices = self.regexp_indices_array(&matched, &named)?;
-            let indices_atom = self.intern_atom("indices");
-            self.set_property(result, indices_atom, indices)?;
+            self.set_regexp_indices(result, &matched, &named)?;
         }
         self.record_regexp_legacy_match(owner, input, matched);
         Ok(result)
+    }
+
+    /// Stores the `indices` of a `hasIndices` match on its exec result.
+    fn set_regexp_indices(
+        &mut self,
+        result: Value,
+        matched: &quench_regexp::Match,
+        named: &[(String, Option<Range<usize>>)],
+    ) -> Result<(), JsError> {
+        let indices = self.regexp_indices_array(matched, named)?;
+        let indices_atom = self.intern_atom("indices");
+        self.set_property(result, indices_atom, indices)
     }
 
     /// The captured values and groups object of an exec result over `input`. The captures are

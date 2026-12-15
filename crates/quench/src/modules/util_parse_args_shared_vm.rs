@@ -384,14 +384,26 @@ pub(crate) fn parse(
     let tokens = tokenize(c, op, settings.args, settings.options)?;
     let values = c.null_object_rooted()?;
     let positionals = c.array_rooted(&[])?;
+    let result = parse_result(c, values, positionals, tokens, settings.tokens_requested)?;
+    collect_tokens(c, op, &settings, tokens, values, positionals)?;
+    apply_defaults(c, op, settings.options, values)?;
+    Ok(result)
+}
+
+/// The object `parseArgs` returns: `values` and `positionals`, and `tokens` where they were requested.
+fn parse_result(
+    c: &mut Context<'_>,
+    values: RootId,
+    positionals: RootId,
+    tokens: RootId,
+    tokens_requested: bool,
+) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     define_data(c, result, &[(Key::Name("values"), values)], Attrs::ENUMERABLE)?;
     define_data(c, result, &[(Key::Name("positionals"), positionals)], Attrs::ENUMERABLE)?;
-    if settings.tokens_requested {
+    if tokens_requested {
         define_data(c, result, &[(Key::Name("tokens"), tokens)], Attrs::ENUMERABLE)?;
     }
-    collect_tokens(c, op, &settings, tokens, values, positionals)?;
-    apply_defaults(c, op, settings.options, values)?;
     Ok(result)
 }
 

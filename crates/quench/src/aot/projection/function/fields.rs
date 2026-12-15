@@ -20,6 +20,16 @@ use quench_runtime::staged::sealed::Held;
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
 pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<ElementWrite>);
 
+/// Whether a stored element widens into its place: an int32 widens into a binary64 element; any other
+/// representation must be the element's own.
+fn element_widens(rep: Option<Rep>, held: Held) -> Result<bool, String> {
+    match (rep, held) {
+        (Some(Rep::Int32), Held::Float64) => Ok(true),
+        (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => Ok(false),
+        _ => Err("an element stored a representation its place does not keep".into()),
+    }
+}
+
 impl Definer<'_, '_, '_> {
     /// The plan of a field read that needs no place: the value of the register that holds the
     /// field's one site, or the static result. `None` where neither applies.
@@ -63,6 +73,20 @@ impl Definer<'_, '_, '_> {
             let proof = tickets.push(self.stored(pc, atom)?);
             return Ok((None, Some(StoreAt::Variable { variable, rep, proof })));
         }
+        self.sealed_field_plans(pc, field, sites, tickets)
+    }
+
+    /// The plans of a field access whose record keeps the field in memory: its place in the storage, a store's proof,
+    /// or the folded store of a static value.
+    fn sealed_field_plans(
+        &self,
+        pc: usize,
+        field: &Field<'_>,
+        sites: &[Site],
+        tickets: &mut ClosedProofs,
+    ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
+        let module = self.module;
+        let (atom, access) = (field.atom(), field.access());
         let place = module.storage.place(sites, atom).map_err(|why| Missing::Place { name: module.atom_name(atom).to_owned(), why })?;
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
@@ -104,12 +128,7 @@ impl Definer<'_, '_, '_> {
             return Ok((Some(ElementAt::Indexed(place)), None, None));
         };
         let rep = homes::proven_rep(proof).map_err(|why| why.to_string())?;
-        // An int32 widens into a binary64 element; any other representation must be the element's own.
-        let widen = match (rep, place.held) {
-            (Some(Rep::Int32), Held::Float64) => true,
-            (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
-            _ => return Err("an element stored a representation its place does not keep".into()),
-        };
+        let widen = element_widens(rep, place.held)?;
         let store = tickets.push(
             self.proven(|proofs| proofs.element_store_proof(self.index, pc))
                 .ok_or("an element stored where its array's home may not hold its value")?,

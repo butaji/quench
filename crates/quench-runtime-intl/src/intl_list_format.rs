@@ -166,22 +166,7 @@ impl Vm {
     ) -> Result<Vec<ListPart>, JsError> {
         let value = value.unwrap_or(Value::UNDEFINED);
         self.with_call_roots([formatter, value], |vm| {
-            let mut items = Vec::new();
-            if !value.is_undefined() {
-                let iterator = vm.get_iterator(p, value)?;
-                let iterator = vm.iterator_get_direct(p, iterator)?;
-                vm.with_call_roots([iterator], |vm| {
-                    while let Some(item) = vm.iterator_step_value(p, iterator)? {
-                        let Some(item) = vm.heap_reads().string(item) else {
-                            let error = vm
-                                .type_error(p, "ListFormat iterable values must be strings".into());
-                            return Err(vm.iterator_abrupt(p, iterator, error));
-                        };
-                        items.push(item);
-                    }
-                    Ok(())
-                })?;
-            }
+            let items = vm.list_items(p, value)?;
             let kind = intl_slot_option::<ListType>(
                 vm,
                 p,
@@ -199,6 +184,28 @@ impl Vm {
             let locale = intl_slot_string(vm, p, formatter, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
             Ok(join_list_parts(&items, &locale, kind, style))
         })
+    }
+
+    /// The strings the iterable `value` yields, none when it is undefined; a value that is not a
+    /// string fails the iteration.
+    fn list_items(&mut self, p: &ResidualProgram, value: Value) -> Result<Vec<JsString>, JsError> {
+        let mut items = Vec::new();
+        if !value.is_undefined() {
+            let iterator = self.get_iterator(p, value)?;
+            let iterator = self.iterator_get_direct(p, iterator)?;
+            self.with_call_roots([iterator], |vm| {
+                while let Some(item) = vm.iterator_step_value(p, iterator)? {
+                    let Some(item) = vm.heap_reads().string(item) else {
+                        let error = vm
+                            .type_error(p, "ListFormat iterable values must be strings".into());
+                        return Err(vm.iterator_abrupt(p, iterator, error));
+                    };
+                    items.push(item);
+                }
+                Ok(())
+            })?;
+        }
+        Ok(items)
     }
 }
 

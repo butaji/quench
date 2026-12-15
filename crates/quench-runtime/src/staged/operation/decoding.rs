@@ -14,6 +14,21 @@ impl<W, P> Operation<W, P> {
         let decoder = instruction.op().staged()?;
         match decoder {
             Decoder::Flow => Self::decode_flow(instruction, context),
+            Decoder::WasmFloat
+            | Decoder::WasmInt
+            | Decoder::WasmJump
+            | Decoder::WasmState
+            | Decoder::WasmMemory
+            | Decoder::WasmVector => Self::decode_wasm(decoder, instruction, context),
+            _ => Self::decode_other(decoder, instruction, context),
+        }
+    }
+
+    /// The decoders `decode` routes beyond flow and Wasm: the local, generic, value, property, element, call and
+    /// name rows, and the counted loop. The proved, literal and lane rows are the tier's own (`decode_literal`,
+    /// `decode_lane`), so none here.
+    fn decode_other(decoder: Decoder, instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
+        match decoder {
             Decoder::Local => Self::decode_local(instruction),
             Decoder::Generic => Self::decode_generic(instruction),
             Decoder::Value => Self::decode_value(instruction),
@@ -24,15 +39,11 @@ impl<W, P> Operation<W, P> {
             Decoder::CountedLoop => {
                 crate::staged::CountedLoop::decode(instruction).map(Self::CountedLoop)
             }
-            // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
-            // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
             Decoder::Proved | Decoder::Literal | Decoder::Lane => None,
-            Decoder::WasmFloat
-            | Decoder::WasmInt
-            | Decoder::WasmJump
-            | Decoder::WasmState
-            | Decoder::WasmMemory
-            | Decoder::WasmVector => Self::decode_wasm(decoder, instruction, context),
+            Decoder::Flow | Decoder::WasmFloat | Decoder::WasmInt | Decoder::WasmJump
+            | Decoder::WasmState | Decoder::WasmMemory | Decoder::WasmVector => {
+                unreachable!("a decoder `decode` routes elsewhere")
+            }
         }
     }
 

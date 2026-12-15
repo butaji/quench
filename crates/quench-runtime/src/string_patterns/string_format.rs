@@ -47,21 +47,31 @@ enum FloatStyle {
 }
 
 fn conversion(byte: u8) -> Option<Conversion> {
+    if let Some(style) = float_style(byte) {
+        return Some(Conversion::Float(style));
+    }
     Some(match byte {
         b'd' | b'i' => Conversion::Signed,
         b'u' => Conversion::Unsigned(Radix::Decimal),
         b'o' => Conversion::Unsigned(Radix::Octal),
         b'x' => Conversion::Unsigned(Radix::LowerHex),
         b'X' => Conversion::Unsigned(Radix::UpperHex),
-        b'f' => Conversion::Float(FloatStyle::Fixed),
-        b'e' => Conversion::Float(FloatStyle::Exp { upper: false }),
-        b'E' => Conversion::Float(FloatStyle::Exp { upper: true }),
-        b'g' => Conversion::Float(FloatStyle::General { upper: false }),
-        b'G' => Conversion::Float(FloatStyle::General { upper: true }),
         b'c' => Conversion::Char,
         b's' => Conversion::Str,
         b'q' => Conversion::Quoted,
         b'p' => Conversion::Pointer,
+        _ => return None,
+    })
+}
+
+/// The float conversion a directive byte names: fixed, exponent or general, in either case.
+fn float_style(byte: u8) -> Option<FloatStyle> {
+    Some(match byte {
+        b'f' => FloatStyle::Fixed,
+        b'e' => FloatStyle::Exp { upper: false },
+        b'E' => FloatStyle::Exp { upper: true },
+        b'g' => FloatStyle::General { upper: false },
+        b'G' => FloatStyle::General { upper: true },
         _ => return None,
     })
 }

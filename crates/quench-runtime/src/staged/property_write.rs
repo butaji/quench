@@ -102,6 +102,16 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     Some(word)
 }
 
+/// The join of a store that holds no arms: the add, host and bound stores.
+fn armless_join(plan: StorePlan<'_>) -> StoreJoin {
+    match plan {
+        StorePlan::Add => StoreJoin::Add,
+        StorePlan::Host => StoreJoin::Host,
+        StorePlan::Bound => StoreJoin::Bound,
+        _ => unreachable!("only an armless store has no arms"),
+    }
+}
+
 /// Each plan's route. The host completion reads the same word that an
 /// in-place arm stores, irrespective of whether a register names it.
 #[inline(always)]
@@ -132,9 +142,9 @@ fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
             polymorphic_store_answer(stage, frame, ctx, (id, slot))
         }
         StorePlan::Cell { id, slot } => cell_store_answer(stage, frame, ctx, (id, slot)),
-        StorePlan::Add => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Add), stored),
-        StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
-        StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
+        StorePlan::Add | StorePlan::Host | StorePlan::Bound => {
+            arms_store(stage, frame, ctx, (&[][..], armless_join(plan)), stored)
+        }
         // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
         StorePlan::Sealed(_) | StorePlan::Variable => None,
         StorePlan::Folded => Some(stage.constant(0)),

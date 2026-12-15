@@ -29,8 +29,7 @@ impl<'a> Compiler<'a> {
         id: u32,
         function: &mut BcFunction,
     ) -> replay::Rewrite {
-        if self.replays.load_encoding.is_some()
-            && self.defers_kept_rewrites(id as usize, function)
+        if self.replays.load_encoding.is_some() && self.defers_kept_rewrites(id as usize, function)
         {
             return replay::Rewrite::Deferred;
         }
@@ -179,6 +178,18 @@ pub(crate) fn settle_deferred_rewrite(
     if !program.specialized {
         return;
     }
+    apply_deferred_plan(program, id, function);
+    // The rewrites leave their `Nop`s in place; this settles the record without lowering it.
+    rewrite::remove_nops(function, &mut None, &mut CompileScratch::default());
+    function.dispatch = Compiler::dispatch_class(&function.code, &function.wide);
+}
+
+/// Runs the deferred rewrites of function `id` as its replay plan admits them: from their cursors, or appended.
+fn apply_deferred_plan(
+    program: &crate::bytecode::ResidualProgram,
+    id: u32,
+    function: &mut BcFunction,
+) {
     let (fields, supers) = (&program.field_sites, &program.superinstructions);
     match rewrite_plan(program, id, Rewrite::Deferred, function.code.len()) {
         RewritePlan::Skip => {}
@@ -199,9 +210,6 @@ pub(crate) fn settle_deferred_rewrite(
             scratch: &mut CompileScratch::default(),
         }),
     }
-    // The rewrites leave their `Nop`s in place; this settles the record without lowering it.
-    rewrite::remove_nops(function, &mut None, &mut CompileScratch::default());
-    function.dispatch = Compiler::dispatch_class(&function.code, &function.wide);
 }
 
 /// How a replay treats the rewrites of one function.

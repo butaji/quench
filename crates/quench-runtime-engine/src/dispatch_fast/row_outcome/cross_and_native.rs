@@ -140,7 +140,9 @@ pub(crate) fn resolve_native_call_miss(cx: *mut LaneContext, r: Registers, ip: I
 
 /// The natives whose call resumes in their own handler, else the native's value completes in place.
 fn native_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native) -> RowOutcome {
-    let own = if native == Native::AsyncGeneratorNext {
+    let own = if native == Native::HostFunction {
+        crate::dispatch_fast::call_misses::forward_return_window(cx, r, ip, i)
+    } else if native == Native::AsyncGeneratorNext {
         async_requests::async_generator_next_in_lane(cx, r, ip, i)
     } else if native == Native::AsyncGeneratorThrow {
         async_requests::async_generator_throw_in_lane(cx, r, ip, i)

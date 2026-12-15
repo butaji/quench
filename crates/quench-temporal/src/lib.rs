@@ -12,6 +12,8 @@ mod timezone_aliases;
 /// Calendar and clock unit facts every Temporal and Date operation shares.
 pub mod units {
     pub const DECIMAL_RADIX: u32 = 10;
+    /// Decimal fractional digits of a millisecond.
+    pub const MILLISECOND_DIGITS: usize = 3;
     pub const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
     pub const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
     pub const NANOSECONDS_PER_MINUTE: i128 = 60_000_000_000;

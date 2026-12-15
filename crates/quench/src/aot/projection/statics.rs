@@ -3,7 +3,7 @@
 //! that list alone. Read-only data (strings, the root table's own record) is made only by `Data::read_only`, which
 //! cannot be writable. So no writable object of the image can exist outside the root table.
 use quench_layers::engine::{NativeData, NativeDataAddress};
-use std::collections::HashMap;
+use quench_runtime::dense_map::DenseMap;
 use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::sealed::FIELD_BYTES;
 use quench_runtime::staged::value_encoding::ValueLayout;
@@ -24,7 +24,7 @@ pub(super) struct Data {
     /// The data index of each writable object, in declaration order: the root table lists exactly these.
     roots: Vec<u32>,
     /// The data index of each string value read so far, by its global text id.
-    strings: HashMap<u32, u32>,
+    strings: DenseMap<u32>,
 }
 
 /// A writable data object of the image, by its data index. Its only maker is `Data::rooted`, which lists it as a

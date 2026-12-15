@@ -92,7 +92,7 @@ pub struct LaneView {
     pub speculative_registers: Box<[u16]>,
     /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
     /// view owns them, so each lives as long as the records it resets.
-    pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    pub record_hints: std::cell::RefCell<crate::dense_map::FlatMap<u32, std::rc::Rc<RecordHint>>>,
     /// The arms of the polymorphic records (`bake_arm`): each a receiver layout and the prototype's answer for it. A
     /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
     /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
@@ -107,7 +107,7 @@ pub struct LaneView {
     pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
     /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
     /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
-    pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
+    pub baked_hints: std::cell::RefCell<crate::dense_map::FlatMap<u32, LaneRow>>,
 }
 
 /// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A
@@ -141,7 +141,7 @@ impl crate::code_dependencies::DependentCode for RecordHint {
 impl LaneView {
     /// The dependent of the field record at `pc`, made at its first target hint and kept by the view.
     pub fn record_hint(&self, pc: u32) -> std::rc::Rc<RecordHint> {
-        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+        self.record_hints.borrow_mut().get_or_insert_with(pc, || {
             std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: None })
         }).clone()
     }
@@ -150,7 +150,7 @@ impl LaneView {
     /// `space::INTEGRITY`, or the prototype facts a read memo rests on): retiring one returns the record to `retired`,
     /// the row it had before the fact, such as its protocol row, its builtin call row or its full call row.
     pub fn retiring_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
-        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+        self.record_hints.borrow_mut().get_or_insert_with(pc, || {
             std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired) })
         }).clone()
     }

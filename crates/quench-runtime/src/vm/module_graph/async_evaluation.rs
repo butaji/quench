@@ -55,6 +55,17 @@ impl Vm {
         }
     }
 
+    /// Whether the module named `name` has left loading, linking and deferral: its dependencies are then
+    /// already evaluating or settled.
+    fn module_past_linking(&self, name: &str) -> bool {
+        self.module_record_named(name).is_some_and(|record| {
+            !matches!(
+                record.phase(),
+                ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Deferred
+            )
+        })
+    }
+
     pub(in crate::vm) fn gather_async_transitive_dependencies(
         &mut self,
         p: &ResidualProgram,
@@ -66,12 +77,7 @@ impl Vm {
         if !seen.insert(identity) {
             return Ok(());
         }
-        if self.module_record_named(&module.name).is_some_and(|record| {
-            !matches!(
-                record.phase(),
-                ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Deferred
-            )
-        }) {
+        if self.module_past_linking(&module.name) {
             return Ok(());
         }
         let Some(plan) = self.static_module_plan(module) else {

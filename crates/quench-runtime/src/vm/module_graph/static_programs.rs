@@ -12,7 +12,11 @@ impl Vm {
         module: ModuleSource,
         active: &mut ModuleEvaluationStack,
     ) -> Result<(), JsError> {
-        match request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) {
+        match request
+            .module_type
+            .as_deref()
+            .unwrap_or(JAVASCRIPT_MODULE_TYPE)
+        {
             JAVASCRIPT_MODULE_TYPE => self.evaluate_static_module_source(p, module, active),
             module_type @ ("json" | "text" | "bytes") => {
                 self.evaluate_static_synthetic_module(p, &module, module_type)?;
@@ -141,16 +145,14 @@ impl Vm {
         Ok(residual)
     }
 
-    /// Resolves a loaded static module's requests, records their names on its record, and collects
-    /// the programs of its evaluation requests.
-    fn link_static_module_requests(
+    /// The modules a loaded static module's requests resolve to, in request order.
+    fn resolve_static_requests(
         &mut self,
         p: &ResidualProgram,
         module: &ModuleSource,
         residual: &ResidualProgram,
-        graph: &mut Vec<(ModuleSource, ProgramId)>,
-    ) -> Result<(), JsError> {
-        let dependencies = residual
+    ) -> Result<Vec<ModuleSource>, JsError> {
+        residual
             .module_requests
             .iter()
             .map(|request| {
@@ -159,7 +161,11 @@ impl Vm {
                         self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                     })
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect()
+    }
+
+    /// Records the names of a static module's resolved requests on its record.
+    fn record_resolved_requests(&mut self, module: &ModuleSource, dependencies: &[ModuleSource]) {
         self.realm
             .promise
             .modules
@@ -169,9 +175,26 @@ impl Vm {
             .iter()
             .map(|dependency| dependency.name.clone())
             .collect();
+    }
+
+    /// Resolves a loaded static module's requests, records their names on its record, and collects
+    /// the programs of its evaluation requests.
+    fn link_static_module_requests(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        residual: &ResidualProgram,
+        graph: &mut Vec<(ModuleSource, ProgramId)>,
+    ) -> Result<(), JsError> {
+        let dependencies = self.resolve_static_requests(p, module, residual)?;
+        self.record_resolved_requests(module, &dependencies);
         for (request, dependency) in residual.module_requests.iter().zip(dependencies) {
             if request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-                && request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) == JAVASCRIPT_MODULE_TYPE
+                && request
+                    .module_type
+                    .as_deref()
+                    .unwrap_or(JAVASCRIPT_MODULE_TYPE)
+                    == JAVASCRIPT_MODULE_TYPE
             {
                 self.collect_static_module_programs(p, &dependency, None, graph)?;
             }

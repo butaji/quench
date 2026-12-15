@@ -34,7 +34,7 @@ use crate::bytecode::ResidualProgram;
 use quench_facts::thrown::Caught;
 
 pub use callees::closure;
-pub(super) use callees::{callees_of, closures};
+pub(super) use callees::{CallEdge, callees_of, closures};
 use callees::Argument;
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
@@ -114,7 +114,7 @@ impl Calls {
         stage: &mut Abstract,
         known: &mut Option<u32>,
         callee: Slot,
-        args: Option<&[Slot]>,
+        args: Option<CallEdge<'_>>,
     ) -> Option<Effect> {
         let source = known.or_else(|| closure(stage, callee))?;
         let body = self.summary(stage, source, args);
@@ -124,7 +124,7 @@ impl Calls {
 
     /// The summary a call of `source` with `args` enters: a version keyed by
     /// the static argument when versioned, else the source's own summary.
-    fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
+    fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<CallEdge<'_>>) -> u32 {
         match args
             .filter(|_| self.versioned)
             .and_then(|args| Argument::of(stage, args))
@@ -135,12 +135,18 @@ impl Calls {
     }
 
     /// Memoize before following the edge so recursive calls see the same
-    /// summary. The store remains indexed by the original lexical program.
+    /// summary. Lexical bindings remain shared across body versions.
     #[cold]
     fn target(&mut self, stage: &mut Abstract, source: u32, key: Argument) -> u32 {
         let versions = &mut self.versions[source as usize];
         if let Some(&(_, body)) = versions.iter().find(|(known, _)| *known == key) {
             return body;
+        }
+        // Keep the first no-argument caller on the general body. Only
+        // a second distinct edge needs an additional allocation context.
+        if matches!(key, Argument::Origin { .. }) && versions.is_empty() {
+            versions.push((key, source));
+            return source;
         }
         if versions.len() == MAX_VARIANTS {
             return source;

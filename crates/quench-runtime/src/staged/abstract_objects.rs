@@ -147,6 +147,10 @@ impl Abstract {
         site
     }
 
+    pub(super) fn typed_keys(&self) -> bool {
+        self.objects.key_rule == crate::bytecode::KeyRule::TypedValue
+    }
+
     /// A typed boolean has no descriptor cell, so it cannot complete a
     /// table access or expose a stored value to a hook. Narrow only the
     /// normal edge. The field effect keeps the original, possibly throwing
@@ -158,7 +162,7 @@ impl Abstract {
     /// Refine only the value reaching a table cell. Bounds and effects
     /// must continue to use the original operand, including errors.
     pub(super) fn normal_access(&self, mut slot: Slot, rejected: ValueType) -> Slot {
-        if self.objects.key_rule == crate::bytecode::KeyRule::TypedValue {
+        if self.typed_keys() {
             slot.ty = slot.ty.meet(Type::language(rejected).complement_languages());
         }
         slot
@@ -358,7 +362,7 @@ impl Abstract {
             self.release(values);
             return false;
         }
-        let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
+        let mut empty = self.typed_keys();
         for (index, value) in values.enumerate() {
             let atom = self.objects.literals[shape][index];
             empty &= value.ty == Type::language(ValueType::Undefined);

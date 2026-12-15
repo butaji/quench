@@ -162,8 +162,23 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
     };
     if FLAT {
         super::super::slot_store::proved_flat_store(stage, record, 0, (word, rep));
+        Some(())
     } else {
-        super::super::slot_store::proved_known_store(stage, record, quench_edge::ShapeId::from_raw(0), 0, (word, rep), miss)?;
+        known_shape_store(stage, record, word, rep, miss)
     }
+}
+
+/// The known store into a receiver whose exact shape is not proved flat: it compares the shape
+/// (`proved_known_store`) and stores the Number there.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn known_shape_store<S: super::super::Stage + crate::staged::ArenaStage>(
+    stage: &mut S,
+    record: S::Word,
+    word: S::Word,
+    rep: crate::typed_ir::Rep,
+    miss: S::Miss,
+) -> Option<()> {
+    super::super::slot_store::proved_known_store(stage, record, quench_edge::ShapeId::from_raw(0), 0, (word, rep), miss)?;
     Some(())
 }

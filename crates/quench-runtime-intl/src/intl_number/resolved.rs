@@ -141,6 +141,17 @@ impl Vm {
         this: Value,
         compact: bool,
     ) -> Vec<(&'static str, OptionValue)> {
+        let mut rows = self.grouping_and_notation_rows(this, compact);
+        rows.extend(self.sign_and_rounding_rows(this));
+        rows
+    }
+
+    /// The grouping and notation fields, with the compact display where the notation is compact.
+    fn grouping_and_notation_rows(
+        &mut self,
+        this: Value,
+        compact: bool,
+    ) -> Vec<(&'static str, OptionValue)> {
         let grouping = self
             .hidden_value(this, NUMBER_FORMAT_GROUPING_SLOT)
             .unwrap_or_else(|| self.allocate_string("auto".into()));
@@ -153,6 +164,11 @@ impl Vm {
                 .unwrap_or(CompactDisplay::Short);
             rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
         }
+        rows
+    }
+
+    /// The sign and rounding fields.
+    fn sign_and_rounding_rows(&mut self, this: Value) -> Vec<(&'static str, OptionValue)> {
         let sign_display =
             hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT).unwrap_or(SignDisplay::Auto);
         let increment = self
@@ -164,7 +180,7 @@ impl Vm {
             .unwrap_or(RoundingPriority::Auto);
         let trailing_zero = hidden_option(self, this, NUMBER_FORMAT_TRAILING_ZERO_SLOT)
             .unwrap_or(TrailingZeroDisplay::Auto);
-        rows.extend([
+        vec![
             ("signDisplay", OptionValue::Str(sign_display.name().into())),
             ("roundingIncrement", OptionValue::Val(increment)),
             ("roundingMode", OptionValue::Str(mode.name().into())),
@@ -173,7 +189,6 @@ impl Vm {
                 "trailingZeroDisplay",
                 OptionValue::Str(trailing_zero.name().into()),
             ),
-        ]);
-        rows
+        ]
     }
 }

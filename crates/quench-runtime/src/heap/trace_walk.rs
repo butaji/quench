@@ -13,6 +13,8 @@ use super::string_record::StringRecord;
 use super::*;
 use std::ops::Deref;
 
+mod heap_space;
+
 /// The state a visit writes to: the work list and object roots of a child walk, the
 /// prototypes pushed last, and the weak map entries a newly marked value may release.
 pub(crate) trait MarkVisitor {
@@ -117,7 +119,8 @@ pub(crate) trait TraceSpace {
 }
 
 /// The trace walk of a value of the kind `reference` names, marking it and pushing what it
-/// keeps alive onto `v`. Every kind a value can name is walked here.
+/// keeps alive onto `v`. Every kind a value can name is walked here: the leaf kinds directly,
+/// and the record kinds by `trace_record_kind`.
 pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
     space: &S,
     value: Value,
@@ -125,26 +128,42 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
     v: &mut V,
 ) {
     match reference {
-        HeapReference::SymbolRecord(id) => {
-            if space.mark_symbol(id) {
-                notify_marked(space, v, value);
-            }
-        }
+        HeapReference::SymbolRecord(id) => trace_symbol(space, value, id, v),
         // A vector holds no heap edges: marking it is the whole walk.
         HeapReference::V128Record(id) => {
             space.mark_vector(id);
         }
         HeapReference::LegacySlot(index) => trace_legacy_cell(space, value, index, v),
+        HeapReference::StringRecord(id) => v.with_parts(|parts| trace_string(space, id, parts.work)),
+        HeapReference::AwaitRecord(id) => trace_await(space, id, v),
+        _ => trace_record_kind(space, value, reference, v),
+    }
+}
+
+/// The walk of a value of a heap record kind: the object-like records and their environments.
+fn trace_record_kind<S: TraceSpace, V: MarkVisitor>(
+    space: &S,
+    value: Value,
+    reference: HeapReference,
+    v: &mut V,
+) {
+    match reference {
         HeapReference::ObjectRecord(id) => trace_object(space, value, id, v),
         HeapReference::ArrayRecord(id) => trace_array(space, value, id, v),
         HeapReference::FunctionRecord(id) => trace_function(space, value, id, v),
         HeapReference::IteratorRecord(id) => trace_iterator(space, value, id, v),
         HeapReference::CollectionRecord(id) => trace_collection(space, value, id, v),
         HeapReference::PromiseRecord(id) => trace_promise(space, value, id, v),
-        HeapReference::AwaitRecord(id) => trace_await(space, id, v),
         HeapReference::EnvironmentRecord(id) => trace_environment(space, value, id, v),
         HeapReference::WasmGcRecord(id) => trace_wasm_gc(space, value, id, v),
-        HeapReference::StringRecord(id) => v.with_parts(|parts| trace_string(space, id, parts.work)),
+        _ => unreachable!("`trace_kind` walks the leaf kinds itself"),
+    }
+}
+
+/// The walk of a symbol: marked, and its weak entries are told when it is newly marked.
+fn trace_symbol<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
+    if space.mark_symbol(id) {
+        notify_marked(space, v, value);
     }
 }
 
@@ -380,181 +399,6 @@ fn trace_wasm_gc<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Rec
     notify_marked(space, v, value);
 }
 
-impl TraceSpace for Heap {
-    type Extras = ExtrasArena;
-    type Elements = ElementArena;
-    type Runs = EnvironmentRuns;
-
-    fn mark_environment(&self, id: RecordId) -> bool {
-        self.environment_records.mark_if_new(id)
-    }
-
-    fn mark_string(&self, id: RecordId) -> bool {
-        self.string_records.mark_if_new(id)
-    }
-
-    fn mark_small_string(&self, local: RecordId) -> bool {
-        self.small_strings.mark_if_new(local)
-    }
-
-    fn mark_array(&self, id: RecordId) -> bool {
-        self.array_records.mark_if_new(id)
-    }
-
-    fn array(&self, id: RecordId) -> &ArrayObject {
-        // SAFETY: the caller marked this direct Array Value, which names an initialized record.
-        unsafe { self.array_records.get_live(id) }
-    }
-
-    fn mark_object(&self, id: RecordId) -> bool {
-        self.object_records.mark_if_new(id)
-    }
-
-    fn object(&self, id: RecordId) -> &Object {
-        // SAFETY: the caller marked this direct object Value, which names an initialized record.
-        unsafe { self.object_records.get_live(id) }
-    }
-
-    fn mark_legacy(&self, index: usize) -> bool {
-        Self::mark_serial(&self.marks, index)
-    }
-
-    fn legacy_cell(&self, index: usize) -> Option<&Cell> {
-        if index >= self.slots.len() {
-            return None;
-        }
-        // SAFETY: the bound proves the flat slot index is initialized.
-        unsafe { self.slots.get_unchecked(index).cell.as_ref() }
-    }
-
-    fn mark_leaf(&self, _child: Value, _parts: &mut VisitParts<'_>) -> bool {
-        // The serial walk pushes each child onto the work list.
-        false
-    }
-
-    fn string(&self, id: RecordId) -> &StringRecord {
-        // SAFETY: the caller names a live string, which a reachable Value or record holds.
-        unsafe { self.string_records.get_live(id) }
-    }
-
-    fn small_parts(&self, local: RecordId) -> &SmallParts {
-        // SAFETY: the caller marked this small string, which names an initialized record.
-        unsafe { self.small_strings.get_live(local) }
-    }
-
-    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
-        // A mark walk holds no borrow of the parts mutably (a read writes parts out between walks).
-        self.string_parts.borrow()
-    }
-
-    fn mark_wasm_gc(&self, id: RecordId) -> bool {
-        self.wasm_gc_records.mark_if_new(id)
-    }
-
-    fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord> {
-        // SAFETY: a direct environment Value names an initialized record while it is live.
-        Some(unsafe { self.environment_records.get_live(id) })
-    }
-
-    fn scope_of(&self, environment: &EnvironmentRecord) -> ScopeView<'_> {
-        self.scope_view(environment.scope)
-    }
-
-    fn environment_runs(&self) -> &EnvironmentRuns {
-        &self.environment_runs
-    }
-
-    fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord {
-        // SAFETY: the caller marked this direct Wasm GC Value, which names an initialized record.
-        unsafe { self.wasm_gc_records.get_live(id) }
-    }
-
-    fn mark_symbol(&self, id: RecordId) -> bool {
-        self.symbol_records.mark_if_new(id)
-    }
-
-    fn mark_vector(&self, id: RecordId) -> bool {
-        self.v128_records.mark_if_new(id)
-    }
-
-    fn mark_iterator(&self, id: RecordId) -> bool {
-        self.iterator_records.mark_if_new(id)
-    }
-
-    fn mark_function(&self, id: RecordId) -> bool {
-        self.function_records.mark_if_new(id)
-    }
-
-    fn function(&self, id: RecordId) -> &FunctionRecord {
-        // SAFETY: the caller marked this direct function Value, which names an initialized record.
-        unsafe { self.function_records.get_live(id) }
-    }
-
-    fn mark_collection(&self, id: RecordId) -> bool {
-        self.collection_records.mark_if_new(id)
-    }
-
-    fn mark_promise(&self, id: RecordId) -> bool {
-        self.promise_records.mark_if_new(id)
-    }
-
-    fn mark_await(&self, id: RecordId) -> bool {
-        self.await_records.mark_if_new(id)
-    }
-
-    fn iterator(&self, id: RecordId) -> &IteratorRecord {
-        // SAFETY: the caller marked this direct iterator Value, which names an initialized record.
-        unsafe { self.iterator_records.get_live(id) }
-    }
-
-    fn collection(&self, id: RecordId) -> &CollectionRecord {
-        // SAFETY: the caller marked this direct collection Value, which names an initialized record.
-        unsafe { self.collection_records.get_live(id) }
-    }
-
-    fn promise(&self, id: RecordId) -> &PromiseCell {
-        // SAFETY: the caller marked this direct promise Value, which names an initialized record.
-        unsafe { self.promise_records.get_live(id) }
-    }
-
-    fn await_state(&self, id: RecordId) -> &AwaitState {
-        // SAFETY: the caller marked this direct await Value, which names an initialized record.
-        unsafe { self.await_records.get_live(id) }
-    }
-
-    fn properties(&self) -> &ValueArena {
-        &self.properties
-    }
-
-    fn extras(&self) -> &ExtrasArena {
-        &self.extras_arena
-    }
-
-    fn elements(&self) -> &ElementArena {
-        &self.element_arena
-    }
-
-    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper> {
-        &self.iterator_helpers
-    }
-
-    fn generators(&self) -> &BoxSlab<GeneratorRecord> {
-        &self.generators
-    }
-
-    fn collection_arenas(&self) -> CollectionReader {
-        self.collection_arenas.reader()
-    }
-
-    fn promise_rare(&self) -> &PromiseRareTable {
-        &self.promise_rare
-    }
-
-    fn mark_test(&self) -> impl Fn(Value) -> bool + '_ {
-        let marks = mark_bits!(self);
-        move |value| marks.is_marked(value)
-    }
-}
 
 impl<R: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
     fn closure(&mut self, _id: RecordId, function: &FunctionRecord) {

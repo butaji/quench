@@ -94,14 +94,21 @@ impl Vm {
             CalendarProjectionNative::TemporalPlainYearMonthMonthGetter => CalendarGetter::Month,
             CalendarProjectionNative::TemporalPlainYearMonthMonthCodeGetter => CalendarGetter::MonthCode,
             CalendarProjectionNative::TemporalPlainYearMonthEraGetter => CalendarGetter::Era,
+            _ => Self::plain_year_month_length_getter(call),
+        };
+        self.calendar_getter(p, this, getter, Self::plain_year_month_calendar_view)
+    }
+
+    /// The getter a `PlainYearMonth` era or length native reads, past the identity, field and era getters.
+    fn plain_year_month_length_getter(call: CalendarProjectionNative) -> CalendarGetter {
+        match call {
             CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter => CalendarGetter::EraYear,
             CalendarProjectionNative::TemporalPlainYearMonthDaysInMonthGetter => CalendarGetter::DaysInMonth,
             CalendarProjectionNative::TemporalPlainYearMonthDaysInYearGetter => CalendarGetter::DaysInYear,
             CalendarProjectionNative::TemporalPlainYearMonthMonthsInYearGetter => CalendarGetter::MonthsInYear,
             CalendarProjectionNative::TemporalPlainYearMonthInLeapYearGetter => CalendarGetter::InLeapYear,
             _ => unreachable!("the route families before this one route their natives"),
-        };
-        self.calendar_getter(p, this, getter, Self::plain_year_month_calendar_view)
+        }
     }
 
     fn temporal_calendar_projection_arithmetic_route(

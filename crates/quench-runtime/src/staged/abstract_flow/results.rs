@@ -345,20 +345,10 @@ impl Flow<'_> {
         if self.blocks.leaders.contains(consumer) {
             return false;
         }
-        let (plain, returning) = next.split_return();
-        let Some((site, array)) = Operation::<(), ()>::decode(plain, self.context)
-            .and_then(|op| op.gathered_call())
-            .and_then(|(call, result)| call.applied(result))
-        else {
+        let Some(site) = crate::staged::GatheredCall::applied_from(*next, temp) else {
             return false;
         };
-        if array != temp
-            || site.callee == Callee::Register(temp)
-            || site.receiver == Receiver::Register(temp)
-        {
-            return false;
-        }
-        if returning || site.result == temp {
+        if site.returns || site.result == temp {
             return true;
         }
         self.dead_after(source, consumer + 1, temp)

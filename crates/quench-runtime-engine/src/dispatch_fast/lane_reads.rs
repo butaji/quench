@@ -129,21 +129,29 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     // The walk is a fact of the activation's environment: proved once, then each read is a compare
     // and a load (the memo), never a walk per read.
     let memo = unsafe { (*cx).walks.outer };
-    let storage = if memo.env == env && memo.depth == depth {
-        memo.slots
-    } else if let Some(value) = linked_capture(vm, env, depth, slot) {
+    if memo.env == env && memo.depth == depth {
+        return read_outer_slot(cx, env, depth, memo.slots, slot);
+    }
+    if let Some(value) = linked_capture(vm, env, depth, slot) {
         // A chain linked once is `depth` hops: activations taking turns keep their links.
         return Some(value);
-    } else {
-        vm.link_capture_chain(env, depth);
-        match vm.walked_capture_slots(env, false, depth) {
-            Some((run, None)) => vm.heap_reads().dense_environment_storage(run)?,
-            _ => return linked_capture(vm, env, depth, slot),
+    }
+    vm.link_capture_chain(env, depth);
+    match vm.walked_capture_slots(env, false, depth) {
+        Some((run, None)) => {
+            let slots = vm.heap_reads().dense_environment_storage(run)?;
+            read_outer_slot(cx, env, depth, slots, slot)
         }
-    };
+        _ => linked_capture(vm, env, depth, slot),
+    }
+}
+
+/// Reads capture `slot` from the dense `slots` of `env`, `depth` scopes out, and memoizes those
+/// slots as the activation's outer walk (`LaneContext::outer`).
+fn read_outer_slot(cx: *mut LaneContext, env: Value, depth: u16, slots: *const usize, slot: u16) -> Option<Value> {
     // SAFETY: as `OuterWalk`; no collection runs in the lane.
-    let value = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot) }?;
-    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots: storage } };
+    let value = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot) }?;
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
 }
 

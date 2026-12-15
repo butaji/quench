@@ -12,6 +12,7 @@ pub(crate) const COOKIE: &str = "cookie";
 pub(crate) const CRLF: &str = "\r\n";
 pub(crate) const DEFAULT_PROMPT: &str = "> ";
 pub(crate) const DONE: &str = "done";
+pub(crate) const EMITTER: &str = "emitter";
 pub(crate) const ERROR: &str = "error";
 pub(crate) const ERROR_EVENT: &str = "error";
 pub(crate) const HANDLE: &str = "handle";

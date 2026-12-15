@@ -11,7 +11,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     }
 }
 
-fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ServerMember) -> Outcome {
+fn server_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ServerMember,
+) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
@@ -29,15 +34,7 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Ser
             }
             Ok(undefined)
         }
-        ServerMember::Close => {
-            server::pre_close(c, this)?;
-            let tls = tls_module(c)?;
-            let tls_server = get(c, tls, "Server")?;
-            let prototype = get(c, tls_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            c.call_rooted(close, this, args)?;
-            Ok(this)
-        }
+        ServerMember::Close => close_server(c, this, args),
         ServerMember::Agent => construct_agent(c, this, at(0)),
         ServerMember::CreateConnection => {
             create_connection(c, this, at(0), at(1), at(CONNECTION_OPTIONS_ARGUMENT))
@@ -49,7 +46,23 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Ser
     }
 }
 
-fn session_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: SessionMember) -> Outcome {
+/// `server.close()`: the server's pre-close steps, then the TLS server's `close` on it.
+fn close_server(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    server::pre_close(c, this)?;
+    let tls = tls_module(c)?;
+    let tls_server = get(c, tls, "Server")?;
+    let prototype = get(c, tls_server, "prototype")?;
+    let close = get(c, prototype, "close")?;
+    c.call_rooted(close, this, args)?;
+    Ok(this)
+}
+
+fn session_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: SessionMember,
+) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {

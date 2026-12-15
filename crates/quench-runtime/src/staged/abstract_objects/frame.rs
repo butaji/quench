@@ -137,7 +137,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Allo
         // the lexical position across versions would rejoin their cells.
         // Closure sites still identify the lexical environment.
         let mut at = self.at;
-        if stage.objects.key_rule == crate::bytecode::KeyRule::TypedValue
+        if stage.typed_keys()
             && matches!(allocation, Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. })
             && let Some(body) = stage.readers.summary()
         {

@@ -100,6 +100,13 @@ impl Vm {
             IntactFuse::SetIteratorNext => self.proto.set_iterator,
             IntactFuse::MapIterator => self.proto.map,
             IntactFuse::MapIteratorNext => self.proto.map_iterator,
+            _ => self.text_and_object_fuse_holder(fuse),
+        }
+    }
+
+    /// The holder of a fuse on a string, RegExp, Object or Function prototype.
+    fn text_and_object_fuse_holder(&self, fuse: IntactFuse) -> Value {
+        match fuse {
             IntactFuse::StringIterator
             | IntactFuse::StringCharCodeAt
             | IntactFuse::StringIncludes => self.proto.string,
@@ -112,7 +119,7 @@ impl Vm {
             | IntactFuse::ObjectToString
             | IntactFuse::ObjectValueOf
             | IntactFuse::ObjectToStringTagAbsent => self.proto.object,
-            IntactFuse::FunctionHasInstance => self.proto.function,
+            _ => self.proto.function,
         }
     }
 

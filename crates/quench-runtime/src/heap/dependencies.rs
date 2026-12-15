@@ -152,7 +152,7 @@ pub(crate) enum ProofKind {
 pub(crate) struct Proofs {
     /// The encoded links (`ProtoLink::bits`) whose chain holds no index, each recorded by
     /// `ProofKind::IndexFreeChain`: a link's own key, so a push tests it with one lookup.
-    pub(crate) index_free_chains: rustc_hash::FxHashSet<u32>,
+    pub(crate) index_free_chains: crate::dense_map::FlatSet<u32>,
 }
 
 impl Proofs {

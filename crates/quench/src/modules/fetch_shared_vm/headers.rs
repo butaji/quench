@@ -340,6 +340,16 @@ fn sorted_pairs(c: &mut Context<'_>, state: RootId) -> Outcome {
     Ok(pairs)
 }
 
+/// The iteration kind of a collection view member: its keys, values or entries.
+fn view_kind(member: Member) -> f64 {
+    match member {
+        Member::Keys => KEYS,
+        Member::Values => VALUES,
+        Member::Entries => ENTRIES,
+        _ => unreachable!("only a collection view has an iteration kind"),
+    }
+}
+
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
@@ -348,9 +358,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Delete => delete(c, this, args),
         Member::Get | Member::Has => get_or_has(c, this, args, member),
         Member::GetSetCookie => get_set_cookie(c, this),
-        Member::Keys => iterator(c, this, KEYS),
-        Member::Values => iterator(c, this, VALUES),
-        Member::Entries => iterator(c, this, ENTRIES),
+        Member::Keys | Member::Values | Member::Entries => {
+            iterator(c, this, view_kind(member))
+        }
         Member::ForEach => for_each(c, this, args),
         Member::Inspect => inspect(c, this, args),
         Member::IteratorNext => iterator_next(c, this),

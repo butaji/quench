@@ -4,23 +4,25 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
-use quench_edge::ArgFactBits;
-use quench_rows::lattice::rise;
-use std::ops::RangeInclusive;
+use crate::code_dependencies::readers::{self as code_readers, registry};
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
+use quench_edge::ArgFactBits;
+use quench_edge::SiteId;
 use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::depth_state::{Full, Zero};
+use quench_rows::lattice::rise;
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
-use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
-use quench_edge::SiteId;
+use quench_rows::{
+    Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, Ir, RowRef, Specialization, Stamp,
+};
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -41,7 +43,10 @@ const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
-    Some(Instr { function: FunctionId::from_raw(function), pc: SiteId::from_raw(u32::try_from(pc).ok()?) })
+    Some(Instr {
+        function: FunctionId::from_raw(function),
+        pc: SiteId::from_raw(u32::try_from(pc).ok()?),
+    })
 }
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
@@ -103,15 +108,25 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
+        let request = GuardedLeaf {
+            fact: specialization.fact().id()?,
+            leaf,
+        };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
-                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
-                    let snapshot = Snapshot::single((*specialization).into());
-                    build(&request, snapshot)
-                })
+                .get_or_specialize(
+                    registry,
+                    &QUICKENED,
+                    &mut budget,
+                    key,
+                    Certificate::exact(),
+                    || {
+                        let snapshot = Snapshot::single((*specialization).into());
+                        build(&request, snapshot)
+                    },
+                )
                 .ok()
                 .map(|entry| *entry.residual())
         })
@@ -125,7 +140,8 @@ impl Specializations {
         let site = specialization.site();
         registry(|registry| {
             let stamps = fact_stamps(specialization, &*registry);
-            let Ok(entry) = publish(*specialization, Certificate::exact(), &stamps, registry) else {
+            let Ok(entry) = publish(*specialization, Certificate::exact(), &stamps, registry)
+            else {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
@@ -144,19 +160,31 @@ impl Specializations {
         self.installed.follow(&affected);
         self.regions.follow(&affected);
         registry(|registry| self.stubs.retire(registry, &affected));
-        let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
+        let sites = self
+            .facts
+            .follow(&affected)
+            .into_iter()
+            .map(|(site, _)| site)
+            .collect();
         Retired { affected, sites }
     }
 
     /// The argument observation of the call site `site`, if it has one: the kinds its calls were seen to hold, widened
     /// over them (`observe_call_arguments`), resting on the site's own dependency.
     pub fn observed_call(&self, site: Site) -> Option<Specialization> {
-        self.facts.get(&site).copied().filter(|spec| args_of(*spec).is_some())
+        self.facts
+            .get(&site)
+            .copied()
+            .filter(|spec| args_of(*spec).is_some())
     }
 
     /// The argument observations of the call sites among `pcs` of `function`, by PC: what a body's plan keys its
     /// callees by (`ArgFacts::with_seen`), and what it subscribes to.
-    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, Specialization)> {
+    pub fn observed_calls(
+        &self,
+        function: u32,
+        pcs: RangeInclusive<usize>,
+    ) -> Vec<(u32, Specialization)> {
         pcs.filter_map(|pc| {
             let site = Site::Instr(instr_site(function, pc)?);
             Some((u32::try_from(pc).ok()?, self.observed_call(site)?))
@@ -188,8 +216,10 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
-        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
+        let observation =
+            self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let combinator =
+            Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
         Some(Key::single(combinator, observation.stamp()))
     }
 
@@ -222,7 +252,10 @@ impl Specializations {
 
 /// The stamps a site's fact rests on: the shape its specialization stamped, then each meta assumption at its current
 /// generation.
-fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> [Stamp; 1 + META_ASSUMPTIONS.len()] {
+fn fact_stamps(
+    specialization: &Specialization,
+    registry: &impl Registry,
+) -> [Stamp; 1 + META_ASSUMPTIONS.len()] {
     let [hooks, prototype] = META_ASSUMPTIONS.map(|dependency| Stamp::at(dependency, registry));
     [specialization.stamp(), hooks, prototype]
 }
@@ -245,7 +278,11 @@ impl Vm {
             return false;
         };
         let site = Site::Instr(instr);
-        let previous = self.specializations().borrow().observed_call(site).and_then(args_of);
+        let previous = self
+            .specializations()
+            .borrow()
+            .observed_call(site)
+            .and_then(args_of);
         let next = match previous {
             None => seen,
             Some(mut held) => {
@@ -255,18 +292,30 @@ impl Vm {
                 held
             }
         };
-        let dependency = self.specializations().borrow_mut().call_site_dependency(site);
+        let dependency = self
+            .specializations()
+            .borrow_mut()
+            .call_site_dependency(site);
         if previous.is_some() {
             self.retire_dependency(dependency);
         }
-        let observed = self
-            .specializations()
-            .borrow()
-            .observe(site, dependency, (SiteFact::Args(next), Observed::Args(next)));
-        if let Some(observed) = observed {
-            self.specializations().borrow_mut().publish_fact(&observed.specialization());
-        }
+        self.mint_call_observation(site, dependency, next);
         previous.is_some()
+    }
+
+    /// Mints the observation of the call site `site` as the argument kinds `next` under `dependency`, and publishes
+    /// the fact it yields.
+    fn mint_call_observation(&mut self, site: Site, dependency: Dep, next: ArgFactBits) {
+        let observed = self.specializations().borrow().observe(
+            site,
+            dependency,
+            (SiteFact::Args(next), Observed::Args(next)),
+        );
+        if let Some(observed) = observed {
+            self.specializations()
+                .borrow_mut()
+                .publish_fact(&observed.specialization());
+        }
     }
 
     /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
@@ -275,7 +324,10 @@ impl Vm {
     /// in every program's view of that function (`ProgramStore::reset_field_hint`): a generic hint is always sound, so
     /// the extra resets cost speed only.
     pub(in crate::vm) fn retire_dependency(&mut self, dependency: Dep) {
-        let retired = self.specializations().borrow_mut().retire(&Change { dependency });
+        let retired = self
+            .specializations()
+            .borrow_mut()
+            .retire(&Change { dependency });
         self.clear_retired_caches();
         self.invalidate_method_caches();
         for site in retired.sites {
