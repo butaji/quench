@@ -63,10 +63,8 @@ fn sort_snapshot_roots_release_after_guest_failures_and_writeback() {
                 let mut vm = Vm::new(TestHost::default());
                 let program = compile(source, "sort-roots.js").unwrap();
                 vm.execute(&program).unwrap();
-                let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                let comparator_atom = vm.intern_atom("comparator");
-                let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
+                let source = global_binding(vm, "source");
+                let comparator = global_binding(vm, "comparator");
                 let roots_before = vm.heap.root_count_for_test();
                 let outcome = vm.array_modern_native(&program, native, source, &[comparator]);
                 assert_eq!(outcome.is_err(), fails);
@@ -114,10 +112,8 @@ fn array_copy_roots_release_after_success_getters_and_coercion_errors() {
                 let mut vm = Vm::new(TestHost::default());
                 let program = compile(source, "copy-roots.js").unwrap();
                 vm.execute(&program).unwrap();
-                let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                let index_atom = vm.intern_atom("index");
-                let index = vm.own_property(vm.realm.globals, index_atom).unwrap();
+                let source = global_binding(vm, "source");
+                let index = global_binding(vm, "index");
                 let roots_before = vm.heap.root_count_for_test();
                 let outcome =
                     vm.array_copy_native(&program, native, source, &[index, Value::number(1.0)]);
@@ -150,10 +146,8 @@ fn reduction_roots_release_on_success_and_abrupt_completion() {
                     let mut vm = Vm::new(TestHost::default());
                     let program = compile(source, "reduce-roots.js").unwrap();
                     vm.execute(&program).unwrap();
-                    let source_atom = vm.intern_atom("source");
-                    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                    let callback_atom = vm.intern_atom("callback");
-                    let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
+                    let source = global_binding(vm, "source");
+                    let callback = global_binding(vm, "callback");
                     let mut args = vec![callback];
                     if initial {
                         args.push(Value::UNDEFINED);
@@ -254,10 +248,8 @@ fn flattening_roots_release_after_success_and_abrupt_completion() {
                 let mut vm = Vm::new(TestHost::default());
                 let program = compile(source, "flatten-roots.js").unwrap();
                 vm.execute(&program).unwrap();
-                let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                let mapper_atom = vm.intern_atom("mapper");
-                let mapper = vm.own_property(vm.realm.globals, mapper_atom).unwrap();
+                let source = global_binding(vm, "source");
+                let mapper = global_binding(vm, "mapper");
                 let args = if native == Native::ArrayFlatMap {
                     vec![mapper]
                 } else {

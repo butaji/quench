@@ -296,10 +296,7 @@ fn global_declarations_survive_abrupt_script_evaluation() {
     assert_eq!(error.thrown_value(), Some(Value::number(1.0)));
     let atom = vm.lookup_atom("laterBinding").unwrap();
     assert!(vm.realm.declares(atom));
-    assert_eq!(
-        vm.realm.binding(atom),
-        Some(Value::DELETED)
-    );
+    assert_eq!(vm.realm.binding(atom), Some(Value::DELETED));
     // A later Script's store, since `resolve_name` resolves from a running activation.
     let error = vm
         .eval_script_source(&program, "'use strict'; laterBinding = 2;", "store.js")

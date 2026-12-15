@@ -11,8 +11,7 @@ fn async_continuation_lifetime_follows_reachable_callbacks_and_jobs() {
             "async-continuation-owner.js",
         ).unwrap();
         vm.execute(&program).unwrap();
-        let name = vm.intern_atom("make");
-        let factory = vm.own_property(vm.realm.globals, name).unwrap();
+        let factory = global_binding(vm, "make");
         let values = vm
             .call_value(&program, factory, Value::UNDEFINED, &[])
             .unwrap();
@@ -272,17 +271,18 @@ fn generator_owner_value(vm: &mut Vm, objects: &OwnerObjects, continuation: Cont
         .into(),
         ..GeneratorRecord::new(continuation, objects.realm)
     });
-    vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
-        object: Vm::empty_object(Value::NULL),
-        source: Value::NULL,
-        kind: super::super::IteratorKind::AsyncGenerator.code(),
-        index: 0,
-        done: false,
-        ext: quench_runtime::heap::IteratorExt {
-            generator,
-            ..Default::default()
-        },
-    })
+    vm.heap
+        .alloc_iterator(quench_runtime::heap::IteratorRecord {
+            object: Vm::empty_object(Value::NULL),
+            source: Value::NULL,
+            kind: super::super::IteratorKind::AsyncGenerator.code(),
+            index: 0,
+            done: false,
+            ext: quench_runtime::heap::IteratorExt {
+                generator,
+                ..Default::default()
+            },
+        })
 }
 
 /// Suspends a frame over the owner objects and roots the owner that holds it.

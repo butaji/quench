@@ -77,9 +77,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
 
 /// A symbol held only by the shape of two objects dies once both objects are released.
 fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let symbol = vm
-        .heap
-        .alloc_symbol(None::<&str>);
+    let symbol = vm.heap.alloc_symbol(None::<&str>);
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =
@@ -425,19 +423,6 @@ const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
         };
     "#;
 
-/// The global binding `name` of `vm`'s realm.
-fn global_binding(vm: &mut Vm, name: &str) -> Value {
-    let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
-}
-
-/// Calls the global function `name` of `program` with no arguments.
-fn call_global_function(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) {
-    let function = global_binding(vm, name);
-    vm.call_value(program, function, Value::UNDEFINED, &[])
-        .unwrap();
-}
-
 /// A proof keyed on a chain's cell (`Vm::iterator_absence_proof`) survives a change to an
 /// unrelated, watched prototype and retires at a change on its chain.
 #[test]
@@ -457,12 +442,12 @@ fn a_proof_survives_an_unrelated_prototype_change() {
         vm.iterator_absence_proved(proto, key),
         "the fit proves the array iterator lacks `return`"
     );
-    call_global_function(&mut vm, &program, "growOther");
+    call_global(&mut vm, &program, "growOther", &[]);
     assert!(
         vm.iterator_absence_proved(proto, key),
         "a change off the chain keeps the proof"
     );
-    call_global_function(&mut vm, &program, "patchIterator");
+    call_global(&mut vm, &program, "patchIterator", &[]);
     assert!(
         !vm.iterator_absence_proved(proto, key),
         "a change to %IteratorPrototype% retires it"

@@ -1,8 +1,7 @@
 use super::wtf16::JsString;
 use super::{
-    CallOrigin, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER,
-    Native, TypedArrayKind, Vm, activation::Resumption, activation::Continuation,
-    regexp::RegExpIntrinsics,
+    CallOrigin, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER, Native,
+    TypedArrayKind, Vm, activation::Continuation, activation::Resumption, regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
@@ -141,6 +140,36 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     let name = vm.intern_atom(name);
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     vm.to_string(&program, value).unwrap()
+}
+
+/// After a collection, the weak handles of the released inputs are dead.
+fn assert_collected(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    handles: impl IntoIterator<Item = quench_runtime::heap::WeakHandle>,
+) {
+    vm.collect_now(program);
+    for handle in handles {
+        assert!(vm.heap.weak_value(handle).is_none());
+    }
+}
+
+/// The global binding `name` of `vm`'s realm.
+fn global_binding(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).unwrap()
+}
+
+/// Calls the global function `name` of `program` in `vm` with `args`, returning its result.
+fn call_global(
+    vm: &mut Vm,
+    program: &quench_runtime::ResidualProgram,
+    name: &str,
+    args: &[Value],
+) -> Value {
+    let function = global_binding(vm, name);
+    vm.call_value(program, function, Value::UNDEFINED, args)
+        .unwrap()
 }
 
 fn pending_await_continuations(vm: &mut Vm) -> usize {
