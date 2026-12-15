@@ -236,7 +236,7 @@ mod tests {
             vec![],
             vec![b.stable()[0], a.stable()[0]],
             vec![],
-            vec![a.proofs()[0], b.proofs()[0]],
+            vec![a.proofs()[0].share(), b.proofs()[0].share()],
         );
         let first = a.proofs()[0].stamp();
         let second = b.proofs()[0].stamp();

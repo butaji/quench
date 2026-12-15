@@ -5,9 +5,8 @@ use crate::lifecycle::{Change, install, invalidate, specialize};
 use quench_edge::{ShapeId, SiteId, prove_site};
 use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
-use crate::specialization::{self, Observed, SiteFact, Specialization};
+use crate::specialization::{self, Observed, SiteFact, Observation};
 use crate::testing::{Relabel, admitted, leaf, program};
-use crate::binding::ShapeId;
 
 const AT: Instr = Instr {
     function: FunctionId::from_raw(3),
@@ -25,12 +24,11 @@ fn observe(
     dependency: Dep,
     fact: SiteFact,
     seen: &Observed,
-) -> Option<Specialization> {
+) -> Option<Observation> {
     specialization::observe(registry, site, dependency, prove_site(fact, *seen)?)
-        .map(|observation| observation.specialization().clone())
 }
 
-fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Specialization {
+fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Observation {
     observe(
         registry,
         AT,
@@ -41,12 +39,12 @@ fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Specialization {
     .expect("holds")
 }
 
-fn snapshot(facts: &[Specialization]) -> Snapshot {
+fn snapshot(facts: &[Observation]) -> Snapshot {
     Snapshot::new(
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        facts.iter().map(|fact| fact.proof().share()).collect(),
+        facts.iter().map(|fact| fact.specialization().proof().share()).collect(),
     )
 }
 
@@ -69,7 +67,7 @@ fn an_edge_stamps_only_a_fact_that_holds() {
     let seen =
         observe(&registry, AT, LAYOUT, byte, &Observed::Int(255)).expect("fits a byte");
     assert_eq!(
-        seen.stamp(),
+        seen.specialization().stamp(),
         Stamp {
             dependency: LAYOUT,
             generation: Generation::INITIAL
@@ -139,7 +137,7 @@ fn a_compile_that_unwinds_leaves_the_registry_unchanged() {
     let fact = shape(&registry, LAYOUT, 9);
     let unwound = std::panic::catch_unwind(|| -> () { panic!("compile threw") });
     assert!(unwound.is_err());
-    assert_eq!(registry.generation(LAYOUT), fact.stamp().generation);
+    assert_eq!(registry.generation(LAYOUT), fact.specialization().stamp().generation);
     assert!(
         invalidate(Change { dependency: LAYOUT }, &mut registry)
             .frames
@@ -153,7 +151,7 @@ fn restore_after_invalidation_takes_a_fresh_stamp() {
     let old = shape(&registry, LAYOUT, 3);
     invalidate(Change { dependency: LAYOUT }, &mut registry);
     let fresh = shape(&registry, LAYOUT, 3);
-    assert_ne!(old.stamp(), fresh.stamp());
+    assert_ne!(old.specialization().stamp(), fresh.specialization().stamp());
     let plan =
         specialize::<Full, _, _>(&program(leaf(1)), &snapshot(&[fresh]), &mut Relabel).expect("specializes");
     let entry = install(plan, Certificate::exact(), admitted(), &mut registry).expect("fresh");

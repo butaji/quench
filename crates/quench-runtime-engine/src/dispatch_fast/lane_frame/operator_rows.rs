@@ -159,7 +159,7 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
     let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
     // A guarded pair of int32s runs the proven body here, its operands already decoded.
-    let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+    let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
     if const { form_facts(FORM).guarded } && (r.int(Register::from_raw(left), &edge).is_none() || r.int(Register::from_raw(right), &edge).is_none()) {
         return None;
     }
@@ -218,7 +218,7 @@ miss_projection! { @raw
         unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
-        let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+        let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
         if const { form_facts(FORM).guarded() } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
             sibling!(full, r, ip, view)
         }
@@ -282,7 +282,7 @@ script_handler! {
         if const { form_facts(FORM).guarded() } {
             // SAFETY: both operands are registers (asserted above).
             let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
-            let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+            let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
             if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
                 sibling!(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN).dispatch(), r, ip, view)
             }

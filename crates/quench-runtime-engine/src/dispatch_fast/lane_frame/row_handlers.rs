@@ -272,7 +272,7 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
         std::hint::assert_unchecked(register_operands(i));
         std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
     }
-    let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+    let edge = quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss);
     if r.int(Register::from_raw(i.b), &edge).is_none() || r.int(Register::from_raw(i.c), &edge).is_none() {
         return None;
     }

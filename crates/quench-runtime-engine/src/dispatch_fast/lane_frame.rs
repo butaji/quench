@@ -10,8 +10,8 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Atom, Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
-    FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, LocalStep,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EnvironmentFrame,
+    Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
 use quench_facts::fact_edge::{EdgeEvent, FactEdge};

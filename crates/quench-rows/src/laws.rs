@@ -10,7 +10,8 @@ use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
 use crate::typed::Term;
-use crate::{Combinator, Effects, Ir, Lattice, Test, Trip};
+use crate::combinator::{Test, Trip};
+use crate::{Combinator, Effects, Ir, Lattice};
 use crate::lattice::assert_laws;
 
 fn samples() -> Vec<Combinator> {

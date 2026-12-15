@@ -108,14 +108,18 @@ mod tests {
         let guarded = |fact| Guarded::new(fact, Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read"));
         assert!(run(&ElideShapeCheck, guarded(7), &[int32_proof()]).is_err());
         assert!(run(&ElideShapeCheck, guarded(9), &[shape_proof()]).is_err());
-        let body = run(&ElideShapeCheck, guarded(7), &[shape_proof()]).expect("a shape proof of the guarded shape");
+        let Ok(body) = run(&ElideShapeCheck, guarded(7), &[shape_proof()]) else {
+            panic!("expected a shape proof of the guarded shape");
+        };
         assert_eq!(body.into_combinator().effects(&Table), Effects::READS_HEAP);
     }
 
     #[test]
     fn a_wrapping_rewrite_keeps_the_pure_signature() {
         let rule = WrapInt32Add { wrapping: |row| RowRef::new(row.op + 10, row.form) };
-        let rewritten = run(&rule, add(), &[int32_proof()]).expect("an int32 proof");
+        let Ok(rewritten) = run(&rule, add(), &[int32_proof()]) else {
+            panic!("expected an int32 proof");
+        };
         assert_eq!(rewritten.into_combinator().effects(&Table), Effects::PURE);
     }
 }

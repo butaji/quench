@@ -264,10 +264,7 @@ mod tests {
         assert_eq!(Combinator::guard(5, key.combinator()).guarded_leaf(), None);
         assert_eq!(leaf.guarded_leaf(), None);
         assert_eq!(guard.as_guard(), Some((65, 5, 0x0301)));
-        assert!(matches!(
-            guard.combinator(),
-            Combinator::Guard { fact: 5, .. }
-        ));
+        assert_eq!(guard.combinator(), key.combinator());
         assert_ne!(RowImage::named(Shape::Edge, 1).word(), 0);
     }
 
