@@ -1,6 +1,7 @@
 //! `events.on`'s async iterator: the queue of event argument lists, the waiting `next()`
 //! promises, and the error, abort and close paths that end the iteration.
 use super::*;
+use crate::modules::stream_shared_vm::iterator_result;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
 
 /// `on`'s default low water mark.
@@ -35,14 +36,6 @@ fn water_mark(
         MIN_WATER_MARK,
         maximum,
     )
-}
-
-/// `{ value, done }`.
-fn iteration_result(c: &mut Context<'_>, value: RootId, done: bool) -> Result<RootId, RootedError> {
-    let result = c.object_rooted()?;
-    put(c, result, "value", value)?;
-    put_flag(c, result, "done", done)?;
-    Ok(result)
 }
 
 fn resolved(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
@@ -240,7 +233,7 @@ pub(crate) fn on_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
             c.call_rooted(resume, emitter, &[])?;
             put_flag(c, state, field::PAUSED, false)?;
         }
-        let result = iteration_result(c, value, false)?;
+        let result = iterator_result(c, value, false)?;
         return resolved(c, result);
     }
     if flag(c, state, field::HAS_ERROR)? {
@@ -299,7 +292,7 @@ pub(crate) fn on_event(
     let value = c.array_rooted(args)?;
     match shift(c, state, field::WAITERS)? {
         Some(waiter) => {
-            let result = iteration_result(c, value, false)?;
+            let result = iterator_result(c, value, false)?;
             c.resolve_promise_rooted(waiter, result)?;
         }
         None => {
@@ -383,9 +376,9 @@ fn close(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedError> {
     put_flag(c, state, field::FINISHED, true)?;
     let undefined = c.undefined();
     while let Some(waiter) = shift(c, state, field::WAITERS)? {
-        let done = iteration_result(c, undefined, true)?;
+        let done = iterator_result(c, undefined, true)?;
         c.resolve_promise_rooted(waiter, done)?;
     }
-    let done = iteration_result(c, undefined, true)?;
+    let done = iterator_result(c, undefined, true)?;
     resolved(c, done)
 }

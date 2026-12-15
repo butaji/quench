@@ -36,29 +36,7 @@ mod work;
 pub(crate) use work::poll;
 
 pub(crate) use abi::*;
-pub(crate) use work::WakeSignal;
-
-pub(crate) fn wake_fd() -> Option<std::os::fd::RawFd> {
-    work::wake_fd()
-}
-
-/// The calling thread's wake signal for cross-thread completions outside N-API.
-pub(crate) fn thread_wake() -> std::io::Result<std::sync::Arc<work::WakeSignal>> {
-    work::thread_wake()
-}
-
-/// Notify a retained wake signal after a completion is visible to its thread.
-pub(crate) fn notify_wake(signal: &work::WakeSignal) {
-    work::notify_wake(signal);
-}
-
-pub(crate) fn wake_signal() -> std::io::Result<Arc<WakeSignal>> {
-    work::wake_signal()
-}
-
-pub(crate) fn drain_wake() {
-    work::drain_wake();
-}
+pub(crate) use work::{drain_wake, notify_wake, thread_wake, wake_fd, wake_signal, WakeSignal};
 
 /// The environment an addon receives as `napi_env`. One is created per loaded addon module;
 /// its address stays fixed for the process lifetime because native code retains it.
