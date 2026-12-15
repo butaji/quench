@@ -69,8 +69,8 @@ impl Definer<'_, '_, '_> {
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let exit = self.lowerable_exit(callee)?;
-        if matches!(exit, Exit::Throws(_)) && self.in_try(pc) {
-            return Err(Missing::InTry);
+        if matches!(exit, Exit::Throws(Thrown::Number)) && self.in_try(pc) {
+            return Err(Missing::NumberInTry);
         }
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
@@ -163,7 +163,11 @@ impl Definer<'_, '_, '_> {
         let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::record)), arguments, before)?;
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
-        let results = code::call(self.builder, reference, &passed);
+        // Under the row's handler where it lies in a try: the callee may throw out of itself, which resumes there.
+        let results = match self.catching {
+            Some(handler) => code::call_protected(self.builder, reference, &passed, handler),
+            None => code::call(self.builder, reference, &passed),
+        };
         if exit == Exit::NoReturn {
             // The callee never returns normally, so nothing after the call runs.
             code::unreachable(self.builder);

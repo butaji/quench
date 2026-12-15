@@ -150,6 +150,21 @@ impl Image {
         quench_layers::engine::closed_code::call(builder, reference, arguments)
     }
 
+    /// `call_edge`, under the handler `handler` where the row lies in a try: the edge's throw resumes there.
+    pub(super) fn call_edge_at(
+        &self,
+        builder: &mut Builder<'_>,
+        edge: Edge,
+        arguments: &[ir::Value],
+        handler: Option<ir::Block>,
+    ) -> Vec<ir::Value> {
+        let Some(handler) = handler else {
+            return self.call_edge(builder, edge, arguments);
+        };
+        let reference = import(builder, edge as u32, self.edge_abi(edge));
+        quench_layers::engine::closed_code::call_protected(builder, reference, arguments, handler)
+    }
+
     /// The ABI signature of `edge`.
     fn edge_abi(&self, edge: Edge) -> ir::Signature {
         let (_, params, returns) = edge.row();

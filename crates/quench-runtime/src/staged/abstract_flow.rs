@@ -15,7 +15,7 @@ use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Operation};
 use rows::step;
 use crate::bytecode::{
-    ControlEdge, Successors, WideInstruction,
+    ControlEdge, Successors, ThrownValueSlot, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
@@ -203,6 +203,8 @@ struct Flow<'a> {
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
+    /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
+    caught: Vec<Slot>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -236,6 +238,7 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
+            caught: vec![Slot::UNSET; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,
@@ -432,12 +435,32 @@ impl<'a> Flow<'a> {
             .filter(|(_, kind)| **kind == ControlEdge::Handler)
             .map(|(&target, _)| target)
             .collect();
+        let thrown = self.caught[block];
         for target in handlers {
             let mut raised = input.clone();
             raised.join(self.stage.get_mut(), out);
             raised.refinements.clear();
             raised.bounds.clear();
+            self.bind_caught(target, thrown, &mut raised);
             push(target, raised);
+        }
+    }
+
+    /// Stores `thrown`, what the block's raises leave to the handler that enters `target`, in that handler's binding
+    /// register (`Handler::slot`): the catch overwrites the register, so its slot is what is thrown.
+    fn bind_caught(&self, target: usize, thrown: Slot, frame: &mut AbstractFrame) {
+        let Some((set, source)) = self.owner() else {
+            return;
+        };
+        let at = self.blocks.ranges[target].start as u32;
+        let slot = set
+            .record(source)
+            .handlers
+            .iter()
+            .find(|handler| handler.target == at)
+            .and_then(|handler| handler.slot);
+        if let Some(ThrownValueSlot::Register(register)) = slot {
+            frame.slots[usize::from(register)] = thrown;
         }
     }
 }

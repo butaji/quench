@@ -5,6 +5,8 @@
 mod allocated;
 #[path = "function/calls.rs"]
 mod calls;
+#[path = "function/catch.rs"]
+mod catch;
 #[path = "function/fields.rs"]
 mod fields;
 #[path = "function/flow.rs"]
@@ -26,7 +28,7 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Operand, Register, WideInstruction, falls_into_next, instruction_successors,
+    Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
@@ -85,6 +87,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
+    catch::bind_reps(&function.handlers, &mut reps)?;
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, index, &code, &reps),
         false => Wraps::default(),
@@ -227,6 +230,10 @@ struct Definer<'m, 'b, 'f> {
     this: Option<ir::Value>,
     /// The variable and representation of each field of each record kept in variables (`Placement::Register`).
     fields: HashMap<(Site, u32), (Variable, Rep)>,
+    /// The catch block a call or throw in the row being defined resumes at, where the row lies in a try (`catch_at`).
+    catching: Option<ir::Block>,
+    /// Each handler of the function with its catch block (`catch::catch_blocks`).
+    catches: Vec<(Handler, ir::Block)>,
 }
 
 /// The function `index` as a Cranelift function, defined by its rows.
@@ -249,6 +256,7 @@ pub(super) fn define(
         blocks[pc] = Some(builder.create_block());
     }
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
+    let catches = catch::catch_blocks(&mut builder, &module.set.record(source).handlers);
     let mut definer = Definer {
         module,
         index,
@@ -261,9 +269,12 @@ pub(super) fn define(
         blocks,
         this: None,
         fields: HashMap::new(),
+        catching: None,
+        catches,
     };
     definer.enter();
     definer.body(&code)?;
+    definer.catch_bodies()?;
     builder.seal_all_blocks();
     builder.finalize(module.image.frontend);
     Ok(function)
@@ -312,6 +323,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let mut open = false;
         for (pc, &instruction) in code.iter().enumerate() {
             self.row = pc;
+            self.catching = self.catch_at(pc);
             if let Some(block) = self.blocks[pc] {
                 if open {
                     code::jump(self.builder, block, &[]);

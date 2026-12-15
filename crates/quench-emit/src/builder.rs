@@ -14,6 +14,9 @@ use quench_runtime::WasmTrap;
 use quench_runtime::staged::region::Access;
 use quench_runtime::wasm::trap::COMPILED_TRAPS;
 
+/// The index of the exception payload a `try_call`'s handler takes as its block argument (`BlockArg::TryCallExn`).
+const EXCEPTION_PAYLOAD: u32 = 0;
+
 /// A Cranelift function under construction. The fields are private: nothing outside this crate
 /// reaches the instruction builder, only the methods below and the machine traits.
 pub struct Builder<'b> {
@@ -187,6 +190,31 @@ impl<'b> Builder<'b> {
     /// A branch target with its arguments, in the function's value pool.
     pub fn block_call(&mut self, block: Block, arguments: &[ir::BlockArg]) -> ir::BlockCall {
         self.builder.func.dfg.block_call(block, arguments)
+    }
+
+    /// Calls `callee` with `arguments` under `handler`: a `try_call` whose exception edge enters `handler` with the
+    /// thrown word as its one parameter. The call's return address catches (`code_sites`), so the unwinder resumes
+    /// there. The builder continues in the normal block, whose parameters are the callee's results.
+    pub fn call_protected(&mut self, callee: FuncRef, arguments: &[ir::Value], handler: Block) -> Vec<ir::Value> {
+        let signature = self.builder.func.dfg.ext_funcs[callee].signature;
+        let returns: Vec<Type> = self.builder.func.dfg.signatures[signature]
+            .returns
+            .iter()
+            .map(|abi| abi.value_type)
+            .collect();
+        let normal = self.create_block();
+        let results: Vec<ir::Value> = returns.iter().map(|&ty| self.append_block_param(normal, ty)).collect();
+        let normal_args: Vec<ir::BlockArg> = (0..returns.len()).map(|index| ir::BlockArg::TryCallRet(index as u32)).collect();
+        let normal_return = self.block_call(normal, &normal_args);
+        let exception = self.block_call(handler, &[ir::BlockArg::TryCallExn(EXCEPTION_PAYLOAD)]);
+        let table = self.builder.func.dfg.exception_tables.push(ir::ExceptionTableData::new(
+            signature,
+            normal_return,
+            [ir::ExceptionTableItem::Default(exception)],
+        ));
+        self.builder.ins().try_call(callee, arguments, table);
+        self.switch_to_block(normal);
+        results
     }
 
     /// The block a check of `trap` jumps to: created cold on first use, and shared by every later check of it.
