@@ -260,6 +260,12 @@ impl ExitTable {
             .map(|index| &self.sites[index])
     }
 
+    /// The frame facts the leave `exit` holds (its sig's `facts`); none where the table has no leave there.
+    pub fn facts_of(&self, exit: LaneExit) -> FrameFacts {
+        self.site(exit)
+            .map_or_else(FrameFacts::default, |site| self.sigs[site.sig as usize].facts.clone())
+    }
+
     /// The fact whose guard failed at the leave `exit`, which only a leave at a PC has.
     pub fn fact_name(&self, exit: LaneExit) -> Option<&'static str> {
         self.site(exit)

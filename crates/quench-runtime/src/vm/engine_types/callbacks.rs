@@ -213,8 +213,8 @@ pub struct PreparedLaneCallback {
     pub receiver: Value,
     pub target: ScriptCallTarget,
     pub this: Value,
-    /// The collection epoch `target` was resolved under; a collection retires it.
-    pub epoch: u64,
+    /// Valid while `target` holds: a collection retires it (`Validity::until_collection`).
+    pub valid: Rc<crate::code_dependencies::Validity>,
     /// The lane's context as the native's caller left it, which a callback that leaves the
     /// lane restores (`restore_context_in_lane`). It holds no drop glue.
     pub caller: LaneContext,

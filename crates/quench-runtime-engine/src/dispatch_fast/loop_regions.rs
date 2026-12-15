@@ -20,7 +20,9 @@ pub(super) fn loop_run_in_lane(
         Ok(code) => code,
         Err(continuation) => return continuation,
     };
-    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, from);
+    // The interpreter's frame holds no facts, so the run enters the checked entry.
+    let held = quench_runtime::vm::engine_types::FrameFacts::default();
+    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, (from, &held));
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
 }
 
@@ -110,7 +112,7 @@ pub(super) fn loop_native_run_in_lane(
     region: &crate::compiled::LoopRegion,
     entry: &mut crate::compiled::LoopEntry,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
-    from: u32,
+    (from, held): (u32, &quench_runtime::vm::engine_types::FrameFacts),
 ) -> crate::compiled::RegionRun {
     let (machine, program, interrupt) = region_probe_pointers(cx);
     // SAFETY: `r` and `machine` are the running lane activation's storage and VM; the callback executes no guest code.
@@ -120,7 +122,7 @@ pub(super) fn loop_native_run_in_lane(
             r,
             entry,
             (&**code, region),
-            (site.function, from),
+            (site.function, from, held),
             (machine, program, interrupt),
         )
     };
@@ -265,7 +267,7 @@ pub(super) unsafe fn region_run_in_lane(
         &crate::compiled::CompiledOsrRegion,
         &crate::compiled::LoopRegion,
     ),
-    (function, from): (u32, u32),
+    (function, from, held): (u32, u32, &quench_runtime::vm::engine_types::FrameFacts),
     (machine, program, interrupt): (*mut Vm, ProgramId, *const ExecutionInterrupt),
 ) -> crate::compiled::RegionRun {
     // SAFETY: the caller's contract.
@@ -280,7 +282,7 @@ pub(super) unsafe fn region_run_in_lane(
             (*cx).frame(),
             interrupt,
             (cx as usize, direct_calls_in_lane(cx)),
-            from,
+            (from, held),
         )
     }
 }

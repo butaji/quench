@@ -106,6 +106,8 @@ pub struct Body {
     pub leaves: Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]>,
     /// The facts the body's entry assumes of its receivers (`link::entry::entry_facts`).
     pub entry: quench_runtime::vm::engine_types::FrameFacts,
+    /// The code offset of a loop region's proven entry, past its shape checks (`link::region_proven_offset`).
+    pub proven_entry: Option<usize>,
 }
 
 #[path = "function/body_facts.rs"]

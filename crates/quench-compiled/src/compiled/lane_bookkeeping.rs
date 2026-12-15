@@ -8,7 +8,8 @@ struct NestedEntry {
     frame: *mut BodyRunContext,
     saved: LaneEntry,
     admits_frames: bool,
-    moved_from: u64,
+    /// Valid while the field cache table has not moved since the entry (`Validity::until_field_table_moves`).
+    table: std::rc::Rc<quench_runtime::code_dependencies::Validity>,
     binding: ContextBinding,
 }
 
@@ -178,27 +179,27 @@ impl Vm {
     }
 
     /// Saves the caller's lane frame for a nested entry: the entry words it entered with, its frame admission,
-    /// the field cache table's epoch, and the context binding. A reentrant entry lends the TLS context, so the
+    /// the field cache table's validity, and the context binding. A reentrant entry lends the TLS context, so the
     /// outer landing and its binding are kept first.
     fn enter_nested_entry(&self) -> NestedEntry {
         let frame = frame_in_lane();
         // SAFETY: as `run_lane_method`; the caller's entry made the frame.
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
-        let moved_from = self.cache_epochs.field_entries;
+        let table = quench_runtime::code_dependencies::Validity::until_field_table_moves();
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
         NestedEntry {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         }
     }
 
     /// Hands the lane frame back to the caller of a nested entry (`enter_nested_entry`): the entry words it found,
-    /// its frame admission, the field cache entries if the table moved since `moved_from`, and the context binding.
+    /// its frame admission, the field cache entries if the table moved since the entry, and the context binding.
     ///
     /// # Safety
     /// `nested.frame` is the running frame (`frame_in_lane`), which no reference outlives.
@@ -207,7 +208,7 @@ impl Vm {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         } = nested;
         // SAFETY: as the caller's.
@@ -215,7 +216,7 @@ impl Vm {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);
             saved.install(&mut (*frame).dispatch);
             (*frame).admits_frames = admits_frames;
-            if self.cache_epochs.field_entries != moved_from {
+            if !table.is_valid() {
                 self.rebind_lane_field_entries();
             }
             restore_context_binding(&mut (*frame).context, binding);

@@ -207,6 +207,7 @@ fn base_pending(
         },
         resumes: body.resumes,
         entry_facts: body.entry,
+        proven_entry: body.proven_entry,
         facts,
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),

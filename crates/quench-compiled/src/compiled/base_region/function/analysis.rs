@@ -185,6 +185,7 @@ pub(super) fn assign_int_bounds(
         ctx.reached,
         homes,
         webs,
+        &ctx.spec.key,
         ctx.ending,
         &ctx.stitched.entries,
     );

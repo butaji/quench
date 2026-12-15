@@ -1,7 +1,9 @@
 use super::*;
 use crate::compiled::Refusal;
-use crate::compiled::base_region::arg_facts::{ExactShape, direct_object};
+use crate::compiled::base_region::arg_facts::{ArgFact, ArgFacts, ExactShape, direct_object};
+use crate::compiled::region_facts::parameter_register;
 use quench_rows::guard::{Assumes, Shape, Unassumed};
+use quench_runtime::bytecode::Function;
 use quench_runtime::vm::engine_types::FrameFacts;
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
@@ -114,34 +116,47 @@ fn number_guard(
 /// slot is checked (or, dead there, tagged), and each other Number register live there is checked, so a loop whose
 /// values are no Numbers is never entered. The guards come first so a body's proven-arguments entry starts past them
 /// (`EntryRow::number`); the rest only test or write slots no Number guard reads, so their order does not change what
-/// they check. Then the loop receivers' shape checks and the object rows (`object_rows`): no argument is tested here.
+/// they check. The loop receivers' shape checks (`loop_shape_rows`) come before the stores and identities of a body, but
+/// lead a loop region's rows, so its proven entry starts past exactly them (`loop_shape_count`).
 /// `at` is the row the entry enters at (0 for the body's entry, a stub's PC for a resume stub): a Mem
 /// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value.
 pub fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = Vec::new();
-    if let Some(realm) = layout.realm {
-        let row = HeapRow {
-            heap: Heap::Realm,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-            holes: padded_holes([0, realm.offset, realm.global]),
-            declared: false,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
-    }
-    rows.extend(number_rows(layout, entered, at)?);
-    rows.extend(object_rows(layout)?);
-    let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) =
-        rows.into_iter().partition(EntryRow::guards);
-    numbers.extend(rest);
-    Ok(numbers)
+    let shapes = loop_shape_rows(layout)?;
+    let mut others = realm_row(layout)?;
+    others.extend(number_rows(layout, entered, at)?);
+    let (numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = others.into_iter().partition(EntryRow::guards);
+    let stores = stores_identity_rows(layout)?;
+    Ok(match layout.ending {
+        Ending::Region => shapes.into_iter().chain(numbers).chain(rest).chain(stores).collect(),
+        Ending::Body => numbers.into_iter().chain(rest).chain(shapes).chain(stores).collect(),
+    })
+}
+
+/// The number of the entry's shape checks (`loop_shape_rows`): one per receiver that is no argument.
+pub fn loop_shape_count(layout: &Layout) -> usize {
+    layout.shapes.iter().filter(|proto| proto.param.is_none()).count()
+}
+
+/// The entry row of the body's realm, where the entry proves one (`Layout::realm`).
+fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
+    let Some(realm) = layout.realm else {
+        return Ok(Vec::new());
+    };
+    let row = HeapRow {
+        heap: Heap::Realm,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        entry: false,
+    };
+    Ok(vec![EntryRow {
+        stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
+        holes: padded_holes([0, realm.offset, realm.global]),
+        declared: false,
+        number: None,
+        int32: None,
+        unbox: None,
+    }])
 }
 
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
@@ -225,28 +240,40 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
     u64::from(layout.homes.orig[usize::from(web)]) * SLOT
 }
 
-/// The entry rows of the body's objects: the loop receivers' shape checks, its stores word, and the captured identities it
-/// tests. No argument's facts are tested here: a declared parameter, a class-typed receiver or an argument receiver is
-/// proved by the caller's key or not at all (`declared::entry_guards`, `declared::class_prototypes`), so its reads take
-/// the site's ordinary edge.
-fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = loop_shape_rows(layout)?;
-    rows.extend(stores_identity_rows(layout)?);
-    Ok(rows)
-}
-
-/// The facts the body's entry assumes of its receivers: each shape-checked receiver's exact shape and layout, whether the
-/// entry tests it (`loop_shape_rows`) or a caller's key proves it (`ShapeProto::param`). A frame proving them enters past
-/// the checks they name.
+/// The facts the body's entry assumes of its registers: each shape-checked receiver's exact shape and layout, whether the
+/// entry tests it (`loop_shape_rows`) or a caller's key proves it (`ShapeProto::param`); each class-typed receiver's exact
+/// shape with its prototype link (`ClassProto`); and each parameter the key proves (`key_facts`). A frame proving them
+/// enters past the checks they name (`FrameFacts::satisfies`). No argument's facts are tested by a row: they are the caller's.
 pub fn entry_facts(layout: &Layout) -> FrameFacts {
-    FrameFacts::of(layout.shapes.iter().map(|proto| {
+    let shapes = layout.shapes.iter().map(|proto| {
         let shape = ExactShape {
             shape: proto.shape,
             link: None,
             layout: proto.layout,
         };
         (proto.register, direct_object(Some(shape)))
-    }))
+    });
+    let classes = layout.prototypes.iter().map(|proto| {
+        let shape = ExactShape {
+            shape: proto.shape,
+            link: Some(proto.link),
+            layout: proto.layout,
+        };
+        (proto.register, direct_object(Some(shape)))
+    });
+    FrameFacts::of(shapes.chain(classes).chain(layout.key.regs.iter().copied()))
+}
+
+/// The facts a keyed body's parameters hold at entry: the caller's key fact of each parameter that it proves, at the
+/// parameter's register (`parameter_register`).
+pub fn key_facts(function: &Function, key: &ArgFacts) -> FrameFacts {
+    FrameFacts::of(
+        key.args
+            .iter()
+            .enumerate()
+            .filter(|(_, fact)| **fact != ArgFact::UNKNOWN)
+            .filter_map(|(index, fact)| Some((parameter_register(function, index)?, *fact))),
+    )
 }
 
 /// The entry shape checks of the loop receivers (`Heap::Shape`, `Heap::ShapeFlat`): the receivers that are no argument

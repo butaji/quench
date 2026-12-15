@@ -275,6 +275,76 @@ pub(crate) mod space {
     /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
     /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
     pub(crate) const INTEGRITY: Space = Space(17);
+    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+    /// count it read at its fill retires here.
+    pub(crate) const COLLECTION: Space = Space(18);
+    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+    /// grows or is replaced.
+    pub(crate) const FIELD_TABLE: Space = Space(19);
+}
+
+/// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
+/// the space rests on this number.
+const SOLE_OWNER: u32 = 0;
+
+/// A collection finished in this thread's VM: retires every cache subscribed to `space::COLLECTION`.
+pub(crate) fn retire_collection() {
+    retire(space::COLLECTION, SOLE_OWNER);
+}
+
+/// The field cache table moved: retires every cache subscribed to `space::FIELD_TABLE`.
+pub(crate) fn retire_field_table() {
+    retire(space::FIELD_TABLE, SOLE_OWNER);
+}
+
+/// A cache's validity flag: subscribed to one owner space when the cache fills, and retired by that space's next change
+/// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
+/// write, and nothing compares a counter.
+pub struct Validity {
+    retired: std::cell::Cell<bool>,
+    reader_id: std::cell::Cell<u64>,
+}
+
+impl Validity {
+    /// Valid until the next finished collection.
+    pub fn until_collection() -> Rc<Self> {
+        Self::until(space::COLLECTION, SOLE_OWNER)
+    }
+
+    /// Valid until the field cache table next moves.
+    pub fn until_field_table_moves() -> Rc<Self> {
+        Self::until(space::FIELD_TABLE, SOLE_OWNER)
+    }
+
+    fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
+        let validity = Rc::new(Self {
+            retired: std::cell::Cell::new(false),
+            reader_id: std::cell::Cell::new(0),
+        });
+        let code: Rc<dyn DependentCode> = validity.clone();
+        // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
+        if !subscribe(space, owner, &code) {
+            validity.retired.set(true);
+        }
+        validity
+    }
+
+    #[inline(always)]
+    pub fn is_valid(&self) -> bool {
+        !self.retired.get()
+    }
+}
+
+impl DependentCode for Validity {
+    fn is_published(&self) -> bool {
+        !self.retired.get()
+    }
+    fn retire(&self) {
+        self.retired.set(true);
+    }
+    fn reader_id(&self) -> &std::cell::Cell<u64> {
+        &self.reader_id
+    }
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.

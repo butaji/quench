@@ -96,7 +96,6 @@ impl Vm {
             startup_intrinsics: Default::default(),
             programs: ProgramStore::default(),
             module: ModuleState::default(),
-            cache_epochs: Default::default(),
             shapes: Shape::table(),
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),

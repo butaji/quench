@@ -54,6 +54,7 @@ pub(super) fn assemble(
     helpers: LaneHelpers,
 ) -> Result<Body, Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
+    let key = super::super::link::entry::key_facts(sites.function, &spec.key);
     let layout = Layout {
         id: spec.function,
         span: Span::of(region, rows.decoded.len(), &stitched.live),
@@ -78,6 +79,7 @@ pub(super) fn assemble(
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
         keyed: &sites.callees.keyed,
+        key,
     };
     let placed = place_rows(&layout, &rows, helpers)?;
     Ok(body_of(&layout, placed, rows, &sites, spec))
@@ -289,6 +291,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
+        proven_entry: placed.linked.proven_entry,
         uses_this: quench_runtime::bytecode::activation_reads_this(
             spec.known.program,
             sites.function,

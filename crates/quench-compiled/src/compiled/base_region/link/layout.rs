@@ -57,6 +57,8 @@ pub struct Layout<'a> {
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
     /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
     pub keyed: &'a super::keyed_calls::KeyedCalls,
+    /// The facts the caller's key proves of the parameters, at their registers (`entry::key_facts`).
+    pub key: quench_runtime::vm::engine_types::FrameFacts,
 }
 
 impl Layout<'_> {

@@ -45,6 +45,8 @@ pub struct PendingOsrRegion {
     pub resumes: super::base_region::ResumeTable,
     /// The facts the region's entry assumes of its registers (`Body::entry`).
     pub entry_facts: quench_runtime::vm::engine_types::FrameFacts,
+    /// The code offset of its proven entry (`CompiledOsrRegion::proven_entry`), where its code has one.
+    pub proven_entry: Option<usize>,
     /// What its code owns of its calls (`CallCode`): known at the start for a b-jit region, made
     /// from the plan the lowering took (`directs`) for a Cranelift one.
     pub calls: Option<CallCode>,

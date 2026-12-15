@@ -117,7 +117,7 @@ pub struct LaneStack {
     /// which `call_native_in_lane` does before any guest code runs), or none while a collection
     /// is due (`note_allocation`). One comparison stands for the three.
     pub activation_limit: std::cell::Cell<usize>,
-    /// Names the collection epoch and realm of the running lane, which no lane instruction
+    /// Names the realm globals of the running lane, which no lane instruction
     /// changes: a target resolved under another generation is stale. Lane runs move between
     /// programs far more often than either changes, so each target names its program instead.
     pub generation: ScriptGeneration,
@@ -126,8 +126,8 @@ pub struct LaneStack {
     pub admission: Admission,
     /// `Admission::REFUSED` once no cached call may run (`set_refused`), else 0.
     pub refused: u64,
-    /// The epoch and realm `generation` names.
-    pub generation_key: (u64, Value),
+    /// The realm globals `generation` names.
+    pub generation_key: Value,
     /// The boundary below a deferred native's callback while it runs (`NativeBoundary`).
     pub native_boundary: Option<NativeBoundary>,
     /// The frames the boundary's caller activations became, once a materialization made them.
@@ -258,7 +258,7 @@ impl Default for LaneStack {
             generation: NO_SCRIPT_GENERATION,
             admission: Admission::new(NO_SCRIPT_GENERATION, ProgramId::MAIN),
             refused: 0,
-            generation_key: (0, Value::UNDEFINED),
+            generation_key: Value::UNDEFINED,
             native_boundary: None,
             boundary_frames: None,
             last_window_plan: [None; SHARED_PLANS],
@@ -295,15 +295,16 @@ impl LaneStack {
     }
 
     /// Retires everything this stack resolved before the collection that ended under `key`
-    /// (the new epoch and the realm): call targets, function targets and read memos name
+    /// (the new generation): call targets, function targets and read memos name
     /// callees, environments and storages the collection may have swept, whose heap indices
     /// the next allocations reuse. The collector calls it, so a lane run that continues past
     /// any call out that collected (a native such as `gc()`, a host callback, an allocation
     /// that made a collection due) never admits a target of a swept closure whose index a
     /// new closure took: its depth-0 captures would read the dead closure's storage.
     #[inline]
-    pub fn retire_after_collection(&mut self, key: (u64, Value)) {
-        self.enter_generation(key);
+    pub fn retire_after_collection(&mut self) {
+        self.native_stack = crate::stack::StackLimit::here();
+        self.advance_generation();
     }
 
     /// Notes the program the lane now runs (`Vm::activate_program`).

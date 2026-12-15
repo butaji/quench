@@ -439,11 +439,11 @@ pub(super) fn made_in_place<T>(
         vm.frames[frame].pc = pc;
         vm.frames[frame].pc_is_resume = false;
     }
-    let generation_key = (vm.cache_epochs.gc, vm.realm.globals);
+    let uncollected = quench_runtime::code_dependencies::Validity::until_collection();
     let result = operation(vm, code);
     // The operation may allocate, which can make a collection due.
     note_allocation(vm);
-    if (vm.cache_epochs.gc, vm.realm.globals) != generation_key {
+    if !uncollected.is_valid() {
         after_nested_collection_in_lane(cx);
     }
     let made = if !beside {
@@ -465,8 +465,7 @@ pub(super) fn made_in_place<T>(
 #[inline(never)]
 pub(super) fn after_nested_collection_in_lane(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
-    vm.lane_stack
-        .enter_generation((vm.cache_epochs.gc, vm.realm.globals));
+    vm.lane_stack.enter_generation(vm.realm.globals);
     // SAFETY: `cx` is the running context, of this Host.
     unsafe { retire_lane_binding(cx.cast()) };
 }

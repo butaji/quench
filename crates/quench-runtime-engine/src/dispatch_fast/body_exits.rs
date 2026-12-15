@@ -140,7 +140,9 @@ pub(super) fn frames_resumed_in_lane(
         crate::compiled::LaneExit::Threw { pc } => LaneBodyLeft::Raised(unsafe { base.add(pc) }),
         crate::compiled::LaneExit::Terminated | crate::compiled::LaneExit::Entry | crate::compiled::LaneExit::Stub => unreachable!("termination leaves before recovery; an entry leave or an unentered call resumes at its first record"),
         crate::compiled::LaneExit::At(pc) => {
-            body_resume_at_in_lane(cx, r, own, loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc))
+            // The leaving body's sig at `pc` names the facts the frame holds there (`ExitTable::facts_of`).
+            let held = method.map_or_else(Default::default, |body| body.exits.facts_of(crate::compiled::LaneExit::At(pc)));
+            body_resume_at_in_lane(cx, r, own, loop_body::header_for_tier_up(cx, own, pc).unwrap_or(pc), &held)
         }
         crate::compiled::LaneExit::Inlined { frame, pc } => {
             let method = method.expect("a leave inside an inlined callee is a lane body's");
@@ -253,25 +255,28 @@ pub(super) fn retired_left_in_lane(cx: *mut LaneContext, r: Registers, pc: usize
     // SAFETY: the context's views outlive the lane run, and the running function's view is derived.
     let own = unsafe { own_view_in_lane(cx, running_function_in_lane(cx)) }
         .expect("a retired caller's activation runs in its own view");
-    body_resume_at_in_lane(cx, r, own, pc + 1)
+    // A retired call's leave is a loop residual's, whose sig is not carried here: the frame enters the checked entry.
+    body_resume_at_in_lane(cx, r, own, pc + 1, &Default::default())
 }
 
 /// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the
 /// target of the leave (`loop_resume::target`), its published BaseJIT code where that code
 /// re-enters at `pc` and reads no accumulator, else the interpreter at the record, with the
-/// accumulator that record reads.
+/// accumulator that record reads. `held` are the facts of the leaving frame, which pick the entry
+/// the residual is entered at (`resume_residual`).
 pub(super) fn body_resume_at_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     own: &LaneView,
     pc: usize,
+    held: &quench_runtime::vm::engine_types::FrameFacts,
 ) -> LaneBodyLeft {
     let memo = unsafe { vm(cx) }.specializations();
     let target = loop_resume::target(cx, r, own, memo, pc as u32);
     transfer(
         target,
         pc,
-        |entered, at| loop_resume::resume_residual(cx, r, entered, at as u32),
+        |entered, at| loop_resume::resume_residual(cx, r, entered, at as u32, held),
         |pc| {
             let mut carried = Carried::script(cx);
             if let Some(register) = loop_resume::accumulator_at(own, pc) {

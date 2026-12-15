@@ -272,10 +272,10 @@ impl Vm {
     /// The field cache table grew or was replaced: the only events that move its mapping, and so
     /// every pointer into it. The ones the VM keeps re-derive here, once, so no reader checks
     /// them: the active program's (`active_field_entries`), the lane frame's payload word
-    /// generated code reads (`rebind_lane_field_entries`), and the epoch a run that kept one
-    /// across a program install compares (`run_lane_method`).
+    /// generated code reads (`rebind_lane_field_entries`), and the validity a run that kept one
+    /// across a program install checks (`run_lane_method`).
     pub(in crate::vm) fn field_caches_moved(&mut self) {
-        self.cache_epochs.bump_field_entries();
+        crate::code_dependencies::retire_field_table();
         self.refresh_active_field_entries();
         self.rebind_lane_field_entries();
     }

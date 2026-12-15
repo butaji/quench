@@ -70,13 +70,13 @@ impl FrameFacts {
             .map_or(ArgFact::UNKNOWN, |&(_, fact)| fact)
     }
 
-    /// Whether this frame guarantees every register `wanted` requires: its languages lie within the ones `wanted`
-    /// declares (`ArgFact::within`), and its exact shape is the one `wanted` names (`ExactShape::guarantees`).
+    /// Whether this frame guarantees every register `wanted` requires: its fact is one `wanted` allows
+    /// (`ArgFact::guarantees`, int32 included), and its exact shape is the one `wanted` names (`ExactShape::guarantees`).
     /// Laws: `satisfies(&FrameFacts::default())` holds of every frame, and a frame satisfies itself.
     pub fn satisfies(&self, wanted: &FrameFacts) -> bool {
         wanted.regs.iter().all(|&(register, want)| {
             let have = self.at(register);
-            have.within(want.languages)
+            have.guarantees(want)
                 && want
                     .shape
                     .is_none_or(|shape| have.shape.is_some_and(|proven| proven.guarantees(shape)))
