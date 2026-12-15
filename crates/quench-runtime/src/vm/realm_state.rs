@@ -358,10 +358,12 @@ pub enum IntlIntrinsic {
     SegmentIteratorPrototype,
     SegmentsPrototype,
     LocalePrototype,
+    /// The formatter `Intl.NumberFormat()` makes with no arguments, which `toLocaleString()` formats with.
+    NumberFormatDefault,
 }
 
 impl IntlIntrinsic {
-    pub const COUNT: usize = Self::LocalePrototype as usize + 1;
+    pub const COUNT: usize = Self::NumberFormatDefault as usize + 1;
 }
 
 #[derive(Clone, Copy)]
