@@ -1,6 +1,7 @@
 //! Destructuring compilation: assignment references.
 
 use super::*;
+use crate::bytecode::Emit as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn load_assignment_reference(
@@ -61,7 +62,7 @@ impl FunctionCompiler<'_, '_> {
     fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
         let value = self.reg();
         let cache = self.owner.cache_site();
-        self.emit(Op::GetField, value, base.0, cache, atom);
+        self.emit_get_field(value, base.0, cache, atom);
         value
     }
 

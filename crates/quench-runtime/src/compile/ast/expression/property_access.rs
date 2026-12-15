@@ -1,6 +1,7 @@
 //! Expression compilation: property access.
 
 use super::*;
+use crate::bytecode::Emit as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn static_get(
@@ -33,7 +34,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             FieldBase::register(self.expression(object))
         };
-        self.emit(Op::GetField, dst, base.0, cache, atom);
+        self.emit_get_field(dst, base.0, cache, atom);
         dst
     }
 
@@ -56,7 +57,7 @@ impl FunctionCompiler<'_, '_> {
         let first_offset = self.owner.source_offset(inner.property.span.start);
         self.owner.sites.field_sites[access as usize].sources[0] =
             FieldSite::source_word(Some(first_offset));
-        self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
+        self.emit_get_field(dst, FieldBase::NESTED, 0, access);
         dst
     }
 

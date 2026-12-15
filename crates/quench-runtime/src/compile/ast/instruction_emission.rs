@@ -1,6 +1,16 @@
 //! Function compiler core: instruction emission.
 
 use super::*;
+use crate::bytecode::{Emit, Pc};
+
+/// The JS frontend states its instructions through the shared `Emit` constructors, so the
+/// `Operations` combinators (`get_field`, `jump_if`) apply to it as they do to the Lua frontend.
+impl Emit for FunctionCompiler<'_, '_> {
+    #[inline]
+    fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
+        self.emit(op, a, b, c, imm)
+    }
+}
 
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn clear_statement_completion(&mut self) {

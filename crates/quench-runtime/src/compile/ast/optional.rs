@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(super) fn static_member(&mut self, value: &StaticMemberExpression<'_>) -> Register {
@@ -35,7 +36,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.atom(key);
         let cache = self.owner.cache_site();
         self.patch_instruction(jump_property, self.code.len() as u32);
-        self.emit(Op::GetField, dst, FieldBase::register(base).0, cache, atom);
+        self.get_field(dst, base, cache, atom);
         if let Some(end) = end {
             self.patch(end);
         }

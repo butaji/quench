@@ -1,6 +1,7 @@
 //! Destructuring compilation: binding patterns.
 
 use super::*;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn bind_pattern(
@@ -178,7 +179,7 @@ impl FunctionCompiler<'_, '_> {
             }
             PatternKey::Named(atom) => {
                 let cache = self.owner.cache_site();
-                self.emit(Op::GetField, dst, FieldBase::register(value).0, cache, atom);
+                self.get_field(dst, value, cache, atom);
             }
         }
     }
