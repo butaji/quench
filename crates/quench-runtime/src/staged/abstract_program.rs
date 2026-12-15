@@ -10,6 +10,7 @@ mod scalarize;
 mod views;
 pub(super) use readers::{Location, Readers};
 
+use crate::bytecode::Atom;
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
@@ -24,7 +25,7 @@ use crate::typed_ir::Type;
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.
 #[cold]
-pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
+pub fn closure(stage: &Abstract, slot: Slot) -> Option<Atom> {
     if slot.ty == Type::NEVER
         || !slot
             .ty
@@ -193,7 +194,7 @@ impl Calls {
         &mut self,
         program: &ResidualProgram,
         context: DecodeContext<'_>,
-        callees: &[u32],
+        callees: &[Atom],
     ) -> Vec<u32> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
@@ -226,7 +227,7 @@ impl Calls {
         let function = program.function(self.source(callee) as usize);
         if function.initial_register == crate::bytecode::InitialRegister::Undefined
             && let Some(register) = function.undefined_register
-            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+            && let Some(slot) = frame.slots.get_mut(register.index())
         {
             *slot = super::abstract_objects::undefined();
         }

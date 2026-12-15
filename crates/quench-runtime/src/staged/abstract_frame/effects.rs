@@ -1,4 +1,5 @@
 //! Effects proved by running one staged row.
+use crate::bytecode::Atom;
 use super::{Operand, Register, Slot};
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
@@ -76,7 +77,7 @@ pub enum Effect {
     },
     Field {
         base: Slot,
-        atom: u32,
+        atom: Atom,
         access: Access,
     },
 }

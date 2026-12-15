@@ -36,13 +36,13 @@ impl Frame<Concrete> for NumberFrame {
         Domain::Int32
     }
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        match self.values[usize::from(register)] {
+        match self.values[register.index()] {
             NumberWord::Int(value) => int_word(value),
             NumberWord::Float(value) => value.to_bits(),
         }
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, word: u64, fact: Domain) {
-        self.values[usize::from(register)] = match fact {
+        self.values[register.index()] = match fact {
             Domain::Int32 => NumberWord::Int(word as u32 as i32),
             Domain::Float64 => NumberWord::Float(f64::from_bits(word)),
         };

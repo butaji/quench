@@ -1,5 +1,6 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
+use crate::bytecode::Atom;
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
@@ -17,7 +18,7 @@ impl Solved {
         instruction: WideInstruction,
         register: Register,
     ) -> Option<Slot> {
-        let index = usize::from(register);
+        let index = register.index();
         if let Some(after) = self.before.get(pc)?.as_ref()?.returned.as_deref() {
             return Some(after.slots[index]);
         }
@@ -231,7 +232,7 @@ impl Flow<'_> {
     }
 
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
-    fn callee_body(&self, pc: usize) -> Option<u32> {
+    fn callee_body(&self, pc: usize) -> Option<Atom> {
         match self.effect_at(pc)? {
             Effect::Direct(body) => Some(body),
             Effect::Callee(slot) => {
@@ -297,7 +298,7 @@ impl Flow<'_> {
         }
         let slot = frame
             .slots
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Slot::ANY);
         self.returned = self.returned.join(self.stage.get_mut(), slot);
@@ -335,7 +336,7 @@ impl Flow<'_> {
             effect => match effect.and_then(Effect::normal_results) {
                 Some(NormalResults::One) => Count::One,
                 Some(NormalResults::Window(second)) => {
-                    let slot = row.slots[usize::from(second)];
+                    let slot = row.slots[second.index()];
                     Count::Multiple(Extra::of(&self.stage.borrow(), slot))
                 }
                 _ => Count::Dynamic,

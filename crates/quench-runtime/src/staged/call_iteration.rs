@@ -18,6 +18,7 @@
 //! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
 //! neither makes in place nor resumes takes the general step.
 
+use crate::bytecode::Atom;
 use super::call::admit_room;
 use super::region::Region;
 use super::{Stage, word_bytes};
@@ -183,8 +184,8 @@ pub enum InPlace<W> {
 pub struct StepSite {
     pub method: Register,
     pub iterator: Register,
-    pub done_atom: u32,
-    pub value_atom: u32,
+    pub done_atom: Atom,
+    pub value_atom: Atom,
     pub reads: StepReads,
 }
 

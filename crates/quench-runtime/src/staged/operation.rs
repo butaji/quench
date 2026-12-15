@@ -2,8 +2,11 @@
 //! decoder for the opcode (`Op::staged`), and its queries over instructions. `staged.rs` re-exports it.
 
 #[cfg(not(stencil_build))]
+use crate::bytecode::Atom;
 use super::wasm_jump::WasmJump;
 use super::*;
+
+const ZERO: Register = Register::from_raw(0);
 
 #[path = "operation/variants.rs"]
 mod variants;
@@ -45,7 +48,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_move(a: Register, b: Register) -> WideInstruction {
-        let record = WideInstruction::new(Op::Move, a, b, 0, 0);
+        let record = WideInstruction::new(Op::Move, a, b, ZERO, 0);
         debug_assert!(Operation::<u64, ()>::of(record)
             .and_then(Operation::as_move)
             .is_some_and(|m| m.destination == record.result_register() && m.source == b));
@@ -57,7 +60,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_jump(target: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Jump, 0, 0, 0, target);
+        let record = WideInstruction::new(Op::Jump, ZERO, ZERO, ZERO, target);
         debug_assert!(
             Operation::<u64, ()>::of(record).and_then(Operation::as_jump).is_some()
                 && record.imm() == target
@@ -70,7 +73,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_nop() -> WideInstruction {
-        let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
+        let record = WideInstruction::new(Op::Nop, ZERO, ZERO, ZERO, 0);
         debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_nop).is_some());
         record
     }
@@ -93,8 +96,8 @@ impl<W, P> Operation<W, P> {
     /// receiver and arguments from `c` as `imm` lays them out.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Call, a, b, c, imm);
+    pub fn encode_call(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Call, a, b, Register::from_raw(c), imm);
         debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_call).is_some());
         record
     }
@@ -102,8 +105,8 @@ impl<W, P> Operation<W, P> {
     /// The construction record `decode_call` reads, over the operands of an original construction.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Construct, a, b, c, imm);
+    pub fn encode_construct(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Construct, a, b, Register::from_raw(c), imm);
         debug_assert!(Operation::<u64, ()>::of(record)
             .is_some_and(|op| op.as_call().is_some() || op.as_super_call().is_some()));
         record
@@ -121,8 +124,8 @@ impl<W, P> Operation<W, P> {
     /// the decode leaves to the frame, as it leaves any such read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::GetField, a, b, c, imm);
+    pub fn encode_get_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::GetField, a, b, Register::from_raw(c), imm);
         debug_assert!(
             record.result_flags() != 0
                 || record.field_lookup().is_none()
@@ -137,8 +140,8 @@ impl<W, P> Operation<W, P> {
     /// object in `b`, through the lookup in `c` and atom `imm`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetField, a, b, c, imm);
+    pub fn encode_set_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetField, a, b, Register::from_raw(c), imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -147,8 +150,8 @@ impl<W, P> Operation<W, P> {
     /// `this` field named by the site in `c` and atom `imm`: the sink of a fused read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_this_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetThisField, a, b, c, imm);
+    pub fn encode_set_this_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetThisField, a, b, Register::from_raw(c), imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -159,7 +162,7 @@ impl<W, P> Operation<W, P> {
         Operation::<u64, ()>::of(record)
             .and_then(Operation::as_set_field)
             .is_some_and(|s| s.value == value
-                && s.atom == record.atom_index()
+                && s.atom == Atom::from_raw(record.atom_index())
                 && s.site == record.cache_site_index())
     }
 
@@ -168,7 +171,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_load_capture(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::LoadCapture, a, b, c, imm);
+        let record = WideInstruction::new(Op::LoadCapture, a, Register::from_raw(b), Register::from_raw(c), imm);
         debug_assert!(
             record.result_flags() != 0
                 || Operation::<u64, ()>::of(record)

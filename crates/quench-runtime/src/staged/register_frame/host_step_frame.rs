@@ -1,6 +1,7 @@
 //! The host part of a register frame: the steps a row's words leave to the host, each a typed capability
 //! the frame answers in place by the interpreter's own definition.
 
+use crate::bytecode::Atom;
 use super::{Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::staged::Strictness;
@@ -42,7 +43,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     fn name_call(
         &mut self,
         _stage: &mut S,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
     ) -> Option<[(S::Word, Self::Fact); 2]> {
         None

@@ -110,16 +110,16 @@ mod tests {
         type Control = Edge;
         fn fact(&self, _register: Register) {}
         fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
-            self.registers[usize::from(register)]
+            self.registers[register.index()]
         }
         fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
-            self.registers[usize::from(register)] = value;
+            self.registers[register.index()] = value;
         }
         fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
             Value::DELETED.to_bits()
         }
         fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
-            self.registers[usize::from(destination)] = this;
+            self.registers[destination.index()] = this;
         }
         fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
             (constant.value.to_bits(), ())
@@ -308,18 +308,18 @@ mod tests {
     fn the_capture_opcodes_decode_to_their_rows() {
         let imm = crate::bytecode::ImmediateLayout::capture_immediate(1, 4);
         let load = Operation::<u64, ()>::decode(
-            WideInstruction::new(Op::LoadCapture, 2, 0, 0, imm),
+            WideInstruction::new(Op::LoadCapture, Register::from_raw(2), Register::from_raw(0), Register::from_raw(0), imm),
             crate::staged::DecodeContext::EMPTY,
         );
         assert!(load.and_then(Operation::as_load_capture).is_some_and(|l| {
-            l.destination == 2 && l.depth == 1 && l.slot == 4 && !l.root
+            l.destination == Register::from_raw(2) && l.depth == 1 && l.slot == 4 && !l.root
         }));
         let store = Operation::<u64, ()>::decode(
-            WideInstruction::new(Op::StoreCapture, 3, 0, 0, imm),
+            WideInstruction::new(Op::StoreCapture, Register::from_raw(3), Register::from_raw(0), Register::from_raw(0), imm),
             crate::staged::DecodeContext::EMPTY,
         );
         assert!(store.and_then(Operation::as_store_capture).is_some_and(|s| {
-            s.source == 3 && s.depth == 1 && s.slot == 4
+            s.source == Register::from_raw(3) && s.depth == 1 && s.slot == 4
         }));
         let returning = WideInstruction::new(
             Op::LoadCapture,

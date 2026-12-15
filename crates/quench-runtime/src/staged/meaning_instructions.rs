@@ -1,6 +1,7 @@
 //! Instruction-level meaning queries: what a record means (`meaning::means`) or decodes to, asked of
 //! the record itself before the tier holds a decoded row.
 
+use crate::bytecode::Atom;
 use super::meaning::{Meaning, means};
 use super::{Operation, Suspension};
 use crate::bytecode::{Register, WideInstruction};
@@ -30,7 +31,7 @@ pub(crate) fn is_load_name(instruction: WideInstruction) -> bool {
 
 /// The atom a by-name read of a global name reads, where `instruction` is one (`is_load_name`).
 #[cfg(not(stencil_build))]
-pub fn loaded_name_atom(instruction: WideInstruction) -> Option<u32> {
+pub fn loaded_name_atom(instruction: WideInstruction) -> Option<Atom> {
     match Operation::<(), ()>::decode_load_name(instruction, ())? {
         Operation::LoadName { atom, .. } => Some(atom),
         _ => None,

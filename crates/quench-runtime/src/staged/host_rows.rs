@@ -221,7 +221,7 @@ pub fn literal_chunk(program: &crate::ResidualProgram, text: &str) -> Option<u32
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
+                && function.name.and_then(|atom| program.atoms.get(atom.index())) == Some(text)
         })
         .map(|index| index as u32)
 }

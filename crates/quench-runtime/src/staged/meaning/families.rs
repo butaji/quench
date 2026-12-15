@@ -137,12 +137,12 @@ pub fn is_jump_false(instruction: WideInstruction) -> bool {
 /// The record of a return of `register` (`Return`), built with the same operands a return record carries.
 #[inline]
 pub fn return_instruction(register: Register) -> WideInstruction {
-    WideInstruction::new(Op::Return, register, 0, 0, 0)
+    WideInstruction::new(Op::Return, register, Register::from_raw(0), Register::from_raw(0), 0)
 }
 
 /// The record of a copy of `source` into `destination` (`Move`).
 pub fn move_instruction(destination: Register, source: Register) -> WideInstruction {
-    WideInstruction::new(Op::Move, destination, source, 0, 0)
+    WideInstruction::new(Op::Move, destination, source, Register::from_raw(0), 0)
 }
 
 /// A record a stitched inline admits: a register move, a conversion to a number, a constant load,

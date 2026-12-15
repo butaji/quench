@@ -1,3 +1,4 @@
+use crate::bytecode::Atom;
 use super::*;
 use crate::bytecode::{MethodSite, ReceiverPath, SET_THIS_REGISTER};
 use crate::staged::test_words::FACTS;
@@ -23,19 +24,19 @@ fn call_instruction(op: Op, constructs: bool) -> WideInstruction {
 }
 
 fn instruction(op: Op, result: Register, imm: u32) -> WideInstruction {
-    WideInstruction::new(op, result, 5, 6, imm)
+    WideInstruction::new(op, result, Register::from_raw(5), Register::from_raw(6), imm)
 }
 
 const SITES: [MethodSite; 2] = [
     MethodSite {
-        atom: 8,
+        atom: Atom::from_raw(8),
         cache_site: 3,
         argument_start: 0,
         argument_count: 2,
         receiver_path: ReceiverPath::NONE,
     },
     MethodSite {
-        atom: 9,
+        atom: Atom::from_raw(9),
         cache_site: 4,
         argument_start: 2,
         argument_count: 1,
@@ -183,7 +184,7 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
         .expect("a method call decodes");
     assert_eq!(
         (method.callee, method.receiver),
-        (Callee::Method { atom: 8, site: 0 }, Receiver::Register(5))
+        (Callee::Method { atom: Atom::from_raw(8), site: 0 }, Receiver::Register(5))
     );
     let Arguments::List(list) = method.arguments else {
         panic!("a method call passes a list")
@@ -262,7 +263,7 @@ fn assert_this_method_call_decodes() {
     assert_eq!(
         (this.callee, this.receiver),
         (
-            Callee::Method { atom: 9, site: 1 },
+            Callee::Method { atom: Atom::from_raw(9), site: 1 },
             Receiver::This {
                 path: Some((11, 6))
             }

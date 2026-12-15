@@ -1,5 +1,6 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
+use crate::bytecode::Atom;
 use quench_rows::ShapeId;
 
 use super::ic::IcOp;
@@ -67,16 +68,16 @@ impl Frame<Concrete> for Host<'_> {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         self.registers[0]
     }
     fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
     fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
@@ -135,7 +136,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
         &mut self,
         _stage: &mut Concrete,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _miss: (),
     ) -> Option<u64> {
@@ -145,7 +146,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
         &mut self,
         _stage: &mut Concrete,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: u64,
         _miss: (),
@@ -156,7 +157,7 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
         &mut self,
         _stage: &mut Concrete,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: u64,
         _miss: (),
@@ -302,7 +303,7 @@ fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
 /// The step of `operation` on a host frame, with its log.
 fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'static str>) {
     let plans = Plans {
-        read: FieldPlan::Host { atom: 1, site: 2 },
+        read: FieldPlan::Host { atom: Atom::from_raw(1), site: 2 },
         store: StorePlan::Add,
     };
     let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
@@ -332,7 +333,7 @@ fn read_owned_by(
     frame.proven = proven;
     let mut stage = Concrete::reading(heap);
     let lookup = FieldLookup::Atom {
-        atom: 0,
+        atom: Atom::from_raw(0),
         base: FieldBase::register(1),
         cache_site: 0,
     };
@@ -361,7 +362,7 @@ fn store_step(
     operation: Operation<u64, ()>,
 ) -> (Option<Value>, Vec<&'static str>) {
     let plans = Plans {
-        read: FieldPlan::Host { atom: 0, site: 0 },
+        read: FieldPlan::Host { atom: Atom::from_raw(0), site: 0 },
         store: plan,
     };
     let mut frame = Host::new(&plans, registers);
@@ -383,7 +384,7 @@ fn store(
     let operation = Operation::SetField {
         value: 2,
         base: Some(1),
-        atom: 7,
+        atom: Atom::from_raw(7),
         site: 3,
         strict: false,
     };

@@ -1,6 +1,7 @@
 //! The straight-line value body steps a body-shape proof follows (`vm::wasm_js::copy_shape`): the register,
 //! frame and field reads, a number addition, a call site and a return, each as the variant the staged rows read.
 
+use crate::bytecode::Atom;
 use super::super::{CallOperation, Invocation, NumberOperation, Operation};
 use crate::bytecode::{FieldLookup, Register};
 use crate::staged::numeric::ArithmeticOperation;

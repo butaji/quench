@@ -132,8 +132,8 @@ impl Abstract {
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
-    pub(super) fn host_lacks(&self, atom: u32) -> bool {
-        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
+    pub(super) fn host_lacks(&self, atom: Atom) -> bool {
+        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom.index()))
         else {
             return false;
         };
@@ -309,7 +309,7 @@ impl AbstractFrame {
     fn operand(&self, register: Option<Register>) -> Slot {
         register.map_or(Slot::ANY, |register| {
             self.slots
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Slot::ANY)
         })
@@ -402,7 +402,7 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     fn name_call(
         &mut self,
         stage: &mut Abstract,
-        atom: u32,
+        atom: Atom,
         _site: u16,
     ) -> Option<[(AbstractValue, Type); 2]> {
         let callee = self.read(stage, Binding::Name(atom));

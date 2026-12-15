@@ -1,6 +1,7 @@
 //! The property rows of a stencil: a named read or store through the site the stencil's entry
 //! holds (lookup, atom and site zero), run as the row's property step.
 
+use crate::bytecode::Atom;
 use crate::staged::op_kind::KindGroup;
 use super::super::property::property_step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
@@ -40,7 +41,7 @@ pub(crate) fn step_field_set_of<KIND: KindGroup, S: NumericStage + crate::staged
         Operation::SetField {
             value,
             base,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
             strict: false,
         },
@@ -59,7 +60,7 @@ pub(crate) fn step_host_read_of<KIND: KindGroup, S: NumericStage + crate::staged
         frame,
         Operation::FieldGetHost {
             object,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
         },
     )
@@ -80,7 +81,7 @@ pub(crate) fn step_host_store_of<KIND: KindGroup, S: NumericStage + crate::stage
             base,
             value,
             fact: Type::ANY,
-            atom: 0,
+            atom: Atom::from_raw(0),
             site: 0,
         },
     )

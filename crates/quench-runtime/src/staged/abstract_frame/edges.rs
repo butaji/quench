@@ -64,7 +64,7 @@ fn register_of(operand: Operand) -> Option<Register> {
 impl AbstractFrame {
     /// Narrows binary64 `register` to the Numbers `reals` (an edge's bound).
     pub fn bound(&mut self, register: Register, reals: Reals) {
-        if let Some(slot) = self.slots.get_mut(usize::from(register)) {
+        if let Some(slot) = self.slots.get_mut(register.index()) {
             let narrowed = AbstractValue::number(reals);
             slot.value = match narrowed.word.as_constant() {
                 Some(_) => narrowed,

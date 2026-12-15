@@ -2,6 +2,7 @@
 //! values, the records and layouts it holds, and the VM's own reads and stores. Every default
 //! declines, which leaves the operation to the host path.
 
+use crate::bytecode::Atom;
 use quench_rows::ShapeId;
 
 use super::super::ic::Reached;
@@ -156,7 +157,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         stage: &mut S,
         _owner: Owner,
         object: S::Word,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<S::Word> {
@@ -189,7 +190,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -241,7 +242,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -256,7 +257,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -269,7 +270,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -283,7 +284,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -329,7 +330,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _hint: (u32, u16),

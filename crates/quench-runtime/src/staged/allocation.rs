@@ -200,7 +200,7 @@ mod tests {
     /// no other opcode decodes.
     #[test]
     fn allocation_opcodes_decode_to_their_rows() {
-        let literal = WideInstruction::new(Op::MakeObjectLiteral, 4, 1, 3, 9);
+        let literal = WideInstruction::new(Op::MakeObjectLiteral, Register::from_raw(4), Register::from_raw(1), Register::from_raw(3), 9);
         assert_eq!(
             Allocation::decode(literal, &[]),
             Some((
@@ -211,17 +211,17 @@ mod tests {
                 }
             ))
         );
-        let closure = WideInstruction::new(Op::MakeClosure, 2, 0, 0, 7);
+        let closure = WideInstruction::new(Op::MakeClosure, Register::from_raw(2), Register::from_raw(0), Register::from_raw(0), 7);
         assert_eq!(
             Allocation::decode(closure, &[]),
             Some((2, Allocation::Closure { function: 7 }))
         );
-        let template = WideInstruction::new(Op::MakeLiteralTemplate, 5, 0, 0, 3);
+        let template = WideInstruction::new(Op::MakeLiteralTemplate, Register::from_raw(5), Register::from_raw(0), Register::from_raw(0), 3);
         assert_eq!(
             Allocation::decode(template, &[]),
             Some((5, Allocation::Template { template: 3 }))
         );
-        let concat = WideInstruction::new(Op::StringConcat, 6, 2, 2, 0);
+        let concat = WideInstruction::new(Op::StringConcat, Register::from_raw(6), Register::from_raw(2), Register::from_raw(2), 0);
         assert_eq!(
             Allocation::decode(concat, &[]),
             Some((
@@ -232,7 +232,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            Allocation::decode(WideInstruction::new(Op::Move, 1, 2, 0, 0), &[]),
+            Allocation::decode(WideInstruction::new(Op::Move, Register::from_raw(1), Register::from_raw(2), Register::from_raw(0), 0), &[]),
             None
         );
     }
@@ -244,7 +244,7 @@ mod tests {
         c: Register,
         imm: u32,
     ) -> Option<(Register, Allocation)> {
-        Allocation::decode(WideInstruction::new(op, 3, b, c, imm), &[])
+        Allocation::decode(WideInstruction::new(op, Register::from_raw(3), b, c, imm), &[])
     }
 
     #[test]
@@ -329,12 +329,12 @@ mod tests {
 
     /// The `MakeArray` of `length` elements, whose definitions follow it.
     fn array_literal(length: u32) -> WideInstruction {
-        WideInstruction::new(Op::MakeArray, 4, 0, 0, length)
+        WideInstruction::new(Op::MakeArray, Register::from_raw(4), Register::from_raw(0), Register::from_raw(0), length)
     }
 
     /// The definition of element `index` of the array in register 4, holding `value`.
     fn define_element(value: Register, index: u32) -> WideInstruction {
-        WideInstruction::new(Op::DefineArrayElement, value, 4, 0, index)
+        WideInstruction::new(Op::DefineArrayElement, value, Register::from_raw(4), Register::from_raw(0), index)
     }
 
     /// A `MakeArray` whose definitions follow it in order is the `ArrayOf` row over their
@@ -420,7 +420,7 @@ mod tests {
                 array_literal(3),
                 &[
                     rows[0],
-                    WideInstruction::new(Op::DefineArrayElement, 2, 5, 0, 1),
+                    WideInstruction::new(Op::DefineArrayElement, Register::from_raw(2), Register::from_raw(5), Register::from_raw(0), 1),
                     rows[2]
                 ]
             ),

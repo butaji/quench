@@ -1,6 +1,7 @@
 //! The control-flow table of `staged::wasm_flow`: which opcode is which flow, and where each
 //! leaves to, read from the instruction's own targets.
 
+use crate::bytecode::Register;
 use super::ConcreteWasm;
 use super::machine::MachineStage;
 use super::wasm_flow::{Flow, Leave};
@@ -27,14 +28,14 @@ fn the_table_names_each_control_opcode() {
 }
 
 fn jump_to(target: u32) -> WideInstruction {
-    WideInstruction::new(Op::Jump, 0, 0, 0, target)
+    WideInstruction::new(Op::Jump, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), target)
 }
 
 #[test]
 fn a_jump_leaves_to_its_target_and_a_table_to_its_entries_positions() {
     let jump = jump_to(9);
     assert_eq!(Flow::Jump.leave(3, jump), Leave::Jump(9));
-    let table = WideInstruction::new(Op::WasmBranchTable, 1, 0, 0, 2);
+    let table = WideInstruction::new(Op::WasmBranchTable, Register::from_raw(1), Register::from_raw(0), Register::from_raw(0), 2);
     assert_eq!(Flow::Table.leave(4, table), Leave::Table(5..=7));
 }
 

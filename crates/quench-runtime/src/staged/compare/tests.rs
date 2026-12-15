@@ -49,22 +49,22 @@ impl Frame<Concrete<Arenas>> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn register_type(&self, register: Register) -> Option<Type> {
-        self.types.get(usize::from(register)).copied().flatten()
+        self.types.get(register.index()).copied().flatten()
     }
     fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
         self.refined.push((register, ty, edge));
     }
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
     fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
     fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())

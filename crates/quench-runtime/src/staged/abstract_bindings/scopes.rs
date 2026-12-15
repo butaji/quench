@@ -29,7 +29,7 @@ struct Scope {
 /// The program's scope structure, as the solve resolves accesses by it.
 #[derive(Default)]
 pub struct Scopes {
-    parents: Vec<Option<u32>>,
+    parents: Vec<Option<Atom>>,
     prepared: Vec<Option<Scope>>,
     root_rules: Vec<RootSlotRule>,
     pub(super) lexical: Vec<Atom>,
@@ -62,7 +62,7 @@ impl Scopes {
         ];
         for (atoms, start) in declared {
             for &atom in atoms {
-                initial[atom as usize] = start;
+                initial[atom.index()] = start;
             }
         }
         Self {
@@ -111,7 +111,7 @@ impl Scopes {
     }
 
     /// The binding a capture of `slot`, `depth` scopes out of `function`, reads.
-    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<u32> {
+    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<Atom> {
         (0..=depth).try_fold(function, |at, _| {
             self.parents.get(at as usize).copied().flatten()
         })
@@ -139,7 +139,7 @@ impl Scopes {
             }
             Binding::Name(atom) => self
                 .initial
-                .get(atom as usize)
+                .get(atom.index())
                 .copied()
                 .unwrap_or(Initial::Host),
         }

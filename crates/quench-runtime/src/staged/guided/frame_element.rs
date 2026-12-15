@@ -1,6 +1,7 @@
 //! `PropertyFrame` and `ElementFrame` of the product. The generic hooks that take the row's closures
 //! (`probed`, `entried`, `stored`, `element_probed`) keep the trait's defaults; see `frame.rs`.
 
+use crate::bytecode::Atom;
 use quench_rows::ShapeId;
 
 use super::super::{Guided, GuidedCond, GuidedWord};
@@ -124,7 +125,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
@@ -136,7 +137,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner
@@ -169,7 +170,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
@@ -181,7 +182,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner
@@ -192,7 +193,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         miss: S::Miss,
@@ -210,7 +211,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         miss: S::Miss,
@@ -246,7 +247,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         hint: (u32, u16),

@@ -17,10 +17,10 @@ impl Frame<Concrete> for ScopeFrame {
 
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()

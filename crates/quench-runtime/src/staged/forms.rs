@@ -10,6 +10,7 @@
 //!   records keep.
 
 #[cfg(not(stencil_build))]
+use crate::bytecode::Atom;
 use super::DecodeContext;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
@@ -62,8 +63,8 @@ impl Arguments {
     /// The registers the arguments name: a window's consecutive ones, or the list's in `records`.
     pub fn registers(self, records: &[Register]) -> impl DoubleEndedIterator<Item = Register> + Clone + '_ {
         let (window, listed) = match self {
-            Self::Window { first, count } => (first..first + count, &[][..]),
-            Self::List(list) => (0..0, list.registers(records)),
+            Self::Window { first, count } => ((first.raw()..first.raw() + count).map(Register::from_raw), &[][..]),
+            Self::List(list) => ((0..0).map(Register::from_raw), list.registers(records)),
         };
         window.chain(listed.iter().copied())
     }
@@ -85,7 +86,7 @@ pub enum Callee {
     /// A function of the program the record names: its identity is a static operand.
     Known(FunctionId),
     /// The property `atom` of the receiver, through method site `site`.
-    Method { atom: u32, site: u32 },
+    Method { atom: Atom, site: u32 },
 }
 
 /// Where a call's receiver comes from.
@@ -135,7 +136,7 @@ pub struct CallFacts {
 impl CallFacts {
     /// Whether the tier holds `register`.
     pub(crate) const fn holds(self, register: Register) -> bool {
-        register < self.registers
+        register.raw() < self.registers
     }
 }
 

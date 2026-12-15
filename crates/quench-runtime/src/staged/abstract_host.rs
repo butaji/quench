@@ -4,6 +4,7 @@
 //! the executable's and the entry's), so a value read from them is typed at the edge and trusted
 //! past it.
 
+use crate::bytecode::Atom;
 use super::abstract_program::Location;
 use super::Allocation;
 use super::abstract_frame::{Effect, Slot};
@@ -154,7 +155,7 @@ impl Abstract {
             let found = program.functions.iter().rposition(|slot| {
                 let header = slot.header();
                 header.parent == Some(0)
-                    && header.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(body.name)
+                    && header.name.and_then(|atom| program.atoms.get(atom.index())) == Some(body.name)
             });
             if let Some(index) = found {
                 bare.installed.insert(body.name, index as u32);
@@ -286,7 +287,7 @@ impl Abstract {
 
     /// A host input is valid only before any program store, including
     /// through aliases or unknown keys. The abstract store is flow-insensitive.
-    fn input_source(&mut self, base: Slot, atom: u32) -> Option<HostObject> {
+    fn input_source(&mut self, base: Slot, atom: Atom) -> Option<HostObject> {
         let object = self.host_value(base)?;
         let &[site] = self.sites(base.value) else {
             return None;
@@ -309,12 +310,12 @@ impl Abstract {
     pub(super) fn field_read(
         &mut self,
         base: Slot,
-        atom: u32,
+        atom: Atom,
         destination: crate::bytecode::Register,
         read: Slot,
     ) -> Effect {
         if let Some(bare) = &self.bare
-            && let Some(name) = self.objects.names.get(atom as usize)
+            && let Some(name) = self.objects.names.get(atom.index())
             && let Some(&index) = bare.literals.get(&**name)
             && self.input_source(base, atom) == Some(HostObject::Globals)
         {
@@ -367,7 +368,7 @@ impl Abstract {
     }
 
     /// The values installed on the host objects.
-    pub(super) fn host_own(&mut self, object: HostObject, atom: u32, name: &str) -> Option<Slot> {
+    pub(super) fn host_own(&mut self, object: HostObject, atom: Atom, name: &str) -> Option<Slot> {
         match (object, name) {
             (HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments, _) if atom == ELEMENTS => {
                 Some(Slot::of_type(Type::language(ValueType::String)))

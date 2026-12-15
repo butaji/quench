@@ -1,6 +1,7 @@
 //! The callee and `this` of a direct call: the receiver the site binds, the callee's identity as the
 //! plan proves it, and the `this` the callee runs with (`callee_this`).
 
+use crate::bytecode::Atom;
 use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};

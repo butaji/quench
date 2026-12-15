@@ -61,7 +61,7 @@ impl Int32Facts {
             }
             Demand::Operands if reads_operator_operands(instruction) => {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
-                    if let Some(register) = operand.register_index().map(usize::from) {
+                    if let Some(register) = operand.register_index().map(Register::index) {
                         record(register, &frame.slots[register]);
                     }
                 }
@@ -115,9 +115,9 @@ mod tests {
     fn operand_projection_overwrites_only_demanded_facts_across_visits() {
         let constant = Operand::constant(0).unwrap().0;
         let code = [
-            WideInstruction::new(Op::Binary, 2, 64, 1, Addition),
-            WideInstruction::new(Op::JumpBinaryFalse, 0, 2, constant, 0),
-            WideInstruction::new(Op::Return, 1, 0, 0, 0),
+            WideInstruction::new(Op::Binary, Register::from_raw(2), Register::from_raw(64), Register::from_raw(1), Addition),
+            WideInstruction::new(Op::JumpBinaryFalse, Register::from_raw(0), Register::from_raw(2), constant, 0),
+            WideInstruction::new(Op::Return, Register::from_raw(1), Register::from_raw(0), Register::from_raw(0), 0),
         ];
         let mut frame = AbstractFrame::new(65, Slot::ANY);
         let mut facts = Int32Facts::new(code.len(), frame.slots.len());

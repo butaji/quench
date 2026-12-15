@@ -4,6 +4,7 @@
 //! the record's start. The forms follow the rows' own decoding (`object::direct_object_record`:
 //! mask the tag, scale, add the table's base), so a load's address names its record's site.
 
+use crate::bytecode::Atom;
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
 use crate::typed_ir::{IntRange, Reals};
@@ -187,7 +188,7 @@ impl Interner {
     }
 
     #[cold]
-    fn union(a: &[u32], b: &[u32]) -> Vec<u32> {
+    fn union(a: &[Atom], b: &[Atom]) -> Vec<Atom> {
         let mut members = Vec::with_capacity(a.len() + b.len());
         members.extend_from_slice(a);
         members.extend_from_slice(b);
@@ -280,7 +281,7 @@ impl super::Abstract {
 
     /// Copies, calls and returns carry this proof with the receiver. No
     /// other reference acquires it merely by naming the same allocation site.
-    pub(in crate::staged) fn mark_field(&mut self, value: &mut AbstractValue, atom: u32) {
+    pub(in crate::staged) fn mark_field(&mut self, value: &mut AbstractValue, atom: Atom) {
         if let Form::Record(Some(0), fields) = &mut value.points.form {
             let keys = self.sets.members(*fields);
             if keys.binary_search(&atom).is_err() {
@@ -289,7 +290,7 @@ impl super::Abstract {
         }
     }
 
-    pub(in crate::staged) fn has_field(&self, value: AbstractValue, atom: u32) -> bool {
+    pub(in crate::staged) fn has_field(&self, value: AbstractValue, atom: Atom) -> bool {
         matches!(value.points.form, Form::Record(Some(0), fields)
             if self.sets.members(fields).binary_search(&atom).is_ok())
     }

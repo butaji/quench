@@ -12,6 +12,7 @@
 //! The interpreter's reads and replacements of a record array are the same rows without a
 //! frame (`elements::concrete_record_element`, `concrete_record_replace`).
 
+use crate::bytecode::Atom;
 use crate::staged::op_kind::KindGroup;
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
@@ -172,7 +173,7 @@ fn read_view<S: NumericStage, F: ElementFrame<S>>(
 /// the named access the key rule reduces it to, at no cache site of its own.
 #[cfg(not(stencil_build))]
 #[inline]
-fn named_lookup(base: crate::bytecode::FieldBase, atom: u32) -> crate::bytecode::FieldLookup {
+fn named_lookup(base: crate::bytecode::FieldBase, atom: Atom) -> crate::bytecode::FieldLookup {
     crate::bytecode::FieldLookup::Atom {
         atom,
         base,

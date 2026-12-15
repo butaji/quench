@@ -161,7 +161,7 @@ fn fill_step<F: WasmFrame<Concrete<Arenas>>>(
     count: u16,
 ) -> Step<u64, F::Control> {
     let (word, fact) = frame.constant(stage, constant);
-    for register in base..base + count {
+    for register in (base.raw()..base.raw() + count).map(Register::from_raw) {
         frame.write(stage, register, word, fact);
     }
     Step::Value(word)

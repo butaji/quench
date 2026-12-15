@@ -1,5 +1,6 @@
 //! Staged name tests: name reads.
 
+use crate::bytecode::Atom;
 use super::*;
 use crate::staged::{GlobalName, HostStep};
 
@@ -12,7 +13,7 @@ fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
             &mut frame,
             Row::GlobalWrite {
                 source: 1,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3,
                 initialize: true
             }
@@ -29,7 +30,7 @@ fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
             &mut frame,
             Row::GlobalWrite {
                 source: 1,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3,
                 initialize: false
             }
@@ -46,7 +47,7 @@ fn a_typeof_load_defines_its_value_and_declines_with_the_host() {
             &mut frame,
             Row::GlobalTypeof {
                 destination: 0,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3
             }
         ),
@@ -59,7 +60,7 @@ fn a_typeof_load_defines_its_value_and_declines_with_the_host() {
             &mut frame,
             Row::GlobalTypeof {
                 destination: 0,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3
             }
         ),
@@ -114,7 +115,7 @@ fn a_protocol_row_steps_in_place_on_its_host() {
 /// The row the catalog decodes for `op` with immediate `imm` and operands 1, 1, 1.
 fn decode_catalog(op: Op, imm: u32) -> Option<Row<u64, ()>> {
     Operation::<u64, ()>::decode(
-        WideInstruction::new(op, 1, 1, 1, imm),
+        WideInstruction::new(op, Register::from_raw(1), Register::from_raw(1), Register::from_raw(1), imm),
         crate::staged::DecodeContext::EMPTY,
     )
 }
@@ -151,7 +152,7 @@ fn the_catalog_decodes_each_name_opcode() {
         decode_catalog(Op::LoadNameTypeof, 4),
         Some(Row::GlobalTypeof {
             destination: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             site: 1
         })
     ));
@@ -159,7 +160,7 @@ fn the_catalog_decodes_each_name_opcode() {
         decode_catalog(Op::StoreName, 4),
         Some(Row::GlobalWrite {
             source: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             site: 1,
             initialize: true
         })
@@ -217,7 +218,7 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
     let mut frame = Probe::new(2);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
@@ -225,11 +226,11 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
         frame.global_names,
-        [(GlobalName::Load { atom: 8, site: 3 }, None)]
+        [(GlobalName::Load { atom: Atom::from_raw(8), site: 3 }, None)]
     );
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -248,7 +249,7 @@ fn a_resolved_global_defines_the_name_and_a_calls_receiver_as_undefined() {
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -261,12 +262,12 @@ fn a_resolved_global_defines_the_name_and_a_calls_receiver_as_undefined() {
 
 #[test]
 fn the_name_reads_decode_with_the_tiers_proof() {
-    let decode = |op| Row::<u64, u8>::decode_load_name(WideInstruction::new(op, 1, 2, 0, 4), 7);
+    let decode = |op| Row::<u64, u8>::decode_load_name(WideInstruction::new(op, Register::from_raw(1), Register::from_raw(2), Register::from_raw(0), 4), 7);
     assert!(matches!(
         decode(Op::LoadName),
         Some(Row::LoadName {
             destination: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             receiver: None,
             proof: 7,
             ..
@@ -293,7 +294,7 @@ fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm()
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -303,7 +304,7 @@ fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm()
     assert_eq!(Value::from_bits(frame.registers[1]), Value::UNDEFINED);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
@@ -322,7 +323,7 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     let mut frame = Probe::new(2);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
@@ -330,7 +331,7 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
         frame.global_names,
-        [(GlobalName::Load { atom: 8, site: 3 }, None)]
+        [(GlobalName::Load { atom: Atom::from_raw(8), site: 3 }, None)]
     );
     frame.declines = true;
     assert!(
@@ -339,7 +340,7 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     );
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -356,7 +357,7 @@ fn a_global_a_dependency_holds_is_defined_from_the_fact_with_no_read() {
     frame.read = Some(Value::number(99.0));
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -381,7 +382,7 @@ fn the_global_undefined_is_a_constant_no_read_or_call_answers() {
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),

@@ -73,7 +73,7 @@ fn admits(stage: &Abstract, instruction: WideInstruction, row: &Snapshot) -> boo
     let (instruction, _) = instruction.split_return();
     let reads = crate::bytecode::unfold::read_registers(instruction).unwrap_or_else(|named| named);
     reads.iter().all(|&register| {
-        let Some(&slot) = row.slots.get(usize::from(register)) else {
+        let Some(&slot) = row.slots.get(register.index()) else {
             return false;
         };
         let time = stage.reachable_sites(slot.value).iter().any(|&site| {

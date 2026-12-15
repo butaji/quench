@@ -130,7 +130,7 @@ impl Columns {
         let mut groups: SmallVec<[(u64, usize); INLINE_WORDS]> = smallvec::smallvec![(0_u64, 0); words];
         for pc in wrapping.iter() {
             let register = points[pc].definition.expect("candidate has a destination");
-            let (word, bit) = slot_bit(usize::from(register));
+            let (word, bit) = slot_bit(register.index());
             groups[word].0 |= bit;
         }
         let mut width = 0;
@@ -146,7 +146,7 @@ impl Columns {
     }
 
     fn index(&self, register: Register) -> Option<usize> {
-        let index = usize::from(register);
+        let index = register.index();
         if self.groups.is_empty() {
             return (index < self.width).then_some(index);
         }

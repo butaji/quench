@@ -2,6 +2,7 @@
 //! the add and naming sites. Each row's operation is built here from the stencil's operands and run as
 //! the row's own family step.
 
+use crate::bytecode::Atom;
 use crate::staged::op_kind::KindGroup;
 use super::super::add::Edge;
 use super::super::object::Form;
@@ -78,7 +79,7 @@ pub(crate) fn step_env_store_of<KIND: KindGroup, S: NumericStage + crate::staged
 pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
     Operation::LoadName {
         destination,
-        atom: 0,
+        atom: Atom::from_raw(0),
         site: 0,
         receiver: None,
         proof: (),
@@ -91,7 +92,7 @@ pub(crate) fn name_read_row(destination: Register) -> Operation<u64, ()> {
 pub(crate) fn global_write_row(source: Register) -> Operation<u64, ()> {
     Operation::GlobalWrite {
         source,
-        atom: 0,
+        atom: Atom::from_raw(0),
         site: 0,
         initialize: false,
     }

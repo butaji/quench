@@ -250,7 +250,7 @@ impl<'a> Flow<'a> {
         let Some(register) = self.code[pc].defined_register() else {
             return;
         };
-        let at = usize::from(register);
+        let at = register.index();
         let Some(&slot) = frame.slots.get(at) else {
             return;
         };

@@ -25,10 +25,10 @@ impl Frame<Concrete> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()
@@ -297,13 +297,13 @@ fn the_frameless_arms_are_the_rows_dense_arms() {
 #[test]
 fn the_element_instructions_decode_to_their_rows() {
     use crate::bytecode::{Op, WideInstruction};
-    let read = WideInstruction::new(Op::GetIndex, 3, 4, 5, 0);
+    let read = WideInstruction::new(Op::GetIndex, Register::from_raw(3), Register::from_raw(4), Register::from_raw(5), 0);
     assert!(
         Operation::<u64, ()>::decode(read, crate::staged::DecodeContext::EMPTY)
             .and_then(Operation::as_element_read)
             .is_some_and(|r| r.base == 4 && r.key.register_index() == Some(5))
     );
-    let write = WideInstruction::new(Op::SetIndex, 3, 4, 5, 0);
+    let write = WideInstruction::new(Op::SetIndex, Register::from_raw(3), Register::from_raw(4), Register::from_raw(5), 0);
     assert!(
         Operation::<u64, ()>::decode(write, crate::staged::DecodeContext::EMPTY)
             .and_then(Operation::as_element_write)

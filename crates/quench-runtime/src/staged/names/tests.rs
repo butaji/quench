@@ -1,4 +1,5 @@
 //! The name, environment and iteration rows on the interpreter's stage (`Concrete`).
+use crate::bytecode::Atom;
 use crate::Value;
 use crate::bytecode::{Op, Operand, Register, WideInstruction};
 use crate::staged::Operation as Row;
@@ -54,16 +55,16 @@ impl Frame<Concrete> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()
     }
     fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
     fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
@@ -196,20 +197,20 @@ impl GlobalFrame<Concrete> for Probe {
         value: Value,
         _ty: Type,
     ) -> Option<()> {
-        self.registers[usize::from(destination)] = value.to_bits();
+        self.registers[destination.index()] = value.to_bits();
         Some(())
     }
     fn global_read(
         &mut self,
         _stage: &mut Concrete,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),
     ) -> Option<()> {
         self.read
-            .map(|value| self.registers[usize::from(destination)] = value.to_bits())
+            .map(|value| self.registers[destination.index()] = value.to_bits())
     }
     fn global_constant(
         &mut self,
@@ -217,7 +218,7 @@ impl GlobalFrame<Concrete> for Probe {
         destination: Register,
         value: Value,
     ) -> Option<()> {
-        self.registers[usize::from(destination)] = value.to_bits();
+        self.registers[destination.index()] = value.to_bits();
         Some(())
     }
     fn global_write(
@@ -235,11 +236,11 @@ impl GlobalFrame<Concrete> for Probe {
         &mut self,
         _stage: &mut Concrete,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
     ) -> Option<()> {
         self.answers()
-            .then(|| self.registers[usize::from(destination)] = Value::number(1.0).to_bits())
+            .then(|| self.registers[destination.index()] = Value::number(1.0).to_bits())
     }
 }
 

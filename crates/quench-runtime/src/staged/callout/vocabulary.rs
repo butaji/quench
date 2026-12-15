@@ -1,6 +1,7 @@
 //! The host steps of the staged rows as data: a general binary operator, a named and a keyed store, and
 //! a numeric update.
 
+use crate::bytecode::Atom;
 use super::super::Register;
 use crate::bytecode::Operand;
 
@@ -29,7 +30,7 @@ pub enum NumericUpdate {
 pub struct NamedStore {
     pub object: Option<Register>,
     pub value: Register,
-    pub atom: u32,
+    pub atom: Atom,
     pub site: u16,
     pub strict: bool,
 }

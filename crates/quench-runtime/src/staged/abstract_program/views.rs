@@ -300,7 +300,7 @@ fn getter(
     if !stage.objects.views.contains_key(&site) || instruction.op() != Op::GetField {
         return None;
     }
-    let name = stage.objects.names.get(atom as usize)?;
+    let name = stage.objects.names.get(atom.index())?;
     crate::vm::typed_array::accessors::geometry_getter(name)?;
     let backing = stage.backing(site)?;
     let result = body.normal_result(pc, instruction, dst)?;
@@ -334,7 +334,7 @@ fn element(
     row: &Snapshot,
     demand: &mut Demand,
 ) -> Option<(Site, (Effect, Effect))> {
-    let slot = |register: crate::bytecode::Register| row.slots.get(usize::from(register)).copied();
+    let slot = |register: crate::bytecode::Register| row.slots.get(register.index()).copied();
     let (base, key, value) = match operation {
         Operation::ElementRead { base, key, .. } => (base, key.register_index()?, None),
         Operation::ElementWrite {

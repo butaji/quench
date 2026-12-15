@@ -5,6 +5,7 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use crate::bytecode::Atom;
 use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -51,10 +52,10 @@ pub enum Position {
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
 /// table is indexed below its length.
-pub const ELEMENTS: u32 = u32::MAX;
+pub const ELEMENTS: Atom = Atom::from_raw(u32::MAX);
 
 /// The cell key of a Date record's time value (its `[[DateValue]]` slot), which no atom names.
-pub const TIME_VALUE: u32 = u32::MAX - 2;
+pub const TIME_VALUE: Atom = Atom::from_raw(u32::MAX - 2);
 
 /// The program's objects as the solve knows them.
 #[derive(Default)]
@@ -66,14 +67,14 @@ pub struct Objects {
     pub(super) exposed_view_prototype: bool,
     pub(super) unknown_array_iteration: bool,
     rest: HashMap<Site, Vec<Slot>>,
-    pub(super) cells: BTreeMap<(Site, u32), Slot>,
-    rounds: crate::dataflow::Widening<(Site, u32)>,
+    pub(super) cells: BTreeMap<(Site, Atom), Slot>,
+    rounds: crate::dataflow::Widening<(Site, Atom)>,
     pub(super) links: HashMap<Site, Slot>,
     descriptors: crate::bitset::BitSet,
     pub(super) modified: crate::bitset::BitSet,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
-    pub(super) definite: HashSet<(Site, u32)>,
+    pub(super) definite: HashSet<(Site, Atom)>,
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: crate::bitset::BitSet,
@@ -90,15 +91,15 @@ pub struct Objects {
     initialized: Vec<Option<crate::bitset::BitSet>>,
     captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,
     /// Each literal site's atoms, in the order its registers hold their values.
-    literals: Vec<Vec<u32>>,
+    literals: Vec<Vec<Atom>>,
     /// Pool index to named property, excluding keys that may alias elements.
-    pub(super) string_keys: Vec<Option<u32>>,
-    pub(super) prototype: u32,
+    pub(super) string_keys: Vec<Option<Atom>>,
+    pub(super) prototype: Atom,
     /// The atoms `undefined` and `null` name as keys.
-    pub(super) nullish: [u32; 2],
-    pub(super) length: u32,
+    pub(super) nullish: [Atom; 2],
+    pub(super) length: Atom,
     /// The atom `valueOf`: what a conversion of an object to a Number calls.
-    pub(super) value_of: u32,
+    pub(super) value_of: Atom,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
 }
@@ -133,12 +134,12 @@ impl Abstract {
     /// The VM's named read of `atom` from `base`: any value where `base` may be no record of a
     /// known site, or a step the stage did not run may have written any cell.
     #[cold]
-    pub fn named_load(&mut self, base: Slot, atom: u32) -> Slot {
+    pub fn named_load(&mut self, base: Slot, atom: Atom) -> Slot {
         self.read_field(base, atom, &[])
     }
 
     #[cold]
-    pub(super) fn read_field(&mut self, base: Slot, atom: u32, stored: &[super::abstract_bindings::Stored]) -> Slot {
+    pub(super) fn read_field(&mut self, base: Slot, atom: Atom, stored: &[super::abstract_bindings::Stored]) -> Slot {
         // A read from `null` or `undefined` raises: it reads nothing.
         if base.ty.is_subtype(Type::NULLISH) {
             return Slot::UNSET;
@@ -162,7 +163,7 @@ impl Abstract {
     /// length an int32 at least 0, any other atom what its realm prototype (`String.prototype`, `Number.prototype`)
     /// holds, read through its holder's site as from a record linked to it. `None` where `base` may be another value.
     #[cold]
-    fn primitive_load(&mut self, base: Slot, atom: u32) -> Option<Slot> {
+    fn primitive_load(&mut self, base: Slot, atom: Atom) -> Option<Slot> {
         let string = Type::language(ValueType::String);
         let holder = [(string, Holder::StringPrototype), (Type::NUMBER, Holder::NumberPrototype)]
             .into_iter()
@@ -179,7 +180,7 @@ impl Abstract {
 
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
     #[cold]
-    pub(super) fn site_load(&mut self, site: Site, atom: u32, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(&mut self, site: Site, atom: Atom, seen: &mut Vec<Site>) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }
@@ -210,7 +211,7 @@ impl Abstract {
 
     /// What `site`'s cell of `atom` holds, joined with what a store of a key the solve does not
     /// know wrote there (`ANY_KEY`).
-    pub(super) fn own(&mut self, site: Site, atom: u32) -> Slot {
+    pub(super) fn own(&mut self, site: Site, atom: Atom) -> Slot {
         self.watch_field(site, atom);
         let cell = |key| self.objects.cells.get(&(site, key)).copied();
         let own = cell(atom).unwrap_or(Slot::UNSET);
@@ -253,7 +254,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+    pub(super) fn dense_at(&self, site: Site) -> Option<Atom> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }
@@ -345,7 +346,7 @@ impl AbstractFrame {
                 return stage.literal(record, site, [first, second].into_iter().map(|r| self.slot(r)));
             }
             Allocation::ObjectLiteral { site, window } => {
-                let values = (0..window.count).map(|at| self.slot(window.base + at));
+                let values = (0..window.count).map(|at| self.slot(window.base.offset(at)));
                 return stage.literal(record, site, values);
             }
             Allocation::ArrayOf { elements, .. } => {

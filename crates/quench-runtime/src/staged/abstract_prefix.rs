@@ -4,15 +4,15 @@
 //! raises makes no record and counts for nothing.
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
-    Dataflow, FieldBase, Successors, FieldLookup, Op, ResidualProgram, WideInstruction, arrow_chain_reads_implicit_bindings, solve,
+    Atom, Dataflow, FieldBase, Successors, FieldLookup, Op, ResidualProgram, WideInstruction, arrow_chain_reads_implicit_bindings, solve,
 };
 
 /// What an instruction does to the prefix.
 enum Effect {
     /// Stores `atom` on `this`.
-    Store(u32),
+    Store(Atom),
     /// A read through this can only continue through a field already established as own.
-    Read(u32),
+    Read(Atom),
     /// Moves registers, locals or constants, computes a Number or branches: `this` stays unobserved.
     Quiet,
     /// Where `this` may be observed (a return, an escape or an unknown operation): the prefix ends here.
@@ -20,11 +20,11 @@ enum Effect {
 }
 
 impl Effect {
-    fn field_read(base: FieldBase, atom: u32) -> Self {
+    fn field_read(base: FieldBase, atom: Atom) -> Self {
         if base == FieldBase::THIS { Self::Read(atom) } else { Self::Quiet }
     }
 
-    fn observes(&self, own: &[u32]) -> bool {
+    fn observes(&self, own: &[Atom]) -> bool {
         match self {
             Self::Read(atom) => !own.contains(atom),
             Self::Observes => true,
@@ -85,7 +85,7 @@ fn undecoded_effect(program: &ResidualProgram, instruction: WideInstruction) -> 
 
 /// The atoms function `index` stores on `this` on every path before `this` can be observed.
 #[cold]
-pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<u32> {
+pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<Atom> {
     let function = program.function(index);
     // Exceptional edges can bypass stores along the ordinary successors.
     if !function.handlers.is_empty() {
@@ -116,7 +116,7 @@ struct MustStore<'a> {
 }
 
 impl Dataflow for MustStore<'_> {
-    type Fact = Option<Vec<u32>>;
+    type Fact = Option<Vec<Atom>>;
 
     fn entry(&self) -> Self::Fact {
         Some(Vec::new())

@@ -147,7 +147,7 @@ fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::ResolveName => (
             ValueStep::ResolveName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 strict: instruction.boolean_field(InstructionField::B)?,
             },
             Some(instruction.result_register()),
@@ -155,7 +155,7 @@ fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::DeleteName => (
             ValueStep::DeleteName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
             },
             Some(instruction.result_register()),
             [None, None],
@@ -172,7 +172,7 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::LoadResolvedName => (
             ValueStep::LoadResolvedName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 strict: instruction.boolean_field(InstructionField::C)?,
             },
             Some(instruction.result_register()),
@@ -180,7 +180,7 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
         ),
         op @ (Op::StoreResolvedName | Op::StoreResolvedNameStrict) => (
             ValueStep::StoreResolvedName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 strict: op.is_strict_store(),
             },
             None,

@@ -1,6 +1,7 @@
 //! The class, private-name and function-naming opcodes as staged call-out rows (`Operation::Protocol`): each is one
 //! definition every tier runs, and its step is the interpreter's own helper, which the host makes
 //! (`Vm::call_out` -> `Vm::class_step`).
+use crate::bytecode::Atom;
 use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
@@ -14,25 +15,25 @@ use crate::bytecode::{Op, WideInstruction};
 pub enum ClassStep {
     /// Define the own field `atom` of the object (`second`) with the value (`first`), through cache site `site`
     /// (`DefineField`).
-    DefineField { atom: u32, site: u16 },
+    DefineField { atom: Atom, site: u16 },
     /// Define the computed-key field of the object (`second`) keyed by register `key`, with the value (`first`)
     /// (`DefineComputedField`).
     DefineComputedField { key: Register },
     /// Initialize the private field `atom` of the target (`second`) under the home in register `home`, with the
     /// value (`first`) (`DefinePrivateField`).
-    DefinePrivateField { atom: u32, home: Register },
+    DefinePrivateField { atom: Atom, home: Register },
     /// Brand the object (`first`) with the private method name `atom` of the home (`second`) (`MarkPrivateName`).
-    MarkPrivateName { atom: u32 },
+    MarkPrivateName { atom: Atom },
     /// Check the object (`first`) holds the private member `atom` (`CheckPrivate`).
-    CheckPrivate { atom: u32 },
+    CheckPrivate { atom: Atom },
     /// `#atom in object` of the object (`second`), defining the boolean (`PrivateIn`).
-    PrivateIn { atom: u32 },
+    PrivateIn { atom: Atom },
     /// Name the function (`first`) `atom`, through cache site `site` (`SetFunctionName`).
-    SetFunctionName { atom: u32, site: u16 },
+    SetFunctionName { atom: Atom, site: u16 },
     /// Name the function (`first`) by the key (`second`) with the prefix `prefix` (`SetFunctionNameKey`).
     SetFunctionNameKey { prefix: u32 },
     /// Set the debug name of the function (`first`) to `atom` (`SetFunctionDebugName`).
-    SetFunctionDebugName { atom: u32 },
+    SetFunctionDebugName { atom: Atom },
     /// Check the heritage (`first`) of a class is a constructor or `null` (`ValidateClassHeritage`).
     ValidateClassHeritage,
     /// Check the frame's `super()` call bound `this` (`SuperCallCheck`).
@@ -76,7 +77,7 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::DefineField => (
             ClassStep::DefineField {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 site: instruction.cache_site_index(),
             },
             None,
@@ -91,7 +92,7 @@ fn field_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::DefinePrivateField => (
             ClassStep::DefinePrivateField {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 home: instruction.register_c(),
             },
             None,
@@ -109,7 +110,7 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::MarkPrivateName => (
             ClassStep::MarkPrivateName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
             },
             None,
             [
@@ -119,14 +120,14 @@ fn private_name_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::CheckPrivate => (
             ClassStep::CheckPrivate {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
             },
             None,
             [Some(instruction.register_a()), None],
         ),
         Op::PrivateIn => (
             ClassStep::PrivateIn {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
             },
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
@@ -143,7 +144,7 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
     let (step, destination, operands) = match instruction.op() {
         Op::SetFunctionName => (
             ClassStep::SetFunctionName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
                 site: instruction.cache_site_index(),
             },
             None,
@@ -161,7 +162,7 @@ fn function_name_step(instruction: WideInstruction) -> Option<Row> {
         ),
         Op::SetFunctionDebugName => (
             ClassStep::SetFunctionDebugName {
-                atom: instruction.atom_index(),
+                atom: Atom::from_raw(instruction.atom_index()),
             },
             None,
             [Some(instruction.register_a()), None],

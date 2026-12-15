@@ -113,7 +113,7 @@ fn single_writes(code: &[WideInstruction], registers: usize) -> Option<BitSet> {
     for reg in code
         .iter()
         .flat_map(|row| row.written_registers())
-        .map(usize::from)
+        .map(Register::index)
     {
         if reg >= registers {
             return None;
