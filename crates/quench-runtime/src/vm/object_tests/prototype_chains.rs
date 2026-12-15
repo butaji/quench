@@ -248,6 +248,35 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
 }
 
 #[test]
+fn assign_rechecks_the_chain_after_a_warm_copy() {
+    let source = r#"
+      var src = { assignKey: 7 }, seen = 0;
+      function copy() { return Object.assign({}, src); }
+      for (var i = 0; i < 64; ++i) copy();
+      print(copy().assignKey);
+      Object.defineProperty(Object.prototype, "assignKey", {
+        configurable: true, set: function (x) { seen += x; }
+      });
+      var intercepted = copy();
+      print(seen);
+      print(intercepted.hasOwnProperty("assignKey"));
+      delete Object.prototype.assignKey;
+      src.assignKey = "again";
+      print(copy().assignKey);
+    "#;
+    for compile in [
+        Engine::specialize as fn(&str, &str) -> _,
+        Engine::specialize_unspecialized,
+    ] {
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        let program = compile(source, "assign-retire.js").unwrap();
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), ["7", "7", "false", "again"]);
+    }
+}
+
+#[test]
 fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() {
     // `Object.assign` copies with [[Set]]: the target adopts a source's shape only when no
     // prototype of the target has a source key as an accessor or a read-only data property.

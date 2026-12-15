@@ -190,52 +190,64 @@ pub(super) struct PlainAssignShape {
     pub(super) words: Option<u64>,
 }
 
-/// `PlainCopyShapeMemo` for `Set` (`Object.assign`): keyed also by the target's prototype,
-/// whose chain the copy proved intercepts none of the keys. Each entry is held on that chain's
-/// layouts (`HeldShapeMemo`).
-pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(ShapeId, super::Value), PlainAssignShape>;
-
-/// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
-/// the fact empties at the write, so a hit reads the entry and tests no fact.
-pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
-    entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
+/// The pre-copy identities. A Set depends on the target prototype as well as both shapes.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(super) struct CopySite {
+    pub(super) target: ShapeId,
+    pub(super) source: ShapeId,
+    pub(super) prototype: super::Value,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
-    fn default() -> Self {
-        Self {
-            entries: Default::default(),
-        }
-    }
+type HeldAssignment = super::cache_dependents::HeldCache<PlainAssignShape>;
+
+/// A chain retirement empties the answer at the write. Only a successful Set can publish one.
+#[derive(Default)]
+pub(super) struct PlainAssignShapeMemo {
+    entries: std::cell::RefCell<Vec<Option<(CopySite, HeldAssignment)>>>,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
-    /// The memoized answer for `key` in `shape`, while its entry stands.
+impl PlainAssignShapeMemo {
     #[inline(always)]
-    pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
+    pub(super) fn get(&self, site: CopySite) -> Option<PlainAssignShape> {
         let entries = self.entries.borrow();
-        let (recorded, recorded_key, held) = entries
-            .get(direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES))?
-            .as_ref()?;
-        if *recorded != shape || *recorded_key != key {
+        let (recorded, held) = entries.get(direct_mapped_index(site, SHAPE_MEMO_ENTRIES))?.as_ref()?;
+        if *recorded != site {
             return None;
         }
         held.with(|value| *value)
     }
 
-    /// Records `held`, the answer for `key` in `shape`, in its direct-mapped entry.
-    pub(super) fn record(&self, shape: ShapeId, key: K, held: crate::vm::cache_dependents::HeldCache<V>) {
+    fn record(&self, site: CopySite, held: HeldAssignment) {
         let mut entries = self.entries.borrow_mut();
         if entries.is_empty() {
             entries.resize_with(SHAPE_MEMO_ENTRIES, || None);
         }
-        entries[direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)] = Some((shape, key, held));
+        entries[direct_mapped_index(site, SHAPE_MEMO_ENTRIES)] = Some((site, held));
     }
 
     pub(super) fn clear(&self) {
         self.entries.borrow_mut().clear();
     }
 }
+
+impl super::Vm {
+    /// Publish once after a copy into an empty non-prototype. Its writes preserved the chain
+    /// we walked. Raw words additionally require the entire storage in order and matching owners.
+    pub(super) fn record_assign_shape_proof(
+        &mut self,
+        site: CopySite,
+        shape: ShapeId,
+        slots: &super::enumerable_key_memo::EnumerableSlots,
+    ) {
+        let words = (slots.contiguous() && self.heap.slot_encodings_match(site.source, shape, slots.len()))
+            .then(|| self.heap.slot_encoding_epoch());
+        let entry = PlainAssignShape { shape, words };
+        if let Some(held) = HeldAssignment::hold(entry, |dep| self.hold_chain_to_end(site.prototype, dep)) {
+            self.shape.plain_assign.record(site, held);
+        }
+    }
+}
+
 impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
     fn default() -> Self {
         Self {
