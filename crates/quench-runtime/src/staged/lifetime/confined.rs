@@ -206,7 +206,7 @@ impl Escapes<'_, '_> {
     /// Records the escapes of one row into `found`.
     fn escapes(&self, at: &RowAt<'_>, found: &mut Found) {
         let snapshot = at.before;
-        match at.call {
+        match at.decoded.call {
             Some(call) if call.forwards => found.unknown = true,
             // A parent entered with the derived `this` may keep it: every parameter then escapes.
             Some(_) if matches!(snapshot.effect, Some(Effect::Super(_) | Effect::SuperError(_))) => found.unknown = true,

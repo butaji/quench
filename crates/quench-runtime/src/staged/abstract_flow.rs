@@ -54,8 +54,8 @@ pub struct Solved {
     /// (`Flow::caught_targets`). A handler no throw enters has no entry.
     pub caught: Vec<(u32, crate::staged::thrown::Caught)>,
     pub count: Count,
-    /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
-    /// computes none, so every reader observes its value whole.
+    /// What the readers of each register observe of its value after each instruction (`demand`). The forward solve
+    /// leaves it empty, where every reader observes its value whole; `demand::fold_all` fills it in a closed solve.
     pub demand: super::demand::Demands,
     /// The call edges of this function's rows the closed solve tests against a declared parameter type. Empty where
     /// no call is tested, and in an open solve, which realizes no call.
@@ -127,8 +127,9 @@ impl<'code> Body<'code> {
         (open, solved)
     }
 
-    /// Re-run the rows with fresh propagation state on each visit. The closed solve records every
-    /// register's int32 and exact-integer proof, which the demands run after the forward solve read.
+    /// Re-run the rows with fresh propagation state on each visit. The demand is not computed here: the closed solve
+    /// runs it as a backward fold over the reached rows once every body is solved (`demand::fold_all`), reading the
+    /// frames this solve records.
     #[cold]
     pub(super) fn solve(
         &self,
@@ -138,7 +139,6 @@ impl<'code> Body<'code> {
         program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
         let registers = entry.slots.len();
-        let handled = self.blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler);
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), registers),
             speculated: false,
@@ -154,9 +154,6 @@ impl<'code> Body<'code> {
             let kinds = flow.thrown_kinds;
             (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
         };
-        // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
-        // the int32 facts prove them exact integers.
-        let demand = super::demand::demands(&self.code, registers, context, handled, &open.int32);
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
@@ -166,7 +163,7 @@ impl<'code> Body<'code> {
             exits: Exits::of(returned, thrown, kinds),
             caught,
             count,
-            demand,
+            demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
         }
     }
