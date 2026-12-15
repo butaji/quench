@@ -1,13 +1,11 @@
 //! Contexts of `node:vm`: `createContext`, `isContext`, and the context `runInNewContext`
 //! makes. Each reads its options into a `ContextOptions`; the binding makes the context.
-use super::args::{
-    is_undefined, kind, option, options_object, validate_import_callback, validate_object,
-};
+use super::args::{is_undefined, kind, option, options_object, validate_import_callback};
 use super::*;
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{Context, arg, get, node_state};
 use crate::modules::util_shared_vm::{
-    argument_type_error, argument_value_error, validate_boolean, validate_string,
+    argument_type_error, argument_value_error, validate_boolean, validate_object, validate_string,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
 

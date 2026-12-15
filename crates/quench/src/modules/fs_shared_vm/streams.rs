@@ -94,15 +94,7 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-use crate::modules::util_shared_vm::invalid_type;
-
-fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if is_function(c, value) {
-        Ok(())
-    } else {
-        Err(invalid_type(c, value, name, "of type function"))
-    }
-}
+use crate::modules::util_shared_vm::validate_function;
 
 /// `validateInteger(value, name, 0)`.
 fn non_negative_integer(

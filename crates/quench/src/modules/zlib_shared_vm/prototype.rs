@@ -13,7 +13,8 @@ use super::processing::{byte_length, close_handle, process_chunk, process_chunk_
 use super::tables::{
     BYTES_READ_DEPRECATION, BYTES_READ_GET_WARNING, BYTES_READ_SET_WARNING, THIRD_ARGUMENT_INDEX,
 };
-use super::validation::{in_range_or, internal_assertion, is_function, require_function};
+use super::validation::{in_range_or, internal_assertion, is_function};
+use crate::modules::util_shared_vm::validate_function;
 use super::{internal, Internal};
 
 /// `_transform(chunk, encoding, cb)`: a flush chunk carries its own flag, and the last
@@ -70,7 +71,7 @@ pub(crate) fn final_(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
 
 /// `process.nextTick(callback)`, which rejects what is not a function.
 pub(super) fn tick_callback(c: &mut Context<'_>, callback: RootId) -> Result<(), RootedError> {
-    require_function(c, callback, "callback")?;
+    validate_function(c, callback, "callback")?;
     next_tick(c, callback, &[])
 }
 

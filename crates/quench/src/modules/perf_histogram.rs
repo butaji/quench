@@ -10,9 +10,10 @@ use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
     illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
-    type_error_arg, validate_number, validate_object, Method,
+    type_error_arg, validate_number, Method,
 };
 use crate::modules::js::{arg, get, is_undefined, node_state, put, Context, Outcome};
+use crate::modules::util_shared_vm::validate_object;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "perf_histogram/event_loop_delay.rs"]

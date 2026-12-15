@@ -2,12 +2,12 @@
 //! the `runInThisContext`, `runInContext` and `runInNewContext` methods.
 use super::args::{
     is_undefined, kind, option, option_or, options_object, validate_buffer_source,
-    validate_import_callback, validate_int32,
+    validate_import_callback,
 };
 use super::context::new_context;
 use crate::modules::contextify_shared_vm as contextify;
 use crate::modules::js::{arg, get, methods, Context};
-use crate::modules::util_shared_vm::{validate_boolean, validate_string};
+use crate::modules::util_shared_vm::{validate_boolean, validate_int32, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";

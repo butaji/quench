@@ -1,6 +1,7 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
 use crate::modules::js::{get, is_nullish, node_state};
+use crate::modules::util_shared_vm::validate_boolean;
 use quench_runtime::{NativeContext, RootId, RootedError};
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
@@ -30,22 +31,6 @@ fn capture_default(context: &mut NativeContext<'_>, data: RootId) -> Result<Root
     let prototype = get(context, keys.constructor, "prototype")?;
     context.get_property_rooted(prototype, keys.capture)
 }
-fn validate_boolean(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if context
-        .rooted_value(value)
-        .is_some_and(|value| value.as_bool().is_some())
-    {
-        return Ok(());
-    }
-    Err(super::util_shared_vm::argument_type_error(
-        context, value, name, "boolean",
-    )?)
-}
-
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()

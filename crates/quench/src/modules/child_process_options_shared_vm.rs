@@ -2,6 +2,7 @@
 //! into syscall-safe identity values. No guest access runs in pre-exec.
 use crate::modules::js::{get, is_nullish};
 use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
 
@@ -103,62 +104,11 @@ fn validate_rule(
     property: &str,
 ) -> Result<(), RootedError> {
     match rule {
-        Rule::Boolean => validate_boolean(context, value, property),
-        Rule::Int32 => validate_int32(context, value, property),
+        Rule::Boolean => validate_boolean(context, value, property).map(|_| ()),
+        Rule::Int32 => validate_int32(context, value, property).map(|_| ()),
         Rule::Shell => validate_shell(context, value, property),
         Rule::String => validate_string(context, value, property),
     }
-}
-
-fn validate_boolean(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    property: &str,
-) -> Result<(), RootedError> {
-    if context
-        .rooted_value(value)
-        .and_then(|value| value.as_bool())
-        .is_none()
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, value, property, "boolean",
-        )?);
-    }
-    Ok(())
-}
-
-fn validate_int32(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    property: &str,
-) -> Result<(), RootedError> {
-    let Some(number) = context
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
-    else {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, value, property, "number",
-        )?);
-    };
-    let range = if !number.is_finite() || number.fract() != 0.0 {
-        Some("an integer".to_owned())
-    } else if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&number) {
-        Some(format!(">= {} && <= {}", i32::MIN, i32::MAX))
-    } else {
-        None
-    };
-    if let Some(range) = range {
-        let received = super::util_shared_vm::range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!(
-            "The value of \"{property}\" is out of range. It must be {range}. Received {received}"
-        ))?;
-        return Err(throw_with_code(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        ));
-    }
-    Ok(())
 }
 
 fn validate_shell(
