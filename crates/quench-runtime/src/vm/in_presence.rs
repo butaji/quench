@@ -19,10 +19,10 @@ pub struct InPresence {
     pub link: u32,
     pub present: bool,
     /// The exact shape of the receiver's prototype (its own where it has none): the holder whose values a code holding
-    /// the answer subscribes to (`heap::subscribe_prototype_values`).
+    /// the answer subscribes to (`heap::record_prototype_values`).
     pub holder: u32,
     /// The prototypes from `link` to the chain's end, all the answer read: a code holding it holds their layouts
-    /// (`Heap::subscribe_prototype_chain`).
+    /// (`Heap::record_prototype_chain`).
     pub depth: u8,
     /// The cell of the receiver's whole chain (`Vm::chain_cell`): the walk marked every link of it a prototype, so a
     /// change to one, or its death, ends the answer, and a change to a prototype off the chain leaves it.

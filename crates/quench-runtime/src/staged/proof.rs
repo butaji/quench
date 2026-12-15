@@ -272,7 +272,7 @@ impl HeldShapes {
 }
 
 /// The global objects' layouts a compiled unit holds under code dependencies
-/// (`StableFacts::layouts`, `subscribe_global_layout`): holding one is the only way a global
+/// (`StableFacts::layouts`, `record_global_layout`): holding one is the only way a global
 /// object's slot read gets its token, as `HeldShapes::hold` is for an object's shape.
 #[cfg(not(stencil_build))]
 #[derive(Default)]
@@ -406,7 +406,7 @@ pub(crate) fn typed_view_entry_guard<W: Copy>(
 }
 
 /// Whether a compiled unit holds the views it proved under a code dependency
-/// (`StableFacts::views`, `heap::subscribe_typed_views`): the first change of a live view's bytes
+/// (`StableFacts::views`, `heap::record_typed_views`): the first change of a live view's bytes
 /// (detached, resized, moved, shared) retires it. Holding is the only way a dependency makes a view's
 /// token: a view proved before a call stays proved after it with no test, the call that
 /// changed one having retired the code (its invalidation word, read after the call).

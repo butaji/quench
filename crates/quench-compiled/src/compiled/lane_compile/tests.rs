@@ -191,11 +191,7 @@ fn lane_dependencies_retire_at_holder_departures_only() {
             callees: Vec::new(),
         };
         let code: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));
-        assert!(dependencies.subscribe(
-            &Default::default(),
-            &code,
-            &mut quench_runtime::vm::tier_queries::FactWatch::of(&mut heap)
-        ));
+        assert!(subscribe_facts(&dependencies, &Default::default(), &mut heap, &code));
         heap.set_object_shape(object, 2);
         assert_eq!(code.is_published(), !retires, "holder={holder}");
     }
@@ -205,6 +201,19 @@ fn lane_dependencies_retire_at_holder_departures_only() {
 /// layouts of that chain's prototypes, not of every prototype: a layout change off the chain
 /// leaves it standing; a change of a link's prototype on it, a link's death or an event no
 /// prototype names (a shape compaction, a collection that may reuse a record) retires it.
+/// Records the facts `dependencies` and `stable` rest on over `heap`, and subscribes `code` to them, as a publication
+/// does.
+fn subscribe_facts(
+    dependencies: &LaneDependencies,
+    stable: &crate::compiled::region_facts::StableFacts,
+    heap: &mut Heap,
+    code: &Rc<dyn DependentCode>,
+) -> bool {
+    let mut facts = quench_runtime::vm::tier_queries::FactWatch::of(heap);
+    let mut stamps = quench_rows::Stamps::default();
+    dependencies.record(stable, &mut facts, &mut stamps) && facts.subscribe_stamps(stamps.as_slice(), code)
+}
+
 /// Subscribes a published code to the prototype chain `chain` of the heap's objects, and returns it.
 fn subscribed(
     heap: &mut Heap,
@@ -216,11 +225,7 @@ fn subscribed(
         chains: Box::new([chain]),
         ..Default::default()
     };
-    assert!(LaneDependencies::default().subscribe(
-        &stable,
-        &reader,
-        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap)
-    ));
+    assert!(subscribe_facts(&LaneDependencies::default(), &stable, heap, &reader));
     code
 }
 

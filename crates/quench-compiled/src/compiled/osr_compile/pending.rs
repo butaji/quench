@@ -14,8 +14,10 @@ impl PendingOsrRegion {
     ) -> bool {
         facts.hold_roots(&self.watch, self.facts.roots.clone());
         let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = self.watch.clone();
-        self.facts.subscribe(&watch, facts)
-            && programs.subscribe_root_constants(&self.facts.root_programs(), &watch)
+        let mut stamps = quench_rows::Stamps::default();
+        self.facts.record(facts, &mut stamps)
+            && programs.record_root_constants(&self.facts.root_programs(), &mut stamps)
+            && facts.subscribe_stamps(stamps.as_slice(), &watch)
     }
 
     /// The watch a collection that frees any of the callees its code names retires, and those callees
@@ -117,11 +119,10 @@ fn plan_calls(
     pending.facts.calls = LaneDependencies::of(std::iter::empty(), &calls.direct);
     facts.hold_roots(&pending.watch, pending.facts.roots.clone());
     let watch: Rc<dyn quench_runtime::code_dependencies::DependentCode> = pending.watch.clone();
-    (pending
-        .facts
-        .calls
-        .subscribe(&pending.facts.stable, &watch, facts)
-        && programs.subscribe_root_constants(&pending.facts.root_programs(), &watch))
+    let mut stamps = quench_rows::Stamps::default();
+    (programs.record_root_constants(&pending.facts.root_programs(), &mut stamps)
+        && pending.facts.calls.record(&pending.facts.stable, facts, &mut stamps)
+        && facts.subscribe_stamps(stamps.as_slice(), &watch))
     .then_some(calls)
 }
 

@@ -90,8 +90,8 @@ impl Vm {
 
     /// The reads a site's proved inherited entries answer (`proved_inherited_field_hit`), as
     /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
-    /// the value stays (`heap::subscribe_prototype_values`) and so do the `depth` prototypes the
-    /// proof read (`Heap::subscribe_prototype_chain`), reads what the proved holder held when the
+    /// the value stays (`heap::record_prototype_values`) and so do the `depth` prototypes the
+    /// proof read (`Heap::record_prototype_chain`), reads what the proved holder held when the
     /// code was compiled, `undefined` for an absent name.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();

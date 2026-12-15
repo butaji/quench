@@ -2,7 +2,7 @@
 //! the one event that retires it: a live view changed (`live_view_changed`).
 
 use crate::code_dependencies::{self as deps, space};
-use std::rc::Rc;
+use quench_rows::{Dep, Stamp};
 
 thread_local! {
     /// How many times a change of a live view retired holding code (`typed_views_stable`).
@@ -16,14 +16,13 @@ const ANY_VIEW: u32 = 0;
 /// program that keeps moving live bytes would otherwise recompile its loops at every move.
 const VIEW_RETIREMENT_LIMIT: u32 = 8;
 
-/// Makes `code` retire at the first change of a live typed array's view: its bytes moved, its
-/// length changed, its buffer detached or shared (`live_view_changed`); `false` where the
-/// reader table is full.
-pub fn subscribe_typed_views(code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
-    deps::subscribe(space::VIEW_HOLDER, ANY_VIEW, code)
+/// The stamp that retires the code holding a typed view at the first change of a live typed array's view: its bytes
+/// moved, its length changed, its buffer detached or shared (`live_view_changed`).
+pub fn record_typed_views() -> Stamp {
+    deps::current_stamp(Dep::owner(space::VIEW_HOLDER, ANY_VIEW))
 }
 
-/// Whether code may hold its typed views under `subscribe_typed_views`: until changes of live
+/// Whether code may hold its typed views under `record_typed_views`: until changes of live
 /// views have retired holding code `VIEW_RETIREMENT_LIMIT` times.
 pub fn typed_views_stable() -> bool {
     VIEW_RETIREMENTS.with(|count| count.get() < VIEW_RETIREMENT_LIMIT)
@@ -44,8 +43,8 @@ pub(crate) fn live_view_changed() {
 
 #[cfg(test)]
 mod view_holder_tests {
-    use super::subscribe_typed_views;
-    use crate::code_dependencies::{DependentCode, new_dependency};
+    use super::record_typed_views;
+    use crate::code_dependencies::{DependentCode, new_dependency, subscribe_stamps};
     use crate::heap::BufferBytes;
     use std::rc::Rc;
 
@@ -55,7 +54,7 @@ mod view_holder_tests {
     ) {
         let dependency = new_dependency();
         let code: Rc<dyn DependentCode> = dependency.clone();
-        assert!(subscribe_typed_views(&code));
+        assert!(subscribe_stamps(&[record_typed_views()], &code));
         (dependency, code)
     }
 

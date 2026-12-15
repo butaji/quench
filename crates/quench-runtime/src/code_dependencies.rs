@@ -9,6 +9,7 @@ use crate::{
 use std::rc::{Rc, Weak};
 use quench_edge::ShapeId;
 use quench_rows::residual::{CensusLease, Certificate};
+use quench_rows::{Dep, Stamp};
 
 pub trait DependentCode {
     fn is_published(&self) -> bool;
@@ -199,7 +200,7 @@ pub struct SlotDependency {
 
 /// The prototypes a Stable fact was read through: the `depth` links from the prototype the encoded
 /// link `link` names (`heap::ProtoLink::bits`), nearest first, the holder last. Code holding the
-/// fact holds each one's layout (`Heap::subscribe_prototype_chain`): a change to one of them (its
+/// fact holds each one's layout (`Heap::record_prototype_chain`): a change to one of them (its
 /// shape, its prototype link, its integrity, a descriptor its shape does not record) or its death
 /// retires the code, and a change to a prototype off the chain leaves it standing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -241,7 +242,9 @@ impl InstanceofFact {
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 pub(crate) mod readers;
-pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
+pub(crate) use readers::{
+    current_stamp, memory_bytes, readers, reset, retire, retire_codes, subscribe, subscribe_stamps,
+};
 pub use readers::jones_count;
 
 /// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
@@ -249,13 +252,15 @@ pub use readers::jones_count;
 /// is one dependency whoever holds it.
 pub(crate) mod space {
     use quench_rows::Space;
-    /// A shape's departure (`ValueArena::subscribe_shape`).
+    /// A shape's departure (`ValueArena::record_shape`).
     pub(crate) const SHAPE: Space = Space::SHAPE;
     /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
     pub(crate) const SLOT: Space = Space::SLOT;
     /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
     pub(crate) const LAYOUT: Space = Space::LAYOUT;
-    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
+    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject.
+    pub(crate) const CHAIN_CELL: Space = Space::CHAIN_CELL;
+    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
     pub(crate) const ROOT_CONSTANT: Space = Space::ROOT_CONSTANT;
     /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
     pub(crate) const GLOBAL_SLOT: Space = Space::GLOBAL_SLOT;
@@ -361,9 +366,9 @@ pub fn retire_site_feedback(site: u32) {
     retire(space::SITE_FEEDBACK, site);
 }
 
-/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
-pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::SITE_FEEDBACK, site, code)
+/// The stamp a site's operand feedback rests on: its gained bit retires the code that holds it (`retire_site_feedback`).
+pub fn site_feedback_stamp(site: u32) -> Stamp {
+    current_stamp(Dep::owner(space::SITE_FEEDBACK, site))
 }
 
 /// A field cache site's shape set stepped up a rung (`field_cache_steps`): retires the code enrolled on the site.
@@ -371,19 +376,19 @@ pub fn retire_field_cache(site: u32) {
     retire(space::FIELD_CACHE, site);
 }
 
-/// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
-pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::FIELD_CACHE, site, code)
+/// The stamp a field cache site's shape set rests on: its step retires the code that holds it (`retire_field_cache`).
+pub fn field_cache_stamp(site: u32) -> Stamp {
+    current_stamp(Dep::owner(space::FIELD_CACHE, site))
 }
 
 /// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
 /// fact, a collection) does not name the record, so every enrolled store row retires together.
 const ANY_ORDINARY_ELEMENTS: u32 = 0;
 
-/// Subscribes `code` to the ordinary-elements fact an element store row rests on: an edge that breaks the fact
-/// retires it (`retire_integrity`). `false` where the reader table is full.
-pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
+/// The stamp the ordinary-elements fact an element store row rests on: an edge that breaks the fact retires it
+/// (`retire_integrity`).
+pub fn integrity_stamp() -> Stamp {
+    current_stamp(Dep::owner(space::INTEGRITY, ANY_ORDINARY_ELEMENTS))
 }
 
 /// An edge broke the ordinary-elements fact: retires the code enrolled on it.

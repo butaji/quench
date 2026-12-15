@@ -61,6 +61,7 @@ pub mod rewrite;
 pub mod session;
 pub mod snapshot;
 pub mod specialization;
+pub mod stamps;
 pub mod trace;
 pub mod typed;
 
@@ -83,4 +84,5 @@ pub use projection::{Projection, Tier};
 pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};
 pub use row::{RowRef, RowTable};
 pub use specialization::{Observed, Site, SiteFact, Specialization};
+pub use stamps::Stamps;
 pub use trace::{Step, Trace};

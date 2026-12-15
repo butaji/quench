@@ -321,7 +321,7 @@ impl Vm {
                 .map_or(shape, |function| function.object.exact_shape());
             // The constructor's own values and layout retire the watch; the chain it inherits
             // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
-            if crate::heap::subscribe_prototype_values(shape, &code) {
+            if crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &code) {
                 self.proof.instanceof[instanceof_holder_index(constructor)] =
                     (constructor, target, Some((watch, chain)));
             }

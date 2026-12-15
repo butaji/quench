@@ -208,7 +208,7 @@ pub struct NativeFieldLoad {
     /// that shape (`Dep::shape`).
     pub specialization: Specialization,
     /// The field cache site the load reads, by its owner (`Vm::field_cache_index`): a step of its shape set retires the
-    /// code enrolled on it (`code_dependencies::subscribe_field_cache`).
+    /// code enrolled on it (`code_dependencies::field_cache_stamp`).
     pub cache: u32,
     /// The exact shape of the receiver's prototype, an object record, that holds the slot;
     /// `None` for the receiver's own (`FieldCache::holder`).
@@ -227,8 +227,8 @@ pub struct NativeFieldLoad {
     /// For a holder read, the value its proved holder holds when the code was compiled
     /// (`Vm::inherited_constant`), with the chain from the receiver's prototype it was read
     /// through: a Stable fact. A read takes it while the receiver's prototype is that one; a
-    /// change of the value retires the code that took it (`heap::subscribe_prototype_values`), as
-    /// does a layout change of a prototype on its chain (`Heap::subscribe_prototype_chain`).
+    /// change of the value retires the code that took it (`heap::record_prototype_values`), as
+    /// does a layout change of a prototype on its chain (`Heap::record_prototype_chain`).
     pub inherited: Option<InheritedConstant>,
     /// Whether a live function record had the receiver shape when the plan was made: a read
     /// then proves a readable record (an object or a function's), never a direct object.

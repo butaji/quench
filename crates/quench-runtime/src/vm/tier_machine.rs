@@ -1,7 +1,8 @@
 //! The lane body's tier machine: the effects of a body's depth moves. The depth is typed (`quench_rows::depth_state`)
-//! and lives in the view's `LaneMemo` (`memo_entry`); the cost layer decides each move (`MemoEntry::decide`). This
-//! module names the two effects a move has on the entry cell native callers read: a closed body's publication and
-//! its withdrawal.
+//! and lives in the view's `LaneMemo` (`memo_entry`); the cost layer decides each move (`MemoEntry::decide`). The
+//! residuals live in the program's `Bodies`, keyed by (function, depth): an installed depth's residual is the one the
+//! memo holds under its key. This module names the effects a move has on the entry cell native callers read: a closed
+//! body's publication, its withdrawal, and the repoint an eviction makes.
 //!
 //! ```text
 //! memo          move                      effect
@@ -14,11 +15,93 @@
 //! (`CapFor`) is the mode half: it admits a depth or it does not, so no mode check is made here.
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
-use super::memo_entry::{DepthState, Residual};
+use super::memo_entry::DepthState;
 use crate::trace::Channel;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
-use quench_rows::depth_state::CapFor;
+use quench_rows::depth_state::{AnyDepth, Admits, CapFor, CapLevel, Capped, Full, Stencil};
+use quench_rows::lifecycle::{self, Change, Entry};
+use quench_rows::memo::Memo;
+use quench_rows::{Dep, Dependencies, FunctionId, Space, Stamp};
+use std::rc::Rc;
+
+/// The key of a body residual: the function, and the depth its residual is installed at.
+pub type BodyKey = (FunctionId, Depth);
+
+/// The space of the body memo's dependencies. The bodies' registry holds nothing else, so one space names them all.
+const BODY_SPACE: Space = Space::from_raw(0);
+
+/// The body memo of a program: every installed body's residual by (function, depth), each resting on its function's
+/// dependency in `registry`. A function's bodies share that dependency, so retiring the function evicts all of them.
+pub struct Bodies {
+    memo: Memo<BodyKey, AnyDepth, LaneResidual>,
+    registry: Dependencies,
+}
+
+impl Bodies {
+    /// An empty body memo.
+    pub fn new() -> Self {
+        Self { memo: Memo::new(), registry: Dependencies::new() }
+    }
+
+    /// The residual installed for `function` at `depth`, if the memo holds it.
+    pub fn get(&self, function: FunctionId, depth: Depth) -> Option<&LaneResidual> {
+        self.memo.get(&(function, depth))
+    }
+
+    /// Makes `residual` the body of `function` at `depth`. A stencil or a full residual: the memo keeps both under their
+    /// own keys when a full one is installed over its stencil. The residual rests on the current generation of the
+    /// function's dependency, so its enrollment cannot be stale.
+    pub fn insert(&mut self, function: FunctionId, depth: Depth, residual: LaneResidual) {
+        let certificate = residual.certificate;
+        let stamps = [self.stamp(function)];
+        let entry = match depth {
+            Depth::Full => lifecycle::publish::<Full, _>(residual, certificate, &stamps, &mut self.registry).map(Entry::erase),
+            _ => lifecycle::publish::<Stencil, _>(residual, certificate, &stamps, &mut self.registry).map(Entry::erase),
+        };
+        let entry = entry.expect("a body enrolls on its function's current generation");
+        self.memo.insert((function, depth), entry);
+    }
+
+    /// Removes the residual of `function` at `depth` and frees its frame: the withdrawal of a body the memo gives up.
+    pub fn remove(&mut self, function: FunctionId, depth: Depth) -> Option<LaneResidual> {
+        let entry = self.memo.remove(&(function, depth))?;
+        self.registry.release(entry.frame());
+        Some(entry.into_residual())
+    }
+
+    /// Retires `function`'s dependency, as its published code retires: evicts every residual of the function and returns
+    /// them, keyed, for the program's eviction handler (`evicted`).
+    pub fn retire(&mut self, function: FunctionId) -> Vec<(BodyKey, LaneResidual)> {
+        let change = Change { dependency: dependency(function) };
+        self.memo.retire(&mut self.registry, &change).1
+    }
+
+    /// The current stamp of `function`'s dependency: the one its residuals rest on.
+    fn stamp(&self, function: FunctionId) -> Stamp {
+        let dependency = dependency(function);
+        Stamp { dependency, generation: self.registry.generation(dependency) }
+    }
+}
+
+/// The dependency of `function`'s bodies: its owner in the body space.
+fn dependency(function: FunctionId) -> Dep {
+    Dep::owner(BODY_SPACE, function.raw())
+}
+
+/// The depth of the installed residual the memo stands at, if any: a full residual's, or a stencil's.
+fn installed_depth(memo: &LaneMemo) -> Option<Depth> {
+    match memo.state() {
+        DepthState::Stencil(_) => Some(Depth::Stencil),
+        DepthState::Full(_) => Some(Depth::Full),
+        DepthState::Zero(_) | DepthState::Compiling(_) => None,
+    }
+}
+
+/// The residual the body of `function` runs at: the installed depth's, which the body memo holds.
+pub fn live<'a>(memo: &LaneMemo, bodies: &'a Bodies, function: FunctionId) -> Option<&'a LaneResidual> {
+    bodies.get(function, installed_depth(memo)?)
+}
 
 /// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
 /// (`MemoEntry::decide`). The memo is taken out of its slot for the move. A decision that newly compiles the body at
@@ -55,36 +138,55 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
     eprintln!("QUENCH_INSTALL unit={} runs={} saving={} threshold={repaid}", unit.ops, runs.get(), saving.get());
 }
 
-/// Installs `residual` as the depth the memo's compile decided (`MemoEntry::install_stencil`, `install_full`), where
-/// `cap` admits that depth. Its code counts the residual's exit certificate in the thread's Jones census while it is
-/// installed (`PublishedCode::count_exits`). Otherwise the residual is handed back and nothing moves.
-pub fn install(slot: &mut LaneMemo, residual: LaneResidual, cap: CapFor) -> Result<(), LaneResidual> {
+/// Installs `residual` as the depth the memo's compile decided, where `cap` admits that depth. The memo keeps the
+/// residual under (function, depth) and its code counts the residual's exit certificate in the thread's Jones census
+/// while it is installed (`PublishedCode::count_exits`). Otherwise the residual is handed back and nothing moves.
+pub fn install(
+    slot: &mut LaneMemo,
+    bodies: &mut Bodies,
+    function: FunctionId,
+    residual: LaneResidual,
+    cap: CapFor,
+) -> Result<(), LaneResidual> {
     let memo = std::mem::replace(slot, LaneMemo::start());
-    let code = std::rc::Rc::clone(&residual.method);
+    let code = Rc::clone(&residual.method);
     let certificate = residual.certificate;
-    let compiling = match memo.state() {
-        DepthState::Compiling(compiling) => Some(compiling.is_full()),
-        DepthState::Zero(_) | DepthState::Stencil(_) | DepthState::Full(_) => None,
-    };
-    let installed = match (cap, compiling) {
-        (CapFor::BJit(cap), Some(false)) => memo.install_stencil(residual, cap),
-        (CapFor::UJit(cap), Some(false)) => memo.install_stencil(residual, cap),
-        (CapFor::Compile(cap), Some(false)) => memo.install_stencil(residual, cap),
-        (CapFor::UJit(cap), Some(true)) => memo.install_full(residual, cap),
-        (CapFor::Compile(cap), Some(true)) => memo.install_full(residual, cap),
-        _ => Err((memo, residual)),
+    let installed = match (cap, compiling(&memo), optimizing(&memo)) {
+        (CapFor::BJit(cap), true, false) => stencil(memo, cap),
+        (CapFor::UJit(cap), true, false) => stencil(memo, cap),
+        (CapFor::Compile(cap), true, false) => stencil(memo, cap),
+        (CapFor::UJit(cap), _, true) => full(memo, cap),
+        (CapFor::Compile(cap), _, true) => full(memo, cap),
+        _ => Err(memo),
     };
     match installed {
-        Ok(memo) => {
+        Ok((memo, depth)) => {
             *slot = memo;
+            bodies.insert(function, depth, residual);
             code.count_exits(certificate);
             Ok(())
         }
-        Err((memo, residual)) => {
+        Err(memo) => {
             *slot = memo;
             Err(residual)
         }
     }
+}
+
+/// Installs the stencil a stencil compile decided, where `cap` admits it.
+fn stencil<C: CapLevel>(memo: LaneMemo, cap: Capped<C>) -> Result<(LaneMemo, Depth), LaneMemo>
+where
+    Stencil: Admits<C>,
+{
+    memo.install_stencil(cap).map(|memo| (memo, Depth::Stencil))
+}
+
+/// Installs the full residual a full compile decided, over the stencil it kept, where `cap` admits it.
+fn full<C: CapLevel>(memo: LaneMemo, cap: Capped<C>) -> Result<(LaneMemo, Depth), LaneMemo>
+where
+    Full: Admits<C>,
+{
+    memo.install_full(cap).map(|memo| (memo, Depth::Full))
 }
 
 /// Publishes an installed body's method to the entry cell where native code calls it.
@@ -92,19 +194,17 @@ pub fn publish(cell: &EntryCell, residual: &LaneResidual) {
     cell.publish(&residual.method);
 }
 
-/// Retires the body's installed residual (`MemoEntry::retire`), releases its code's exits from the Jones census
-/// (`PublishedCode::release_exits`), and withdraws the entry cell's body with it. The residual handed back is the
-/// body's last, which its frame leaves through; a full residual's retirement may leave its stencil installed, which
-/// the memo keeps.
-pub fn withdraw(slot: &mut LaneMemo, cell: &EntryCell) -> Option<LaneResidual> {
+/// Retires the body's installed depth (`MemoEntry::retire`), removes its residual from the body memo, releases its
+/// code's exits from the Jones census (`PublishedCode::release_exits`), and withdraws the entry cell's body with it.
+/// The residual handed back is the body's, which its frame leaves through; a full residual's retirement may leave its
+/// stencil installed, which the memo keeps.
+pub fn withdraw(slot: &mut LaneMemo, bodies: &mut Bodies, cell: &EntryCell, function: FunctionId) -> Option<LaneResidual> {
     cell.withdraw();
     let memo = std::mem::replace(slot, LaneMemo::start());
     match memo.retire() {
-        Ok((residual, memo)) => {
+        Ok((depth, memo)) => {
             *slot = memo;
-            let residual = match residual {
-                Residual::Stencil(residual) | Residual::Full(residual) => residual,
-            };
+            let residual = bodies.remove(function, depth)?;
             residual.method.release_exits();
             Some(residual)
         }
@@ -112,6 +212,34 @@ pub fn withdraw(slot: &mut LaneMemo, cell: &EntryCell) -> Option<LaneResidual> {
             *slot = memo;
             None
         }
+    }
+}
+
+/// The body memo's eviction handler: a residual of `(function, depth)` was evicted by `Bodies::retire`. Its exits leave
+/// the census, the memo's depth falls below it, and the entry cell repoints to the highest lower residual the memo
+/// still holds, or withdraws where none remains.
+pub fn evicted(slot: &mut LaneMemo, bodies: &Bodies, cell: &EntryCell, (function, depth): BodyKey, residual: LaneResidual) {
+    residual.method.release_exits();
+    let memo = std::mem::replace(slot, LaneMemo::start());
+    *slot = drop_depth(memo, depth);
+    match [Depth::Full, Depth::Stencil]
+        .into_iter()
+        .filter(|lower| *lower < depth)
+        .find_map(|lower| bodies.get(function, lower))
+    {
+        Some(lower) => publish(cell, lower),
+        None => cell.withdraw(),
+    }
+}
+
+/// Retires the memo's installed depths at or above `depth`, leaving it at the highest depth below.
+fn drop_depth(memo: LaneMemo, depth: Depth) -> LaneMemo {
+    match installed_depth(&memo) {
+        Some(held) if held >= depth => match memo.retire() {
+            Ok((_, memo)) => drop_depth(memo, depth),
+            Err(memo) => memo,
+        },
+        Some(_) | None => memo,
     }
 }
 

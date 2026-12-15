@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
 use crate::binding::{Dep, Evidence, Generation, Stamp};
-use crate::depth_state::DepthLevel;
+use crate::depth_state::{AnyDepth, DepthLevel};
 use crate::projection::Projection;
 use crate::combinator::Combinator;
 use crate::region::{Program, Region};
@@ -82,6 +82,10 @@ impl<D: DepthLevel, R> Entry<D, R> {
     /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
     pub fn into_residual(self) -> R {
         self.residual
+    }
+    /// The entry with its depth erased, for a memo keyed by depth (`Memo<(K, Depth), AnyDepth, R>`).
+    pub fn erase(self) -> Entry<AnyDepth, R> {
+        Entry { frame: self.frame, residual: self.residual, evidence: self.evidence, certificate: self.certificate, _depth: PhantomData }
     }
 }
 

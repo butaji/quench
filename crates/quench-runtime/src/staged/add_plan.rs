@@ -26,7 +26,7 @@ pub struct Transition {
 /// prototype chain could intercept (a `SetField`, which finds setters and read-only inherited names),
 /// the prototype link its chain proof holds for and the `depth` prototypes from it the proof read.
 /// The proof is a Stable fact: the code needs only the receiver's link, and retires when a prototype
-/// of that chain changes its layout (`Heap::subscribe_prototype_chain`). A define consults no chain,
+/// of that chain changes its layout (`Heap::record_prototype_chain`). A define consults no chain,
 /// so it holds no link.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AddSite {

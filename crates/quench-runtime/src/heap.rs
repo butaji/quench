@@ -251,9 +251,9 @@ use records::{
 pub use root::RootId;
 pub use root::{RootTable, WeakHandle};
 use slots::{FREE_SLOT_WORDS, FreeSlotBitmap, SLOTS_PER_SLAB, SlotArena};
-pub use this_holders::{retire_this_holders, subscribe_this_trust};
+pub use this_holders::{record_this_trust, retire_this_holders};
 pub(crate) use view_holders::live_view_changed;
-pub use view_holders::{subscribe_typed_views, typed_views_stable};
+pub use view_holders::{record_typed_views, typed_views_stable};
 mod young;
 use young::YoungSlots;
 mod alloc_arrays;

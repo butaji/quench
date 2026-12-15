@@ -1,6 +1,7 @@
 //! The code that holds a prototype's value as a constant, retired when that value changes.
 
 use crate::code_dependencies::{self as deps, space};
+use quench_rows::{Dep, Stamp};
 use std::rc::Rc;
 
 // The code that took a value a prototype offers its inheritors as a constant, by the
@@ -9,10 +10,10 @@ use std::rc::Rc;
 // change of that prototype's own layout (`note_layout_change`). The chain a fact was read
 // through (an inherited read's prototypes, an add row's or a membership's chain proof, an
 // `instanceof`'s way to its `@@hasInstance`) is the code's own dependency on each prototype of
-// it (`code_dependencies::PrototypeChain`, `Heap::subscribe_prototype_chain`), so a change to a
+// it (`code_dependencies::PrototypeChain`, `Heap::record_prototype_chain`), so a change to a
 // prototype off every chain the code read leaves it standing. Code whose chain names a link no
 // dependency table watches holds the layouts of all prototypes instead
-// (`subscribe_prototype_layouts`). The code itself checks nothing per read. Guest heaps and their
+// (`record_prototype_layouts`). The code itself checks nothing per read. Guest heaps and their
 // native publications are thread-confined (Rc ownership): another thread's prototype writes never
 // retire this thread's code.
 //
@@ -25,30 +26,25 @@ thread_local! {
     static PROTOTYPE_VALUE_WATCHES: std::cell::RefCell<Vec<Option<PrototypeValueWatch>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Makes `code` retire when a prototype of exact shape `holder` changes a value or its own
-/// layout, or at an event every prototype shares (`advance_prototype_layout_epoch`); `false`
-/// where the reader table is full. The chain the value was read through is a dependency of its
-/// own (`Heap::subscribe_prototype_chain`).
-pub fn subscribe_prototype_values(
-    holder: u32,
-    code: &Rc<dyn crate::code_dependencies::DependentCode>,
-) -> bool {
-    deps::subscribe(space::PROTOTYPE_VALUE, holder, code)
+/// The stamp that retires the code holding a value of a prototype of exact shape `holder` when it changes a value or
+/// its own layout, or at an event every prototype shares (`advance_prototype_layout_epoch`). The chain the value was
+/// read through is a dependency of its own (`Heap::record_prototype_chain`).
+pub fn record_prototype_values(holder: u32) -> Stamp {
+    deps::current_stamp(Dep::owner(space::PROTOTYPE_VALUE, holder))
 }
 
 /// The one owner of `space::PROTOTYPE_LAYOUT`.
 const ANY_PROTOTYPE: u32 = 0;
 
-/// Makes `code` retire when any prototype changes its layout: the fallback for a fact read
-/// through a chain with a link no dependency table watches, so no subject names it
-/// (`Heap::subscribe_prototype_chain`). `false` where the reader table is full.
-pub fn subscribe_prototype_layouts(code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
-    deps::subscribe(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE, code)
+/// The stamp that retires the code when any prototype changes its layout: the fallback for a fact read through a
+/// chain with a link no dependency table watches, so no subject names it (`Heap::record_prototype_chain`).
+pub fn record_prototype_layouts() -> Stamp {
+    deps::current_stamp(Dep::owner(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE))
 }
 
 /// The dependency an interpreter cache holds on the values of prototypes of exact shape
 /// `holder`: published until one changes a value or its own layout
-/// (`subscribe_prototype_values`). A cache that read the value through other prototypes holds
+/// (`record_prototype_values`). A cache that read the value through other prototypes holds
 /// their chain's cell too. Every cache on the holder shares it, so it subscribes once per
 /// change; `None` where the reader table is full.
 pub fn watch_prototype_values(holder: u32) -> Option<PrototypeValueWatch> {
@@ -62,7 +58,8 @@ pub fn watch_prototype_values(holder: u32) -> Option<PrototypeValueWatch> {
         }
         let watch = Rc::new(crate::code_dependencies::PublishedCode::new(()));
         let code: Rc<dyn crate::code_dependencies::DependentCode> = watch.clone();
-        subscribe_prototype_values(holder, &code).then(|| watches[index].insert(watch).clone())
+        deps::subscribe_stamps(&[record_prototype_values(holder)], &code)
+            .then(|| watches[index].insert(watch).clone())
     })
 }
 
@@ -77,8 +74,8 @@ pub(super) fn retire(holder: u32) {
 
 /// A layout change of a prototype of exact shape `holder`, before it takes effect: the
 /// watches and code on its values retire, as its slots may move, and the code whose chain
-/// names no subject (`subscribe_prototype_layouts`). Code that read through the prototype
-/// retires through its subject (`Heap::subscribe_prototype_chain`).
+/// names no subject (`record_prototype_layouts`). Code that read through the prototype
+/// retires through its subject (`Heap::record_prototype_chain`).
 pub(super) fn note_layout_change(holder: u32) {
     // Retiring drops code, which never changes a prototype, so no table is reentered.
     deps::retire(space::PROTOTYPE_VALUE, holder);
@@ -106,8 +103,8 @@ mod tests {
         let (holder_code, holder_flag) = publish();
         let (other_code, other_flag) = publish();
         let as_reader = |code: &Rc<PublishedCode<()>>| -> Rc<dyn DependentCode> { code.clone() };
-        assert!(subscribe_prototype_values(5, &as_reader(&holder_code)));
-        assert!(subscribe_prototype_values(6, &as_reader(&other_code)));
+        assert!(deps::subscribe_stamps(&[record_prototype_values(5)], &as_reader(&holder_code)));
+        assert!(deps::subscribe_stamps(&[record_prototype_values(6)], &as_reader(&other_code)));
         std::thread::spawn(super::super::advance_prototype_layout_epoch)
             .join()
             .unwrap();
@@ -153,10 +150,10 @@ mod tests {
         let watch = watch_prototype_values(9).unwrap();
         let code = Rc::new(PublishedCode::new(()));
         let reader: Rc<dyn crate::code_dependencies::DependentCode> = code.clone();
-        assert!(subscribe_prototype_values(9, &reader));
+        assert!(deps::subscribe_stamps(&[record_prototype_values(9)], &reader));
         let unnamed = Rc::new(PublishedCode::new(()));
         let unnamed_reader: Rc<dyn crate::code_dependencies::DependentCode> = unnamed.clone();
-        assert!(subscribe_prototype_layouts(&unnamed_reader));
+        assert!(deps::subscribe_stamps(&[record_prototype_layouts()], &unnamed_reader));
         note_layout_change(10);
         assert!(
             watch.is_published() && code.is_published(),

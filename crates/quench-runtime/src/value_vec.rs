@@ -418,7 +418,7 @@ pub(crate) struct ValueArena {
     /// publication's `join_object_slot_values`), a native raw write is admitted before it is
     /// exposed (`note_slot_type`), and a widening retires the readers first. While tracking, a
     /// slot holds a value of its owner's type; code subscribed to the observation
-    /// (`subscribe_slot_observation`) is retired before any other value lands.
+    /// (`record_slot_observation`) is retired before any other value lands.
     owner_types: Vec<SlotType>,
     /// Per owner shape, the referent every object in its slots names (`Referent`), joined beside
     /// `owner_types` by the same stores and reset with it.

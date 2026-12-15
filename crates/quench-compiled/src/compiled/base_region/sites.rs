@@ -119,7 +119,7 @@ pub fn held_holders(decoded: &[Decoded]) -> Box<[u32]> {
 
 /// The prototype chains the folded rows read their answers through (`Folded::chain`) and the adding stores'
 /// chain proofs hold for (`adds::Add::chain`): the Stable facts the code takes, which a layout change or the
-/// death of a prototype on one retires it (`Heap::subscribe_prototype_chain`).
+/// death of a prototype on one retires it (`Heap::record_prototype_chain`).
 pub fn held_chains(
     decoded: &[Decoded],
 ) -> Box<[quench_runtime::code_dependencies::PrototypeChain]> {

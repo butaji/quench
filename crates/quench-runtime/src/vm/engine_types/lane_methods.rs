@@ -155,8 +155,8 @@ pub struct LaneMethod {
 
 /// The lane-body tier's per-function state (`LaneView::tier`).
 pub struct LaneTier {
-    /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state, whose
-    /// installed residual is the published body (`LaneResidual`).
+    /// The depth of the frameless body the prologue runs (`Vm::compile_lane_method`): its memo's typed state; the
+    /// published body at that depth is the body memo's (`LaneResidual`).
     pub memo: std::cell::UnsafeCell<LaneMemo>,
     /// The body's state that is not its depth (`LaneBody`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
@@ -194,8 +194,9 @@ pub struct LaneDependencies {
     pub callees: Vec<Rc<LaneMethod>>,
 }
 
-/// The installed residual of a lane body at any depth: the published body, and what its runs left for the body its
-/// successor plans around. Its unit is the price the promotion rule reads for this body (`LaneMemo::promote`).
+/// The residual of a lane body at one depth, held by the body memo (`tier_machine::Bodies`): the published body, and
+/// what its runs left for the body its successor plans around. Its unit is the price the promotion rule reads for this
+/// body (`LaneMemo::decide`).
 pub struct LaneResidual {
     pub method: std::rc::Rc<PublishedLaneMethod>,
     /// The handler the prologue record had, which it takes back when the body retires.
@@ -211,11 +212,12 @@ pub struct LaneResidual {
     pub certificate: quench_rows::residual::Certificate,
 }
 
-/// A view's lane body memo: the depth the body stands at, with its installed residual (`tier_machine`).
-pub type LaneMemo = MemoEntry<LaneResidual, LaneResidual>;
+/// A view's lane body memo: the depth the body stands at (`tier_machine`). Its residual is the program's body memo's,
+/// keyed by the function and the depth (`tier_machine::Bodies`).
+pub type LaneMemo = MemoEntry;
 
 /// A view's lane body state that is not its depth: the depth is the view's `LaneMemo`. What remains is the entries
-/// counted toward the next body (its runs, priced by `LaneMemo::promote`), and the feedback that body plans around.
+/// counted toward the next body (its runs, priced by `LaneMemo::decide`), and the feedback that body plans around.
 pub struct LaneBody {
     /// Entries the body has taken at its current depth.
     pub entries: u64,

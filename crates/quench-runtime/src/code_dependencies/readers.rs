@@ -48,19 +48,21 @@ impl CodeReaders {
         self.readers.memory_bytes()
     }
 
-    /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
-    /// reader whose code is gone is reclaimed at the next sweep or invalidation.
-    pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-        let dependency = Dep::owner(space, owner);
-        let reader = (code_key(code), dependency);
+    /// Subscribes `code` to each of `stamps`, one reader per dependency; whether all took. A code already a reader of a
+    /// dependency is not subscribed to it again. A stamp whose generation moved refuses the code (`lifecycle::publish`).
+    pub fn subscribe_stamps(&mut self, stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
+        stamps.iter().all(|stamp| self.subscribe_stamp(*stamp, code))
+    }
+
+    fn subscribe_stamp(&mut self, stamp: Stamp, code: &Rc<dyn DependentCode>) -> bool {
+        let reader = (code_key(code), stamp.dependency);
         if self.readers.contains(&reader) {
             return true;
         }
-        if self.registry.sweep_due(dependency) {
-            self.release_dead(dependency);
+        if self.registry.sweep_due(stamp.dependency) {
+            self.release_dead(stamp.dependency);
         }
-        let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-        match lifecycle::publish(Rc::downgrade(code), Certificate::exact(), &[stamp], &mut self.registry) {
+        match lifecycle::publish(Rc::downgrade(code), Certificate::exact(), std::slice::from_ref(&stamp), &mut self.registry) {
             Ok(entry) => {
                 self.readers.insert(reader, entry);
                 true
@@ -169,9 +171,20 @@ pub(crate) fn installed() -> Installed {
     READERS.try_with(|table| table.borrow().installed.clone()).unwrap_or_default()
 }
 
-/// Subscribes `code` to `owner` of `space` on this thread (`CodeReaders::subscribe`).
+/// Subscribes `code` to `stamps` on this thread (`CodeReaders::subscribe_stamps`).
+pub(crate) fn subscribe_stamps(stamps: &[Stamp], code: &Rc<dyn DependentCode>) -> bool {
+    readers(|table| table.subscribe_stamps(stamps, code))
+}
+
+/// The stamp of `dependency` at the generation it holds now: what a fact observed now rests on. Its stamp is
+/// subscribed by `subscribe_stamps`, which refuses it once the dependency has moved on.
+pub(crate) fn current_stamp(dependency: Dep) -> Stamp {
+    registry(|registry| Stamp::at(dependency, registry))
+}
+
+/// Subscribes `code` to `owner` of `space` now, as the stamp `current_stamp` takes of it.
 pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-    readers(|table| table.subscribe(space, owner, code))
+    subscribe_stamps(&[current_stamp(Dep::owner(space, owner))], code)
 }
 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
@@ -218,5 +231,10 @@ impl CodeReaders {
     /// `retire`, with the codes retired (tests of one table).
     pub(crate) fn retire_now(&mut self, space: Space, owner: u32) -> bool {
         retire_codes(self.retire(space, owner))
+    }
+    /// `subscribe_stamps` of the stamp `owner` of `space` has now (tests of one table).
+    pub(crate) fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
+        let stamp = Stamp::at(Dep::owner(space, owner), &self.registry);
+        self.subscribe_stamps(&[stamp], code)
     }
 }

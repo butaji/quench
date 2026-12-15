@@ -29,11 +29,17 @@ impl LaneView {
         }
     }
 
-    /// Installs a just-published method as the view's body: the residual enters the memo at the depth its compile
-    /// decided (`tier_machine::install`), its prologue takes the lane's entry handler where the body pays, and a
+    /// Installs a just-published method as the view's body: the residual enters the program's body memo at the depth its
+    /// compile decided (`tier_machine::install`), its prologue takes the lane's entry handler where the body pays, and a
     /// body native code calls alone is published to the entry cell. Whether it installed; a residual the cap
     /// does not admit is abandoned.
-    pub(crate) fn install_published(&self, entry: LaneRow, method: Rc<PublishedLaneMethod>, ops: u64) -> bool {
+    pub(crate) fn install_published(
+        &self,
+        bodies: &mut tier_machine::Bodies,
+        entry: LaneRow,
+        method: Rc<PublishedLaneMethod>,
+        ops: u64,
+    ) -> bool {
         let tier_prologue = self.take_prologue(entry, &method);
         self.entry.reset_evidence();
         self.tier().history.set(LaneBodyHistory {
@@ -51,11 +57,11 @@ impl LaneView {
         };
         // SAFETY: as `lane_body`; installing runs no lane body.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        if tier_machine::install(memo, residual, self.cap).is_err() {
+        if tier_machine::install(memo, bodies, self.function, residual, self.cap).is_err() {
             tier_machine::abandon(memo);
             return false;
         }
-        self.pin_native_entry(&method);
+        self.pin_native_entry(bodies, &method);
         true
     }
 
@@ -88,10 +94,10 @@ impl LaneView {
 
     /// Pins an installed body that calls only natively, and publishes it to the entry cell: native callers enter a
     /// closed body through the view's cell, and leave inside it through the pin.
-    fn pin_native_entry(&self, method: &Rc<PublishedLaneMethod>) {
+    fn pin_native_entry(&self, bodies: &tier_machine::Bodies, method: &Rc<PublishedLaneMethod>) {
         if let Some(body) = method.lease().filter(|body| body.calls_only_natively()) {
             self.tier().pinned.borrow_mut().push(body);
-            if let Some(live) = self.installed() {
+            if let Some(live) = self.installed(bodies) {
                 tier_machine::publish(&self.entry, live);
             }
         }

@@ -1,6 +1,5 @@
 //! The inherited field caches: a field load answered by a prototype above its receiver, and the
 //! interned prototype-shape chains they name (`Dependencies::push_inherited`).
-use super::subject_readers::push_reader;
 use super::*;
 use crate::heap::ProtoLink;
 use quench_edge::{ShapeId, LayoutId};
@@ -179,34 +178,41 @@ impl Dependencies {
 
     /// Adds `cache` as a new inherited entry, and its index.
     pub(crate) fn push_inherited(&mut self, cache: InheritedFieldCache) -> u32 {
-        let inherited = &mut self.table_mut().inherited;
-        inherited.push(cache);
-        (inherited.len() - 1) as u32
+        let entry = self.table().inherited.len() as u32;
+        let reader = table_reader(&self.0, Holds::Inherited(entry));
+        let table = self.table_mut();
+        table.inherited.push(cache);
+        table.inherited_readers.push(reader);
+        entry
     }
 
-    /// Holds inherited field cache entry `entry`'s chain proof, as read from `subjects`.
+    /// Holds inherited field cache entry `entry`'s chain proof, as read from `subjects`: a change to any of them
+    /// clears it. Unheld where the readers memo has no room.
     pub(crate) fn prove_inherited(&mut self, entry: u32, subjects: &[u32]) {
         let table = self.table_mut();
-        // An entry recached and proved again without its subjects changing is listed again:
-        // past twice the entries, the list is deduplicated.
-        let entries = table.inherited.len();
-        let bound = INHERITED_READERS_SLACK * entries + INHERITED_READERS_SLACK;
-        for subject in subjects {
-            push_reader(&mut table.subjects[*subject as usize].inherited, entry, bound);
+        let reader = Rc::clone(&table.inherited_readers[entry as usize]);
+        if subjects
+            .iter()
+            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
+        {
+            table.inherited[entry as usize].proved = true;
         }
-        table.inherited[entry as usize].proved = true;
     }
 
-    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of
-    /// them clears it (`Table::retire`). A list past twice the store's entries is
-    /// deduplicated.
+    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of them clears it
+    /// (`Holds::Fact`). An entry the readers memo cannot hold is cleared at once.
     pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
         table.fact_store = Some(store);
-        let bound = INHERITED_READERS_SLACK * store.count as usize;
-        for subject in subjects {
-            push_reader(&mut table.subjects[*subject as usize].facts, entry, bound);
+        let reader = reader_at(&mut table.fact_readers, entry as usize, || {
+            table_reader(&self.0, Holds::Fact(entry))
+        });
+        if !subjects
+            .iter()
+            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
+        {
+            store.clear(entry);
         }
     }
 
@@ -214,10 +220,7 @@ impl Dependencies {
     pub(crate) fn clear_inherited(&mut self) {
         let table = self.table_mut();
         table.inherited.clear();
+        table.inherited_readers.clear();
         table.inherited_chains.clear();
-        table
-            .subjects
-            .iter_mut()
-            .for_each(|record| record.inherited.clear());
     }
 }

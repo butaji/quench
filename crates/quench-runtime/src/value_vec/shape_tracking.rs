@@ -229,17 +229,11 @@ impl ValueArena {
         })
     }
 
-    /// Observe the next departure from this shape, not the contents of its slots.
-    /// The caller must establish its target-shape assumption before subscribing.
-    pub(crate) fn subscribe_shape(
-        &mut self,
-        shape: ShapeId,
-        code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
-    ) -> bool {
-        if shape.index() >= self.shape_lengths.len() {
-            return false;
-        }
-        deps::subscribe(space::SHAPE, shape.raw(), code)
+    /// The stamp that observes the next departure from this shape, not the contents of its slots; `None` where the
+    /// table holds no such shape. The caller must establish its target-shape assumption before recording it.
+    pub(crate) fn record_shape(&self, shape: ShapeId) -> Option<quench_rows::Stamp> {
+        (shape.index() < self.shape_lengths.len())
+            .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
     }
 
     #[inline(always)]

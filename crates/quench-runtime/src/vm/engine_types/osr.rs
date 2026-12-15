@@ -316,27 +316,27 @@ impl OsrFacts {
         self.calls.trim();
     }
 
-    /// Subscribes `code` to the facts; whether all hold. A receiver shape is guarded at each
-    /// field use, so only a holder shape's departure discards it; a receiver shape ID still
-    /// retires it at compaction (`shape_dependencies`).
+    /// Records the stamps of the facts the region's code rests on, into `stamps`; whether all hold. A receiver shape
+    /// is guarded at each field use, so only a holder shape's departure discards it; a receiver shape ID still retires
+    /// it at compaction (`shape_dependencies`).
     #[inline]
-    pub fn subscribe(
+    pub fn record(
         &self,
-        code: &Rc<dyn crate::code_dependencies::DependentCode>,
         facts: &mut crate::vm::tier_queries::FactWatch<'_>,
+        stamps: &mut quench_rows::Stamps,
     ) -> bool {
         self.departure_shapes
             .iter()
-            .all(|shape| facts.subscribe_shape(*shape, code))
+            .all(|shape| stamps.admit(facts.record_shape(*shape)))
             && self
                 .slot_dependencies
                 .iter()
-                .all(|dependency| facts.subscribe_slot_observation(*dependency, code))
-            && self.calls.subscribe(&self.stable, code, facts)
+                .all(|dependency| stamps.admit(facts.record_slot_observation(*dependency)))
+            && self.calls.record(&self.stable, facts, stamps)
     }
 
     /// The programs whose root constants the region's calls fold (`LaneDependencies::root_programs`),
-    /// which its code subscribes to (`ProgramStore::subscribe_root_constants`).
+    /// which its code records (`ProgramStore::record_root_constants`).
     #[inline]
     pub fn root_programs(&self) -> Vec<crate::vm::program_store::ProgramId> {
         self.calls.root_programs(&self.stable)

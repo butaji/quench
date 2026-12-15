@@ -46,7 +46,7 @@ pub mod spaces {
     pub const SLOT: Space = Space::from_raw(3);
     /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
     pub const LAYOUT: Space = Space::from_raw(4);
-    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
+    /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
     pub const ROOT_CONSTANT: Space = Space::from_raw(5);
     /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
     pub const GLOBAL_SLOT: Space = Space::from_raw(6);
@@ -77,6 +77,9 @@ pub mod spaces {
     /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
     /// grows or is replaced.
     pub const FIELD_TABLE: Space = Space::from_raw(19);
+    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
+    /// cells of the chains through it, and `retire_cells` retires them all.
+    pub const CHAIN_CELL: Space = Space::from_raw(20);
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part

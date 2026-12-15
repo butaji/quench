@@ -258,7 +258,7 @@ impl Lattice for Referent {
 /// `Mixed` once referents of different shapes join.
 ///
 /// A reader that relies on `Shape(S)` or `Layouts { shape: S, .. }` must also hold a shape-departure
-/// dependency on `S` (`subscribe_shape`): an object in the slot changing shape or layout is no store
+/// dependency on `S` (`record_shape`): an object in the slot changing shape or layout is no store
 /// into the slot. A reader that relies on a layout set (`SlotDependency::layout`) holds that dependency
 /// too, since a layout change keeps the shape (`Object::note_shape_layout_change`).
 #[derive(Clone, Copy, PartialEq, Eq)]

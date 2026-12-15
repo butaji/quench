@@ -20,6 +20,8 @@ pub struct LaneView {
     /// The depth cap of the run the view was derived under, resolved once from the process's `DepthCap`
     /// (`CapFor::of`): every promotion of the view's bodies is decided and installed under it.
     pub cap: quench_rows::depth_state::CapFor,
+    /// The function the view derives: the function half of its bodies' keys in the body memo (`tier_machine::BodyKey`).
+    pub function: quench_rows::FunctionId,
     pub memory_register: Option<u16>,
     /// How a lane call activates the function without a frame; `None`
     /// when its activation needs a frame (locals outside registers).
@@ -113,11 +115,19 @@ impl LaneView {
         self.tier.get_or_init(Box::default)
     }
 
-    /// The installed residual of its body, if one is installed (`tier_machine::live`): the published body and its runs.
+    /// The installed residual of its body, if one is installed (`tier_machine::live`): the published body and its runs,
+    /// held by the program's body memo.
     #[inline]
-    pub fn installed(&self) -> Option<&LaneResidual> {
+    pub fn installed<'a>(&self, bodies: &'a super::tier_machine::Bodies) -> Option<&'a LaneResidual> {
         // SAFETY: the memo is read here only; no transition runs while the borrow is held.
-        super::tier_machine::live(unsafe { &*self.tier().memo.get() })
+        super::tier_machine::live(unsafe { &*self.tier().memo.get() }, bodies, self.function)
+    }
+
+    /// Repoints the view after its body memo evicted the residual at `depth` (`tier_machine::evicted`).
+    pub fn body_evicted(&self, bodies: &super::tier_machine::Bodies, depth: quench_rows::depth::Depth, residual: LaneResidual) {
+        // SAFETY: as `lane_body`; the eviction runs no lane body.
+        let memo = unsafe { &mut *self.tier().memo.get() };
+        super::tier_machine::evicted(memo, bodies, &self.entry, (self.function, depth), residual);
     }
 
     /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
@@ -321,10 +331,10 @@ impl LaneView {
 impl LaneView {
     /// Withdraws the installed body (`tier_machine::withdraw`), which the view keeps (`retired`) for the direct callers
     /// still running it. Its entries restart at zero; `declined` marks a body retired for a refused compile.
-    pub fn withdraw_installed(&self, declined: bool) {
+    pub fn withdraw_installed(&self, bodies: &mut super::tier_machine::Bodies, declined: bool) {
         // SAFETY: as `lane_body`; no lane body runs while the memo transitions.
         let memo = unsafe { &mut *self.tier().memo.get() };
-        let residual = super::tier_machine::withdraw(memo, &self.entry);
+        let residual = super::tier_machine::withdraw(memo, bodies, &self.entry, self.function);
         // SAFETY: as `lane_body`.
         unsafe { (*self.tier().tier_lane.get()).entries = 0 };
         let history = self.tier().history.get();

@@ -149,7 +149,7 @@ pub(crate) fn add_property<S: Stage, const HELD: bool>(
 /// `link` is given (an add the prototype chain can intercept, whose chain proof the code holds as
 /// a Stable fact for exactly that prototype) the object's prototype link is it. The chain's own
 /// shapes are not read: a change to the layout of a prototype on it retires the code
-/// (`Heap::subscribe_prototype_chain`), so only what varies per receiver, its link, is tested.
+/// (`Heap::record_prototype_chain`), so only what varies per receiver, its link, is tested.
 #[inline(always)]
 pub(crate) fn site_add<S: Stage>(
     stage: &mut S,

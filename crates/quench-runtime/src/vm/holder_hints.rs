@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The liveness of one prototype hint (`HolderHint`, `GetterHint`): enrolled on the values of its
-/// holder's exact shape (`heap::subscribe_prototype_values`), so a write to them or a change of
+/// holder's exact shape (`heap::record_prototype_values`), so a write to them or a change of
 /// the holder's layout retires it. Retiring tombstones the atom, so the hint answers no read and
 /// the site's next read misses and refills the hint in place (`owned`). The hint owns the cell, as
 /// the reader table keeps only a weak reference.
@@ -21,7 +21,8 @@ impl HintCell {
     pub(super) fn enroll(shape: u32, atom: Atom) -> Option<Rc<Self>> {
         let cell = Rc::new(Self { atom: Cell::new(Some(atom)) });
         let code: Rc<dyn DependentCode> = cell.clone();
-        crate::heap::subscribe_prototype_values(shape, &code).then_some(cell)
+        crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &code)
+            .then_some(cell)
     }
 
     /// Whether the hint still answers reads of `atom`.
