@@ -4,7 +4,7 @@
 - pure: the AOT build is a pure residual image (`board.compile_image`), else the decline reason.
 - Ir/op: (Ir(N=HI) - Ir(N=LO)) / (HI - LO) / OPS_PER_ITER under callgrind (ASLR off), so startup cancels; a fixture
   with OPS_PER_ITER=0 (startup) reads total Ir at N=LO.
-- RSS: peak resident KB at N=HI (lib/board.py's launcher).
+- RSS: peak resident KB at N=HI (lib/proc.py's launcher).
 - size: bytes of the image against the C twin built `cc -O2` and stripped of its symbols, as the image is.
 - compile: wall seconds of `quench compile` against `cc -O2`.
 - checksum: the last stdout line at N=HI is the C twin's.
@@ -20,9 +20,9 @@ sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRIMS = os.path.join(ROOT, "quench-bench", "primitives")
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-import board
 import callgrind
-from board import CLEAN_ENV, compile_image, launcher, profile_env
+from board import CLEAN_ENV, compile_image, profile_env
+from proc import launcher, run
 LO, HI = 2, 6
 CELLS = ("Ir/op", "RSS KB", "size B", "compile s")
 
@@ -56,12 +56,11 @@ def ir_per_op(exe, ops, work):
 
 
 def last_line_and_rss(exe, work):
-    """The last stdout line at N=HI and its peak RSS in KB, read by the board's launcher into this run's own file."""
-    peak = os.path.join(tempfile.mkdtemp(dir=work), "peak")
+    """The last stdout line at N=HI and its peak RSS in KB."""
     env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
-    done = subprocess.run([board.LAUNCHER, peak, exe, str(HI)], capture_output=True, text=True, env=env, timeout=1800)
-    lines = done.stdout.strip().splitlines()
-    return (lines[-1] if lines and done.returncode == 0 else f"exit {done.returncode}"), int(open(peak).read())
+    done = run([exe, str(HI)], timeout=1800, env=env, peak=True)
+    lines = done.out.strip().splitlines()
+    return (lines[-1] if lines and done.status == 0 else f"exit {done.status}"), done.peak
 
 
 def build_c(name, work):

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Primitive-op table: ns/iteration per engine (taskset single core, median of RUNS processes).
 usage: table.py OUT.json [op ...]   env: QN=path to quench, CORE=1, RUNS=7, N=5000000"""
-import json, os, re, subprocess, statistics, sys
+import json, os, re, statistics, sys
 here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "..", "tools", "lib"))
+from proc import run
 qn = os.environ.get("QN", os.path.join(here, "../../target/release/quench"))
 core, runs, n = os.environ.get("CORE", "1"), int(os.environ.get("RUNS", "7")), os.environ.get("N", "5000000")
 inner = os.environ.get("INNER", "0")  # INNER=1000: many short calls (lane body entries) instead of one long call (OSR)
@@ -23,9 +25,8 @@ for op in names:
         for _ in range(runs):
             e = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **env}
             try:
-                p = subprocess.run(["taskset", "-c", core] + cmd + [os.path.join(here, "run.cjs"), op, n, "5", inner],
-                                   capture_output=True, text=True, timeout=120, env=e)
-                vals.append(json.loads(p.stdout.strip().splitlines()[-1])["min"])
+                done = run(["taskset", "-c", core] + cmd + [os.path.join(here, "run.cjs"), op, n, "5", inner], timeout=120, env=e)
+                vals.append(json.loads(done.out.strip().splitlines()[-1])["min"])
             except Exception as ex:
                 vals.append(None)
         ok = [v for v in vals if v is not None]
