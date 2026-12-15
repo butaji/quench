@@ -59,7 +59,7 @@ impl Object {
     /// The indexed store for any change, its backing's included: what `announce_shrinking`
     /// retires goes first.
     #[inline(always)]
-    pub fn elements_mut<'a>(
+    pub(in crate::heap::mutation) fn elements_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
         arena: &mut ElementArena,
