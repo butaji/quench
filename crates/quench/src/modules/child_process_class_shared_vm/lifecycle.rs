@@ -1,5 +1,6 @@
 //! A child's lifecycle: its signals, its reference to the event loop, its disposal, and the
 //! exit, abort and timeout events that end it or arm it.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
@@ -202,15 +203,7 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let child = capture(c, 0)?;
     let signal = capture(c, 1)?;
     let kill_signal = capture(c, KILL_SIGNAL_CAPTURE)?;
-    let error = c.error_rooted("The operation was aborted")?;
-    let name = c.string_rooted("AbortError");
-    put(c, error, "name", name)?;
-    let code = c.string_rooted("ABORT_ERR");
-    put(c, error, "code", code)?;
-    let reason = get(c, signal, "reason")?;
-    if !is_undefined(c, reason) {
-        put(c, error, "cause", reason)?;
-    }
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     let report = closure(
         c,
         crate::host::shared_vm::operation!("childProcessReportError"),

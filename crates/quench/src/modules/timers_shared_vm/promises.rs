@@ -1,5 +1,6 @@
 //! `timers/promises`: the promise-returning timers, abort wiring and the Scheduler API.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
 use super::options::{require_timeout_delay, retain_promise_options};
 use super::*;
@@ -248,7 +249,7 @@ fn listen_for_abort(
         return reject_operation(context, operation, error);
     }
     if property_truthy(context, signal, "aborted")? {
-        let error = abort_error(context, signal)?;
+        let error = abort_error(context, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return reject_operation(context, operation, error);
     }
     attach_abort_listener(context, operation, signal, add_listener)?;
@@ -338,7 +339,7 @@ pub(crate) fn abort_promise_operation(
             clear_timer(context, receiver, &[handle])?;
         }
         let signal = get(context, operation, PROMISE_SIGNAL)?;
-        let error = abort_error(context, signal)?;
+        let error = abort_error(context, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         reject_operation(context, operation, error)?;
     }
     Ok(context.undefined())
@@ -402,22 +403,6 @@ fn remove_abort_listener(
         context.call_rooted(remove, signal, &[event_name, listener])?;
     }
     Ok(())
-}
-
-pub(crate) fn abort_error(
-    context: &mut NativeContext<'_>,
-    signal: RootId,
-) -> Result<RootId, RootedError> {
-    let error = context.error_rooted("The operation was aborted")?;
-    let name = context.string_rooted("AbortError");
-    define_data(context, error, &[(Key::Name("name"), name)], Attrs::ENUMERABLE)?;
-    let code = context.string_rooted("ABORT_ERR");
-    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
-    let cause = get(context, signal, "reason")?;
-    if !is_undefined(context, cause) {
-        define_data(context, error, &[(Key::Name("cause"), cause)], Attrs::ENUMERABLE)?;
-    }
-    Ok(error)
 }
 
 fn type_error(

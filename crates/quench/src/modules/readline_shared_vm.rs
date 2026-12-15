@@ -62,7 +62,6 @@ pub(crate) use readline_class::{
 pub(crate) use tty_write::tty_write;
 
 use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, node_state, put};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -126,9 +125,6 @@ fn call_slot(c: &mut Context<'_>, object: RootId, which: Slot, args: &[RootId]) 
     c.call_rooted(method, object, args)
 }
 
-fn text(c: &mut Context<'_>, value: &str) -> RootId {
-    c.string_rooted(value)
-}
 
 fn units_of(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedError> {
     match c.string_code_units(value)? {
@@ -181,14 +177,6 @@ use super::util_shared_vm::invalid_type;
 
 fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError {
     super::util_shared_vm::invalid_value(c, value, name, "is invalid")
-}
-
-/// `new AbortError(message)`.
-fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_text_coded(c, ErrorClass::Error, "ABORT_ERR", message)?;
-    let name = text(c, "AbortError");
-    put(c, error, "name", name)?;
-    Ok(error)
 }
 
 /// `ERR_USE_AFTER_CLOSE('readline')`.

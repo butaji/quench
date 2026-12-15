@@ -1,6 +1,7 @@
 //! The node-stream listeners `eos` installs: each records how the stream ended on the shared
 //! record, then settles the callback once the stream's halves have finished.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::super::errors::StreamError;
 use super::super::remove_listener;
 use super::*;
@@ -183,7 +184,7 @@ fn cleanup_now(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
 pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record, signal] = captures(c)?;
     cleanup_now(c, record)?;
-    let error = errors::abort_error_for(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     invoke(c, record, &[error], true)?;
     Ok(c.undefined())
 }

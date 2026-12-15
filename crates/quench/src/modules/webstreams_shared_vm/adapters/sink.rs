@@ -1,6 +1,7 @@
 //! The underlying sink of a web writable over a Node writable
 //! (`newWritableStreamFromStreamWritable`): `write` with its backpressure promise, `abort`,
 //! `close`, `drain` and the `finished` callback of the Node stream.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::steps::react;
 use super::*;
 
@@ -171,7 +172,7 @@ fn sink_finished(c: &mut Context<'_>, state: RootId, error: RootId) -> Outcome {
         put(c, state, CLOSE, undefined)?;
         return Ok(undefined);
     }
-    let abort = crate::modules::stream_shared_vm::errors::abort_error(c, None)?;
+    let abort = abort_error(c, ABORTED, AbortLayout::CodeName, None, None)?;
     call(c, controller, "error", &[abort])?;
     put(c, state, CONTROLLER, undefined)?;
     Ok(undefined)

@@ -1,5 +1,6 @@
 //! `events.on`'s async iterator: the queue of event argument lists, the waiting `next()`
 //! promises, and the error, abort and close paths that end the iteration.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
 use crate::modules::stream_shared_vm::iterator_result;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members};
@@ -53,7 +54,7 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     let options = arg(c, args, EMITTER_OPTIONS_ARG);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
-        let error = abort_error(c, signal)?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return Err(c.throw(error));
     }
     let state = on_state(c, emitter, options)?;
@@ -326,7 +327,7 @@ pub(crate) fn on_abort(
 ) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let signal = get(c, state, field::SIGNAL)?;
-    let error = abort_error(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     fail(c, state, error)?;
     Ok(c.undefined())
 }
