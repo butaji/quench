@@ -3,7 +3,8 @@
 
 use quench_edge::{Held, Pinned};
 use super::*;
-use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32};
+use crate::bytecode::Atom;
+use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32, Strictness};
 
 /// The `window` size an allocation reads from its registers, as the allocation test counts them.
 fn window_values(allocation: Allocation) -> i32 {
@@ -37,8 +38,8 @@ impl<'p, F: Copy> TestFrame<'p, F> {
         Some((self.facts[index], self.registers[index]))
     }
 
-    /// The proof `NumberProof::Always` gives: the binary64 word a `Words` frame reads the register as, which the edge
-    /// checks. A frame without Number words has none to prove, and declines.
+    /// The proof `NumberProof::Always` gives: the binary64 word a `Words` frame reads the register as,
+    /// which the edge checks. A frame without Number words has none to prove, and declines.
     fn asserted_number(&self, register: Register) -> Option<quench_edge::Value<quench_edge::Number>> {
         let Numbers::Words(words) = &self.hooks.numbers else {
             return None;
@@ -55,8 +56,8 @@ impl<'p, F: Copy> TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+impl<'p, F: Copy, A: Copy> GlobalFrame<Concrete<A>> for TestFrame<'p, F> {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         if !self.hooks.names {
             return GlobalBinding::Dynamic;
         }
@@ -72,7 +73,7 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_held(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         destination: Register,
         value: Value,
         _ty: Type,
@@ -86,9 +87,9 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_read(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),
@@ -103,7 +104,7 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_constant(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         destination: Register,
         value: Value,
     ) -> Option<()> {
@@ -116,7 +117,7 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         _source: Register,
         site: u16,
         value: u64,
@@ -131,9 +132,9 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_typeof(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
     ) -> Option<()> {
         if !self.live() {
@@ -144,8 +145,8 @@ impl<'p, F: Copy> GlobalFrame<Concrete> for TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> EnvironmentFrame<Concrete> for TestFrame<'p, F> {
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, F)> {
+impl<'p, F: Copy, A: Copy> EnvironmentFrame<Concrete<A>> for TestFrame<'p, F> {
+    fn environment(&mut self, _stage: &mut Concrete<A>) -> Option<(u64, F)> {
         if !self.hooks.names {
             return None;
         }
@@ -154,7 +155,7 @@ impl<'p, F: Copy> EnvironmentFrame<Concrete> for TestFrame<'p, F> {
 
     fn environment_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         slot: u16,
         value: u64,
         _initialize: bool,
@@ -166,15 +167,15 @@ impl<'p, F: Copy> EnvironmentFrame<Concrete> for TestFrame<'p, F> {
         Some(())
     }
 
-    fn arguments_length(&mut self, _stage: &mut Concrete, slot: u16) -> Option<(u64, F)> {
+    fn arguments_length(&mut self, _stage: &mut Concrete<A>, slot: u16) -> Option<(u64, F)> {
         (self.live() && slot == 1).then(|| (Value::integer(3).to_bits(), self.hooks.fact))
     }
 }
 
-impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy, A: Copy> HostStepFrame<Concrete<A>> for TestFrame<'p, F> {
     fn protocol(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         step: Protocol,
         operands: [Option<Register>; 2],
     ) -> Option<(u64, F)> {
@@ -187,7 +188,7 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
 
     fn global_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         name: GlobalName,
         source: Option<Register>,
     ) -> Option<(u64, F)> {
@@ -200,7 +201,7 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
 
     fn local_step(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(u64, F)> {
@@ -211,7 +212,7 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
         Some(self.nine())
     }
 
-    fn gathered_call(&mut self, _stage: &mut Concrete, call: GatheredCall) -> Option<(u64, F)> {
+    fn gathered_call(&mut self, _stage: &mut Concrete<A>, call: GatheredCall) -> Option<(u64, F)> {
         if !self.live() {
             return None;
         }
@@ -219,21 +220,20 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
         Some(self.nine())
     }
 
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         base: Register,
         key: Register,
-        strict: bool,
     ) -> Option<(u64, F)> {
         if !self.live() {
             return None;
         }
-        self.deletes.push((base, key, strict));
+        self.deletes.push((base, key, T::STRICT));
         Some(self.nine())
     }
 
-    fn for_in_next(&mut self, _stage: &mut Concrete, _state: Register) -> Option<(u64, F)> {
+    fn for_in_next(&mut self, _stage: &mut Concrete<A>, _state: Register) -> Option<(u64, F)> {
         if !self.live() {
             return None;
         }
@@ -241,7 +241,7 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
         Some((key, self.hooks.fact))
     }
 
-    fn property_key(&mut self, _stage: &mut Concrete, source: Register) -> Option<(u64, F)> {
+    fn property_key(&mut self, _stage: &mut Concrete<A>, source: Register) -> Option<(u64, F)> {
         if !self.live() {
             return None;
         }
@@ -250,14 +250,14 @@ impl<'p, F: Copy> HostStepFrame<Concrete> for TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy, A: Copy> ArithFrame<Concrete<A>> for TestFrame<'p, F> {
     type Number = quench_edge::Value<quench_edge::Number>;
 
     fn general_operators(&self) -> bool {
         self.hooks.general
     }
 
-    fn general_binary(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, F)> {
+    fn general_binary(&mut self, _stage: &mut Concrete<A>, binary: GeneralBinary) -> Option<(u64, F)> {
         if !self.live() {
             return None;
         }
@@ -265,11 +265,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
         Some(self.nine())
     }
 
-    fn general_decision(
-        &mut self,
-        _stage: &mut Concrete,
-        binary: GeneralBinary,
-    ) -> Option<(u64, F)> {
+    fn general_decision(&mut self, _stage: &mut Concrete<A>, binary: GeneralBinary) -> Option<(u64, F)> {
         if !self.hooks.decides {
             return None;
         }
@@ -279,12 +275,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
             .map(|holds| (Value::boolean(holds).to_bits(), self.hooks.fact))
     }
 
-    fn int_operand(
-        &mut self,
-        _stage: &mut Concrete,
-        operand: Operand,
-        _miss: (),
-    ) -> Option<Int32<u64>> {
+    fn int_operand(&mut self, _stage: &mut Concrete<A>, operand: Operand, _miss: ()) -> Option<Int32<u64>> {
         match self.hooks.numbers {
             Numbers::Words(words) => {
                 let (fact, word) = self.number_word(operand)?;
@@ -299,7 +290,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
 
     fn int32_operand(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<A>,
         operand: Operand,
         miss: (),
     ) -> Option<Int32<u64>> {
@@ -312,7 +303,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
 
     fn number_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         operand: Operand,
         _miss: (),
     ) -> Option<Float64<u64>> {
@@ -335,7 +326,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
 
     fn prove_number(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         register: Register,
         _miss: (),
     ) -> Option<quench_edge::Value<quench_edge::Number>> {
@@ -346,6 +337,14 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
                 quench_edge::Value::<quench_edge::Number>::prove(word)
             }
             NumberProof::Always => self.asserted_number(register),
+        }
+    }
+
+    fn int_result(&mut self, _stage: &mut Concrete<A>, word: u64) -> u64 {
+        if self.hooks.boxed_ints {
+            Value::integer(word as i32).to_bits()
+        } else {
+            word
         }
     }
 
@@ -363,12 +362,12 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
         self.hooks.tagged_number_fact
     }
 
-    fn observe_operands(&mut self, _stage: &mut Concrete, pair: [Operand; 2], fact: OperandObservation) {
+    fn observe_operands(&mut self, _stage: &mut Concrete<A>, pair: [Operand; 2], fact: OperandObservation) {
         self.observed_pairs.push(pair);
         self.observations.push(fact);
     }
 
-    fn stable_prototype(&mut self, _stage: &mut Concrete, _constructor: Register) -> Option<u64> {
+    fn stable_prototype(&mut self, _stage: &mut Concrete<A>, _constructor: Register) -> Option<u64> {
         self.hooks.prototype
     }
 
@@ -377,12 +376,12 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> AllocationFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy, A: Copy> AllocationFrame<Concrete<A>> for TestFrame<'p, F> {
     /// A frame with a heap allocates the value `window_values` names: the number of registers the
     /// allocation reads, written to the destination.
     fn allocate_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         destination: Register,
         allocation: Allocation,
         _proof: (),
@@ -394,4 +393,4 @@ impl<'p, F: Copy> AllocationFrame<Concrete> for TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> NumericFrame<Concrete> for TestFrame<'p, F> {}
+impl<'p, F: Copy> NumericFrame<Concrete<Arenas>> for TestFrame<'p, F> {}

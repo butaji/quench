@@ -3,7 +3,10 @@
 //! from `Hooks`, which is data, and every callout a test did not name defaults off (the trait's
 //! own default). What the callouts were asked is recorded in `Record`, reached through `Deref`.
 //!
-//! The callout traits are implemented in the submodules: `callouts` (property, element and call
+//! The frame answers over every interpreter stage: the callout families whose traits need no
+//! arena (`Frame`, calls, names, host steps, allocation, Number operands) for `Concrete<A>`, and
+//! the arena-bound ones (`PropertyFrame`, `ElementFrame`, `NumericFrame`) for `Concrete<Arenas>`.
+//! The callouts are implemented in the submodules: `callouts` (property, element and call
 //! callouts) and `scope` (names, environment, globals, host steps, Number operands, allocation).
 
 use quench_rows::ShapeId;
@@ -14,7 +17,7 @@ use super::typed_elements::TypedView;
 use super::property::{FieldPlan, PlanSource, StorePlan};
 use super::*;
 use crate::Value;
-use crate::bytecode::{FieldLookup, Operand, Register};
+use crate::bytecode::{Atom, FieldLookup, Operand, Register};
 use crate::heap::Heap;
 use crate::typed_ir::Type;
 use std::ops::{Deref, DerefMut};
@@ -29,12 +32,6 @@ pub(crate) const RETURNED: u32 = 3;
 pub(crate) struct SitePlans {
     pub read: FieldPlan<'static>,
     pub store: StorePlan<'static>,
-}
-
-impl<F> Default for Numbers<F> {
-    fn default() -> Self {
-        Numbers::Checked
-    }
 }
 
 impl PlanSource for Option<&SitePlans> {
@@ -86,6 +83,12 @@ pub(crate) enum Numbers<F> {
     Raw,
 }
 
+impl<F> Default for Numbers<F> {
+    fn default() -> Self {
+        Numbers::Checked
+    }
+}
+
 /// What a test frame answers, as data. The default answers nothing: each callout family is switched
 /// on by the field that names it.
 #[derive(Default)]
@@ -101,6 +104,8 @@ pub(crate) struct Hooks<F: Copy> {
     /// The word a register keeps for a write of `fact`, where it is canonical per fact.
     pub canonical: Option<fn(F, u64) -> u64>,
     pub numbers: Numbers<F>,
+    /// Whether `int_result` boxes an int32 result as a tagged Int32 (the element frame's).
+    pub boxed_ints: bool,
     pub prove: NumberProof,
     /// `int32_operand` reads a Number operand by ToInt32 (the comparison frame's).
     pub to_int32: bool,
@@ -139,10 +144,8 @@ pub(crate) struct Hooks<F: Copy> {
     pub host: bool,
     /// Whether an array store's barrier gate answers (`array_store_gate`).
     pub store_gate: bool,
-    /// The array record table (`array_records`, `addition_records`) and the object record table
-    /// (`object_records`).
-    pub records: Option<u64>,
-    pub object_records: Option<u64>,
+    /// Whether the array record table exists (`array_records`, `addition_records`).
+    pub records: bool,
     /// The index-free chain word (`index_free_chain`).
     pub chain: Option<u64>,
     /// The proved dense view (`proved_view`) and the typed view (`kept_view`).
@@ -181,6 +184,8 @@ impl Default for Domain {
 pub(crate) struct Record {
     /// The names of the host callouts and gates that ran, in order.
     pub log: Vec<&'static str>,
+    /// How often the frame's plans were read (`PropertyFrame::plans`).
+    pub plan_reads: std::cell::Cell<usize>,
     pub refined: Vec<(Register, Type, Edge)>,
     pub returned: Option<u64>,
     pub settled: Option<u64>,
@@ -205,13 +210,14 @@ pub(crate) struct Record {
     pub property_keys: Vec<Register>,
 }
 
-/// The interpreter's frame over `registers`: it keeps no facts, and a heap value's truthiness reads
-/// its cell in `heap`.
+/// The interpreter's frame over `registers`: it keeps no facts, proves a Number where the word is one,
+/// and a heap value's truthiness reads its cell in `heap`.
 pub(crate) fn concrete(registers: Vec<u64>, heap: Option<&Heap>) -> TestFrame<'_> {
     TestFrame::with(
         registers,
         Hooks {
             truthiness: true,
+            prove: NumberProof::Number,
             ..Default::default()
         },
     )
@@ -313,7 +319,7 @@ impl<F: Copy> DerefMut for TestFrame<'_, F> {
     }
 }
 
-impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy, A: Copy> Frame<Concrete<A>> for TestFrame<'p, F> {
     type Fact = F;
     type Control = Edge;
 
@@ -329,32 +335,32 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
         self.refined.push((register, ty, edge));
     }
 
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<A>, register: Register) -> u64 {
         self.word(register)
     }
 
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: F) {
+    fn write(&mut self, _stage: &mut Concrete<A>, register: Register, value: u64, fact: F) {
         let word = self.hooks.canonical.map_or(value, |canonical| canonical(fact, value));
         self.put(register, word);
         self.facts[usize::from(register)] = fact;
     }
 
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<A>) -> u64 {
         self.hooks.this.unwrap_or(Value::DELETED.to_bits())
     }
 
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+    fn define_this(&mut self, _stage: &mut Concrete<A>, destination: Register, this: u64) {
         self.put(destination, this);
     }
 
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, F) {
+    fn constant(&mut self, _stage: &mut Concrete<A>, constant: Constant) -> (u64, F) {
         match self.hooks.constant_fact {
             Some(answer) => answer(constant.value),
             None => (constant.value.to_bits(), self.hooks.fact),
         }
     }
 
-    fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<A>, register: Register) -> Option<bool> {
         if !self.hooks.truthiness {
             return None;
         }
@@ -365,7 +371,7 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
             .or_else(|| heap?.string(value).map(|text| !text.units().is_empty()))
     }
 
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
+    fn branch(&mut self, _stage: &mut Concrete<A>, condition: bool) -> Edge {
         match self.hooks.fixed_branch {
             Some(edge) => edge,
             None if condition => Edge::Target,
@@ -373,15 +379,15 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
         }
     }
 
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+    fn jump(&mut self, _stage: &mut Concrete<A>) -> Edge {
         Edge::Target
     }
 
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, F) {
+    fn boolean(&mut self, _stage: &mut Concrete<A>, condition: bool) -> (u64, F) {
         (Value::boolean(condition).to_bits(), self.hooks.fact)
     }
 
-    fn ret(&mut self, _stage: &mut Concrete, register: Register) -> Option<Edge> {
+    fn ret(&mut self, _stage: &mut Concrete<A>, register: Register) -> Option<Edge> {
         let value = self.word(register);
         match self.hooks.ret {
             Ret::Declines => None,
@@ -397,13 +403,9 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
         }
     }
 
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.hooks.object_records
-    }
-
     fn capture_slot(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         depth: u16,
         slot: u16,
         root: bool,
@@ -414,11 +416,11 @@ impl<'p, F: Copy> Frame<Concrete> for TestFrame<'p, F> {
 
     fn store_capture(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         depth: u16,
         slot: u16,
         value: u64,
-        _fact: Self::Fact,
+        _fact: F,
     ) -> Option<()> {
         let at = self.bound_slot(depth, slot)?;
         self.hooks.slots[at] = value;

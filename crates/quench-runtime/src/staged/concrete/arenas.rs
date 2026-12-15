@@ -52,7 +52,7 @@ fn arena_slot(table: Table) -> Option<usize> {
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
 /// object records, array records, extras records, element runs, environment runs, function records,
 /// string records, iterator records, collection records, Latin-1 units and wide units.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Arenas([u64; 12]);
 
 impl Arenas {
