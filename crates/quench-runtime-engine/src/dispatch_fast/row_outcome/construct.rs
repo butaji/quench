@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::dispatch_fast::proof::{self, Proved, Why};
+use crate::dispatch_fast::derived_frames::derived_construct_miss;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// `script_construct_miss`: the decision of a `new`, planned, keeping, built in place, or sent away.
@@ -61,6 +62,10 @@ fn construct_of(
         }
     }
     let target = *target;
+    // A derived class constructor's `this` starts uninitialized, so it takes no receiver of the miss's own.
+    if target.derives() {
+        return RowOutcome::Sibling(lane_row!(derived_construct_miss));
+    }
     if let Some(proof) = proof::calls::forwarding_target(&target) {
         return keeping_construction(proof);
     }

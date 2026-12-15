@@ -1,12 +1,13 @@
 //! The interpreter frame's call-family, global, element and property answers.
 
 use super::*;
+use crate::staged::Arenas;
 
-impl crate::staged::GlobalFrame<Concrete> for InterpreterFrame<'_> {}
+impl crate::staged::GlobalFrame<Concrete<Arenas>> for InterpreterFrame<'_> {}
 
-impl crate::staged::EnvironmentFrame<Concrete> for InterpreterFrame<'_> {}
+impl crate::staged::EnvironmentFrame<Concrete<Arenas>> for InterpreterFrame<'_> {}
 
-impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::CallFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
 
     /// The call's general form, run by the VM on the running activation (`Vm::call_form_step`). Its
@@ -18,7 +19,7 @@ impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn call_activate(
         &mut self,
-        _: &mut Concrete,
+        _: &mut Concrete<Arenas>,
         _: &crate::staged::Invocation,
     ) -> Option<InterpreterControl> {
         let VarOwner::Frame(frame) = self.site.owner else {
@@ -74,7 +75,7 @@ impl InterpreterFrame<'_> {
     }
 }
 
-impl crate::staged::PropertyFrame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::PropertyFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     type Plans = crate::staged::NoPlans;
 
     fn plans(&self) -> crate::staged::NoPlans {

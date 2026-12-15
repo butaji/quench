@@ -12,7 +12,7 @@ mod vm_step;
 #[path = "frame_trait/wasm.rs"]
 mod wasm;
 
-impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     type Fact = Boxing;
     type Control = LaneControl;
 
@@ -298,7 +298,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
 
 /// The allocations of a superinstruction pair (`step_out_of_line`); a literal row's are its own frame's
 /// (`LiteralFrame`).
-impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[inline(always)]
     fn allocate_value(
         &mut self,
@@ -311,7 +311,7 @@ impl<const ACC: u8> quench_runtime::staged::AllocationFrame<Concrete> for LaneFr
     }
 }
 
-impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// A protocol step by the lane's fast arms (`frame_protocol`), out of line as every host step is.
     #[inline(always)]
     fn protocol(
@@ -352,7 +352,7 @@ impl<const ACC: u8> quench_runtime::staged::HostStepFrame<Concrete> for LaneFram
     }
 }
 
-impl<const ACC: u8> EnvironmentFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> EnvironmentFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[inline(always)]
     fn environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         self.frame_environment(_stage)

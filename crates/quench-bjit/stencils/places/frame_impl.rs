@@ -146,7 +146,7 @@ impl Frame<Concrete> for Places {
     /// A pending interrupt or due collection leaves the row (`numeric::interrupted`).
     #[inline(always)]
     fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {
-        (!crate::numeric::interrupted(&self.s)).then_some(())
+        (!crate::places_guard::interrupted(&self.s)).then_some(())
     }
     #[inline(always)]
     fn invalidation(&mut self, _stage: &mut Concrete) -> Option<u64> {

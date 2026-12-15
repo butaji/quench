@@ -29,6 +29,8 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
+#[cfg(not(stencil_build))]
+pub use write_steps::write_typed;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -108,7 +110,7 @@ pub(super) fn span_access<S: Stage>(
 /// host read.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
+fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: S::Word,
@@ -183,7 +185,7 @@ fn named_lookup(base: crate::bytecode::FieldBase, atom: u32) -> crate::bytecode:
 /// frame's miss edge where they do not hold, so the host read only ever follows a hole or an
 /// index past the backing.
 #[inline(always)]
-fn read<S: NumericStage, F: ElementFrame<S>>(
+fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
@@ -222,7 +224,7 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
 #[inline(always)]
-fn read_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
+fn read_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
@@ -260,7 +262,7 @@ fn load_operand_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
 /// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
+fn write_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
@@ -369,7 +371,7 @@ fn unlisted_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>() -> Step
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

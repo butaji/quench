@@ -1,10 +1,12 @@
-//! A small relational domain for straight-line loops. Two exact unit updates
-//! in the same direction preserve the difference of their operands. Keep the
-//! entry intervals separately so widening either word cannot erase that fact.
-use super::{AbstractFrame, Blocks, DecodeContext, Operation, WideInstruction, decoded};
+//! A straight-line loop with a unit counter c and constant steps s has
+//! x = x₀ + s * iterations. Keep entry intervals separate from the widened
+//! header and use the staged test to bound iterations on each outgoing edge.
+use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction, decoded};
+use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Register};
 use crate::staged::NumberOperation;
 use crate::typed_ir::{IntRange, Reals, Type};
+use crate::vm::operations::CheckedInt32Stage;
 
 const HEADER_INPUTS: usize = 2;
 const TEST_EDGES: usize = 2;
@@ -12,19 +14,31 @@ const FIRST_BODY: usize = 2; // entry, test, body
 
 #[derive(Clone, Default)]
 pub(super) struct Induction {
-    pairs: Vec<(usize, Pair)>,
+    groups: Vec<(usize, Group)>,
     changed: Option<usize>,
 }
 
 #[derive(Clone)]
-struct Pair {
-    registers: [Register; 2],
-    step: IntRange,
-    start: Option<[IntRange; 2]>,
+struct Group {
+    counter: Update,
+    cursors: Vec<Update>,
+}
+
+#[derive(Clone, Copy)]
+struct Update {
+    register: Register,
+    step: i32,
+    start: Option<IntRange>,
 }
 
 impl Induction {
-    pub fn discover(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>) -> Self {
+    pub fn discover(
+        blocks: &Blocks,
+        code: &[WideInstruction],
+        context: DecodeContext<'_>,
+        constants: &Constants,
+        registers: usize,
+    ) -> Self {
         let mut result = Self::default();
         for (body, targets) in blocks.targets.iter().enumerate().skip(FIRST_BODY) {
             let head = body - 1;
@@ -35,13 +49,19 @@ impl Induction {
             if test.len() != 1 || test[0].written_registers().next().is_some() {
                 continue;
             }
-            if let Some(pair) = updates(&code[blocks.ranges[body].clone()], context) {
-                result.pairs.push((head, pair));
+            if let Some(group) = updates(
+                test[0],
+                &code[blocks.ranges[body].clone()],
+                context,
+                constants,
+                registers,
+            ) {
+                result.groups.push((head, group));
             }
         }
         // Reject side entrances, including exceptional transfers, and
         // require the body to have exactly one edge back to the test.
-        if !result.pairs.is_empty() {
+        if !result.groups.is_empty() {
             result.check_edges(blocks);
         }
         result
@@ -53,7 +73,7 @@ impl Induction {
         for &target in blocks.targets.iter().flatten() {
             incoming[target] += 1;
         }
-        self.pairs.retain(|&(head, _)| {
+        self.groups.retain(|&(head, _)| {
             incoming[head] == HEADER_INPUTS
                 && incoming[head + 1] == 1
                 && blocks.targets[head].contains(&(head + 1))
@@ -71,107 +91,201 @@ impl Induction {
 
     pub fn send(&mut self, from: usize, edges: &[usize], sent: &mut [AbstractFrame]) {
         self.changed = None;
-        if self.pairs.is_empty() || edges.is_empty() {
+        if self.groups.is_empty() || edges.is_empty() {
             return;
         }
-        let index = match self.pairs.binary_search_by_key(&from, |p| p.0) {
-            Ok(index) => return self.pairs[index].1.refine(from + 1, edges, sent),
+        let index = match self.groups.binary_search_by_key(&from, |p| p.0) {
+            Ok(index) => return self.groups[index].1.refine(from + 1, edges, sent),
             Err(index) => index,
         };
-        if let Some((head, pair)) = self.pairs.get_mut(index) {
-            if *head != from + 1 {
-                return;
-            }
-            let initial = pair.registers.map(|reg| {
-                sent[0]
-                    .slot(reg)
-                    .integer_range()
-                    .filter(IntRange::fits_int32)
-            });
-            let [Some(a), Some(b)] = initial else {
-                self.pairs.remove(index);
-                self.changed = Some(from + 1);
-                return;
-            };
-            let start = pair.start.map_or([a, b], |[x, y]| [x.join(a), y.join(b)]);
-            if pair.start != Some(start) {
-                pair.start = Some(start);
-                self.changed = Some(from + 1);
-            }
+        if let Some((head, group)) = self.groups.get_mut(index)
+            && *head == from + 1
+            && group.observe(&sent[0])
+        {
+            self.changed = Some(*head);
         }
     }
 }
 
-fn updates(code: &[WideInstruction], context: DecodeContext<'_>) -> Option<Pair> {
-    let mut updates = code.iter().filter_map(|&instruction| {
-        let Operation::Number(NumberOperation::IncDec(op)) =
-            decoded((instruction, &[]), context, false)?
-        else {
+fn single_writes(code: &[WideInstruction], registers: usize) -> Option<BitSet> {
+    let mut written = BitSet::new(registers);
+    let mut repeated = BitSet::new(registers);
+    for reg in code
+        .iter()
+        .flat_map(|row| row.written_registers())
+        .map(usize::from)
+    {
+        if reg >= registers {
             return None;
+        }
+        if !written.insert(reg) {
+            repeated.insert(reg);
+        }
+    }
+    written.subtract(&repeated);
+    Some(written)
+}
+
+/// Select a unit update the loop test reads. Only registers with a single
+/// definition in the whole body may participate in the relation.
+#[cold]
+fn updates(
+    test: WideInstruction,
+    code: &[WideInstruction],
+    context: DecodeContext<'_>,
+    constants: &Constants,
+    registers: usize,
+) -> Option<Group> {
+    let written = single_writes(code, registers)?;
+    let reads = crate::bytecode::unfold::read_registers(test).ok()?;
+    let mut cursors = Vec::new();
+    let mut counter = None;
+    for pc in 0..code.len() {
+        let Some(update) = update(&code[pc..], context, constants) else {
+            continue;
         };
-        (op.source == op.destination).then_some((op.source, op.decrement))
-    });
-    let (a, down) = updates.next()?;
-    let (b, other) = updates.next()?;
-    if down != other || a == b || updates.next().is_some() {
+        let reg = usize::from(update.register);
+        if !written.contains(reg) {
+            continue;
+        }
+        if counter.is_none() && update.step.unsigned_abs() == 1 && reads.contains(&update.register)
+        {
+            counter = Some(update);
+        } else {
+            cursors.push(update);
+        }
+    }
+    let counter = counter?;
+    (!cursors.is_empty()).then_some(Group { counter, cursors })
+}
+
+/// The arithmetic row may write back through an adjacent move. Require its
+/// exact result as the source of that move, with no intervening instructions.
+fn update(
+    code: &[WideInstruction],
+    context: DecodeContext<'_>,
+    constants: &Constants,
+) -> Option<Update> {
+    let Operation::Number(row) = decoded((code[0], &code[1..]), context, false)? else {
+        return None;
+    };
+    let (register, result, step) = match row {
+        NumberOperation::IncDec(op) => (
+            op.source,
+            op.destination,
+            crate::staged::numeric::increment_delta(op.decrement),
+        ),
+        NumberOperation::Arithmetic(op) if op.operation.is_additive() => {
+            let value = constants.integer(op.right)?;
+            let step = op.operation.apply(&mut CheckedInt32Stage, 0, value)?;
+            (op.left.register_index()?, op.destination, step)
+        }
+        _ => return None,
+    };
+    if result != register
+        && !matches!(decoded((*code.get(1)?, &code[2..]), context, false),
+        Some(Operation::Move { source, destination }) if source == result && destination == register)
+    {
         return None;
     }
-    let registers = [a, b];
-    let writes = code.iter().flat_map(|i| i.written_registers());
-    (writes.filter(|r| registers.contains(r)).count() == registers.len()).then_some(Pair {
-        registers,
-        step: IntRange::singleton(crate::staged::numeric::increment_delta(down)),
+    Some(Update {
+        register,
+        step,
         start: None,
     })
 }
 
-impl Pair {
+impl Update {
+    fn observe(&mut self, entry: &AbstractFrame) -> Option<bool> {
+        let range = entry
+            .slot(self.register)
+            .integer_range()
+            .filter(IntRange::fits_int32)?;
+        let start = self.start.map_or(range, |old| old.join(range));
+        Some(self.start.replace(start) != Some(start))
+    }
+
+    /// Every iteration must preserve exact integer arithmetic, including
+    /// the last update before the exit.
+    fn reached(self, range: IntRange) -> Option<IntRange> {
+        let next = range.checked_add(IntRange::singleton(self.step))?;
+        let reached = self.start?.join(next);
+        (range.fits_int32() && reached.fits_int32()).then_some(reached)
+    }
+
+    fn at(self, iterations: IntRange) -> Option<IntRange> {
+        self.start?
+            .checked_add(iterations.multiply(IntRange::singleton(self.step))?)
+    }
+
+    fn iterations(self, range: IntRange) -> Option<IntRange> {
+        // A unit step is its own reciprocal.
+        range
+            .subtract(self.start?)?
+            .multiply(IntRange::singleton(self.step))?
+            .intersect(IntRange {
+                min: 0,
+                max: i64::MAX,
+            })
+    }
+}
+
+impl Group {
+    fn observe(&mut self, entry: &AbstractFrame) -> bool {
+        if self.cursors.is_empty() {
+            return false;
+        }
+        let Some(mut changed) = self.counter.observe(entry) else {
+            self.cursors.clear();
+            return true;
+        };
+        self.cursors.retain_mut(|cursor| {
+            let grew = cursor.observe(entry);
+            changed |= grew.unwrap_or(true);
+            grew.is_some()
+        });
+        changed
+    }
+
     fn refine(&self, body: usize, edges: &[usize], sent: &mut [AbstractFrame]) {
-        let Some(start) = self.start else { return };
+        if self.cursors.is_empty() {
+            return;
+        }
         let (index, exit) = match edges {
             [only] if *only == body => (0, None),
             [first, _] if *first == body => (0, Some(1)),
             [_, last] if *last == body => (1, Some(0)),
             _ => return,
         };
-        let ranges = self
-            .registers
-            .map(|reg| sent[index].slot(reg).integer_range());
-        for (i, j) in [(0, 1), (1, 0)] {
-            let Some(counter) = ranges[j] else { continue };
-            let Some(delta) = start[i].subtract(start[j]) else {
+        let counter = self.counter;
+        let Some(range) = sent[index].slot(counter.register).integer_range() else {
+            return;
+        };
+        let Some(reached) = counter.reached(range) else {
+            return;
+        };
+        let Some(iterations) = counter.iterations(range) else {
+            return;
+        };
+        let end = exit.and_then(|i| {
+            narrow(&mut sent[i], counter.register, reached);
+            counter.iterations(sent[i].slot(counter.register).integer_range()?)
+        });
+        for cursor in &self.cursors {
+            let Some(values) = cursor.at(iterations) else {
                 continue;
             };
-            let Some(cursor) = counter.checked_add(delta) else {
+            let Some(last) = cursor.reached(values) else {
                 continue;
             };
-            // The difference is invariant only through exact updates.
-            if !self.exact(counter) || !self.exact(cursor) {
-                continue;
-            }
-            narrow(&mut sent[index], self.registers[i], cursor);
-            if let Some(exit) = exit {
-                let frame = &mut sent[exit];
-                // The exit follows entry or a completed iteration. Apply
-                // the test's exit constraint before translating the offset.
-                let reached = start[j].join(counter.checked_add(self.step).unwrap());
-                narrow(frame, self.registers[j], reached);
-                let last = start[i].join(cursor.checked_add(self.step).unwrap());
-                let bound = frame
-                    .slot(self.registers[j])
-                    .integer_range()
-                    .and_then(|end| end.checked_add(delta))
-                    .and_then(|end| end.intersect(last));
-                narrow(frame, self.registers[i], bound.unwrap_or(last));
+            narrow(&mut sent[index], cursor.register, values);
+            if let Some(i) = exit {
+                let bound = end
+                    .and_then(|n| cursor.at(n))
+                    .and_then(|x| x.intersect(last));
+                narrow(&mut sent[i], cursor.register, bound.unwrap_or(last));
             }
         }
-    }
-
-    fn exact(&self, range: IntRange) -> bool {
-        range.fits_int32()
-            && range
-                .checked_add(self.step)
-                .is_some_and(|next| next.fits_int32())
     }
 }
 

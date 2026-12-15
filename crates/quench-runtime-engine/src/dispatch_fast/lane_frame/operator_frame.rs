@@ -149,7 +149,7 @@ impl<const ACC: u8> OperatorFrame<ACC> {
 
 lane_arith_frame!(OperatorFrame);
 
-impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
+impl<const ACC: u8> Frame<Concrete<Arenas>> for OperatorFrame<ACC> {
     value_frame_steps!();
 
     #[inline(always)]
@@ -197,7 +197,7 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
 }
 
 /// An element read plans no property access.
-impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for OperatorFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for OperatorFrame<ACC> {
     type Plans = quench_runtime::staged::NoPlans;
 
     fn plans(&self) -> quench_runtime::staged::NoPlans {
@@ -213,7 +213,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
 
 /// An element row addresses the lane heap's array records, gates stores through its heap, and
 /// reads every backing in place, as values.
-impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {

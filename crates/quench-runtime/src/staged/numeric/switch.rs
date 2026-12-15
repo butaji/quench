@@ -37,7 +37,7 @@ fn tagged_case_slot<S: NumericStage, F: ArithFrame<S>>(
     op: IntCaseOperation,
     tagged: S::Word,
 ) -> Option<S::Word> {
-    let int_tag = value::is_int(stage, tagged);
+    let int_tag = value::is_kind(stage, tagged, value::Kind::Int32);
     let miss = frame.miss();
     stage.choose_leaving(
         int_tag,
@@ -67,7 +67,7 @@ fn int_case_double<S: NumericStage>(
     count: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let double_tag = value::is_double(stage, tagged);
+    let double_tag = value::is_kind(stage, tagged, value::Kind::Double);
     let number = stage.f64_from_bits(tagged);
     let truncated = stage.float_unary(super::super::math::FloatUnary::Trunc, number);
     let exact = stage.relation(NumberRelation::Equal, Domain::Float64, truncated, number);

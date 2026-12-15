@@ -6,7 +6,7 @@ use crate::bytecode::Register;
 
 /// `RequireIteratorResult` of `register`: continues where it holds an object or array record, run as its value step.
 #[inline(always)]
-pub(crate) fn step_iterator_result_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_iterator_result_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -16,7 +16,7 @@ pub(crate) fn step_iterator_result_of<const KIND: u16, S: NumericStage, F: Numer
 
 /// `PropertyKey` of the string in `source` into `destination`, run as its generic step.
 #[inline(always)]
-pub(crate) fn step_property_key_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_property_key_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -34,7 +34,7 @@ pub(crate) fn step_property_key_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// `TypeofIndex` of `source` into `destination`, run as its step.
 #[inline(always)]
-pub(crate) fn step_typeof_index_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_index_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -52,7 +52,7 @@ pub(crate) fn step_typeof_index_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// `TypeofString` of `source` into `destination`, run as its step.
 #[inline(always)]
-pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -70,7 +70,7 @@ pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage, F: Numeric
 
 /// `TypeofTest` of `source` against the name at `index` (negated where `negated`) into `destination`, run as its step.
 #[inline(always)]
-pub(crate) fn step_typeof_test_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_test_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -92,7 +92,7 @@ pub(crate) fn step_typeof_test_of<const KIND: u16, S: NumericStage, F: NumericFr
 
 /// `ForInNext` of the for-in state in `state` into `destination`, run as its names step.
 #[inline(always)]
-pub(crate) fn step_for_in_next_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_for_in_next_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -105,7 +105,7 @@ pub(crate) fn step_for_in_next_of<const KIND: u16, S: NumericStage, F: NumericFr
 /// constructor word `constructor` is the held identity `held`, the value word `value`'s prototype chain over
 /// `records` is walked for the link `link` and its boolean written to `destination`; `None` leaves the row.
 #[inline(always)]
-pub(crate) fn step_held_instanceof_of<S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_held_instanceof_of<S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     words: HeldInstanceOf<S::Word>,

@@ -93,7 +93,6 @@ pub(crate) fn write_slab<T>(
             write_value(writer, value)?;
         }
     }
-    writer.len(slab.free().len());
     writer.u32s(slab.free());
     Ok(())
 }
@@ -113,10 +112,32 @@ pub(crate) fn read_slab<T>(
             None
         });
     }
-    let free_count = reader.len()?;
-    let free = (0..free_count)
-        .map(|_| reader.u32())
-        .collect::<SnapshotResult<Vec<u32>>>()?;
+    let free = reader.u32s()?;
     Slab::restore(slots, free)
         .ok_or_else(|| SnapshotError(format!("snapshot {what} do not fit").into()))
+}
+
+#[test]
+fn snapshot_reuses_freed_slots_and_leaves_the_next_field_intact() {
+    let mut slab = Slab::default();
+    let first = slab.insert(11u32).unwrap();
+    let live = slab.insert(22).unwrap();
+    let last = slab.insert(33).unwrap();
+    slab.remove(first);
+    slab.remove(last);
+    let mut writer = Writer::new();
+    write_slab(&mut writer, &slab, |writer, value| {
+        writer.u32(*value);
+        Ok(())
+    })
+    .unwrap();
+    writer.u32(live);
+    let bytes = writer.finish();
+    let mut reader = Reader::new(&bytes, None).unwrap();
+    let mut copy = read_slab(&mut reader, |r| r.u32(), "fixture").unwrap();
+    assert_eq!(reader.u32().unwrap(), live);
+    reader.finish().unwrap();
+    assert_eq!(copy.get(live), Some(&22));
+    assert_eq!(copy.insert(44), Some(last));
+    assert_eq!(copy.insert(55), Some(first));
 }

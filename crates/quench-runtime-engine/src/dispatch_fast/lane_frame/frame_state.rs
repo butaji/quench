@@ -40,7 +40,6 @@ macro_rules! vacant_frame {
             rests_ordinary: false,
             vectors: None,
             reads: Reads::NONE,
-            window: None,
             plan: None,
             local_object: None,
             geometry: None,
@@ -100,7 +99,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self
     }
 
-    /// A frame that may read and write the activation's local slots.
+    /// A frame that may read and write the activation's local slots: its frame's `len` live locals.
     #[inline(always)]
     pub(super) fn with_locals(
         registers: Registers,
@@ -113,12 +112,40 @@ impl<const ACC: u8> LaneFrame<ACC> {
             registers,
             view,
             this,
-            locals: Some((locals, len)),
+            locals: Some(LocalSlots { first: locals, len }),
             host: None,
             captures: None,
             decisions: None,
             ..Self::new(registers, view)
         }
+    }
+
+    /// A frame whose local slots are the window's, from `first` (`LocalSlots::UNBOUNDED`).
+    #[inline(always)]
+    pub(super) fn with_window_locals(
+        registers: Registers,
+        view: Carried,
+        first: *mut Value,
+    ) -> Self {
+        Self {
+            locals: Some(LocalSlots {
+                first,
+                len: LocalSlots::UNBOUNDED,
+            }),
+            ..Self::new(registers, view)
+        }
+    }
+
+    /// The address of local `slot` of the running activation, the one addressing of the local rows: a window's
+    /// or a Wasm activation's slot, or a frame's live local. `None` past a frame's locals.
+    #[inline(always)]
+    pub(super) fn local_slot(&self, slot: u16) -> Option<*mut Value> {
+        let LocalSlots { first, len } = self.locals?;
+        if usize::from(slot) >= len {
+            return None;
+        }
+        // SAFETY: `slot` is inside the activation's local slots: the window holds them, or `len` bounds a frame's.
+        Some(unsafe { first.add(usize::from(slot)) })
     }
 }
 

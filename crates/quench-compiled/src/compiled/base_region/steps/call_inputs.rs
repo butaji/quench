@@ -4,6 +4,7 @@
 use super::*;
 use quench_runtime::vm::pinned::Pinned;
 use crate::compiled::Refusal;
+use quench_rows::guard::{Assumes, Shape};
 
 /// The helper address a call's row runs: the ending's call helper for a plain call, the form's own otherwise.
 pub(super) fn call_helper_address(
@@ -47,7 +48,15 @@ pub(super) fn method_reads(
         .transpose()?;
     let chain = shape.method.map_or_else(
         || Ok(Vec::new()),
-        |method| super::plan::chain_reads(layout, shape.this, method.cache_site, method.scratch),
+        |method| {
+            super::plan::chain_reads(
+                layout,
+                shape.this,
+                method.cache_site,
+                method.scratch,
+                Assumes::NONE.check::<Shape>(),
+            )
+        },
     )?;
     layout
         .holders

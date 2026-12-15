@@ -8,6 +8,8 @@
 use crate::jit_mode::Tier;
 use quench_rows::cost::{CostKind, CostTable};
 
+mod entry_trial;
+pub use entry_trial::EntryTrial;
 mod limits;
 mod modes;
 mod tables;

@@ -3,7 +3,7 @@
 use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     type Plans = LanePlans;
 
     #[inline(always)]
@@ -321,7 +321,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     }
 }
 
-impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {

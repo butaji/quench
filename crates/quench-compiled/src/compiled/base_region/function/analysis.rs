@@ -2,6 +2,7 @@
 //! of their receivers, stores and numbers over the span (`analyse`), with the entry facts those proofs leave.
 
 use super::*;
+use super::super::arg_facts::ExactShape;
 
 /// The rows of a body once the analysis has proved them (`analyse`), with the layout they are placed by.
 pub(super) struct Analysed {
@@ -107,11 +108,8 @@ pub(super) fn prove(
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = shapes
-        .iter()
-        .filter(|proto| proto.flat)
-        .map(|proto| proto.register)
-        .collect();
+    let flat: Vec<Register> = prototypes.iter().filter(|proto| proto.flat).map(|proto| proto.register)
+        .chain(shapes.iter().filter(|proto| proto.flat).map(|proto| proto.register)).collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::super::repr::keep_typed_reads(homes, decoded);
@@ -123,10 +121,33 @@ pub(super) fn prove(
         &shaped,
         &loops,
         &flat,
+        &exact_shapes(prototypes, shapes),
     );
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
     decoded.iter().any(|row| row.admitted && !row.recheck)
+}
+
+/// The exact shape each receiver the entry checks holds (`proofs::settle`): a class-typed receiver's with its link, a loop
+/// receiver's without.
+fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Register, ExactShape)> {
+    let class = prototypes.iter().map(|proto| {
+        let shape = ExactShape {
+            shape: proto.shape,
+            link: Some(proto.link),
+            flat: proto.flat,
+        };
+        (proto.register, shape)
+    });
+    let loops = shapes.iter().map(|proto| {
+        let shape = ExactShape {
+            shape: proto.shape,
+            link: None,
+            flat: proto.flat,
+        };
+        (proto.register, shape)
+    });
+    class.chain(loops).collect()
 }
 
 /// Report the original instruction even when stitching expanded earlier rows.

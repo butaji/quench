@@ -211,7 +211,7 @@ pub(super) fn call_fits_in_lane(instruction: WideInstruction) -> bool {
 }
 
 /// A construction returns from the frame, and `super(...)` takes either argument form
-/// (`derived_frames::super_construct_in_frame`).
+/// (`derived_frames::super_construct_in_lane`).
 fn construction_fits_in_lane(instruction: WideInstruction) -> bool {
     returns_in_lane(instruction)
         && (instruction.is_super_construct()

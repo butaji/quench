@@ -73,11 +73,11 @@ miss_projection! {
 /// Returns the record the row continues at.
 #[inline(always)]
 pub(crate) fn math_row_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
     const SITE: u8,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     ip: Ip,
     callee: u64,
@@ -93,10 +93,10 @@ pub(crate) fn math_row_resume<
 /// `math_row_resume` of a one-argument Math call: the `Move` of its argument at `first_ip`, then the call.
 #[inline]
 fn one_argument_math_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     first_ip: Ip,
     callee: u64,
@@ -119,11 +119,11 @@ fn one_argument_math_resume<
 /// one after it (or the constant `SITE` names), then the call.
 #[inline]
 fn two_argument_math_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
     const SITE: u8,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     first_ip: Ip,
     callee: u64,

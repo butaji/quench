@@ -17,7 +17,7 @@ use super::entry::direct_record;
 use super::object::{Form, plain_payload, proto_link};
 use super::region::Region;
 use super::slot_store::store_slot;
-use super::{Stage, StagedRecordSpace};
+use super::{ArenaStage, Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
 

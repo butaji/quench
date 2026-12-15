@@ -23,6 +23,7 @@ mod element_grow;
 pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
 mod elements;
+mod views;
 mod frame;
 mod text;
 pub use text::text_word;
@@ -211,7 +212,7 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
     if let Some(real) = value.as_number() {
         return Some((number(builder, real), Rep::Float64));
     }
-    if let Some(boolean) = value.as_bool() {
+    if let Some(boolean) = quench_edge::as_bool(value.to_bits()) {
         return Some((constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
     }
     use staged::closed_numbers::Absent;

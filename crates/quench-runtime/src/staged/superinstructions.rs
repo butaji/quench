@@ -79,7 +79,7 @@ impl<P> ConstArrayPair<P> {
 /// part the frame does not answer (`Step::Unresolved`), which the record's miss then runs from its start.
 /// Nothing after that part has run, and the constant array is a fresh allocation the miss repeats.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     pair: ConstArrayPair<S::Proof>,

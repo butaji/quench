@@ -135,8 +135,7 @@ impl Value {
 
     #[inline(always)]
     pub(crate) fn direct_environment_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS)
-            .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Environment)
     }
 
     #[inline(always)]
@@ -146,73 +145,57 @@ impl Value {
 
     #[inline(always)]
     pub(crate) fn direct_symbol_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_SYMBOL_HANDLE_BITS).then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Symbol)
     }
 
     #[inline(always)]
     pub(crate) fn direct_v128_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_V128_HANDLE_BIT).then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::V128)
     }
 
     #[inline(always)]
     pub(crate) fn direct_wasm_gc_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_WASM_GC_HANDLE_BITS)
-            .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::WasmGc)
     }
 
     #[inline(always)]
     pub fn direct_object_index(self) -> Option<u32> {
-        // `heap_reference` as one family test: hot reads ask for this family alone.
-        crate::staged::value::is_direct_object(
-            &mut crate::staged::Concrete::new(),
-            self.0,
-        )
-        .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Object)
     }
 
     #[inline(always)]
     pub(crate) fn direct_array_index(self) -> Option<u32> {
-        crate::staged::value::is_direct_array(
-            &mut crate::staged::Concrete::new(),
-            self.0,
-        )
-        .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Array)
     }
 
     #[inline(always)]
     pub(crate) fn direct_iterator_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_ITERATOR_HANDLE_BITS)
-            .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Iterator)
     }
 
     #[inline(always)]
     pub(crate) fn direct_collection_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_COLLECTION_HANDLE_BITS)
-            .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Collection)
     }
 
     #[inline(always)]
     pub fn direct_string_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_STRING_HANDLE_BITS).then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::String)
     }
 
     #[inline(always)]
     pub(crate) fn direct_await_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_AWAIT_HANDLE_BITS).then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Await)
     }
 
     #[inline(always)]
     pub(crate) fn direct_promise_index(self) -> Option<u32> {
-        (self.0 & HEAP_FAMILY_MASK == TAG_HEAP | DIRECT_PROMISE_HANDLE_BIT).then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Promise)
     }
 
     #[inline(always)]
     pub(crate) fn direct_function_index(self) -> Option<u32> {
-        crate::staged::value::is_direct_function(
-            &mut crate::staged::Concrete::new(),
-            self.0,
-        )
-        .then_some(self.0 as u32)
+        quench_edge::direct_index(self.0, quench_edge::Family::Function)
     }
 
     /// Whether the value names a direct record of an object family: an ordinary object,
@@ -220,11 +203,6 @@ impl Value {
     /// and await states, the other direct families, are not.
     #[inline(always)]
     pub(crate) fn is_direct_object_family(self) -> bool {
-        self.direct_object_index().is_some()
-            || self.direct_array_index().is_some()
-            || self.direct_function_index().is_some()
-            || self.direct_promise_index().is_some()
-            || self.direct_iterator_index().is_some()
-            || self.direct_collection_index().is_some()
+        quench_edge::is_object_family(self.0)
     }
 }

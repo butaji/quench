@@ -25,7 +25,7 @@ pub(crate) fn concrete_holder_read(
     .map(crate::Value::from_bits)
 }
 
-#[cfg(not(stencil_build))]
+#[cfg(all(not(stencil_build), any(test, feature = "test-support")))]
 /// The interpreter's reading of `own_constant_read` for the object part `record`.
 #[inline(always)]
 pub(crate) fn concrete_own_constant_read(

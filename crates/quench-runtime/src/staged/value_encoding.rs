@@ -257,6 +257,88 @@ pub(crate) const fn is_double_bits(word: u64) -> bool {
     ((word >> TAG_SHIFT) as u32).wrapping_sub(FIRST_TAG_FIELD as u32) > TAG_FIELD_SPAN as u32
 }
 
+/// The value kinds the staged tests and the edge's predicates distinguish. Each kind's test is one row of
+/// `KINDS`, so a test is data: the table, not a branch per kind, says what a word of that kind looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Undefined,
+    Null,
+    Boolean,
+    Int32,
+    Double,
+    Heap,
+    Ordinary,
+    LegacyTag,
+    LegacySlot,
+    DirectObject,
+    DirectArray,
+    DirectFunction,
+    DirectPromise,
+    DirectIterator,
+    DirectCollection,
+    DirectString,
+}
+
+/// One kind's test over a word: `word >> shift`, less `lo`, is at most `span` (a point test when `span` is 0).
+/// `outside` negates that range: the double test holds past the tag fields' one range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindTest {
+    pub shift: u32,
+    pub lo: u64,
+    pub span: u64,
+    pub outside: bool,
+}
+
+/// The family field's shift: the family bits are every bit from here up (`HEAP_FAMILY_MASK`).
+const FAMILY_SHIFT: u32 = HEAP_FAMILY_MASK.trailing_zeros();
+const _: () = assert!(HEAP_FAMILY_MASK == u64::MAX << FAMILY_SHIFT);
+
+/// The row of a whole-word test: the word is exactly `tag`.
+const fn word_tag(tag: u64) -> KindTest {
+    KindTest { shift: 0, lo: tag, span: 0, outside: false }
+}
+
+/// The row of a tag-field test: the word's tag field is `tag`'s.
+const fn field_tag(tag: u64) -> KindTest {
+    KindTest { shift: TAG_SHIFT, lo: tag >> TAG_SHIFT, span: 0, outside: false }
+}
+
+/// The row of a heap family test: the word's family field is `tag`'s, the family bits and the tag.
+const fn family_tag(tag: u64) -> KindTest {
+    KindTest { shift: FAMILY_SHIFT, lo: tag >> FAMILY_SHIFT, span: 0, outside: false }
+}
+
+/// The row of each kind, indexed by `Kind as usize` (`Kind::test`). Rows follow the enum's order.
+pub const KINDS: [KindTest; 16] = [
+    word_tag(TAG_UNDEFINED),
+    word_tag(TAG_NULL),
+    // The two Boolean words: the shift drops bit 0, the payload, so both `false` and `true` match.
+    KindTest { shift: 1, lo: TAG_BOOL >> 1, span: 0, outside: false },
+    field_tag(TAG_INT),
+    KindTest { shift: TAG_SHIFT, lo: FIRST_TAG_FIELD, span: TAG_FIELD_SPAN, outside: true },
+    field_tag(TAG_HEAP),
+    KindTest { shift: TAG_SHIFT, lo: ValueLayout::INTERNAL_TAG >> TAG_SHIFT, span: 0, outside: true },
+    word_tag(TAG_HEAP),
+    family_tag(TAG_HEAP),
+    family_tag(DIRECT_OBJECT_TAG),
+    family_tag(DIRECT_ARRAY_TAG),
+    family_tag(DIRECT_FUNCTION_TAG),
+    family_tag(DIRECT_PROMISE_TAG),
+    family_tag(DIRECT_ITERATOR_TAG),
+    family_tag(DIRECT_COLLECTION_TAG),
+    family_tag(DIRECT_STRING_TAG),
+];
+
+impl Kind {
+    /// The row of this kind in `KINDS`.
+    #[inline(always)]
+    pub const fn test(self) -> KindTest {
+        KINDS[self as usize]
+    }
+}
+
+const _: () = assert!(KINDS.len() == Kind::DirectString as usize + 1);
+
 /// The word of Number `value` (`Value::number`), with `integer` its truncation toward zero by the caller's own
 /// conversion (`cvttsd2si`, `fcvtzs`): any int32 whose conversion back differs from `value` where it has none.
 /// An int32 other than -0 takes the int tag, NaN the canonical NaN, any other double its own bits. The tests are

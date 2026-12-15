@@ -162,7 +162,7 @@ fn object_publication_admits_preinitialized_slots_after_census() {
                 Value::NULL
             };
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
-            let object = Object::with_property_storage(Value::NULL, properties, inline);
+            let object = heap.object_with_storage(Value::NULL, properties, inline);
             let published = publish(&mut heap, object);
             if storage == "extras" {
                 heap.object_mutation(published)

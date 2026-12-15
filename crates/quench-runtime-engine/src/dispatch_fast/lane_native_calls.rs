@@ -143,7 +143,7 @@ pub(super) struct LaneCompleted {
     pub(super) ip: Ip,
 }
 
-impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneCompleted {
+impl quench_runtime::staged::call_complete::CallCompleted<Concrete<Arenas>> for LaneCompleted {
     type Out = Resumed;
 
     fn registers(&mut self, _: &mut Concrete<Arenas>) -> u64 {

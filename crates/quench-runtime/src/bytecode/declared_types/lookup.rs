@@ -157,22 +157,4 @@ impl DeclaredTypes {
             })
             .map(|entry| entry.languages)
     }
-
-    /// The named-resolved language types of parameter `parameter` of the function starting at
-    /// `function`, when they differ from the name-free reading (the last declaration wins).
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "the parameter table is read by the tests and the function's declared_parameters"
-        )
-    )]
-    #[inline]
-    pub(crate) fn declared_parameter(&self, function: u32, parameter: u16) -> Option<u16> {
-        self.parameters
-            .iter()
-            .rev()
-            .find(|entry| entry.function == function && entry.parameter == parameter)
-            .map(|entry| entry.languages)
-    }
 }

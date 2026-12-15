@@ -7,7 +7,7 @@ mod grammar;
 pub use grammar::Grammar;
 
 use super::Stage;
-use super::value::is_direct_string;
+use super::value::{Kind, is_kind};
 use crate::Value;
 
 /// Preserve the integer subtype until the consumer chooses its representation.
@@ -192,7 +192,7 @@ pub fn admit_plain_text<S: Stage>(
     miss: S::Miss,
 ) -> Option<()> {
     for argument in arguments {
-        let string = is_direct_string(stage, argument);
+        let string = is_kind(stage, argument, Kind::DirectString);
         stage.guard(string, miss)?;
     }
     Some(())

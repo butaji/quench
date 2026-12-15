@@ -1,6 +1,7 @@
 use super::module::ModuleRecord;
 use super::module_graph::DynamicImportJob;
 use super::*;
+use crate::vm::cache_dependents::ClearOnRetire;
 use crate::HostExecutionContext;
 use crate::bitset::BitSet;
 use std::collections::VecDeque;

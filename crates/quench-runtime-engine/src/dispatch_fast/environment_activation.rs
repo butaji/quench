@@ -39,7 +39,7 @@ impl LaneEnvironmentCall<'_> {
     }
 }
 
-impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
+impl ActivationCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -67,7 +67,7 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
     }
 }
 
-impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
+impl EntersCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Out = (Registers, Ip);
     type Bound = Option<(u16, Value)>;
     type Window = environment_row::EnvironmentEntry<u64>;

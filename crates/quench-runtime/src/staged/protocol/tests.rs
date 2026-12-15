@@ -118,7 +118,7 @@ fn the_object_family_is_the_values_own() {
         Value::number(1.5),
         Value::TRUE,
     ] {
-        let ordinary = is_direct_object(&mut stage, value.to_bits());
+        let ordinary = is_kind(&mut stage, value.to_bits(), Kind::DirectObject);
         assert_eq!(
             is_object_family(&mut stage, value.to_bits(), ordinary),
             value.is_direct_object_family(),

@@ -67,10 +67,8 @@ impl LaneView {
     /// optimizes the body at a doubling of its completions. Whether the body was retired.
     fn note_completed_run(
         &self,
-        completed: &std::cell::Cell<bool>,
         method: &quench_runtime::vm::engine_types::PublishedLaneMethod,
     ) -> bool {
-        completed.set(true);
         // A native run executes the body's ops at the stencil depth, and pays its entry.
         let costs = &self.tiers.priors.costs;
         let ops = self.records.len() as u64;

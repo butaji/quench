@@ -28,7 +28,7 @@ pub use backing::{
 };
 pub(crate) use backing::any_backing_element;
 #[cfg(test)]
-pub(crate) use concrete::concrete_replace_element;
+pub(crate) use backing::array_header;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,

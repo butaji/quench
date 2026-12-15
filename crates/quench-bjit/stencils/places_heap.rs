@@ -8,14 +8,13 @@
 //! Places` is the one impl in `places.rs`; that impl delegates to them (see the report).
 
 use crate::bytecode::{Operand, Register};
-use crate::heap_rows::{payload, stage_site, word_at};
+use crate::stage::stage_site;
 use crate::layout::{
     JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS, JS_STEP_ARRAY_MARK_BLOCK_COUNT,
     JS_STEP_ARRAY_MARK_BLOCKS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_BUFFER_RELOCATIONS,
     JS_STEP_LOOP_ENTRY, JS_STEP_STORE_WATCH, JS_STEP_TYPED_VIEW_DIRECTORY,
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
-use crate::numeric::{HOLE_A, HOLE_B};
 use crate::places::on_place;
 use crate::places::{LEFT, Places, RIGHT, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
@@ -23,7 +22,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
-use crate::words::int_bits;
+use crate::words::{int_bits, payload, word_at};
 
 /// The table of array records the dispatch payload holds, where one is reserved.
 #[inline(always)]
@@ -106,7 +105,7 @@ impl ElementFrame<Concrete> for Places {
         base: u64,
         writable: bool,
     ) -> Option<ElementView<u64>> {
-        if value::is_direct_array(stage, base) {
+        if value::is_kind(stage, base, value::Kind::DirectArray) {
             return None;
         }
         let payload = payload(&self.s);
@@ -164,7 +163,7 @@ impl Places {
         source: Register,
     ) -> Option<()> {
         let base = self.tagged(stage, source);
-        value::is_direct_array(stage, base).then_some(())
+        value::is_kind(stage, base, value::Kind::DirectArray).then_some(())
     }
 
     /// `Frame::array_length`: the length of the direct array in `source`, as its int32 word, where

@@ -9,6 +9,10 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+/// The laws of the partial evaluator as a table of rows (`LAWS`); the per-program oracle check is its `SameAnswer` row.
+#[path = "oracle/laws.rs"]
+mod laws;
+
 const V8_SUITE: &str = "quench-bench/js-engine-benchmark/v8-v7";
 const PRIMITIVES: &str = "quench-bench/primitives";
 const FOOTER: &str = "var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print(\"ok \" + n);";
@@ -139,30 +143,6 @@ fn repo_path(relative: &str) -> PathBuf {
 
 fn extension_of(path: &Path) -> String {
     path.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned()
-}
-
-/// Every program agrees with the oracle under every tier. Every failing program is collected, then reported once.
-#[test]
-fn every_program_matches_oracle() {
-    let programs = corpus();
-    let failures: Vec<String> = programs.iter().filter_map(check_program).collect();
-    assert!(
-        failures.is_empty(),
-        "{} of {} programs disagree with --no-jit:\n\n{}",
-        failures.len(),
-        programs.len(),
-        failures.join("\n\n")
-    );
-}
-
-/// The failure report for one program, or none when the oracle finishes it (V8) and every tier agrees with it.
-fn check_program(program: &Program) -> Option<String> {
-    let source = program.source();
-    if program.v8 && !finished(&Interpreter.run(source)) {
-        return Some(format!("{}: the oracle did not finish its V8 bench", program.path.display()));
-    }
-    let differing = differ(&Interpreter, &tiers(), source);
-    (!differing.is_empty()).then(|| disagreement_report(program, &differing))
 }
 
 /// A V8 bench finishes when its last line is `ok N`.

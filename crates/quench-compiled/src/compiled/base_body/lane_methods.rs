@@ -18,6 +18,12 @@ mod folded;
 #[cfg(feature = "jit")]
 use self::folded::*;
 
+#[path = "lane_methods/keyed.rs"]
+mod keyed;
+use self::keyed::*;
+use self::keyed::Slot;
+use crate::compiled::base_region::arg_facts::ArgFacts;
+
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
     /// The lane body `body`'s code makes of `function`, published to executable memory. It names
@@ -319,12 +325,13 @@ impl Vm {
         }
     }
 
-    /// Publishes the built body of `function` once its entry pays, binding the callees it names to `caller`.
+    /// Publishes the built body of `function`, compiled for the argument facts `key`, once its entry pays, binding the
+    /// callees it names to `caller` (the view of `function`). Its keyed callees and demands are adopted once it publishes.
     fn publish_base_body(
         &mut self,
         built: Body,
-        (function, registers): (u32, u16),
-        callees: Callees,
+        (function, registers, key): (u32, u16, ArgFacts),
+        mut callees: Callees,
         (code, invalidation): (&[WideInstruction], Invalidation),
         caller: &crate::compiled::lane_interface::LaneView,
         entry: EntryFacts,
@@ -338,6 +345,7 @@ impl Vm {
             .owned
             .iter()
             .all(|callee| self.same_realm_user_target(callee.callee).is_some());
+        let keyed = std::mem::take(&mut callees.keyed);
         let Some(method) = LaneMethod::of_base_body(
             self.programs.tiers(),
             built,
@@ -351,7 +359,11 @@ impl Vm {
         ) else {
             return LaneBodyOutcome::Declined;
         };
-        self.install_base_method(method, code, caller)
+        let outcome = self.install_base_method(method, code, caller, Slot::of(key));
+        if matches!(outcome, LaneBodyOutcome::Published(_)) {
+            adopt_keyed(caller, keyed);
+        }
+        outcome
     }
 
     fn install_base_method(
@@ -359,6 +371,7 @@ impl Vm {
         mut method: LaneMethod,
         code: &[WideInstruction],
         caller: &crate::compiled::lane_interface::LaneView,
+        slot: Slot,
     ) -> LaneBodyOutcome {
         // A body native callers call by its entry (`bind_callees`) pays for itself whatever its
         // length, as a Cranelift body does (`start_lane_method`).
@@ -371,7 +384,10 @@ impl Vm {
             method.exits = ExitTable::of_code(code);
         }
         bind_callees(method.calls.callees(), caller);
-        self.publish_lane_method_outcome(method)
+        match slot {
+            Slot::Generic => self.publish_lane_method_outcome(method),
+            Slot::Keyed(key) => self.publish_keyed_outcome(method, caller, key),
+        }
     }
 
     fn publish_lane_method_outcome(&mut self, method: LaneMethod) -> LaneBodyOutcome {
@@ -380,6 +396,21 @@ impl Vm {
             programs.publish_lane_method(method, &mut facts)
         }
         .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published)
+    }
+
+    /// Publishes `method` as the keyed body of `key` on `caller`'s view (`LaneView::publish_keyed`).
+    fn publish_keyed_outcome(
+        &mut self,
+        method: LaneMethod,
+        caller: &crate::compiled::lane_interface::LaneView,
+        key: ArgFacts,
+    ) -> LaneBodyOutcome {
+        match self.publish_lane_method_outcome(method) {
+            LaneBodyOutcome::Published(published) if publish_keyed(caller, key, published.clone()) => {
+                LaneBodyOutcome::Published(published)
+            }
+            _ => LaneBodyOutcome::Declined,
+        }
     }
 
     /// Admit the same decoded instructions that the region will own.
@@ -422,6 +453,8 @@ impl Vm {
     }
 
     /// Decode the body once. Admission inspects the same rows the region takes ownership of.
+    /// The base body of `function` compiled for the argument facts `key` its callers prove (`ArgFacts::UNKNOWN` for the
+    /// generic body): published to `caller`'s generic or keyed slot (`Slot`).
     pub fn base_body_work(
         &mut self,
         program: &ResidualProgram,
@@ -429,15 +462,16 @@ impl Vm {
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> LaneBodyOutcome {
         // An execution-only build (no `jit`) stitches no stencil body.
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (program, function, parameters, caller, direct);
+            let _ = (program, function, parameters, caller, direct, key);
             return LaneBodyOutcome::Declined;
         }
         #[cfg(feature = "jit")]
-        self.base_body_work_compiled(program, function, parameters, caller, direct)
+        self.base_body_work_compiled(program, function, parameters, caller, direct, key)
     }
 
     #[cfg(feature = "jit")]
@@ -448,6 +482,7 @@ impl Vm {
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> LaneBodyOutcome {
         let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
@@ -457,7 +492,7 @@ impl Vm {
             return outcome;
         }
         let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || code.len());
-        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct) else {
+        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct, key) else {
             return LaneBodyOutcome::Declined;
         };
         let Ok(built) =
@@ -467,7 +502,7 @@ impl Vm {
         };
         self.publish_base_body(
             built,
-            (function, body.registers),
+            (function, body.registers, key),
             inputs.callees,
             (inputs.region.instructions(), inputs.invalidation),
             caller,

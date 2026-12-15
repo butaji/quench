@@ -4,11 +4,6 @@ use super::*;
 use crate::heap::mutation::Integrity;
 use crate::heap::{EnvironmentRead, EnvironmentRun};
 
-/// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
-fn plain_scope() -> crate::heap::EnvironmentScopeRef {
-    crate::heap::EnvironmentScopeRef::shared(None)
-}
-
 /// An owned run of `values` in the heap's environment arena.
 fn run_of(heap: &mut Heap, values: Vec<Value>) -> EnvironmentRun {
     heap.environment_runs.from_values(values.into_iter())

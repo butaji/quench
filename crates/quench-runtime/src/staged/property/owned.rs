@@ -9,11 +9,12 @@ use super::super::object::Form;
 use super::slots::{self, formed_slot, kept_slot, word_formed_slot};
 use super::{Owner, PropertyFrame};
 use crate::typed_ir::Representation;
+use crate::staged::ArenaStage;
 
 /// Continues where `owner`'s object has exact shape `shape`: a proof the frame holds emits
 /// nothing, else the guard is made and recorded. `direct` where the receiver is a direct object.
 #[inline(always)]
-pub(in crate::staged) fn guard_receiver_shape<S: Stage, F: PropertyFrame<S>>(
+pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
@@ -33,7 +34,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: Stage, F: PropertyFrame<S>>(
 
 /// `run_owned` of `FieldPlan::Own`: the layout guard and the slot it proves.
 #[inline(always)]
-pub(super) fn own_slot<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     owned: (Owner, bool),
@@ -56,7 +57,7 @@ pub(super) fn own_slot<S: Stage, F: PropertyFrame<S>>(
 /// `ops` over the record `at` reached, where a leading shape guard is the owner's proof: its
 /// own-slot load reads through the layout the frame kept, or proves and keeps it.
 #[inline(always)]
-pub(super) fn run_owned<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn run_owned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
@@ -95,7 +96,7 @@ fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Representation)> {
 /// `ops` under a layout guard ahead of its slot (`GuardLayout`, `GuardImageLayout`), which the
 /// frame reads through the layout it holds; any other ops run as they are.
 #[inline(always)]
-fn layout_guarded_run<S: Stage, F: PropertyFrame<S>>(
+fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
@@ -162,7 +163,7 @@ fn formable_arena_slot<S: Stage, F: PropertyFrame<S>>(
 /// own word, else the guard is proved and kept.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
+fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, direct): (Owner, bool),
@@ -194,7 +195,7 @@ fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
 /// The rest of a shape-guarded run once its guard is proved: a lone own load reads through the
 /// layout the frame kept, and the ops run as they are otherwise.
 #[inline(always)]
-fn kept_run<S: Stage, F: PropertyFrame<S>>(
+fn kept_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, shape): (Owner, u32),

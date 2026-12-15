@@ -1,6 +1,7 @@
 //! The inherited field cache entries: a field load answered by a prototype above its receiver. An entry rests on its
 //! fact (`FieldKey`, `vm::field_entries`), so it names no chain shapes; the entries live with the field tables.
 use super::*;
+use crate::Value;
 use crate::heap::ProtoLink;
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain

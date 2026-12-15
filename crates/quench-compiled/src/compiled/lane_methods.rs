@@ -120,7 +120,11 @@ impl OperandKinds {
     pub(super) fn of(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
         match Self::of_word(value) {
             Some(kind) => kind,
-            None if value.direct_string_index().is_some() => Self::STRING,
+            None if quench_edge::direct_index(value.to_bits(), quench_edge::Family::String)
+                .is_some() =>
+            {
+                Self::STRING
+            }
             None => Self::of_cell(heap, value),
         }
     }
@@ -132,7 +136,7 @@ impl OperandKinds {
     pub(super) fn of_word(value: Value) -> Option<Self> {
         if value.as_int().is_some() {
             Some(Self::INT32)
-        } else if value.is_double() {
+        } else if quench_edge::is_double(value.to_bits()) {
             Some(Self::DOUBLE)
         } else if value.is_record() || !value.is_heap() {
             Some(Self::OTHER)

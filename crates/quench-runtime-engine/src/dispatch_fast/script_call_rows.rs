@@ -1,6 +1,8 @@
 //! dispatch_fast: script call rows.
 #![allow(unused_imports)]
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 

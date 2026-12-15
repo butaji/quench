@@ -12,6 +12,7 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     parameters: &[Value],
     looped: Option<(u64, u64)>,
 ) -> bool {
+    serve_keyed_demands(cx, own, function);
     let vm = unsafe { vm(cx) };
     if !now && own.counted_between_attempts(false, vm.specializations()) {
         return true;
@@ -110,7 +111,37 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    vm.base_body_work(code, function, parameters, own, &direct)
+    vm.base_body_work(code, function, parameters, own, &direct, quench_rows::call_facts::ArgFacts::UNKNOWN)
+}
+
+/// Whether `own` holds the keyed body of `key`.
+fn keyed_held(own: &LaneView, key: quench_rows::call_facts::ArgFacts) -> bool {
+    own.keyed.borrow().as_deref().is_some_and(|body| body.key == key)
+}
+
+/// Compiles the keyed bodies `own`'s callers demanded (`LaneView::demand_keyed`) and publishes each one, then re-plans the
+/// callers that demanded it (`respecialize`), so their plans call it by its entry. A key with a keyed body already is served.
+pub(in crate::dispatch_fast) fn serve_keyed_demands(cx: *mut LaneContext, own: &LaneView, function: u32) {
+    let demands = own.take_keyed_demands();
+    if demands.is_empty() {
+        return;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let vm = unsafe { vm(cx) };
+    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
+    for demand in &demands {
+        if !keyed_held(own, demand.key) {
+            vm.base_body_work(code, function, &[], own, &direct, demand.key);
+        }
+        if !keyed_held(own, demand.key) {
+            continue;
+        }
+        for waiting in demands.iter().filter(|waiting| waiting.key == demand.key) {
+            // SAFETY: a demanding caller's view outlives the demand it made (`LaneView::demand_keyed`).
+            unsafe { &*waiting.caller }.respecialize();
+        }
+    }
 }
 
 /// The direct callees of `function`'s body, which its lane body calls by their compiled entries (`jit_lane_body`).

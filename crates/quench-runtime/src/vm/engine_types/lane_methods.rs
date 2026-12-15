@@ -206,8 +206,8 @@ pub enum LaneBody {
         tier_prologue: *const (),
         /// Sites already reported for this body, each counted at most once.
         leaves_at: std::cell::Cell<LaneLeaves>,
-        /// Whether a run of it completed, natively called ones included.
-        completed: std::cell::Cell<bool>,
+        /// Entry observations for this publication, including any native caller credit.
+        trial: std::cell::Cell<crate::vm::tier_policy::EntryTrial>,
     },
     Declined,
 }

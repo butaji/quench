@@ -84,7 +84,7 @@ miss_projection! {
 }
 
 /// The row a returning field read's miss moves its record to (`None`: it keeps its own).
-fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
+pub(crate) fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     // The single-entry tiers read the object records alone; a receiver in a heap cell

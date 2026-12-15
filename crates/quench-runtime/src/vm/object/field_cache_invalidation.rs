@@ -30,7 +30,7 @@ impl Vm {
         self.shape.enumerable_keys.clear();
         self.shape.enumerable_key_table.clear();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        *self.proof.in_presences.borrow_mut() = [None; super::super::in_presence::IN_PRESENCES];
+        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.shape.bound_function = None;
         self.shape.function_name.clear();

@@ -1,6 +1,7 @@
 //! `instanceof` of two operands: the frame's own proof of the constructor's chain, else the value's words walk a
 //! Stable prototype, else the VM decides the pairs the words leave.
 
+use crate::staged::ArenaStage;
 use super::*;
 use crate::staged::object::instance_decision;
 
@@ -13,7 +14,7 @@ use crate::staged::object::instance_decision;
 /// (`object::instance_decision`), and the VM the pairs they leave; with no such fact, or no object record table
 /// to walk in, it is the VM's decision.
 #[inline(always)]
-pub(super) fn instanceof<S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operands: [Operand; 2],
@@ -41,7 +42,7 @@ pub(super) fn instanceof<S: NumericStage, F: ArithFrame<S>>(
 /// `instanceof` by a Stable prototype: the value's `words` walk its prototype links (`object::instance_decision`),
 /// and the VM decides the pairs they leave, by `call`.
 #[inline(always)]
-fn stable_instanceof<S: NumericStage, F: ArithFrame<S>>(
+fn stable_instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     call: GeneralBinary,

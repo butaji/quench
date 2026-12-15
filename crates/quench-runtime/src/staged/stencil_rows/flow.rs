@@ -7,7 +7,7 @@ use crate::bytecode::{Operand, Register};
 
 /// `Move` of register `source` into `destination`, run as its flow step.
 #[inline(always)]
-pub(crate) fn step_move_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_move_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -25,7 +25,7 @@ pub(crate) fn step_move_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// `Jump` to the row's target, run as its flow step.
 #[inline(always)]
-pub(crate) fn step_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_jump_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
 ) -> Step<S::Word, F::Control> {
@@ -34,11 +34,12 @@ pub(crate) fn step_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// `JumpIf` on the truthiness of `register` (taken where `taken`), run as its flow step.
 #[inline(always)]
-pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
     taken: bool,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
     step_flow_of::<KIND, _, _>(
         stage,
@@ -46,7 +47,7 @@ pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage, F: NumericFrame<
         Operation::JumpIf {
             register,
             taken,
-            truth: crate::staged::TruthRule::Coercive,
+            truth,
         },
     )
 }
@@ -54,7 +55,7 @@ pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage, F: NumericFrame<
 /// `CompareJump` of `comparison` over registers `left` and `right`, negated: it branches where the comparison fails,
 /// run as its generic step.
 #[inline(always)]
-pub(crate) fn step_compare_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_compare_jump_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     comparison: Comparison,
@@ -75,11 +76,12 @@ pub(crate) fn step_compare_jump_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// `LogicalNot` of register `source`'s truthiness into `destination`, run as its arithmetic step.
 #[inline(always)]
-pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     source: Register,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
     step_arith_of::<KIND, _, _>(
         stage,
@@ -87,14 +89,14 @@ pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage, F: NumericFr
         Operation::LogicalNot {
             destination,
             source,
-            truth: crate::staged::TruthRule::Coercive,
+            truth,
         },
     )
 }
 
 /// `Safepoint` under `proof`: continues unless an interrupt is requested, run as its step.
 #[inline(always)]
-pub(crate) fn step_safepoint_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_safepoint_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     proof: S::Proof,

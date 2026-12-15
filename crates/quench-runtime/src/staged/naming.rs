@@ -13,7 +13,7 @@
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use super::{ArenaStage, Stage, StagedRecordSpace};
+use super::{ArenaStage, StagedRecordSpace};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
@@ -74,7 +74,7 @@ pub fn site_name<S: ArenaStage>(
 ) -> Option<()> {
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;
-    let direct = super::value::is_direct_function(stage, function);
+    let direct = super::value::is_kind(stage, function, super::value::Kind::DirectFunction);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(function, u64::from(u32::MAX));
     let offset = stage.mul_imm(id, FUNCTION.record_size as u64);

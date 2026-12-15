@@ -1,6 +1,7 @@
 //! The folded base body of a lane method: the region and facts a body's code folds, and the body built over them.
 
 use super::*;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled::base_region::sites::distinct;
 use quench_runtime::staged::add_plan::{AddSite, Transition};
 
@@ -13,6 +14,8 @@ pub(super) struct FoldedInputs {
     site: SiteFacts,
     classes: Vec<ClassProto>,
     pub(super) invalidation: Invalidation,
+    /// The argument facts the body's callers prove, which its entry need not test (`BodySpec::key`).
+    pub(super) key: ArgFacts,
 }
 
 #[quench_macros::ext(CompiledFoldedBodyVm)]
@@ -26,6 +29,7 @@ impl Vm {
         code: Vec<WideInstruction>,
         parameters: &[Value],
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> Option<FoldedInputs> {
         let masks: Option<&std::rc::Rc<RegisterMasks>> =
             program.shared_register_root_masks(function);
@@ -53,6 +57,7 @@ impl Vm {
             site,
             classes,
             invalidation,
+            key,
         })
     }
 
@@ -150,6 +155,7 @@ impl Vm {
             registers,
             known,
             realm: Some(self.realm_proof()),
+            key: inputs.key,
             widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,

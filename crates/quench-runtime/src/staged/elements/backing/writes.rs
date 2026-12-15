@@ -43,7 +43,7 @@ fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> O
 /// The extras record of the object at `record`, which holds its element run: the object has extras,
 /// else it leaves at `miss`.
 #[inline(always)]
-fn extras_of_record<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+fn extras_of_record<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
@@ -62,7 +62,7 @@ fn extras_of_record<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> 
 /// ordinary-elements proof (`Heap::holds_ordinary_elements`, `space::INTEGRITY`), which every edge
 /// that breaks those bits retires. `None` leaves at `miss`.
 #[inline(always)]
-pub fn writable_backing<S: Stage>(
+pub fn writable_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,

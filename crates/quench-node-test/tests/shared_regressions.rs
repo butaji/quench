@@ -468,3 +468,26 @@ console.log(lines.join("\n"));
 fn integer_typed_array_set_across_kinds_matches_node() {
     matches_node(INTEGER_TYPED_ARRAY_SET_ACROSS_KINDS_MATCHES_NODE_SOURCE);
 }
+
+/// A shape describes named fields. Dense and sparse keys can change without a shape transition.
+#[test]
+fn for_in_rechecks_indexed_storage_on_the_same_shape() {
+    matches_node(r#"
+function keys(o) {
+  const seen = [];
+  for (const k in o) seen.push(k);
+  return seen.join(',');
+}
+for (const index of [0, 2, 1000000]) {
+  const receiver = {};
+  receiver[index] = true;
+  console.log(keys({}), keys(receiver));
+  const named = { a: 1 };
+  console.log(keys(named));
+  named[index] = 2;
+  console.log(keys(named));
+  delete named[index];
+  console.log(keys(named));
+}
+"#);
+}

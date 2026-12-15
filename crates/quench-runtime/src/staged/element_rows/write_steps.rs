@@ -6,20 +6,17 @@ use super::*;
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
 #[inline(always)]
-fn write_typed<S: NumericStage, F: ElementFrame<S>>(
+pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     view: TypedView<S::Word>,
     (value, key): (Register, Register),
 ) -> Option<S::Word> {
     let miss = frame.miss();
-    // A value the frame holds as an int32 (its facts prove it) stores its low bytes into a
-    // wrapping integer kind as they are (`typed_write_int`), with no Number made and truncated.
+    // The frame can supply the low word directly for wrapping integer kinds.
     if let super::super::typed_elements::ViewKind::Static(native) = view.kind
         && native.wraps_int32()
-        && let Some(int) = frame
-            .held_int(stage, Operand::register(value))
-            .map(super::super::Int32::word)
+        && let Some(int) = frame.wrapping_element(stage, Operand::register(value))
     {
         let index = frame.index_key(stage, Operand::register(key), miss)?;
         let index = stage.uextend32(index);
@@ -58,7 +55,7 @@ fn admit_store<S: NumericStage, F: ElementFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn store_present<S: NumericStage, F: ElementFrame<S>>(
+fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, key, tagged_key): (Register, Operand, S::Word),
@@ -87,7 +84,7 @@ fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
 /// barrier; any other store leaves at `miss` for the VM. An addition needs the ordinary-elements
 /// proof the row rests on (`rests_on_ordinary`), which stands for the array's extensibility.
 #[inline(always)]
-fn store_added<S: NumericStage, F: ElementFrame<S>>(
+fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (object, key, word): (S::Word, S::Word, S::Word),
@@ -106,7 +103,7 @@ fn store_added<S: NumericStage, F: ElementFrame<S>>(
 /// they decide none, and the store takes its view.
 #[cfg(not(stencil_build))]
 #[inline]
-fn planned_write<S: NumericStage, F: ElementFrame<S>>(
+fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base, key): (Register, Register, Register),
@@ -131,7 +128,7 @@ fn planned_write<S: NumericStage, F: ElementFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
 #[inline(always)]
-pub(super) fn write<S: NumericStage, F: ElementFrame<S>>(
+pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base, key): (Register, Register, Register),

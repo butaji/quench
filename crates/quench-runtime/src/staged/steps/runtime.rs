@@ -1,5 +1,6 @@
 //! Opcode selection and the runtime entry points for a whole operation family.
 use super::*;
+use crate::staged::Arenas;
 
 /// The part of `step` a row of one opcode can reach (`row_step`): a tier instantiating one handler
 /// per opcode compiles only that part, chosen by an `if const` on the opcode, rather than every
@@ -150,7 +151,7 @@ const fn value_row_step(op: Op) -> RowStep {
 /// `step_keyed` of an element row (`Decoder::Element`): the element capability (`ElementFrame`) alone, which a
 /// frame holding no host steps answers.
 #[inline(always)]
-pub fn step_element<S: NumericStage, F: ElementFrame<S>>(
+pub fn step_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -191,7 +192,7 @@ macro_rules! family_steps {
     ($($entry:ident: $frame:ident => $step:ident),+ $(,)?) => {$(
         #[doc = concat!("Run `", stringify!($step), "` for any operation kind.")]
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        pub fn $entry<S: NumericStage, F: $frame<S>>(
+        pub fn $entry<S: NumericStage + ArenaStage, F: $frame<S>>(
             stage: &mut S,
             frame: &mut F,
             operation: Operation<S::Word, S::Proof>,
@@ -224,8 +225,8 @@ macro_rules! wasm_steps {
     ($($entry:ident: $variant:ident => $module:ident),+ $(,)?) => {$(
         #[doc = concat!("Run a `", stringify!($variant), "` row on the concrete stage.")]
         #[cfg_attr(not(quench_unoptimized), inline(always))]
-        pub fn $entry<F: WasmFrame<Concrete>>(
-            stage: &mut Concrete,
+        pub fn $entry<F: WasmFrame<Concrete<Arenas>>>(
+            stage: &mut Concrete<Arenas>,
             frame: &mut F,
             operation: Operation<u64, ()>,
         ) -> Step<u64, F::Control> {

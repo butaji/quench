@@ -110,7 +110,7 @@ pub(crate) fn string_read<S: Stage>(
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let string = super::value::is_direct_string(stage, word);
+    let string = super::value::is_kind(stage, word, super::value::Kind::DirectString);
     stage.guard(string, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
@@ -138,7 +138,7 @@ pub(crate) fn number_read<S: Stage>(
 /// `IcOp::GuardShape`: continues where the reached record's exact shape is `shape`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub fn guard_shape<S: Stage>(
+pub fn guard_shape<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     shape: u32,
@@ -157,7 +157,7 @@ pub fn guard_shape<S: Stage>(
 /// storage-form bit, the plain arena run (`object::proved_own_layout` of form bits 0).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn guard_shape_formed<S: Stage>(
+pub(super) fn guard_shape_formed<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     shape: u32,
@@ -313,7 +313,7 @@ pub(super) fn slot_layout<S: ArenaStage>(
 
 /// The reached record's exact shape word: the caller's where it holds one, else loaded.
 #[inline(always)]
-pub(super) fn shape_word<S: Stage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
+pub(super) fn shape_word<S: ArenaStage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
     at.shape.unwrap_or_else(
         #[inline(always)]
         || super::object::exact_shape(stage, at.record),

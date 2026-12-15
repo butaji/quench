@@ -11,24 +11,22 @@
 //! any write to a pinned register).
 
 use crate::bytecode::Operand;
-use crate::places::{DEST, LEFT, Places, RIGHT, finish};
+use crate::codes::*;
+use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
     step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,
 };
 use crate::staged::{
     ArithFrame, ArithmeticMode, Comparison, Concrete, Domain, Frame, Int32, NegativeZero,
-    NumberOperation, Overflow, Step, numeric, op_kind,
+    NumberOperation, Overflow, Step, TruthRule, numeric, op_kind,
 };
 use crate::typed_ir::Representation;
 use crate::vm::operations::{
     I32BitwiseStage, NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
     number_bitwise_f64_result,
 };
-pub(crate) use crate::words::*;
-
-pub(crate) use crate::codes::*;
-pub(crate) use crate::places::{deliver, index_of, number_word, read_place, widen};
+use crate::words::*;
 
 #[path = "numeric/arith.rs"]
 mod arith;
@@ -39,16 +37,6 @@ mod guard;
 #[path = "numeric/math.rs"]
 mod math;
 
-/// A row over a pinned double, other than a bitwise row (which reads a double as its ToInt32).
-/// Whether one of a row's places is a pinned double, so the row computes in binary64.
-pub(crate) const fn any_double(d: u8, a: u8, b: u8) -> bool {
-    d >= PINF || a >= PINF || b >= PINF
-}
-
-const fn is_double_row<const K: u8, const D: u8, const A: u8, const B: u8>() -> bool {
-    any_double(D, A, B) && K <= NE && !is_bitwise(K)
-}
-
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
 #[inline(always)]
@@ -57,22 +45,6 @@ fn branched(decided: Step<u64, ()>, frame: Places) -> Out {
         Step::Control(()) if frame.taken => Out::Taken(frame.s),
         Step::Control(()) => Out::Next(frame.s),
         _ => Out::Exit(frame.s),
-    }
-}
-
-/// The variant `K` of the `NumberOperation` a row runs (`numeric::kind`), so `staged` instantiates only its arm.
-pub(crate) struct Kind<const K: u8>;
-
-/// The staged Number operation over the row's places: its word, `None` where it left.
-#[inline(always)]
-fn staged<const KIND: u8>(
-    frame: &mut Places,
-    operation: NumberOperation,
-    _: Kind<KIND>,
-) -> Option<u64> {
-    match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
-        Step::Value(word) => Some(word),
-        _ => None,
     }
 }
 
@@ -102,21 +74,6 @@ fn copy_row(mut frame: Places) -> Out {
         LEFT,
     );
     finish(frame, matches!(copied, Step::Value(_)))
-}
-
-/// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
-/// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
-/// and the run's own byte (the context's pointer at hole 0). The frame's `safepoint` answers it for
-/// the staged safepoint row.
-#[inline(always)]
-pub(crate) fn interrupted(s: &S) -> bool {
-    crate::staged::poll::gated_poll(
-        &mut Concrete::from_hole(0),
-        hole64::<HOLE_FOURTH>(),
-        (s.ctx + hole::<0>()) as u64,
-        (),
-    )
-    .is_none()
 }
 
 /// The staged safepoint over the row's places: whether the row may continue.
@@ -167,8 +124,8 @@ fn poll_row(mut frame: Places) -> Out {
 /// The control rows: a jump (polling the interrupt flag, watching the loop's budget, or neither)
 /// and the poll alone.
 #[inline(always)]
-fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
+fn control_row<const K: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
         JUMP => jump_row::<false, false>(frame),
         JUMP_POLL => jump_row::<true, true>(frame),
         JUMP_WATCH => jump_row::<true, false>(frame),
@@ -179,24 +136,26 @@ fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
 /// A conditional jump on the first operand's truthiness: to the taken successor where it is `WHEN`;
 /// a value whose heap cell decides it leaves.
 #[inline(always)]
-fn truth_row<const WHEN: bool>(mut frame: Places) -> Out {
+fn truth_row<const WHEN: bool>(mut frame: Places, truth: TruthRule) -> Out {
     let jumped = step_jump_if_of::<{ op_kind::JUMP_IF }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
         LEFT,
         WHEN,
+        truth,
     );
     branched(jumped, frame)
 }
 
 /// The logical negation of the first operand's truthiness into the destination.
 #[inline(always)]
-fn not_row(mut frame: Places) -> Out {
+fn not_row(mut frame: Places, truth: TruthRule) -> Out {
     let negated = step_logical_not_of::<{ op_kind::LOGICAL_NOT }, _, _>(
         &mut Concrete::from_hole(0),
         &mut frame,
         DEST,
         LEFT,
+        truth,
     );
     finish(frame, matches!(negated, Step::Value(_)))
 }
@@ -204,9 +163,9 @@ fn not_row(mut frame: Places) -> Out {
 /// The jumps, the poll and the tests that branch: `control_row`'s jumps, then the bit test and the nullish and
 /// boolean identity tests of the arithmetic module.
 #[inline(always)]
-fn test_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K, D, A, B>(frame),
+fn test_run<const K: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
+        JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K>(frame),
         BIT_TEST => arith::bit_test_row(frame),
         NULLISH_EQ => arith::nullish_row::<false>(frame),
         NULLISH_NE => arith::nullish_row::<true>(frame),
@@ -218,14 +177,16 @@ fn test_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -
 
 /// The guard, unbox and truth rows, then the jumps and tests of `test_run`.
 #[inline(always)]
-fn control_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
+fn control_run<const K: u8, const D: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
         GUARD => guard::guard_row::<D>(frame),
         UNBOX => guard::unbox_row(frame),
         UNBOX_INT => guard::unbox_int_row(frame),
-        JUMP_TRUE => truth_row::<true>(frame),
-        JUMP_FALSE => truth_row::<false>(frame),
-        _ => test_run::<K, D, A, B>(frame),
+        JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
+        JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
+        JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
+        JUMP_FALSE_NF => truth_row::<false>(frame, TruthRule::NullishOrFalse),
+        _ => test_run::<K>(frame),
     }
 }
 
@@ -238,14 +199,21 @@ fn tag_init(s: S) -> Out {
     Out::Next(s)
 }
 
-/// One row, by kind and places. `SPEC` rows take int32 operands only.
+/// Source positions are frame data. The destination selects the guard and
+/// unsigned shift fallback. Both are fixed before the operation is inlined.
 #[inline(always)]
-pub(crate) fn run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+pub(crate) fn run<const K: u8, const D: u8, const DOUBLE: bool, const SPEC: bool>(
     s: S,
+    a: u8,
+    b: u8,
 ) -> Out {
-    let frame = Places::new::<D, A, B>(s);
-    match K {
+    let frame = Places::at(s, D, a, b);
+    dispatch_static! { K,
         MOVE | COPY | SPILL => copy_row(frame),
-        _ => arith::value_run::<K, D, A, B, SPEC>(frame),
+        ADD..=DIV => arith::arith_row::<K, DOUBLE, SPEC>(frame),
+        ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>(frame),
+        AND..=USHR => bitwise::bitwise_row::<K, D>(frame),
+        LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>(frame),
+        _ => math::math_run::<K, D, SPEC>(frame),
     }
 }

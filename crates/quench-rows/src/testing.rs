@@ -4,7 +4,9 @@
 
 use core::convert::Infallible;
 
-use crate::binding::{Dep, Dyn, Edge, Fact, Generation, Stamp};
+use quench_edge::{Observed, SiteFact, prove_site};
+
+use crate::binding::{Dep, Generation, Stable, Stamp, Static};
 use crate::projection::{Facts, Projection};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
@@ -123,21 +125,11 @@ pub fn profitable() -> crate::admission::Admission {
     }
 }
 
-/// A fact that holds of even numbers: the one edge fact the tests prove.
-#[derive(Clone, Copy)]
-pub struct Even;
-
-impl Fact for Even {
-    type Subject = u64;
-    fn holds(self, subject: &u64) -> bool {
-        subject.is_multiple_of(2)
-    }
-}
-
-/// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that 4 is even, which is fact 1.
-/// Its stamps are `(dep, generation)` once each.
-pub fn observed(edge: &Edge<'_>, dep: Dep, generation: Generation) -> Snapshot {
-    let (stable, proven) = edge.promote(Even, Dyn::new(4), dep, generation).expect("4 is even");
+/// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that the target 4 is 4, which is
+/// fact 1. Its stamps are `(dep, generation)` once each.
+pub fn observed(dep: Dep, generation: Generation) -> Snapshot {
+    let stable = Stable::lift(Static::new(4), dep, generation);
+    let proven = prove_site(SiteFact::Target(4), Observed::Target(4)).expect("target 4 is 4");
     let stamp = Stamp { dependency: dep, generation };
     Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
 }

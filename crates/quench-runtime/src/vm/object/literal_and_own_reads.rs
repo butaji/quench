@@ -375,10 +375,6 @@ impl Vm {
     /// tables (`staged::string_length::length_of`); any other form is the general read's.
     #[inline(always)]
     pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
-        let (arrays, strings) = (
-            self.heap.array_record_base()?,
-            self.heap.string_bases()?,
-        );
-        crate::staged::string_length::concrete_length_of(arrays, strings, object)
+        crate::staged::string_length::concrete_length_of(&self.heap, object)
     }
 }

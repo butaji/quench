@@ -22,12 +22,6 @@ impl Heap {
         &self.extras_arena
     }
 
-    /// The extras arena, for a write to it.
-    #[inline(always)]
-    pub(crate) fn extras_arena_mut(&mut self) -> &mut ExtrasArena {
-        &mut self.extras_arena
-    }
-
     /// Both arenas a header or record is built in, for one write to each.
     pub(crate) fn arenas_mut(&mut self) -> (&mut ExtrasArena, &mut ElementArena) {
         (&mut self.extras_arena, &mut self.element_arena)

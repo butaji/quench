@@ -33,7 +33,7 @@ pub(super) fn in_place<S: ArenaStage, F: PropertyFrame<S>>(
 /// The store through an ahead image's layout arm (`StoreArm::layout`): the record's own word proves
 /// the shape and the plain arena run, so the store writes the run with no form test.
 #[inline(always)]
-fn layout_arm_store<S: Stage, F: PropertyFrame<S>>(
+fn layout_arm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -122,7 +122,7 @@ fn arm_switch<S: ArenaStage>(
 /// `arm_store` of a tagged arm whose layout the caller proved a plain arena run (`StoreArm::layout`):
 /// the arm's type test, the gate, then the word into the run.
 #[inline(always)]
-fn arm_store_flat<S: Stage>(
+fn arm_store_flat<S: ArenaStage>(
     stage: &mut S,
     (record, object): (S::Word, S::Word),
     arm: StoreArm,

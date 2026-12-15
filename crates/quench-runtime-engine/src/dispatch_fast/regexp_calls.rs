@@ -49,7 +49,7 @@ struct ReplaceLength<'a> {
     raised: Option<JsError>,
 }
 
-impl InPlaceBody<Concrete> for ReplaceLength<'_> {
+impl InPlaceBody<Concrete<Arenas>> for ReplaceLength<'_> {
     fn in_place_value(
         &mut self,
         _stage: &mut Concrete<Arenas>,

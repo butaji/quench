@@ -2,6 +2,7 @@
 //! it reads, and the template objects it caches under its own frame.
 
 use super::call_out_steps::template_object_value;
+use crate::staged::Arenas;
 use super::*;
 
 impl InterpreterFrame<'_> {
@@ -10,7 +11,7 @@ impl InterpreterFrame<'_> {
     #[inline]
     pub(super) fn protocol_row(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, InterpreterFact)> {

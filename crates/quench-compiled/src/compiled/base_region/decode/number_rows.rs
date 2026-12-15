@@ -2,6 +2,7 @@
 //! and the staged operators the decode of a numeric instruction names.
 
 use super::*;
+use quench_runtime::staged::TruthRule;
 
 /// The row of a numeric instruction: `None` when the instruction is not one, `Some(None)` when it
 /// is one a row cannot take.
@@ -89,13 +90,15 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
 /// The row of a Number operation over a register that its loop takes: a `!x`, an increment or decrement, or else an
 /// int32 case index (`int_case_row`).
 fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::TruthRule;
     use quench_runtime::staged::meaning_facts::{inc_dec_parts, logical_not_parts};
-    // `!x`: the boolean of its truthiness (coercive rule only).
+    // `!x`: the boolean of its truthiness.
     if let Some((destination, source, truth)) = logical_not_parts(op.as_ref()) {
-        return Some((plain && truth == TruthRule::Coercive).then(|| {
+        return Some(plain.then(|| {
             Decoded::number(
-                Kind::Not,
+                match truth {
+                    TruthRule::Coercive => Kind::Not,
+                    TruthRule::NullishOrFalse => Kind::NotNullishOrFalse,
+                },
                 Some(destination),
                 Some(Source::Register(source)),
                 None,
@@ -149,7 +152,6 @@ fn jump_row(
     numbers: Numbers,
     plain: bool,
 ) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::TruthRule;
     use quench_runtime::staged::meaning_facts::{
         is_jump_operation, jump_if_parts, negated_comparison_jump,
     };
@@ -163,7 +165,7 @@ fn jump_row(
         )));
     }
     if let Some((register, taken, truth)) = jump_if_parts(op.as_ref()) {
-        return Some((truth == TruthRule::Coercive).then(|| truthiness_jump(instruction, register, taken)));
+        return Some(Some(truthiness_jump(instruction, register, taken, truth)));
     }
     // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
     // of Numbers, which the loop's entry guards and its own rows prove its operands are.
@@ -178,11 +180,13 @@ fn truthiness_jump(
     instruction: WideInstruction,
     register: quench_runtime::bytecode::Register,
     taken: bool,
+    truth: TruthRule,
 ) -> Decoded {
-    let kind = if taken {
-        Kind::JumpTrue
-    } else {
-        Kind::JumpFalse
+    let kind = match (truth, taken) {
+        (TruthRule::Coercive, true) => Kind::JumpTrue,
+        (TruthRule::Coercive, false) => Kind::JumpFalse,
+        (TruthRule::NullishOrFalse, true) => Kind::JumpTrueNullishOrFalse,
+        (TruthRule::NullishOrFalse, false) => Kind::JumpFalseNullishOrFalse,
     };
     Decoded::number(
         kind,

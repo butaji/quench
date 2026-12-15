@@ -258,7 +258,7 @@ fn front_insertions_take_front_room_and_regrow_with_more() {
 }
 
 #[test]
-fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
+fn young_runs_admit_reads_and_copy_out_on_write_or_survival() {
     let mut arena = ElementArena::default();
     let values = [Value::integer(1), Value::DELETED, Value::integer(3)];
     let young = |arena: &mut ElementArena| ArrayElements::young(arena, 3, |index| values[index]);
@@ -284,13 +284,6 @@ fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
         Some(Value::DELETED),
         "a write copies the run first"
     );
-    let original = young(&mut arena);
-    let copy = original.retain(&mut arena);
-    assert_eq!(
-        (copy.owner_count(&arena), copy.to_vec(&arena)),
-        (1, values.to_vec())
-    );
-    assert_ne!(copy.run(), original.run());
     let mut survivor = young(&mut arena);
     survivor.survive_nursery(&mut arena);
     assert!(!survivor.is_young(&arena));
@@ -302,12 +295,21 @@ fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
         1,
         "an allocation stays where it is"
     );
+}
+
+#[test]
+fn released_young_storage_is_reused_without_changing_a_retained_copy() {
+    let mut arena = ElementArena::default();
+    let values = [Value::integer(1), Value::DELETED, Value::integer(3)];
+    let original = ArrayElements::young(&mut arena, values.len(), |i| values[i]);
+    let run = original.run();
+    let copy = original.retain(&mut arena);
+    assert_eq!(copy.owner_count(&arena), 1);
+    assert_ne!(copy.run(), run);
     original.release(&mut arena);
-    assert_eq!(
-        copy.to_vec(&arena),
-        values.to_vec(),
-        "releasing a young run leaves its copy's values"
-    );
+    let replacement = ArrayElements::young(&mut arena, values.len(), |_| Value::TRUE);
+    assert_eq!(replacement.run(), run);
+    assert_eq!(copy.to_vec(&arena), values);
 }
 
 #[test]

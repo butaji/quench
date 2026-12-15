@@ -1,6 +1,7 @@
 //! The reads `GetField` records keep as their hints beside the site caches: a prototype's
 //! method (`HolderHint`) and a getter's own-field return (`GetterHint`).
 use super::*;
+#[cfg(any(test, feature = "test-support"))]
 use crate::staged::holder::concrete_own_constant_read;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
 
@@ -151,21 +152,21 @@ impl Vm {
 
 impl Vm {
     /// The dependency of holder (or string or number) hint `index`: its holder's shape when the hint was taken.
-    pub(crate) fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+    pub fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_hint(&self.field.holder_hints.holder, index, |hint| {
             Some(quench_rows::Dep::prototype(hint.shape))
         })
     }
 
     /// The dependency of own-constant hint `index`: the hinted object's shape when the hint was taken.
-    pub(crate) fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+    pub fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_hint(&self.field.holder_hints.own, index, |hint| {
             Some(quench_rows::Dep::prototype(hint.shape))
         })
     }
 
     /// The dependency of getter hint `index`: its holder's shape when the hint was taken.
-    pub(crate) fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+    pub fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_getter(&self.field.holder_hints.getter, index, |hint| {
             Some(quench_rows::Dep::prototype(hint.shape))
         })

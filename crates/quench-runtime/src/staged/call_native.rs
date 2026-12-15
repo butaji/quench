@@ -10,7 +10,7 @@
 use super::math::FloatUnary;
 use super::numeric::{Domain, NumericStage};
 use super::region::Region;
-use super::value::{int_word, is_double, is_int};
+use super::value::{Kind, int_word, is_kind};
 use super::{Concrete, Stage, word_bytes, word_offset};
 use crate::Value;
 use crate::bytecode::Register;
@@ -92,8 +92,8 @@ pub(super) const MATH_BINARY_ARITY: u16 = 2;
 /// (leaving at `miss`) for any other value, which the native converts.
 #[inline(always)]
 fn number_word<S: NumericStage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let int = is_int(stage, bits);
-    let double = is_double(stage, bits);
+    let int = is_kind(stage, bits, Kind::Int32);
+    let double = is_kind(stage, bits, Kind::Double);
     let number = stage.any(int, double);
     stage.guard(number, miss)?;
     Some(stage.choose(
@@ -270,7 +270,7 @@ fn math_value<S: NumericStage>(
 /// is an int32 again; any other Number by the double's magnitude.
 #[inline(always)]
 fn absolute<S: NumericStage>(stage: &mut S, only: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let int = is_int(stage, only);
+    let int = is_kind(stage, only, Kind::Int32);
     let not_minimum = stage.ne_imm(only, Value::integer(i32::MIN).to_bits());
     let negatable = stage.all(int, not_minimum);
     stage.choose_leaving(
@@ -303,7 +303,7 @@ fn extreme_pair<S: NumericStage>(
     (left, right): (S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.all(left_int, right_int);
     stage.choose_leaving(
         ints,
@@ -335,7 +335,7 @@ fn imul_pair<S: NumericStage>(
     (left, right): (S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (left_int, right_int) = (is_int(stage, left), is_int(stage, right));
+    let (left_int, right_int) = (is_kind(stage, left, Kind::Int32), is_kind(stage, right, Kind::Int32));
     let ints = stage.all(left_int, right_int);
     stage.choose_leaving(
         ints,

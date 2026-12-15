@@ -151,6 +151,17 @@ impl<A: Copy> Machine for Concrete<A> {
 
 impl ArenaStage for Concrete<Arenas> {
     #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
+    }
+
+    #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             Table::PropertyValues => self.arenas.0[0],
@@ -308,16 +319,6 @@ impl<A: Copy> Stage for Concrete<A> {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]

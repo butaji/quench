@@ -72,8 +72,8 @@ impl<'code> Body<'code> {
         code: Cow<'code, [WideInstruction]>,
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
-        let constants = constants(&code, context);
-        let induction = induction::Induction::discover(&blocks, &code, context);
+        let constants = Constants::collect(&code, context);
+        let induction = induction::Induction::discover(&blocks, &code, context, &constants, usize::from(function.registers));
         Self { code, blocks, constants, masks: LiveMasks::new(), induction }
     }
 
@@ -131,29 +131,6 @@ impl<'code> Body<'code> {
             count: flow.count,
         }
     }
-}
-
-/// Every constant operand of `code` the decode `context` types, so the rows read it as the frame
-/// holds its constant table (`ArithFrame::constant_operand`).
-#[cold]
-fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants {
-    use crate::bytecode::InstructionField;
-    let mut typed = Vec::new();
-    for instruction in code {
-        for &field in InstructionField::ALL {
-            let Some(index) = instruction.operand_in(field).and_then(|op| op.constant_index()) else {
-                continue;
-            };
-            let index = usize::from(index);
-            if index >= typed.len() {
-                typed.resize(index + 1, None);
-            }
-            if typed[index].is_none() {
-                typed[index] = context.constant(index);
-            }
-        }
-    }
-    Constants(typed.into())
 }
 
 /// The dataflow problem of one function's blocks over the abstract frame.

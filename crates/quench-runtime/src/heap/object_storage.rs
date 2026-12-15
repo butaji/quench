@@ -222,8 +222,8 @@ impl Heap {
             return;
         }
         let stage = crate::staged::Concrete::reading(self);
-        self.visit_live_objects(|object, properties, records, extras| {
-            join_object_slot_values(object, properties, records, extras, stage)
+        self.visit_live_objects(|object, properties, records, _| {
+            join_object_slot_values(object, properties, records, stage)
         });
     }
 

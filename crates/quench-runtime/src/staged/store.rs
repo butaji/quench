@@ -77,7 +77,7 @@ pub(crate) fn cell_own_store<S: ArenaStage>(
 /// (`object::proved_own_layout`, the read's layout), the word at the slot. `admitted_word` left
 /// a record whose values the registry has readers of (`object::values_unobserved`).
 #[inline(always)]
-fn own_store_behind_extras<S: Stage>(
+fn own_store_behind_extras<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     form: u32,
@@ -203,7 +203,7 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
         held = stage.any(held, integer);
     }
     if Type::DIRECT_OBJECT_FAMILY.is_subtype(holds) {
-        let object = super::value::is_direct_object(stage, bits);
+        let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
         held = stage.any(held, object);
     }
     for (class, constant) in [

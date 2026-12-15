@@ -26,7 +26,7 @@ const _: () = assert!(ENTRY.receiver_complement == u32::MAX && ENTRY.slot_comple
 /// stores in its word at `offset`, complemented by `complement`: the stored word and the
 /// record's shape complemented differ by zero.
 #[inline(always)]
-fn shape_matches<S: Stage>(
+fn shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
@@ -44,7 +44,7 @@ fn shape_matches<S: Stage>(
 
 /// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
 #[inline(always)]
-fn receiver_matches<S: Stage>(
+fn receiver_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
@@ -283,7 +283,7 @@ pub(super) fn direct_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = super::value::direct_object_id(stage, object);
     Some((id, super::object::object_record_at(stage, records, id)))
@@ -321,7 +321,7 @@ pub(crate) fn held_constant<S: Stage>(
 /// The receiver check of a prototype-held read (`held_constant`, `guard::prototype`): the record `record` has
 /// exact shape `shape` and prototype link `link`, else the caller leaves at `miss`. The one definition of the pair.
 #[inline(always)]
-pub(crate) fn shape_link_matches<S: Stage>(
+pub(crate) fn shape_link_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     (shape, link): (u64, u64),
@@ -374,7 +374,7 @@ fn readable_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     let id = super::value::direct_object_id(stage, object);
     stage.choose_leaving(
         direct,
@@ -382,7 +382,7 @@ fn readable_record<S: Stage>(
         |stage| Some(super::object::object_record_at(stage, records, id)),
         #[inline(always)]
         |stage| {
-            let function = super::value::is_direct_function(stage, object);
+            let function = super::value::is_kind(stage, object, super::value::Kind::DirectFunction);
             stage.guard(function, miss)?;
             let present = stage.ne_imm(functions, 0u32);
             stage.guard(present, miss)?;

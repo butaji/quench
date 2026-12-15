@@ -45,8 +45,8 @@ mod tests {
 
     #[test]
     fn the_counted_loop_rows_are_listed_families() {
-        for name in ["CountedLoopPrep", "CountedLoopStep"] {
-            assert!(FAMILIES.iter().any(|(opcode, _)| *opcode == name), "{name}");
+        for expected in ["CountedLoopPrep", "CountedLoopStep"] {
+            assert!(FAMILIES.iter().any(|(opcode, _)| *opcode == expected), "{expected}");
         }
     }
 

@@ -6,6 +6,7 @@
 //! layouts of the chains the adds were proved over: a change to one clears both tables at the write.
 
 use super::Value;
+use crate::code_dependencies::DependentCode;
 use super::cache_dependents::ClearOnRetire;
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -30,7 +30,7 @@ pub(crate) enum GetterMemo<'a> {
     Read(&'a LaneInstruction),
 }
 
-impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
+impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
     type Target = ScriptCallTarget;
     type Value = Value;
 
@@ -153,7 +153,7 @@ impl<'a> LaneGetter<'a> {
     }
 }
 
-impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
+impl<'a> GetterCall<Concrete<Arenas>> for LaneGetter<'a> {
     type Answer = LaneGetterAnswer<'a>;
     type Out = Result<(Registers, Ip), Ip>;
     #[inline]

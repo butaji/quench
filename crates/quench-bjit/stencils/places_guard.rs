@@ -2,10 +2,24 @@
 //! active realm's globals word, each read from the row's holes. `places.rs` answers `Frame`'s
 //! `invalidation` and `realm_globals` hooks with these.
 
-use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_VM;
-use crate::numeric::{HOLE_A, HOLE_B, S};
-use crate::words::{hole, hole64};
+use crate::staged::Concrete;
+use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, S, hole, hole64, payload, word_at};
+
+/// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
+/// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
+/// and the run's own byte (the context's pointer at hole 0). The frame's `safepoint` answers it for
+/// the staged safepoint row.
+#[inline(always)]
+pub(crate) fn interrupted(s: &S) -> bool {
+    crate::staged::poll::gated_poll(
+        &mut Concrete::<crate::staged::Arenas>::from_hole(0),
+        hole64::<HOLE_FOURTH>(),
+        (s.ctx + hole::<0>()) as u64,
+        (),
+    )
+    .is_none()
+}
 
 /// The code's invalidation word: the word at the address in hole 1 (`LIVE_ROW`).
 #[inline(always)]

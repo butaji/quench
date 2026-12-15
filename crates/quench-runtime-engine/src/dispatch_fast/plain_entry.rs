@@ -45,7 +45,7 @@ impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, S
     }
 }
 
-impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
+impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete<Arenas>>
     for LanePlainEntry<'_, GENERAL, SETTLES>
 {
     type Out = (Registers, Ip);
@@ -136,7 +136,7 @@ impl<'a> LanePlainActivation<'a> {
     }
 }
 
-impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
+impl<'a> ActivationCall<Concrete<Arenas>> for LanePlainActivation<'a> {
     type Entry = LanePlainEntry<'a, true, false>;
     type Declined = Ip;
 

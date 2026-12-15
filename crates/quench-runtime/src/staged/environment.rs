@@ -7,8 +7,8 @@ use super::environment_run_layout::{
 };
 use super::region::Region;
 use super::stage::{Family, id_of_index};
-use super::value::is_ordinary;
-use super::{Arenas, Concrete, ArenaStage, Stage, Table};
+use super::value::{Kind, is_kind};
+use super::{Arenas, ArenaStage, Concrete, Stage, Table};
 
 /// The environment arena's runs: the family of the ids a tagged environment storage word names.
 #[derive(Clone, Copy)]
@@ -64,7 +64,7 @@ pub(crate) fn capture_at<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let value = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = is_ordinary(stage, value);
+    let ordinary = is_kind(stage, value, Kind::Ordinary);
     stage.guard(ordinary, miss)?;
     Some(value)
 }
@@ -112,7 +112,7 @@ pub fn dense_immediate_capture_store<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let heap = super::value::is_heap(stage, value);
+    let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let immediate = stage.not(heap);
     stage.guard(immediate, miss)?;
     dense_capture_store(stage, slots, slot, value, miss)
@@ -269,7 +269,7 @@ pub fn environment_slot_define<S: ArenaStage>(
     let (values, len) = storage_run(stage, storage, miss)?;
     let address = slot_address(stage, values, len, slot, miss)?;
     let current = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = is_ordinary(stage, current);
+    let ordinary = is_kind(stage, current, Kind::Ordinary);
     let hole = stage.eq_imm(current, crate::Value::DELETED.to_bits());
     let definable = stage.any(ordinary, hole);
     stage.guard(definable, miss)?;
@@ -415,7 +415,7 @@ mod tests {
         let store = |slot| unsafe {
             concrete_environment_slot_store(
                 &mut environment_stage(&runs),
-                run.storage_word(),
+                runs.header_address(run) as u64,
                 slot,
                 Value::number(9.0),
             )
@@ -436,16 +436,20 @@ mod tests {
         let (runs, run) = runs_of(
             [Value::number(7.0), Value::DELETED, Value::UNDEFINED].into_iter(),
         );
-        for slot in 0..4u16 {
-            // SAFETY: `runs` is live.
-            let read = unsafe {
-                concrete_environment_slot(&mut environment_stage(&runs), run.storage_word(), slot)
-            };
-            assert_eq!(
-                read.map(Value::to_bits),
-                runs.dense_plain(run, usize::from(slot)).map(Value::to_bits),
-                "slot {slot}"
-            );
+        let header = runs.header_address(run) as u64;
+        let tagged = (u64::from(run.raw()) << 1) | ENVIRONMENT_RUN_TAG;
+        for storage in [header, tagged] {
+            for slot in 0..4u16 {
+                // SAFETY: both forms name the same live run in this arena.
+                let read = unsafe {
+                    concrete_environment_slot(&mut environment_stage(&runs), storage, slot)
+                };
+                assert_eq!(
+                    read.map(Value::to_bits),
+                    runs.dense_plain(run, usize::from(slot)).map(Value::to_bits),
+                    "slot {slot}"
+                );
+            }
         }
     }
 
@@ -478,7 +482,7 @@ mod tests {
         let define = |runs: &EnvironmentRuns, slot| unsafe {
             concrete_environment_slot_define(
                 &mut environment_stage(&runs),
-                run.storage_word(),
+                runs.header_address(run) as u64,
                 slot,
                 Value::number(9.0),
             )
@@ -488,7 +492,7 @@ mod tests {
         assert!(!define(&runs, 2), "a shared slot is the helper's");
         assert!(!define(&runs, 3), "past the run leaves");
         // SAFETY: as above.
-        assert!(unsafe { concrete_environment_slot_open(&mut environment_stage(&runs), run.storage_word(), 0) });
+        assert!(unsafe { concrete_environment_slot_open(&mut environment_stage(&runs), runs.header_address(run) as u64, 0) });
         assert_eq!(runs.dense_plain(run, 0).map(Value::to_bits), None, "the dead zone is open");
         assert_eq!(
             runs.dense_plain(run, 1).map(Value::to_bits),

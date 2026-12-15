@@ -1,6 +1,8 @@
 //! dispatch_fast: prepared entries.
 #![allow(unused_imports)]
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
 
 /// Restores the copy `saved` a native's callback took of the lane's context before it ran
 /// (`Vm::native_callback_in_lane`). The copy's array storage proofs predate whatever the

@@ -55,6 +55,7 @@ oxc_semantic = { workspace = true }
 oxc_span = { workspace = true }
 oxc_syntax = { workspace = true }
 quench-rows = { path = "../quench-rows" }
+quench-edge = { path = "../quench-edge" }
 quench-stack = { path = "../quench-stack" }
 url = { version = "2", features = ["expose_internals"] }
 brotli = "7"

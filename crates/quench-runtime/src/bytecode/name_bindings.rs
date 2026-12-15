@@ -168,6 +168,15 @@ pub(super) fn reads_hidden_name(
         })
 }
 
+/// Whether a load or store by name is of `new.target`'s hidden name (`NEW_TARGET_BINDING`).
+pub(super) fn names_new_target(
+    instruction: super::WideInstruction,
+    tables: &impl super::FactTables,
+) -> bool {
+    usize::try_from(instruction.atom_index())
+        .is_ok_and(|atom| tables.atom_name(atom) == Some(crate::bytecode::NEW_TARGET_BINDING))
+}
+
 /// The ops that read the implicit bindings an environment holds, by their form.
 pub(super) fn reads_binding_op(op: Op) -> bool {
     op.traits().has(Traits::BINDING_FORM)

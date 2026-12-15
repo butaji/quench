@@ -21,7 +21,7 @@ use crate::typed_ir::{Representation, Type};
 /// the values are plain with no test, and the word is the id. Any other `shape` is a recorded
 /// one, which the word equals without its form bits, and the extras bit is tested apart.
 #[inline(always)]
-pub(crate) fn admitted_word<S: Stage>(
+pub(crate) fn admitted_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: u32,
@@ -58,7 +58,7 @@ pub(crate) fn admitted_word<S: Stage>(
 /// values are plain.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn recorded_word<S: Stage>(
+fn recorded_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: u32,
@@ -99,7 +99,7 @@ pub(crate) fn store_admitted<S: Stage>(
 /// proceed: its exact shape is `shape` (`admitted_word`), the store gate admits the write and
 /// its values are plain; `None` (leaving at `miss`) otherwise, changing nothing.
 #[inline(always)]
-pub(crate) fn admitted_payload<S: Stage>(
+pub(crate) fn admitted_payload<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,

@@ -120,6 +120,10 @@ fn ahead_lane_view(
         int_speculating: Box::new([]),
         allocations: Box::new([]),
         speculative_registers: Box::new([]),
+        keyed: Default::default(),
+        keyed_retired: Default::default(),
+        keyed_demands: Default::default(),
+        keyed_calls: Default::default(),
     }
 }
 

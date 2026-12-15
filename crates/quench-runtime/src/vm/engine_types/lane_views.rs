@@ -91,6 +91,14 @@ pub struct LaneView {
     /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
     /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
     pub baked_arms: std::cell::RefCell<Vec<(u32, u64)>>,
+    /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
+    pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
+    /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
+    pub keyed_retired: std::cell::RefCell<Vec<Box<KeyedBody>>>,
+    /// The callers' demands for keyed bodies of this view (`demand_keyed`), served at its next specialization.
+    pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
+    /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
+    pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
 }
 
 /// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A

@@ -33,7 +33,7 @@ pub(super) fn fill_callee_window(
 ) -> Registers {
     let stack = &mut vm.lane_stack;
     let window = stack.values.len();
-    let count = usize::from(shape.registers);
+    let count = shape.window_words();
     let arguments = ImmediateLayout::call_window_base(i.imm());
     let passed = ImmediateLayout::argument_count(i.imm()).min(shape.params);
     // SAFETY: capacity holds the window; each slot is written before the length covers it, and
@@ -41,6 +41,11 @@ pub(super) fn fill_callee_window(
     unsafe {
         let registers = stack.values.as_mut_ptr().add(window);
         fill_window(registers, usize::from(shape.fill), shape.initial);
+        fill_window(
+            registers.add(usize::from(shape.registers)),
+            usize::from(shape.locals),
+            Value::UNDEFINED,
+        );
         let mut offset = 0;
         while offset < passed {
             registers

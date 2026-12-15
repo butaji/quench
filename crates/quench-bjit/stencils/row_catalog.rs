@@ -405,6 +405,10 @@ macro_rules! catalog {
     /// The jump of `a === true` and of `a === false` (`Comparison::Boolean`): the tested word's identity decides it.
     BOOL_TRUE twin: kernel(c_bool_flag),
     BOOL_FALSE twin: kernel(c_bool_flag),
+    /// The same truth operations bound to TruthRule::NullishOrFalse.
+    JUMP_TRUE_NF twin: none("no kernel tests nullish-or-false truth"),
+    JUMP_FALSE_NF twin: none("no kernel tests nullish-or-false truth"),
+    NOT_NF twin: none("no kernel negates nullish-or-false truth"),
     }
         }
     };

@@ -19,13 +19,13 @@ const fn bitwise_of(kind: u8) -> NumberBitwise {
 /// dividend by a zero count, which the staged step leaves: a destination that holds no int32 takes
 /// that Number here, its operands proved once more on this leave path only.
 #[inline(always)]
-pub(super) fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Places) -> Out {
+pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
     let (left, right, operation) = (
         Operand::register(LEFT),
         Operand::register(RIGHT),
         bitwise_of(K),
     );
-    let done = staged(
+    let done = number_step(
         &mut frame,
         NumberOperation::Bitwise(BitwiseOperation {
             destination: DEST,

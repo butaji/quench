@@ -11,6 +11,7 @@ use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
+use crate::trace::Channel;
 use crate::vm::cost_facts;
 use std::rc::{Rc, Weak};
 
@@ -118,8 +119,26 @@ impl CodeReaders {
     /// retired, for the registry's other memos (the interpreter's specializations) to follow.
     pub(crate) fn change(&mut self, dependency: Dep) -> (AffectedFrames, Vec<Rc<dyn DependentCode>>) {
         let (affected, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
+        report_retire(&affected);
         (affected, evicted.into_iter().filter_map(|code| code.upgrade()).collect())
     }
+}
+
+/// `QUENCH_TRACE=laws`: one `QUENCH_RETIRE` line per retirement, after its dependency's generation bump. The
+/// quench-rows crate names no trace channel, so the runtime, where every retirement passes, prints it.
+#[cold]
+#[inline(never)]
+fn report_retire(affected: &AffectedFrames) {
+    if !Channel::Laws.on() {
+        return;
+    }
+    let dep = affected.dependency;
+    eprintln!(
+        "QUENCH_RETIRE dep={}:{} generation={}",
+        dep.space().0,
+        dep.index(),
+        affected.generation.0
+    );
 }
 
 impl Drop for CodeReaders {

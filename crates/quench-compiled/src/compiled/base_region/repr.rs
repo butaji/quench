@@ -139,16 +139,16 @@ fn read_doubles(row: &Decoded) -> bool {
 /// read (`Decoded::takes_ic_row`) whose slot holds a Number and whose destination is a pinned double, which delivers
 /// the word untested (`plan::ic_plan`); or whose slot holds direct objects and whose destination is a frame slot, which
 /// the destination's proof after the read relies on (`proofs::typed_object`). Code that makes a call or a helper step
-/// keeps none, as the call may widen the slot before a later run of the read.
+/// keeps them too: each such row is a `holds_stable` row, so the first typed read after one tests the body's
+/// invalidation word before it (`numbers::facts_fresh`, `planning::preludes`).
 ///
 /// INVARIANT (one fact store): a check the b-jit drops is backed by a fact-store proof and the dependency that keeps it
 /// true. The proof is the slot's observed type (`NativeFieldLoad::ty`, the type `Heap::slot_type` maintains on every
 /// store), and the dependency is the same one the u-jit's code holds for it (`SlotDependency`, subscribed through
-/// `Body::slot_types` as `StableFacts::slots`): a store that widens the slot retires the code before its next entry.
-/// Inside one run nothing the rows do widens it (an in-place store writes only what the slot's type holds, or leaves
-/// through the store gate); only a call or a helper step could, so code that makes one keeps no proof.
+/// `Body::slot_types` as `StableFacts::slots`): a store that widens the slot retires the code, which sets the body's
+/// invalidation word before the widening write lands. A run reads that word at each typed read that follows a call
+/// or helper step, so no typed read runs on a retired slot's proof.
 pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
-    let calls = decoded.iter().any(Decoded::makes_calls);
     for row in decoded.iter_mut() {
         let place = row.dst.map(|dst| homes.place(dst));
         let kept = match row.typed.map(|dependency| dependency.ty) {
@@ -158,7 +158,7 @@ pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
             Some(_) => matches!(place, Some(Place::Mem)),
             None => false,
         };
-        if calls || !row.takes_ic_row() || row.heap != Some(Heap::Site) || !kept {
+        if !row.takes_ic_row() || row.heap != Some(Heap::Site) || !kept {
             row.typed = None;
         }
     }
@@ -178,7 +178,7 @@ fn kind_repr(
     widened: bool,
 ) -> Option<Representation> {
     match kind {
-        Kind::Not => Some(Representation::Tagged),
+        Kind::Not | Kind::NotNullishOrFalse => Some(Representation::Tagged),
         _ if operands == Some(Representation::Tagged) => Some(Representation::Tagged),
         _ => rounded_repr(kind, operands, widened)
             .or_else(|| arithmetic_repr(kind, operands, widened)),

@@ -305,7 +305,7 @@ miss_projection! { @script
 /// `body` over the window where it lies, the result stored. A callee the slot does not hold yet is proved
 /// once (`prove_native_identity`) first. `None`, having written nothing, for any other.
 #[inline(always)]
-fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
+fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>>(
     cx: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
@@ -368,7 +368,7 @@ struct InPlaceLane<'a, const ROW: u8> {
     count: usize,
 }
 
-impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
+impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for InPlaceLane<'_, ROW>
 {
     #[inline(always)]

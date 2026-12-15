@@ -8,7 +8,7 @@ impl Vm {
     /// ordinary objects for this key, so an own data slot is exactly the [[Get]] result; any
     /// other receiver or an accessor takes the generic path.
     /// `new callee(...)` that the general loop may run as an in-loop frame push: an ordinary
-    /// (non-class, non-derived, field-free) user constructor of the executing program and realm,
+    /// (non-derived) user constructor of the executing program and realm,
     /// whose own data `prototype` is an object. Returns the callee's code and environment
     /// together with the freshly allocated receiver; any other case keeps `construct_value`.
     pub fn inline_construct_target(
@@ -39,9 +39,9 @@ impl Vm {
     /// with the running constructor's `new.target` (`construct_super_value`): a base parent
     /// (`inline_constructible`) over the receiver OrdinaryCreateFromConstructor makes from
     /// `new.target`'s own data `prototype` (`inline_construct_template_by`), completing as
-    /// `CallCompletion::Constructor`; a derived parent (`inline_derived_constructible`), which
-    /// binds its own, as `CallCompletion::DerivedConstructor`. Both the general loop
-    /// (`Vm::try_inline_construct`) and a lane running the frame (`derived_frames`) push it. Any other parent
+    /// `CallCompletion::Constructor`; a derived parent (`derived_constructor`), which
+    /// binds its own, as `CallCompletion::DerivedConstructor`. The general loop
+    /// (`Vm::try_inline_construct`) pushes it; the lane activates its own (`derived_frames`). Any other parent
     /// (a native, a bound function, a proxy, a class with instance fields at its root, a
     /// `new.target` whose `prototype` is not an own data object) keeps `construct_super_value`.
     pub fn inline_super_construct_target(
@@ -66,14 +66,20 @@ impl Vm {
         }
         let target =
             self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
-        let object = self.inline_construct_template_by(new_target, parent)?;
-        let this = self.heap.alloc_object(object);
+        let this = self.inline_super_receiver(new_target, parent)?;
         Some(SuperConstruction {
             target,
             new_target,
             this,
             completion: CallCompletion::Constructor(this),
         })
+    }
+
+    /// The receiver a base parent's `super(...)` allocates for `new_target` (OrdinaryCreateFromConstructor,
+    /// `inline_construct_template_by`), which the constructed parent's body runs on.
+    pub fn inline_super_receiver(&mut self, new_target: Value, parent: Value) -> Option<Value> {
+        let object = self.inline_construct_template_by(new_target, parent)?;
+        Some(self.heap.alloc_object(object))
     }
 
     /// The values `super(...)` applies from `array` (`ConstructArguments::Array`: an implicit
@@ -114,32 +120,17 @@ impl Vm {
         (entry.construct == kind).then_some((entry.program, entry.function, entry.env))
     }
 
-    /// A body whose [[Construct]] the dispatch loop may push in place: a constructible
-    /// function that binds its receiver itself. A base class constructor's [[Construct]] is
-    /// an ordinary one (OrdinaryCreateFromConstructor, then the body, whose instance fields
-    /// are its own code); a derived constructor binds `this` through `super()` and runs its
-    /// instance initializer there, so it is pushed with its own completion
-    /// (`inline_derived_constructible`).
+    /// A body whose [[Construct]] the dispatch loop may push in place: a constructible function, base
+    /// or derived, with or without instance fields. A base class constructor's [[Construct]] is an
+    /// ordinary one (OrdinaryCreateFromConstructor, then the body, whose instance fields are its own
+    /// code). A derived constructor starts with `this` uninitialized (`Value::DELETED`, the TDZ), binds
+    /// it through `super()`, which runs its instance initializer there (`InitializeThis`), and its
+    /// pending call applies the derived return rules (`CallCompletion::DerivedConstructor`).
     pub fn inline_constructible(function: &crate::bytecode::Function) -> bool {
         function.dispatch == DispatchClass::General
             && function.constructible
             && !function.is_async
             && !function.is_generator
-            && !function.derived_constructor
-            && !function.class_initializer
-            && function.instance_initializer().is_none()
-    }
-
-    /// A derived class constructor whose [[Construct]] the dispatch loop may push in place: its
-    /// frame starts with `this` uninitialized (`activate_general_frame`), its `super(...)`
-    /// binds it and runs its instance initializer (`InitializeThis`), and its pending call
-    /// applies the derived return rules (`CallCompletion::DerivedConstructor`).
-    pub fn inline_derived_constructible(function: &crate::bytecode::Function) -> bool {
-        function.dispatch == DispatchClass::General
-            && function.constructible
-            && !function.is_async
-            && !function.is_generator
-            && function.derived_constructor
             && !function.class_initializer
     }
 

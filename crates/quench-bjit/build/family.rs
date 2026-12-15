@@ -4,12 +4,13 @@
 /// The row families a shard compiles one of (`--cfg stencil_family`), so a shard's key holds only the sources its
 /// family's rows read: the Wasm rows need the staged Wasm rules and the machine layer but none of the JS staged
 /// dispatch, so an edit to a JS staged file leaves the Wasm shards cached and one to a Wasm rule the JS shards.
-/// The number, heap and supernode rows stay one family: every one of them runs the staged `step` over the whole
-/// `Operation`, whose variants name every JS staged module, so their source sets are the same.
+/// Numeric and heap rows pack together. Their join is Js, which enables both sets of entry points.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Family {
-    /// The fixed rows (`FIXED_ROWS_SHARD`): every module, no family cfg.
+    /// The fixed rows (`FIXED_ROWS_SHARD`): entry points and helpers.
     Fixed,
+    Numeric,
+    Heap,
     Js,
     Wasm,
     /// The regexp rows (`stencils/regexp_rows.rs`), which read none of the JS or Wasm staged rules.
@@ -21,11 +22,34 @@ pub(super) enum Family {
 }
 
 impl Family {
-    /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
-    /// rows' own cfg, or the family's name as `stencil_family`.
+    /// Pack numeric and heap rows together to preserve the existing codegen unit boundaries.
+    pub(super) fn group(self) -> Self {
+        match self {
+            Self::Numeric | Self::Heap => Self::Js,
+            other => other,
+        }
+    }
+
+    /// The least family covering two steps in one composition or shard.
+    pub(super) fn join(self, other: Self) -> Self {
+        if self == other {
+            return self;
+        }
+        assert_eq!(self.group(), other.group(), "incompatible stencil families");
+        self.group()
+    }
+
+    /// Mixed JS shards enable each constituent family using rustc's multi-valued cfg.
+    /// Discovery and compilation receive exactly the same module selection.
     pub(super) fn args(self) -> Vec<String> {
         let cfg = match self {
             Family::Fixed => "fixed_rows".to_string(),
+            Family::Js => {
+                return [Self::Numeric, Self::Heap]
+                    .into_iter()
+                    .flat_map(Self::args)
+                    .collect();
+            }
             family => format!("stencil_family=\"{}\"", family.name()),
         };
         vec!["--cfg".to_string(), cfg]
@@ -34,10 +58,26 @@ impl Family {
     pub(super) fn name(self) -> &'static str {
         match self {
             Family::Fixed => "fixed",
+            Family::Numeric => "numeric",
+            Family::Heap => "heap",
             Family::Js => "js",
             Family::Wasm => "wasm",
             Family::Regexp => "regexp",
             Family::Call => "call",
         }
     }
+}
+
+#[test]
+fn javascript_join_enables_exactly_the_constituent_modules() {
+    use Family::{Heap, Js, Numeric};
+    let both = [Numeric.args(), Heap.args()].concat();
+    for family in [Numeric, Heap, Js] {
+        assert_eq!(family.join(family), family);
+        assert_eq!(family.join(Js), Js);
+        assert_eq!(Js.join(family), Js);
+    }
+    assert_eq!(Numeric.join(Heap).args(), both);
+    assert_eq!(Heap.join(Numeric).args(), both);
+    assert_ne!(Numeric.args(), Heap.args());
 }

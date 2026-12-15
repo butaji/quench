@@ -69,7 +69,7 @@ struct LaneIteration {
     past: usize,
 }
 
-impl IterationFrame<Concrete> for LaneIteration {
+impl IterationFrame<Concrete<Arenas>> for LaneIteration {
     type Control = Ip;
 
     fn window(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {

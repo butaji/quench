@@ -226,7 +226,7 @@ fn instance_answer<S: ArenaStage>(
     value: S::Word,
     target: S::Word,
 ) -> S::Word {
-    let direct = super::value::is_direct_object(stage, value);
+    let direct = super::value::is_kind(stage, value, super::value::Kind::DirectObject);
     stage.choose(
         direct,
         #[inline(always)]
@@ -245,9 +245,9 @@ fn instance_answer<S: ArenaStage>(
         },
         #[inline(always)]
         |stage| {
-            let heap = super::value::is_heap(stage, value);
+            let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
             let immediate = stage.not(heap);
-            let string = super::value::is_direct_string(stage, value);
+            let string = super::value::is_kind(stage, value, super::value::Kind::DirectString);
             let primitive = stage.any(immediate, string);
             let (fails, undecided) = (stage.constant(WALK_FAILS), stage.constant(WALK_UNDECIDED));
             stage.select(primitive, fails, undecided)
@@ -272,7 +272,7 @@ pub(crate) fn direct_object_record<S: Stage>(
     records: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let object = super::value::is_direct_object(stage, bits);
+    let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
     stage.guard(object, miss)?;
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;

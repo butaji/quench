@@ -7,11 +7,12 @@ use super::super::{
 use super::Owner;
 use super::read::get_field;
 use crate::bytecode::Register;
+use super::ArenaStage;
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
 /// frame holds no plan or callout for it.
 #[inline(always)]
-pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -35,7 +36,7 @@ pub(in crate::staged) fn property_step_of<const KIND: u16, S: NumericStage, F: N
 
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
 #[inline(always)]
-fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn get_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -67,7 +68,7 @@ fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// store. A store to `this` has no base register: the VM takes `this` where the frame holds it
 /// (`Frame::this_value`).
 #[inline(always)]
-fn set_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn set_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -123,7 +124,7 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
 
 /// `StoreField`: a store of a word no register names, through the site's plan.
 #[inline(always)]
-fn store_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn store_step<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

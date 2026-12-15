@@ -2,6 +2,7 @@
 //! jump, an allocation, a suspension (`suspends`).
 
 use super::completions::return_record_in_lane;
+use quench_runtime::staged::Arenas;
 use super::lane_reads::Reads;
 use super::*;
 #[allow(unused_imports)]
@@ -9,7 +10,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Arenas, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
     FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
@@ -184,6 +185,20 @@ pub(crate) struct LaneCall {
     base: Value,
 }
 
+/// The slots a local row addresses (`LaneFrame::local_slot`): the address of local 0 and how many locals
+/// it bounds. A window's or a Wasm activation's locals are `UNBOUNDED`, as the window holds every slot a
+/// row names; a frame's are its live locals.
+#[derive(Clone, Copy)]
+pub(crate) struct LocalSlots {
+    first: *mut Value,
+    len: usize,
+}
+
+impl LocalSlots {
+    /// The bound of slots a window holds: every slot a local row names is inside it.
+    pub(crate) const UNBOUNDED: usize = usize::MAX;
+}
+
 /// The interpreter's frame: the live register file and the accumulator view a producer
 /// carries. `ACC` names the record's accumulator field (`read`).
 pub(crate) struct LaneFrame<const ACC: u8> {
@@ -201,8 +216,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// `dispatch_fast::note_lane_this`): the lane checked it once where it bound it, so a read through
     /// `this` takes its record with no tag test.
     trust_this: bool,
-    /// The activation's local slots and their count, for a staged local operation.
-    locals: Option<(*mut Value, usize)>,
+    /// The activation's local slots, for a staged local operation (`local_slot`); `None` where the row has none.
+    locals: Option<LocalSlots>,
     /// The lane context and what it makes, for a staged allocation or deletion row.
     host: Option<LaneHost>,
     /// The capture stores of the running lane, for a staged capture store.
@@ -272,10 +287,6 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The lane context and the record whose feedback byte an arithmetic row notes where it leaves int32
     /// (`ArithFrame::observe_operands`), where the record has one (`notes_number_operands`).
     pub(crate) feedback: Option<(*mut LaneContext, super::Ip)>,
-    /// The window of an environment activation's run, where a window record reads its locals
-    /// (`FLAG_WINDOW`): the register at its base, whose locals follow its environment and slots
-    /// words (`WINDOW_LOCALS`). `None` in a frame's run.
-    window: Option<*mut Value>,
     /// The plan of the named read the frame runs, as its record holds it (`RecordPlan`).
     plan: Option<RecordPlan>,
     /// The call record a call row runs (`LaneCall`), for the frame's call hooks.
