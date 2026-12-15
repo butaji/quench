@@ -1,13 +1,11 @@
 //! `net.Socket`: the class and its construction, and the members that report or set the
 //! socket's state, address and handle options.
 
+use crate::modules::host_members::define_data;
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
-    Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, Key as TableKey};
 use crate::modules::js::is_nullish;
 
 const SOCKET_METHODS: &[Member] = &[
@@ -169,59 +167,14 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 /// The counters and private slots every new socket starts with.
 fn reset_socket_state(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
     let zero = c.number(0.0);
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("bytesRead"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("bytesWritten"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name(TIMEOUT),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
+    define_data(c, this, &[(TableKey::Name("bytesRead"), zero)], TableAttrs::HIDDEN)?;
+    define_data(c, this, &[(TableKey::Name("bytesWritten"), zero)], TableAttrs::HIDDEN)?;
+    define_data(c, this, &[(TableKey::Name(TIMEOUT), zero)], TableAttrs::HIDDEN)?;
     let null = c.null();
     set(c, this, "server", null)?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("_server"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[null],
-    )?;
+    define_data(c, this, &[(TableKey::Name("_server"), null)], TableAttrs::HIDDEN)?;
     let null = c.null();
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name(TIMEOUT_TIMER),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[null],
-    )
+    define_data(c, this, &[(TableKey::Name(TIMEOUT_TIMER), null)], TableAttrs::HIDDEN)
 }
 
 /// `pending`: no connection has been established, or it has closed.
