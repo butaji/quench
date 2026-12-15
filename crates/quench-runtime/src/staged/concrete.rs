@@ -301,11 +301,11 @@ impl<A: Copy> Stage for Concrete<A> {
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in
     // place, as the row's other arms make their words.
     fn box_number(&mut self, number: super::Float64<u64>) -> u64 {
-        crate::Value::number_inline(f64::from_bits(number.word())).to_bits()
+        crate::Value::number_inline(f64::from_bits(super::Float64::<u64>::word(number))).to_bits()
     }
     #[inline(always)]
     fn box_float(&mut self, number: super::Float64<u64>) -> u64 {
-        crate::Value::from_float_bits64(number.word()).to_bits()
+        crate::Value::from_float_bits64(super::Float64::<u64>::word(number)).to_bits()
     }
     #[inline(always)]
     fn clamp_u8(&mut self, a: u64) -> u64 {

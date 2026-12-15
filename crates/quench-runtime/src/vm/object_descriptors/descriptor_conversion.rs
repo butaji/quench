@@ -151,7 +151,7 @@ impl Vm {
                     {
                         return None;
                     }
-                    *slot = Some(u32::try_from(own).ok()?);
+                    *slot = Some(own.word());
                 }
                 None if self.property_shape_slot(prototype_shape, key).is_some() => return None,
                 None => {}
@@ -291,10 +291,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (keys, values) = self.property_descriptor_literal(value, attributes);
         let shape = match self.shape.descriptor[usize::from(attributes.accessor)] {
-            Some(shape) => shape,
+            Some(shape) => ShapeId::from_raw(shape),
             None => {
                 let shape = self.literal_shape(&keys);
-                self.shape.descriptor[usize::from(attributes.accessor)] = Some(shape);
+                self.shape.descriptor[usize::from(attributes.accessor)] = Some(shape.raw());
                 shape
             }
         };

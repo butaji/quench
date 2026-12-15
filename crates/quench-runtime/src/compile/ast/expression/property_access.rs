@@ -46,7 +46,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             FieldBase::register(self.expression(object))
         };
-        self.emit_get_field(dst, base.0, cache, atom);
+        self.emit_get_field(dst, base.0, cache, atom.raw());
         dst
     }
 
@@ -97,7 +97,7 @@ impl FunctionCompiler<'_, '_> {
     pub(crate) fn emit_binary(&mut self, op: u32, left: Operand, right: Operand) -> Register {
         let (op, left, right) = constant_right(op, left, right);
         let dst = self.reg();
-        self.emit(Op::Binary, dst, left.0, right.0, op);
+        self.emit(Op::Binary, dst, Register::from_raw(left.0), Register::from_raw(right.0), op);
         dst
     }
 
@@ -191,9 +191,9 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::GetField,
                 prototype,
-                FieldBase::register(base).0,
-                cache,
-                atom,
+                Register::from_raw(FieldBase::register(base).0),
+                Register::from_raw(cache),
+                atom.raw(),
             );
             prototype
         } else {
@@ -232,7 +232,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             Op::SetField
         };
-        self.emit(op, value, object, site, atom);
+        self.emit(op, value, object, Register::from_raw(site), atom.raw());
     }
 
     /// The form of a store, delete or binding store `sloppy` or `strict` by the code it compiles in: the opcode alone
@@ -252,7 +252,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             Op::SetThisField
         };
-        self.emit(op, value, Register::from_raw(0), site, atom);
+        self.emit(op, value, Register::from_raw(0), Register::from_raw(site), atom.raw());
     }
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no

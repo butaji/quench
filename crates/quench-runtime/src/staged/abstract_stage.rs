@@ -187,7 +187,7 @@ impl Abstract {
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
     pub(super) fn escape_by(&mut self, effects: Effects) {
         let all = effects.contains(Effects::CALLS_JS)
-            || effects.writes_region(super::region::Region::Cells as u32);
+            || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
         if all {
             self.escape_to(Escape::All);
         } else if effects.contains(Effects::WRITES_HEAP) {

@@ -87,7 +87,7 @@ use super::abstract_modules::ModuleLinks;
 use super::{Constant, DecodeContext};
 use crate::ResidualProgram;
 use quench_facts::ids::{ConstantId, TextId};
-use crate::bytecode::{Constant as Pool, Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
+use crate::bytecode::{Atom, Constant as Pool, Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
 
 /// Why several programs cannot be solved as one closed world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -431,10 +431,10 @@ fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Opt
 
 /// `site` with the atoms it names (its own, and its receiver path's) as the set numbers them, through
 /// `atoms`, its file's atom map.
-fn global_site(site: &MethodSite, atoms: &[u32]) -> MethodSite {
-    let path = site.receiver_path.get().map(|(atom, cache)| (atoms[atom as usize], cache));
+fn global_site(site: &MethodSite, atoms: &[Atom]) -> MethodSite {
+    let path = site.receiver_path.get().map(|(atom, cache)| (atoms[atom.index()], cache));
     MethodSite {
-        atom: atoms[site.atom as usize],
+        atom: atoms[site.atom.index()],
         receiver_path: ReceiverPath::from(path),
         ..*site
     }
@@ -442,9 +442,9 @@ fn global_site(site: &MethodSite, atoms: &[u32]) -> MethodSite {
 
 /// The global atom names of `files`, and each file's atoms among them. The first file keeps its
 /// atom ids as they are; a later file's atom that names an earlier atom takes that atom's id.
-fn unify_atoms(files: &[&ResidualProgram]) -> (Vec<Rc<str>>, Vec<Vec<u32>>) {
+fn unify_atoms(files: &[&ResidualProgram]) -> (Vec<Rc<str>>, Vec<Vec<Atom>>) {
     let mut names: Vec<Rc<str>> = Vec::new();
-    let mut by_name: HashMap<Rc<str>, u32> = HashMap::new();
+    let mut by_name: HashMap<Rc<str>, Atom> = HashMap::new();
     let mut maps = Vec::with_capacity(files.len());
     for (file, program) in files.iter().enumerate() {
         let mut map = Vec::with_capacity(program.atoms.len());
@@ -452,7 +452,7 @@ fn unify_atoms(files: &[&ResidualProgram]) -> (Vec<Rc<str>>, Vec<Vec<u32>>) {
             let known = by_name.get(name).copied().filter(|_| file > 0);
             let global = known.unwrap_or_else(|| {
                 let text: Rc<str> = Rc::from(name);
-                let global = names.len() as u32;
+                let global = Atom::from_raw(names.len() as u32);
                 by_name.entry(Rc::clone(&text)).or_insert(global);
                 names.push(text);
                 global

@@ -46,12 +46,11 @@ impl LaneRecord {
 impl<A: Copy> Requicken for Concrete<A> {
     type Record = LaneRecord;
     type Row = LaneRow;
-    type Rule = Rule;
 
     #[inline(always)]
-    fn requicken(&mut self, record: LaneRecord, to: LaneRow, rule: Rule, _miss: ()) -> Option<()> {
+    fn requicken<A: Copy>(&mut self, record: LaneRecord, to: LaneRow, _assumed: A, _miss: ()) -> Option<()> {
         // SAFETY: the `LaneRecord` contract, which the lane that built `record` holds.
-        unsafe { switch(record, to, rule) };
+        unsafe { switch(record, to, Rule::Quicken) };
         Some(())
     }
 }

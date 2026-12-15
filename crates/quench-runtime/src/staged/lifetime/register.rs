@@ -16,7 +16,7 @@
 
 use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Atom, WideInstruction};
 use crate::staged::Allocation;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
@@ -82,16 +82,16 @@ fn field_keeps(
     stage: &Abstract,
     site: Site,
     placed: &dyn Fn(Site, u32) -> bool,
-    (base, atom): (Slot, u32),
+    (base, atom): (Slot, Atom),
     access: Access,
     row: &Snapshot,
 ) -> bool {
     let holds = |slot: Slot| stage.reachable_sites(slot.value).contains(&site);
     let stores_site = match access {
         Access::Read(..) => false,
-        Access::Store(value) => holds(row.slots[usize::from(value)]),
+        Access::Store(value) => holds(row.slots[value.index()]),
     };
-    let base_keeps = !holds(base) || (*stage.sites(base.value) == [site] && placed(site, atom));
+    let base_keeps = !holds(base) || (*stage.sites(base.value) == [site] && placed(site, atom.raw()));
     base_keeps && !stores_site
 }
 
@@ -100,7 +100,7 @@ fn field_keeps(
 fn operand_holds(stage: &Abstract, site: Site, instruction: WideInstruction, row: &Snapshot) -> bool {
     let holds = |slot: Slot| stage.reachable_sites(slot.value).contains(&site);
     match read_registers(instruction) {
-        Ok(registers) => registers.into_iter().any(|register| holds(row.slots[usize::from(register)])),
+        Ok(registers) => registers.into_iter().any(|register| holds(row.slots[register.index()])),
         Err(_) => row.slots.iter().any(|&slot| holds(slot)),
     }
 }

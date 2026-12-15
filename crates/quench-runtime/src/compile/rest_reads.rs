@@ -8,6 +8,7 @@
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bitset::BitSet;
 use crate::bytecode::{
+    Atom,
     FieldLookup, FieldSite, Function, Instr, Op, Register, Superinstruction, Traits, WideInstruction,
     the_op,
 };
@@ -23,7 +24,7 @@ pub(super) fn rewrite(
     methods: &dyn MethodArguments,
     fields: &[FieldSite],
     supers: &[Superinstruction],
-    is_length: &dyn Fn(u32) -> bool,
+    is_length: &dyn Fn(Atom) -> bool,
 ) {
     if !rest_candidate(function) {
         return;
@@ -81,7 +82,7 @@ fn rest_replacements(
     transfers: &[(RegisterSet, RegisterSet)],
     rest: Register,
     fixed: u16,
-    is_length: &dyn Fn(u32) -> bool,
+    is_length: &dyn Fn(Atom) -> bool,
 ) -> Option<Vec<(usize, Instr)>> {
     let bit = register_bit(rest);
     let mut replacements = Vec::new();
@@ -128,7 +129,7 @@ fn element_read_replacement(
         REST_INDEX_READ_OP,
         instruction.result_register().raw(),
         instruction.c(),
-        rest,
+        rest.raw(),
         u32::from(fixed),
     )
 }
@@ -142,7 +143,7 @@ fn field_read_replacement(
     instruction: WideInstruction,
     rest: Register,
     fixed: u16,
-    is_length: &dyn Fn(u32) -> bool,
+    is_length: &dyn Fn(Atom) -> bool,
 ) -> Option<Instr> {
     match instruction.field_lookup() {
         Some(FieldLookup::Atom { atom, base, .. })
@@ -151,7 +152,7 @@ fn field_read_replacement(
             Instr::try_new(
                 REST_LENGTH_READ_OP,
                 instruction.result_register().raw(),
-                rest,
+                rest.raw(),
                 0,
                 u32::from(fixed),
             )

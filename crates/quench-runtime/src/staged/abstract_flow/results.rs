@@ -2,7 +2,6 @@
 //! Track it through tail calls so an applied argument array can disappear.
 mod rows;
 use rows::{blocking_rows, plain_effects};
-use crate::bytecode::Atom;
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
@@ -11,6 +10,7 @@ use crate::bytecode::Register;
 use quench_facts::ids::TextId;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::abstract_frame::NormalResults;
+use super::super::register_frame::Frame;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -61,7 +61,7 @@ pub enum Extra {
 impl Extra {
     fn of(stage: &Abstract, slot: Slot) -> Option<Self> {
         use crate::{ValueType, typed_ir::Type};
-        if slot.ty == Type::UNDEFINED {
+        if slot.ty == Type::language(ValueType::Undefined) {
             return Some(Self::Nil);
         }
         if slot.ty == Type::language(ValueType::Boolean) {
@@ -243,59 +243,13 @@ impl Flow<'_> {
     }
 
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
-    fn callee_body(&self, pc: usize) -> Option<Atom> {
+    pub(super) fn callee_body(&self, pc: usize) -> Option<u32> {
         match self.effect_at(pc)? {
             Effect::Direct(body) => Some(body),
             Effect::Callee(slot) => {
                 super::super::abstract_program::closure(&self.stage.borrow(), slot)
             }
             _ => None,
-        }
-    }
-
-    /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    /// A completely projected call has only its normal results. An
-    /// unresolved callee may throw any word.
-    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
-        if !call
-            || self
-                .effect_at(pc)
-                .and_then(Effect::normal_results)
-                .is_some()
-        {
-            return;
-        }
-        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
-            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
-            _ => Slot::ANY,
-        };
-        self.escape(block, thrown);
-    }
-
-    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
-    /// row always raises (`Effect::Abrupt`).
-    pub(super) fn escapes(
-        &mut self,
-        block: usize,
-        frame: &AbstractFrame,
-        control: Option<AbstractControl>,
-    ) {
-        if let Some(AbstractControl::Raise(register)) = control {
-            self.escape(block, frame.slot(register));
-        }
-        if matches!(frame.effect, Some(Effect::Abrupt)) {
-            self.escape(block, Slot::ANY);
-        }
-    }
-
-    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it.
-    fn escape(&mut self, block: usize, thrown: Slot) {
-        let caught = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block])
-            .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if !caught {
-            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
         }
     }
 
@@ -437,7 +391,7 @@ impl Flow<'_> {
         let Arguments::Window { first, count } = site.arguments else {
             return None;
         };
-        let last = first.checked_add(count.checked_sub(1)?)?;
+        let last = Register::from_raw(first.raw().checked_add(count.checked_sub(1)?)?);
         if site.forwards
             || site.receiver == Receiver::Allocated
             || (first..=last).contains(&site.result)

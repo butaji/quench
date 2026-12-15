@@ -403,12 +403,12 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     }
     match left {
         Held::Int32 if right == Held::Int32 => Some(PairFact::Number(super::Domain::Int32)),
-        Held::Int32 | Held::Float64 | Held::Optional if number(right) => {
+        Held::Int32 | Held::Float64 | Held::Optional | Held::MaybeNumber if number(right) => {
             Some(PairFact::Number(super::Domain::Float64))
         }
         Held::Word if right == Held::Word => Some(PairFact::Identity),
         Held::Byte if right == Held::Byte => Some(PairFact::Boolean),
-        Held::Int32 | Held::Float64 | Held::Optional | Held::Word | Held::Byte | Held::Other => None,
+        Held::Int32 | Held::Float64 | Held::Optional | Held::MaybeNumber | Held::Word | Held::Byte | Held::Other => None,
     }
 }
 

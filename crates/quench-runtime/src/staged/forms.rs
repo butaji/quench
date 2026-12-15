@@ -74,7 +74,7 @@ impl Arguments {
     /// The first register past a window; a list's registers are the call records' to name.
     pub(crate) const fn window_end(self) -> u32 {
         match self {
-            Self::Window { first, count } => first as u32 + count as u32,
+            Self::Window { first, count } => u32::from(first.raw()) + u32::from(count),
             Self::List(_) => 0,
         }
     }
@@ -97,7 +97,7 @@ pub enum Receiver {
     Register(Register),
     /// The activation's `this`, or the field of it a path reads (an atom and its cache site).
     This {
-        path: Option<(u32, u16)>,
+        path: Option<(Atom, u16)>,
     },
     /// `undefined`: a known function is called with no receiver.
     Undefined,

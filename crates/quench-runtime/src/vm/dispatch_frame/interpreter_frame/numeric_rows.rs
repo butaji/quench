@@ -142,7 +142,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         word: u64,
         fact: InterpreterFact,
     ) -> bool {
-        if usize::from(local) >= self.locals_len {
+        if local.index() >= self.locals_len {
             return false;
         }
         let value = match fact {
@@ -150,7 +150,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
             InterpreterFact::Double => Value::number(f64::from_bits(word)),
         };
         // SAFETY: `local` is inside the frame's local slots.
-        unsafe { *self.locals.add(usize::from(local)) = value };
+        unsafe { *self.locals.add(local.index()) = value };
         true
     }
 }

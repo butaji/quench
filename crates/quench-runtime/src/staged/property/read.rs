@@ -2,9 +2,11 @@
 //! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
+use quench_rows::ShapeId;
+
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{CallKind, Shaped, Stage, entry, value};
+use super::super::{CallKind, Shaped, entry, value};
 use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
@@ -64,7 +66,6 @@ pub(super) fn proven_arm<S: ArenaStage>(
     stage: &mut S,
     arm: &Arm<'_>,
     at: Reached<S::Word, S::Cond>,
-    records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = Reached {
@@ -170,7 +171,7 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
             stage,
             owner,
             object,
-            (atom, site),
+            (atom.raw(), site),
             miss,
             #[inline(always)]
             |stage, frame, miss| read_nested(stage, frame, (owner, readable), object, *fast, miss),
@@ -305,7 +306,7 @@ pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, readable): (Owner, bool),
     object: S::Word,
-    (shape, constants, proof): (u32, &[(u32, u64)], PrototypeProof),
+    (shape, constants, proof): (ShapeId, &[(u32, u64)], PrototypeProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();

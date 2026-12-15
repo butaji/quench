@@ -33,9 +33,9 @@ impl FunctionCompiler<'_, '_> {
             compiler.emit(
                 Op::GetField,
                 callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
+                Register::from_raw(FieldBase::register(receiver).0),
+                Register::from_raw(cache),
+                atom.raw(),
             )
         });
         if let Some(end) = end {
@@ -88,9 +88,9 @@ impl FunctionCompiler<'_, '_> {
             compiler.emit(
                 Op::GetField,
                 callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
+                Register::from_raw(FieldBase::register(receiver).0),
+                Register::from_raw(cache),
+                atom.raw(),
             )
         });
         if let Some(end) = end {

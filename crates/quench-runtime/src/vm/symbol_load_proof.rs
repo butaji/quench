@@ -13,7 +13,7 @@ use super::property_key::PropertyKey;
 use super::shape_memo::{ZeroedEntries, shape_key_index};
 use super::{Value, Vm};
 use std::cell::{Cell, OnceCell};
-use quench_edge::LayoutId;
+use quench_edge::{LayoutId, ShapeId};
 
 /// Direct-mapped entries: a power of two. Node's streams and Fastify's request and reply
 /// objects read a few dozen symbol keys per request, and host natives read named keys on
@@ -95,7 +95,13 @@ const TAG_KEY_SHIFT: u32 = 32;
 impl FactEntry {
     #[inline(always)]
     fn tag(layout: LayoutId, key32: u32) -> u64 {
-        u64::from(layout) | u64::from(key32) << TAG_KEY_SHIFT
+        u64::from(layout.raw()) | u64::from(key32) << TAG_KEY_SHIFT
+    }
+
+    /// The table index of `key32` on a receiver of `layout`: the layout's raw word hashed as a shape key.
+    #[inline(always)]
+    fn index(layout: LayoutId, key32: u32) -> usize {
+        shape_key_index(ShapeId::from_raw(layout.raw()), key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros())
     }
 
     fn encode(answer: SymbolLoadAnswer) -> Option<u64> {
@@ -199,7 +205,7 @@ impl SymbolLoadProofs {
     #[inline(always)]
     pub(super) fn answer(&self, layout: LayoutId, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
-        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let index = FactEntry::index(layout, key32);
         let entry = self.entries.slot(index)?.get();
         if entry.tag != FactEntry::tag(layout, key32) {
             return None;
@@ -211,7 +217,7 @@ impl SymbolLoadProofs {
     /// generic load makes, an own slot answered from it at once.
     #[inline(always)]
     pub(super) fn word(&self, layout: LayoutId, key32: u32) -> Option<FactWord> {
-        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let index = FactEntry::index(layout, key32);
         let entry = self.entries.slot(index)?.get();
         (entry.tag == FactEntry::tag(layout, key32)).then_some(FactWord(entry.answer))
     }
@@ -221,11 +227,7 @@ impl SymbolLoadProofs {
     #[inline(always)]
     pub(super) fn holder(&self, layout: LayoutId, key32: u32) -> Option<u32> {
         self.entries
-            .holder(shape_key_index(
-                layout,
-                key32,
-                SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros(),
-            ))
+            .holder(FactEntry::index(layout, key32))
             .map(std::cell::Cell::get)
     }
 
@@ -267,7 +269,7 @@ impl SymbolLoadProofs {
 
     fn store(&self, layout: LayoutId, key32: u32, word: u64, holder: u32) -> u32 {
         let entries = self.entries.table();
-        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let index = FactEntry::index(layout, key32);
         entries.at(index).set(FactEntry {
             tag: FactEntry::tag(layout, key32),
             answer: word,
@@ -289,7 +291,7 @@ impl SymbolLoadProofs {
     /// Records that a receiver of `layout` lacks `key32` among its own names, where no entry
     /// for the pair says more (any other answer implies it).
     pub(super) fn record_absent_own(&self, layout: LayoutId, key32: u32) {
-        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let index = FactEntry::index(layout, key32);
         let tag = FactEntry::tag(layout, key32);
         let entry = self.entries.table().at(index);
         if entry.get().tag != tag {

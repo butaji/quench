@@ -439,7 +439,7 @@ impl LaneView {
             // SAFETY: each listed record's operand is `field`, and it is no loop's header
             // (`holds_field_hint`); its handler reads the hint whole, between runs that write it.
             unsafe {
-                (*record).operand.field.shape = crate::vm::NO_FIELD_RECEIVER;
+                (*record).operand.field.shape = quench_edge::ShapeId::from_raw(crate::vm::NO_FIELD_RECEIVER);
                 (*record).call_link.set(NO_CALL_LINK);
             }
         }

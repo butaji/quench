@@ -269,7 +269,7 @@ fn local_slots(program: &ResidualProgram) -> Slots<'_> {
         return slots;
     };
     for (slot, atom) in root.local_atoms.iter().enumerate() {
-        if let (Some(name), Ok(slot)) = (program.atoms.get(*atom as usize), u16::try_from(slot)) {
+        if let (Some(name), Ok(slot)) = (program.atoms.get(atom.index()), u16::try_from(slot)) {
             slots.entry(name).or_insert(slot);
         }
     }

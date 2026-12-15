@@ -1,6 +1,7 @@
 //! GC operations use the common heap and activation registers.
 use crate::staged::wasm_gc::{Aggregate, GcStep};
 use wasmparser::{FieldType, StorageType};
+use crate::bytecode::NO_OPTIONAL_REGISTER;
 
 mod field;
 pub(crate) mod layout;
@@ -175,7 +176,7 @@ impl Lowering<'_> {
         if self.path == Reachability::Live {
             let source = self.pop()?;
             let result = self.push()?;
-            self.emit(GcStep::GetDescriptor.op(), result, source, 0, type_index)?;
+            self.emit(GcStep::GetDescriptor.op(), result, source, NO_OPTIONAL_REGISTER, type_index)?;
         }
         Ok(())
     }
@@ -297,11 +298,11 @@ impl Lowering<'_> {
             .op(),
             result,
             if mode == StructConstruction::Default {
-                0
+                NO_OPTIONAL_REGISTER
             } else {
                 base
             },
-            inputs,
+            Register::from_raw(inputs),
             index,
         )
     }
@@ -379,7 +380,7 @@ impl Lowering<'_> {
             GcStep::field_step(Aggregate::Struct, access).op(),
             a,
             b,
-            offset,
+            Register::from_raw(offset),
             field.tag(),
         )?;
         Ok(())

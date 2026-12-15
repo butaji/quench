@@ -176,7 +176,7 @@ fn check_body(
     set: &ProgramSet<'_>,
     body: &Solved,
     demand: &mut Demand,
-    mut edit: impl FnMut(usize, Site, (Effect, Effect)),
+    edit: impl FnMut(usize, Site, (Effect, Effect)),
 ) -> bool {
     let (program, _) = set.function(body.source);
     let function = set.record(body.source);
@@ -191,6 +191,7 @@ fn check_body(
         function,
         CheckViews {
             stage,
+            set,
             program,
             body,
             demand,
@@ -204,6 +205,7 @@ fn check_body(
 /// starts a fresh contents demand, and each reached instruction offers its candidate edit.
 struct CheckViews<'a, F> {
     stage: &'a Abstract,
+    set: &'a ProgramSet<'a>,
     program: &'a ResidualProgram,
     body: &'a Solved,
     demand: &'a mut Demand,
@@ -222,7 +224,7 @@ impl<F: FnMut(usize, Site, (Effect, Effect))> Algebra for CheckViews<'_, F> {
         };
         let allowed = candidate(
             self.stage,
-            self.program,
+            self.set,
             self.body,
             (pc, instruction),
             row,
@@ -266,7 +268,7 @@ fn transport(
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
     if instruction.op().is_define_array_element() {
-        let slot = *row.slots.get(usize::from(instruction.register_b()))?;
+        let slot = *row.slots.get(instruction.register_b().index())?;
         let site = single(stage, slot)?;
         return stage
             .objects

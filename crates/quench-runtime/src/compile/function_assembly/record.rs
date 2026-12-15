@@ -157,7 +157,7 @@ pub(in crate::compile) fn function_record(
         source_positions: function.source_positions.freeze(),
         code: function.code,
         wide: function.wide,
-        registers: function.regs.max_reg,
+        registers: function.regs.max_reg.raw(),
         handlers: function.records.handlers.into(),
         ..header
     }

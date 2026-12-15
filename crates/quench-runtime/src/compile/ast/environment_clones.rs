@@ -213,7 +213,7 @@ impl FunctionCompiler<'_, '_> {
                 None => {
                     self.capture_memo
                         .unslotted_targets
-                        .insert_growing(target as usize);
+                        .insert_growing(target.index());
                 }
             }
         }

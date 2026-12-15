@@ -1,6 +1,6 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
-use crate::bytecode::Atom;
+use quench_edge::Lattice;
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
 use quench_facts::ids::TextId;
@@ -114,7 +114,7 @@ fn dynamic(
     source: crate::bytecode::Register,
     parser: &crate::staged::host_rows::NumberParser,
 ) -> (Effect, Slot) {
-    let ty = Type::NUMBER.join(Type::UNDEFINED);
+    let ty = Type::NUMBER.join(Type::language(ValueType::Undefined));
     let effect = match parser.grammar {
         Some(grammar) => Effect::Recognize { source, grammar, callee },
         None => Effect::Callee(callee),
@@ -139,8 +139,8 @@ fn immediate(value: Value) -> Slot {
 /// Compare the result bits to preserve signed zero and subtype distinctions.
 #[cold]
 fn fold_literals(
-    indices: &[Atom],
-    parse: impl Fn(u32) -> Option<Value>,
+    indices: &[TextId],
+    parse: impl Fn(TextId) -> Option<Value>,
 ) -> Option<Fold> {
     let (&first, rest) = indices.split_first()?;
     let a = parse(first)?;

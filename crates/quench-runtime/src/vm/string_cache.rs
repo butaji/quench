@@ -145,12 +145,12 @@ impl Vm {
         let atom = self.find_atom(wtf16::table_hash(hash), |atom| {
             self.atom_units_equal_str(atom, text)
         });
-        if let Some(string) = atom.and_then(|atom| self.heap.atom_string(atom, false)) {
+        if let Some(string) = atom.and_then(|atom| self.heap.atom_string(atom.raw(), false)) {
             self.memoize_concat(left, right, string);
             return Some(string);
         }
         let string = self.heap.alloc_string(inline);
-        atom.inspect(|atom| self.heap.record_string_atom(string, *atom));
+        atom.inspect(|atom| self.heap.record_string_atom(string, atom.raw()));
         self.memoize_concat(left, right, string);
         Some(string)
     }
@@ -169,11 +169,11 @@ impl Vm {
     /// record and then read from it (`Heap::string_atom`). `None` when `key` is not a string.
     pub fn string_key_atom(&mut self, key: Value) -> Option<Atom> {
         if let Some(atom) = self.heap.string_atom(key) {
-            return Some(atom);
+            return Some(Atom::from_raw(atom));
         }
         let name = self.heap.string(key)?.clone();
         let atom = self.intern_js_atom(&name);
-        self.heap.record_string_atom(key, atom);
+        self.heap.record_string_atom(key, atom.raw());
         Some(atom)
     }
 

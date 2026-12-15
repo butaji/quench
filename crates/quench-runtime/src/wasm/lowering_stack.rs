@@ -312,7 +312,7 @@ impl Lowering<'_> {
             Some(_) => {
                 let position = self.pop_position()?;
                 self.take_alias(position);
-                0
+                Register::from_raw(0)
             }
             None => self.pop()?,
         };
@@ -326,7 +326,12 @@ impl Lowering<'_> {
                     .flatten();
                 match bit_field {
                     Some((source, amount)) => {
-                        wasm_emit::bit_field_extract(result, source, amount, value as u32)
+                        wasm_emit::bit_field_extract(
+                            result,
+                            source,
+                            Register::from_raw(amount),
+                            value as u32,
+                        )
                     }
                     None => wasm_emit::i32_binary_immediate(operator, result, left, value as u32),
                 }

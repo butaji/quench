@@ -1,5 +1,6 @@
 //! Interpreter frames: frame arguments.
 
+use quench_edge::ShapeId;
 use quench_rows::SlotIndex;
 
 use super::*;
@@ -253,7 +254,7 @@ impl Vm {
         callable: Option<Value>,
         args: &[Value],
         expose_callee: bool,
-    ) -> Result<Option<(u32, [Value; ARGUMENTS_OBJECT_PROPERTY_COUNT])>, JsError> {
+    ) -> Result<Option<(ShapeId, [Value; ARGUMENTS_OBJECT_PROPERTY_COUNT])>, JsError> {
         let Some(template) = self
             .realm
             .intrinsics
@@ -380,7 +381,7 @@ impl Vm {
         length: Atom,
         callee: Atom,
         iterator: Value,
-    ) -> Option<(u32, SlotIndex, SlotIndex, SlotIndex)> {
+    ) -> Option<(ShapeId, SlotIndex, SlotIndex, SlotIndex)> {
         let (shape, length_slot) =
             self.object_property_slot(arguments, property_key::PropertyKey::string(length))?;
         let (_, callee_slot) =

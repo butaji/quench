@@ -68,7 +68,7 @@ impl Vm {
     #[inline]
     pub(super) fn lookup_string_atom(&self, key: Value) -> Option<Atom> {
         if let Some(atom) = self.heap.string_atom(key) {
-            return Some(atom);
+            return Some(Atom::from_raw(atom));
         }
         self.heap
             .is_string(key)
@@ -82,7 +82,7 @@ impl Vm {
         let units = string.units();
         let hash = table_hash(self.heap.string_hash(key)?);
         let atom = self.find_atom(hash, |atom| self.atom_units_equal(atom, units))?;
-        self.heap.record_string_atom(key, atom);
+        self.heap.record_string_atom(key, atom.raw());
         Some(atom)
     }
 

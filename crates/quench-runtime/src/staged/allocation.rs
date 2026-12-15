@@ -232,7 +232,7 @@ impl Allocation {
                 callee: instruction.optional_register_b(),
             },
             AllocationRoute::ConstArray => Self::ConstArray {
-                constant: u32::try_from(instruction.constant_index()).ok()?,
+                constant: ConstantId::new(u32::try_from(instruction.constant_index()).ok()?),
                 count: instruction.element_count(),
             },
             AllocationRoute::Template => Self::Template {

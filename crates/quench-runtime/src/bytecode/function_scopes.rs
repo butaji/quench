@@ -192,7 +192,7 @@ impl Function {
     #[inline]
     pub(crate) fn contains_with_statement(&self, is_with_enter: impl Fn(usize) -> bool) -> bool {
         self.instructions_of(Op::is_throwing_name_load)
-            .any(|instruction| usize::try_from(instruction.atom_index()).is_ok_and(&is_with_enter))
+            .any(|instruction| is_with_enter(instruction.atom_index().index()))
     }
 
     /// Whether neither this function nor any enclosing one has dynamic scope access or

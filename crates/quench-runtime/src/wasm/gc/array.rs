@@ -132,7 +132,7 @@ impl Lowering<'_> {
         if self.path == Reachability::Live {
             let input = self.pop()?;
             let result = self.push()?;
-            self.emit(GcStep::ArrayLen.op(), result, input, 0, 0)?;
+            self.emit(GcStep::ArrayLen.op(), result, input, Register::from_raw(0), 0)?;
         }
         Ok(())
     }
@@ -309,7 +309,7 @@ impl Lowering<'_> {
             GcStep::ArraySegment { kind, init: false }.op(),
             result,
             input,
-            ArraySegmentInput::COUNT,
+            Register::from_raw(ArraySegmentInput::COUNT),
             index,
         )
     }

@@ -401,7 +401,7 @@ impl Compiler<'_> {
             name: None,
             parent: context.parent,
             source_span,
-            kind: FunctionKind::Arrow(Body::Plain),
+            kind: FunctionKind::Arrow(Body::Plain, context.enclosure),
         };
         let id = self.templated_stub(own, |compiler| {
             compiler.compile_arrow_stub_function(context, source_span, strict)
@@ -428,7 +428,7 @@ impl Compiler<'_> {
                 source_span,
                 rest_override: true,
                 implicit_body: Some(ImplicitBody::FirstCallArrowStub),
-                kind: FunctionKind::Arrow(Body::Plain),
+                kind: FunctionKind::Arrow(Body::Plain, context.enclosure),
                 strictness: Strictness::of(strict),
                 ..FunctionOptions::default()
             },

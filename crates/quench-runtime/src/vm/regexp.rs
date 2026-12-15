@@ -178,7 +178,7 @@ impl ExecProofs {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
     pub(super) shape: ShapeId,
     exec_slot: SlotIndex,

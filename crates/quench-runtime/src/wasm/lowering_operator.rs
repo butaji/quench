@@ -127,7 +127,7 @@ impl Lowering<'_> {
 
     /// A selector-coded operator over the operands it pops, whose result it pushes.
     fn selector_binary(&mut self, family: SelectorFamily, selector: u32) -> Result<(), Diagnostic> {
-        let right = if family.takes_right() { self.pop()? } else { 0 };
+        let right = if family.takes_right() { self.pop()? } else { Register::from_raw(0) };
         let left = self.pop()?;
         let result = self.push()?;
         self.emit_emission(family.emit(result, left, right, selector))?;

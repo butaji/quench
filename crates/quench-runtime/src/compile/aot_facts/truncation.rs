@@ -145,5 +145,6 @@ fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
 }
 
 fn holds(window: RegisterWindow, register: Register) -> bool {
-    (window.base..window.base.saturating_add(window.count)).contains(&register)
+    let first = window.base.index();
+    (first..first + usize::from(window.count)).contains(&register.index())
 }

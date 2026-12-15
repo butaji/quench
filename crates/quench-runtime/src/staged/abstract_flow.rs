@@ -20,6 +20,7 @@ use crate::bytecode::{
 };
 use crate::compile::aot_facts::Blocks;
 use crate::staged::program_set::ProgramSet;
+use crate::staged::register_frame::Frame;
 use crate::dataflow;
 
 mod induction;
@@ -448,7 +449,7 @@ impl<'a> Flow<'a> {
             .find(|handler| handler.target == at)
             .and_then(|handler| handler.slot);
         if let Some(ThrownValueSlot::Register(register)) = slot {
-            frame.slots[usize::from(register)] = thrown;
+            frame.slots[register.index()] = thrown;
         }
     }
 }
@@ -480,7 +481,7 @@ fn decoded(
     context: DecodeContext<'_>,
     discard: bool,
 ) -> Option<Operation<AbstractValue, ()>> {
-    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
+    let staged = Operation::decode_projected(instruction, context, (|| (), ()), discard);
     staged.or_else(|| {
         let (destination, allocation) = super::Allocation::decode(instruction, following)?;
         let allocate = Operation::Allocate {

@@ -32,6 +32,8 @@ enum BodyValue {
 const SOURCE_PARAMETER: usize = 1;
 const COUNT_PARAMETER: usize = 2;
 const NO_FLAGS: Register = Register::from_raw(0);
+/// The completion flag of a call whose result the body returns, as the flags register the call carries.
+const RETURN_FLAGS: Register = Register::from_raw(RETURN_REGISTER);
 
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
@@ -207,7 +209,7 @@ impl CopyWithinBody {
             || usize::from(count) != COPY_WITHIN_ARGUMENTS.len()
             || !on_method
             || !arguments
-            || !matches!(flags, NO_FLAGS | RETURN_REGISTER)
+            || !(flags == NO_FLAGS || flags == RETURN_FLAGS)
         {
             return false;
         }

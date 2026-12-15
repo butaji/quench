@@ -38,7 +38,7 @@ impl ResidualProgram {
         for (id, function) in self.functions.iter().enumerate() {
             let name = function
                 .name
-                .map(|atom| self.atoms[atom as usize].as_ref())
+                .map(|atom| self.atoms[atom.index()].as_ref())
                 .unwrap_or("<anonymous>");
             let _ = writeln!(
                 output,
@@ -72,7 +72,7 @@ fn write_result(output: &mut String, instruction: WideInstruction) -> fmt::Resul
     if !instruction.op().has_result_register() {
         return Ok(());
     }
-    write!(output, " result={}", instruction.result_register())?;
+    write!(output, " result={}", instruction.result_register().raw())?;
     if instruction.returns_from_frame() {
         write!(output, " return")?;
     }
@@ -217,7 +217,7 @@ fn write_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Re
         | ImmediateLayout::CallWindowWithEvalFlags
         | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
             let window = instruction.call_window();
-            write!(output, " args={}+{}", window.base, window.count)?;
+            write!(output, " args={}+{}", window.base.raw(), window.count)?;
             if instruction.op().is_call_with_eval_flags() {
                 write!(
                     output,
@@ -234,7 +234,7 @@ fn write_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Re
         }
         ImmediateLayout::RegisterPair => {
             let (first, second) = instruction.register_pair();
-            write!(output, " registers={first},{second}")
+            write!(output, " registers={},{}", first.raw(), second.raw())
         }
         ImmediateLayout::Scalar => write_scalar_immediate(output, instruction),
     }
@@ -282,7 +282,7 @@ fn write_index_immediate(output: &mut String, instruction: WideInstruction) -> f
         ImmediateRole::ClosureFunctionIndex => {
             write!(output, " function={}", instruction.closure_function_index())
         }
-        ImmediateRole::AtomIndex => write!(output, " atom={}", instruction.atom_index()),
+        ImmediateRole::AtomIndex => write!(output, " atom={}", instruction.atom_index().raw()),
         ImmediateRole::LocalSlot => write!(output, " local={}", instruction.local_slot()),
         _ => write_site_index_immediate(output, instruction),
     }

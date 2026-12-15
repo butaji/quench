@@ -68,7 +68,7 @@
 use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 #[path = "preshaped_receiver/allocation_edge.rs"]
 mod allocation_edge;
@@ -89,7 +89,7 @@ pub(super) const PRESHAPED_FIELDS: usize = crate::bytecode::PRESHAPED_FIELDS;
 #[derive(Clone, Copy)]
 pub(super) struct PreshapedReceiver {
     constructor: Value,
-    start: u32,
+    start: ShapeId,
     shape: ShapeId,
     len: u8,
     atoms: [Atom; PRESHAPED_FIELDS],
@@ -101,22 +101,22 @@ impl PreshapedReceiver {
     /// An entry no construction matches: no constructor is `undefined`.
     pub(super) const EMPTY: Self = Self {
         constructor: Value::UNDEFINED,
-        start: u32::MAX,
-        shape: ShapeId::MAX,
+        start: ShapeId::from_raw(u32::MAX),
+        shape: ShapeId::from_raw(u32::MAX),
         len: 0,
-        atoms: [0; PRESHAPED_FIELDS],
-        shapes: [u32::MAX; PRESHAPED_FIELDS],
+        atoms: [Atom::from_raw(0); PRESHAPED_FIELDS],
+        shapes: [ShapeId::from_raw(u32::MAX); PRESHAPED_FIELDS],
         values: [Value::UNDEFINED; PRESHAPED_FIELDS],
     };
 
     #[inline(always)]
-    fn index(constructor: Value, start: u32) -> usize {
+    fn index(constructor: Value, start: ShapeId) -> usize {
         let handle = constructor.heap_index().unwrap_or_default() as usize;
-        (handle ^ start as usize) & (PRESHAPED_RECEIVER_ENTRIES - 1)
+        (handle ^ start.index()) & (PRESHAPED_RECEIVER_ENTRIES - 1)
     }
 
     /// An entry that gives the receiver nothing.
-    fn none(constructor: Value, start: u32) -> Self {
+    fn none(constructor: Value, start: ShapeId) -> Self {
         Self {
             constructor,
             start,
@@ -144,7 +144,7 @@ const LEARNED_SLOTS_MAX: usize = 32;
 pub(super) struct LearnedReceiver {
     new_target: Value,
     last: Value,
-    template: u32,
+    template: LayoutId,
     header: InlineObjectHeader,
     slots: u8,
     /// The receivers sampled this young cycle. A collection restarts it, so it is a sampling
@@ -157,7 +157,7 @@ impl LearnedReceiver {
     pub(super) const EMPTY: Self = Self {
         new_target: Value::UNDEFINED,
         last: Value::UNDEFINED,
-        template: u32::MAX,
+        template: LayoutId::from_raw(u32::MAX),
         header: InlineObjectHeader::EMPTY,
         slots: 0,
         samples: 0,
@@ -187,7 +187,7 @@ impl Vm {
     pub(super) fn preshape_receiver(
         &mut self,
         this: Value,
-        start: u32,
+        start: ShapeId,
         constructor: Value,
         new_target: Value,
     ) {
@@ -225,7 +225,7 @@ impl Vm {
         let entry = self.field_cache_entry(site);
         let held = entry.holder == NO_FIELD_HOLDER
             && entry.receiver != NO_FIELD_RECEIVER
-            && entry.receiver == self.heap.object_record_by_id(record_id).exact_shape();
+            && entry.receiver == self.heap.object_record_by_id(record_id).exact_shape().raw();
         #[cfg(any(test, feature = "test-support"))]
         if held {
             super::call_out::counts::bump(&super::call_out::counts::CONSTANT_FIELD_SKIPS);

@@ -333,7 +333,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        own_slot: Option<usize>,
+        own_slot: Option<SlotIndex>,
     ) -> Option<Value> {
         let hidden_retained_nil = self.proto_mutated_after_nil()
             && self.object_data(object).is_some_and(|data| self.has_metatable(data));
@@ -349,7 +349,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
-        own_slot: Option<usize>,
+        own_slot: Option<SlotIndex>,
         receiver: Value,
         private_name: bool,
     ) -> Option<Result<Value, JsError>> {

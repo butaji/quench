@@ -1,6 +1,6 @@
 use crate::bitset::{ConstBitSet, words_for};
 use crate::bytecode::{
-    FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
+    Atom, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
     InstructionField, Op, Operand, Register, Superinstruction, WideInstruction,
 };
 
@@ -45,7 +45,7 @@ pub fn register_dead(set: RegisterSet, register: usize) -> bool {
     register < RegisterSet::BITS as usize && !register_in(set, register)
 }
 
-pub(crate) type MethodSite = (u32, u16, Vec<Register>, Option<(u32, u16)>);
+pub(crate) type MethodSite = (Atom, u16, Vec<Register>, Option<(Atom, u16)>);
 
 /// The argument registers of each method site, by site index: the compiler's site specs, or
 /// a finished program's site table.
@@ -197,7 +197,7 @@ impl FixedTransfer {
         let mut index = 0;
         while index < InstructionField::ALL.len() {
             if fields.contains(index) {
-                set |= register_bit(instruction.field_value(InstructionField::ALL[index]));
+                set |= register_bit(Register::from_raw(instruction.field_value(InstructionField::ALL[index])));
             }
             index += 1;
         }

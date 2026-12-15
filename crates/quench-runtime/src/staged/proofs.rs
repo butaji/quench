@@ -14,7 +14,7 @@ use super::lifetime::{Evidence, Passable, Plans};
 use quench_facts::held::{HeldLifetime, StoredProof};
 use quench_facts::thrown::{Caught, Thrown};
 use super::thrown::thrown_of;
-use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
+use crate::bytecode::{Atom, Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
 use crate::typed_ir::Type;
@@ -104,7 +104,7 @@ pub struct StoredImport {
 #[must_use]
 #[derive(Debug)]
 pub struct Field {
-    atom: u32,
+    atom: Atom,
     access: Access,
     sites: Vec<Site>,
     records: bool,
@@ -113,7 +113,7 @@ pub struct Field {
 impl Field {
     /// The property atom the access names.
     pub fn atom(&self) -> u32 {
-        self.atom
+        self.atom.raw()
     }
 
     /// The read's destination or the store's value, as the solve names it.
@@ -279,7 +279,7 @@ impl<'a> Proofs<'a> {
     /// The record a construction at `pc` of `function` defines in `result`, read after the row.
     pub fn constructed_at(&self, function: u32, pc: usize, result: Register) -> Result<Site, Constructed> {
         let after = self.before(function, pc + 1).ok_or(Constructed::Unread)?;
-        let value = after.slots[usize::from(result)].value;
+        let value = after.slots[result.index()].value;
         match *self.stage.sites(value) {
             [site] => Ok(site),
             _ => Err(Constructed::Unnamed),
@@ -327,7 +327,7 @@ impl<'a> Proofs<'a> {
 
     /// The slot register `register` holds before row `pc` of `function`; `None` where no path reaches the row.
     fn slot(&self, function: u32, pc: usize, register: Register) -> Option<Slot> {
-        self.before(function, pc)?.slots.get(usize::from(register)).copied()
+        self.before(function, pc)?.slots.get(register.index()).copied()
     }
 
     /// The representation register `register` holds before row `pc` of `function`.

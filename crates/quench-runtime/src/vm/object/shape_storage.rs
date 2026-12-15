@@ -73,7 +73,7 @@ impl Vm {
             if entry.facts.children() != 1 || entry.is_dictionary() {
                 break;
             }
-            let child_id = ShapeId::from_word(entry.last_child.get());
+            let child_id = ShapeId::from_raw(entry.last_child.get());
             let Some(child) = self.shapes.get(child_id.index()) else {
                 break;
             };

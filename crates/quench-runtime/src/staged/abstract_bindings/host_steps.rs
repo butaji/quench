@@ -3,6 +3,7 @@
 //! property key, a local step.
 
 use super::*;
+use quench_edge::Lattice;
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
 

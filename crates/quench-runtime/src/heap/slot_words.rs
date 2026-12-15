@@ -13,7 +13,7 @@ impl Heap {
 
     /// Whether the first `len` slots of shapes `source` and `target` encode alike
     /// (`ValueArena::encodings_match`).
-    pub(crate) fn slot_encodings_match(&self, source: u32, target: u32, len: usize) -> bool {
+    pub(crate) fn slot_encodings_match(&self, source: ShapeId, target: ShapeId, len: usize) -> bool {
         self.properties.encodings_match(source, target, len)
     }
 

@@ -3,6 +3,7 @@
 //! stencil row for a site whose storage the hint proved flat (`Form::Arena`) composes them
 //! alone, so its slot operand is the run's byte offset and nothing else.
 
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
 use super::{ArenaStage, Stage};
@@ -41,7 +42,7 @@ pub(crate) fn admitted_word<S: ArenaStage>(
         // id matched (a cleared hint names no layout). Values behind extras are a flat run the
         // caller addresses through the extras (`store::own_store`, `proved_own_layout`), unless
         // the registry has readers of them (`object::values_unobserved`): the VM's store retires them.
-        let form = super::ic::layout_form(shape);
+        let form = super::ic::layout_form(LayoutId::from_raw(shape.raw()));
         if form & (OBJECT.narrow_form | OBJECT.extras_form) != 0 {
             let admitted = if form & OBJECT.narrow_form != 0 {
                 let never = stage.constant(0);

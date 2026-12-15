@@ -419,7 +419,7 @@ fn place_preheaders(
             code.push(pack(
                 WideInstruction::new(
                     LOAD_CONST,
-                    register,
+                    register.raw(),
                     0,
                     0,
                     constant,

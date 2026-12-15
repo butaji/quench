@@ -39,7 +39,7 @@ impl Vm {
     pub(super) fn current_key_attributes(
         &self,
         object: Value,
-        original: u32,
+        original: ShapeId,
         keys: &[PropertyKey],
     ) -> Vec<(PropertyKey, Option<SlotIndex>, PropertyAttributes)> {
         keys.iter()

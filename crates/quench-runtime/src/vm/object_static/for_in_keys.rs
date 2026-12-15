@@ -36,7 +36,7 @@ pub(in crate::vm) struct ForInMemo {
 
 /// The chain `shape_for_in_keys` walks from its receiver, see `Vm::collect_for_in_chain`.
 struct ForInChain {
-    chain: smallvec::SmallVec<[(Value, u32); 4]>,
+    chain: smallvec::SmallVec<[(Value, ShapeId); 4]>,
     last: Option<usize>,
     receiver_slots: Option<EnumerableSlots>,
     slots_known: bool,
@@ -59,11 +59,11 @@ struct ActiveForIn {
 struct ForInWalk {
     keys: Option<Value>,
     epoch: u64,
-    chain: Vec<(Value, u32)>,
+    chain: Vec<(Value, ShapeId)>,
 }
 
 impl ForInWalk {
-    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, u32)]) {
+    fn record(&mut self, keys: Value, epoch: u64, chain: &[(Value, ShapeId)]) {
         self.keys = Some(keys);
         self.epoch = epoch;
         self.chain.clear();

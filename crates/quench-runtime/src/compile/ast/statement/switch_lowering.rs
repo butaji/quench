@@ -91,7 +91,7 @@ impl FunctionCompiler<'_, '_> {
         let count = (i64::from(high) - i64::from(low) + 1) as u16;
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
-        self.emit(Op::IntCaseIndex, selector, count, discriminant, low as u32);
+        self.emit(Op::IntCaseIndex, selector, Register::from_raw(count), discriminant, low as u32);
         self.emit(
             Op::WasmBranchTable,
             selector,
@@ -242,7 +242,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::StringCaseIndex,
             selector,
-            count as u16,
+            Register::from_raw(count as u16),
             discriminant,
             start,
         );
@@ -319,9 +319,9 @@ impl FunctionCompiler<'_, '_> {
                 // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
                 Some(self.emit(
                     Op::JumpBinaryFalse,
-                    BinaryOperator::StrictInequality as u16,
-                    Operand::register(discriminant).0,
-                    test.0,
+                    Register::from_raw(BinaryOperator::StrictInequality as u16),
+                    Register::from_raw(Operand::register(discriminant).0),
+                    Register::from_raw(test.0),
                     0,
                 ))
             }));

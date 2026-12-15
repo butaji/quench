@@ -117,7 +117,7 @@ impl super::Lowering<'_> {
         let right = if op.right_type().is_some() {
             self.pop()?
         } else {
-            0
+            Register::from_raw(0)
         };
         let left = self.pop()?;
         let result = self.push()?;
@@ -185,7 +185,7 @@ impl super::Lowering<'_> {
                 add,
             } => {
                 let input = if let Some(negate) = negate {
-                    self.emit_simd(negate, 0, first, left, 0)?;
+                    self.emit_simd(negate, 0, first, left, Register::from_raw(0))?;
                     first
                 } else {
                     left
@@ -201,7 +201,7 @@ impl super::Lowering<'_> {
                     left,
                     right,
                 )?;
-                self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, 0)?;
+                self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, Register::from_raw(0))?;
                 self.emit_simd(SimdOperator::I32x4Add, 0, left, first, third)?;
             }
         }

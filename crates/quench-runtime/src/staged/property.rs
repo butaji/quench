@@ -66,7 +66,7 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
                 .proven_shape(stage, owner)
                 .and_then(|shape| list.iter().find(|arm| arm.shapes.contains(&shape)));
             match hit {
-                Some(arm) => proven_arm(stage, arm, at, records, miss),
+                Some(arm) => proven_arm(stage, arm, at, miss),
                 None => arms_at(stage, list, at, records, miss),
             }
         }

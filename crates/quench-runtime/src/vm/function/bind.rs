@@ -42,7 +42,11 @@ impl Vm {
         let parts = self.read_bound_function_parts(p, target, args)?;
         match self.shape.bound_function {
             Some((shape, env_shape)) => {
-                Ok(self.bound_function_with_shapes(parts, shape, env_shape))
+                Ok(self.bound_function_with_shapes(
+                    parts,
+                    ShapeId::from_raw(shape),
+                    ShapeId::from_raw(env_shape),
+                ))
             }
             None => self.bound_function_defining_shapes(parts),
         }
@@ -154,7 +158,9 @@ impl Vm {
                 .map(crate::heap::Object::shape)
                 .filter(|&shape| !vm.shape_is_dictionary(shape))
         };
-        self.shape.bound_function = shape_of(self, function).zip(shape_of(self, env));
+        self.shape.bound_function = shape_of(self, function)
+            .zip(shape_of(self, env))
+            .map(|(shape, env_shape)| (shape.raw(), env_shape.raw()));
         Ok(function)
     }
 

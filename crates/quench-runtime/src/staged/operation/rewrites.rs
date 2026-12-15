@@ -108,8 +108,8 @@ impl<W, P> Operation<W, P> {
             Operation::Move { .. } | Operation::LoadConst { .. } |
             Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
             Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
-            Operation::InitializeLocal { .. } | Operation::Jump { .. } |
-            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Jump { .. } |
+            Operation::JumpIf { .. } | Operation::CountedLoop { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
             Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
             Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |

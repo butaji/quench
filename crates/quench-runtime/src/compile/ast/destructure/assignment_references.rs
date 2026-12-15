@@ -45,8 +45,8 @@ impl FunctionCompiler<'_, '_> {
             Op::LoadResolvedName,
             value,
             environment,
-            u16::from(self.strict),
-            atom,
+            Register::from_raw(u16::from(self.strict)),
+            atom.raw(),
         );
         value
     }
@@ -62,7 +62,7 @@ impl FunctionCompiler<'_, '_> {
     fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
         let value = self.reg();
         let cache = self.owner.cache_site();
-        self.emit_get_field(value, base.0, cache, atom);
+        self.emit_get_field(value, base.0, cache, atom.raw());
         value
     }
 
@@ -273,7 +273,7 @@ impl FunctionCompiler<'_, '_> {
                     object,
                     Register::from_raw(0),
                     Register::from_raw(0),
-                    atom,
+                    atom.raw(),
                 );
                 let site = self.owner.cache_site();
                 self.emit_set_field(value, object, site, atom);
@@ -291,7 +291,7 @@ impl FunctionCompiler<'_, '_> {
         match environment {
             Some(environment) => {
                 let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
-                self.emit(store, value, environment, Register::from_raw(0), atom);
+                self.emit(store, value, environment, Register::from_raw(0), atom.raw());
             }
             None => self.store_atom(atom, value),
         }
@@ -322,9 +322,9 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::ResolveName,
                 resolved,
-                u16::from(capture_global_reference),
-                cache,
-                atom,
+                Register::from_raw(u16::from(capture_global_reference)),
+                Register::from_raw(cache),
+                atom.raw(),
             );
             Some(resolved)
         } else {

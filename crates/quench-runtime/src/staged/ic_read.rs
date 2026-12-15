@@ -2,6 +2,7 @@
 //! prototype answers take, the layout guards and their slot reads, and the decoding of a layout id. Each is generic over
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
 use super::Shaped;
@@ -246,13 +247,13 @@ pub(crate) fn layout_id<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// id, its entry readable with no bound test).
 #[inline(always)]
 pub fn layout_form(id: u32) -> u32 {
-    crate::heap::layouts::word(id) as u32 & FORM_BITS
+    crate::heap::layouts::word(LayoutId::from_raw(id)) as u32 & FORM_BITS
 }
 
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
 pub fn layout_shape(id: u32) -> ShapeId {
-    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(LayoutId::from_raw(id)) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no
@@ -270,7 +271,7 @@ pub(crate) const FORM_BITS: u32 = OBJECT.inline_form | OBJECT.extras_form | OBJE
 /// which no guard of a cleared hint admits. Reads the auxiliary word, which bounds its id.
 #[inline(always)]
 pub fn form_of_layout(id: u32) -> Form {
-    form_of_bits(crate::heap::layouts::auxiliary(id) & FORM_BITS)
+    form_of_bits(crate::heap::layouts::auxiliary(LayoutId::from_raw(id)) & FORM_BITS)
 }
 
 #[inline(always)]

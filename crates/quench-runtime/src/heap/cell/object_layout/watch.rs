@@ -18,7 +18,7 @@ impl Object {
 
     #[inline(never)]
     fn note_watched_layout_change(&self, extras: &mut ExtrasArena) {
-        prototype_values::note_layout_change(self.exact_shape());
+        prototype_values::note_layout_change(self.exact_shape().raw());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);
         } else {

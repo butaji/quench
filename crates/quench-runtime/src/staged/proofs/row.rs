@@ -76,7 +76,7 @@ impl RowFacts {
 
     /// The type register `register` has before the row, where the solve proves one.
     pub fn proven_type(&self, register: Register) -> Option<Type> {
-        self.row.slots.get(usize::from(register)).map(|slot| slot.ty)
+        self.row.slots.get(register.index()).map(|slot| slot.ty)
     }
 
     /// Whether the row returns a value on some path.
@@ -140,7 +140,7 @@ impl RowFacts {
         if fit == Fit::Wrapped {
             return Slot::of_ints(IntRange::FULL);
         }
-        match self.row.slots.get(usize::from(register)) {
+        match self.row.slots.get(register.index()) {
             Some(&slot) if slot != Slot::UNSET => fitted(slot, fit),
             _ => unreached(fit),
         }

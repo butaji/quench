@@ -137,16 +137,16 @@ pub mod operation {
             let wide = instruction.wide();
             Some(match op {
                 Op::WasmSimd => Self::Operator {
-                    destination: wide.a(),
-                    left: wide.b(),
-                    right: wide.c(),
+                    destination: Register::from_raw(wide.a()),
+                    left: Register::from_raw(wide.b()),
+                    right: Register::from_raw(wide.c()),
                     selector: wide.imm(),
                     native: native_of(wide.imm()),
                 },
                 Op::WasmSimdShuffle => Self::Shuffle {
-                    destination: wide.a(),
-                    left: wide.b(),
-                    right: wide.c(),
+                    destination: Register::from_raw(wide.a()),
+                    left: Register::from_raw(wide.b()),
+                    right: Register::from_raw(wide.c()),
                     indices: instruction.constant(context)?,
                 },
                 _ => return None,

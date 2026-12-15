@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
-use quench_edge::{Proven, SlotClass, class_of};
+use quench_edge::{LayoutId, Proven, SlotClass, class_of};
 use smallvec::SmallVec;
 use quench_edge::ShapeId;
 
@@ -281,7 +281,7 @@ impl Heap {
     pub(crate) unsafe fn hinted_tracked_store(
         &mut self,
         record_id: u32,
-        hint: u32,
+        hint: LayoutId,
         slot: u16,
         value: Value,
     ) -> bool {
@@ -314,7 +314,7 @@ impl Heap {
     pub(super) unsafe fn hinted_store_fallback(
         &mut self,
         record_id: u32,
-        hint: u32,
+        hint: LayoutId,
         slot: u16,
         value: Value,
     ) -> bool {

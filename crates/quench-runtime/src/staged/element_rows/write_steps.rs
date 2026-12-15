@@ -26,7 +26,7 @@ pub fn write_typed<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     }
     let number = frame
         .number_operand(stage, Operand::register(value), miss)
-        .map(super::super::Float64::word)?;
+        .map(|number| number.word())?;
     let index = frame.index_key(stage, Operand::register(key), miss)?;
     let index = stage.uextend32(index);
     typed_write(stage, view, index, number, miss)?;

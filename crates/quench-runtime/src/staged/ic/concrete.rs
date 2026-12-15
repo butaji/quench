@@ -3,6 +3,7 @@
 
 use quench_rows::ShapeId;
 
+use super::super::ic_read::SlotReceiver;
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};
 use super::*;
@@ -45,9 +46,9 @@ pub unsafe fn concrete_global_field_hit(
     let word = auxiliary_word(&mut stage, record);
     let shaped = Shaped::of_guard(record);
     // Each arm's form is a constant, so its layout tests no bit.
-    let layout = if word == u64::from(shape) {
+    let layout = if word == u64::from(shape.raw()) {
         proved_own_layout(&mut stage, shaped, 0, usize::from(slot) + 1)
-    } else if word == u64::from(shape | OBJECT.extras_form) {
+    } else if word == u64::from(shape.raw() | OBJECT.extras_form) {
         proved_own_layout(
             &mut stage,
             shaped,
@@ -106,9 +107,14 @@ fn hinted_slot_word<S: ArenaStage>(
     } else {
         form
     };
+    let receiver = SlotReceiver {
+        shaped,
+        inline: at.inline,
+        formed: Some(bits),
+    };
     let layout = slot_layout(
         stage,
-        at.formed_receiver(shaped, bits),
+        receiver,
         form_of_bits(bits),
         usize::from(slot) + 1,
         miss,

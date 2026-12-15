@@ -1,6 +1,6 @@
 use super::liveness::{RegisterSet, register_dead};
 use crate::bytecode::{
-    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK,
+    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK, Register,
     Traits, specialized_numeric_op, the_op,
 };
 
@@ -242,7 +242,7 @@ fn binary_local_target(mut binary: Instr, store: Instr, live_after: RegisterSet)
         && store.local_slot() <= usize::from(REGISTER_MASK)
         && register_dead(live_after, binary.result_register().index()))
     .then(|| {
-        binary.set_result_local_target(store.local_slot() as u16);
+        binary.set_result_local_target(Register::from_raw(store.local_slot() as u16));
         binary
     })
 }

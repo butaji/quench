@@ -264,8 +264,6 @@ pub(super) fn substitute_register_read(
             _ => value,
         }
     });
-    let [a, b, c] = <[u16; 3]>::try_from(fields.collect::<Vec<_>>())
-        .ok()?
-        .map(Register::from_raw);
+    let [a, b, c] = <[u16; 3]>::try_from(fields.collect::<Vec<_>>()).ok()?;
     Instr::try_new(op, a, b, c, instruction.imm())
 }

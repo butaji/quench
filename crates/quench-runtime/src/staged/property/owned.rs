@@ -23,7 +23,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
-    if frame.proven_shape(stage, owner) == Some(shape) {
+    if frame.proven_shape(stage, owner) == Some(shape.raw()) {
         return Some(Shaped::of_guard(at.record));
     }
     let shaped = ic::guard_shape(stage, at, shape, miss)?;
@@ -151,7 +151,7 @@ fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
         return None;
     };
     (direct
-        && frame.proven_shape(stage, owner) != Some(shape)
+        && frame.proven_shape(stage, owner) != Some(shape.raw())
         && frame.kept_layout(owner, shape).is_none())
     .then_some((*slot, *rep, *storage_len))
 }
@@ -174,7 +174,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
         return formed_slot(
             stage,
             frame,
-            (owner, direct, shape),
+            (owner, direct, shape.raw()),
             &at,
             (slot, rep, storage_len),
             miss,

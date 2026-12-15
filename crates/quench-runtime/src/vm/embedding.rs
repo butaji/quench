@@ -105,7 +105,7 @@ impl Vm {
     fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> ShapeId {
         let key = names.as_ptr() as usize;
         if let Some(shape) = self.shape.embedding_record.get(&key) {
-            return *shape;
+            return ShapeId::from_raw(*shape);
         }
         let mut shape = Self::empty_object(self.proto.object).shape();
         for name in names {
@@ -117,7 +117,7 @@ impl Vm {
                 super::DEFAULT_DATA_ATTRIBUTES,
             );
         }
-        self.shape.embedding_record.insert(key, shape);
+        self.shape.embedding_record.insert(key, shape.raw());
         shape
     }
 

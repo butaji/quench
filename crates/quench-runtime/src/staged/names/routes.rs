@@ -90,7 +90,8 @@ macro_rules! other_rows {
          Operation::AddSite { .. } | Operation::Allocate { .. } | Operation::ArrayAppend { .. } |
          Operation::ArrayLength { .. } | Operation::BackEdge { .. } | Operation::Binary { .. } |
          Operation::BodyEntry { .. } | Operation::BranchTable { .. } | Operation::Call { .. } |
-         Operation::CompareJump { .. } | Operation::DefineElement { .. } | Operation::Delete { .. } |
+         Operation::CompareJump { .. } | Operation::CountedLoop { .. } |
+         Operation::DefineElement { .. } | Operation::Delete { .. } |
          Operation::DirectArray { .. } | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
          Operation::ElementWrite { .. } | Operation::Equality { .. } | Operation::FieldAdd { .. } |
          Operation::FieldGetHost { .. } | Operation::FieldStoreMiss { .. } | Operation::GetField { .. } |

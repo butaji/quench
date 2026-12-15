@@ -66,7 +66,7 @@ impl Vm {
     /// The shapes of `source` and `target` when the copy of `adopt_source_shape` can hold between
     /// them: both list their enumerable keys, the source is an ordinary, non-dictionary object of
     /// ordinary kind, the target an extensible empty one, and both share their prototype.
-    fn adoptable_shapes(&self, target: Value, source: Value) -> Option<(u32, u32)> {
+    fn adoptable_shapes(&self, target: Value, source: Value) -> Option<(ShapeId, ShapeId)> {
         let (Some(source_data), Some(target_data)) =
             (self.object_data(source), self.object_data(target))
         else {

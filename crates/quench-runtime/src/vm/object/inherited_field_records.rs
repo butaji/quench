@@ -3,7 +3,7 @@
 use quench_rows::SlotIndex;
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// Records the inherited entry `cache`, walked for `site`, as the site's newest entry. It rests on its fact
@@ -71,7 +71,7 @@ impl Vm {
         let mut index = unsafe { self.field.inherited_indices.get_unchecked(site) };
         while index != NO_INHERITED_FIELD {
             let cache = tables.inherited.get(index as usize)?;
-            if cache.receiver == shape && cache.prototype == prototype {
+            if cache.receiver == shape.raw() && cache.prototype == prototype {
                 return Some((index, cache.clone()));
             }
             index = cache.next;
@@ -150,7 +150,7 @@ impl Vm {
         builtin_answers: bool,
     ) -> InheritedFieldCache {
         InheritedFieldCache {
-            receiver: receiver.shape(),
+            receiver: receiver.shape().raw(),
             prototype: receiver.proto_link(),
             atom,
             depth: 0,
@@ -160,7 +160,7 @@ impl Vm {
             layout: crate::heap::NO_INHERITED_LAYOUT,
             holder: Value::UNDEFINED,
             constant: Value::UNDEFINED,
-            constant_shape: 0,
+            constant_shape: ShapeId::from_raw(0),
             next: NO_INHERITED_FIELD,
         }
     }
@@ -240,7 +240,7 @@ impl Vm {
         }
         let shape = record.shape();
         // A dictionary's slots move as it changes: its shape word names no layout to read by.
-        if shape & crate::value_vec::DICTIONARY_STORAGE != 0 {
+        if record.exact_shape().raw() & crate::value_vec::DICTIONARY_STORAGE != 0 {
             return None;
         }
         let slot = self.shape_slot(shape, atom)?;
@@ -251,7 +251,7 @@ impl Vm {
         &self,
         receiver_value: Value,
         atom: Atom,
-    ) -> Option<(u32, u32, SlotIndex, Value)> {
+    ) -> Option<(ShapeId, LayoutId, SlotIndex, Value)> {
         let holder_value = self.object_data(receiver_value)?.proto();
         let holder = self.shape_property_lookup(holder_value, atom)?;
         // A module namespace's [[Get]] is exotic: no field cache names it as a holder. A

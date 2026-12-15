@@ -207,7 +207,8 @@ impl FunctionCompiler<'_, '_> {
         for _ in &parts {
             self.reg();
         }
-        for (slot, (operand, text)) in (base..).zip(parts.iter()) {
+        for (offset, (operand, text)) in (0..).zip(parts.iter()) {
+            let slot = base.offset(offset);
             match (text, operand) {
                 (Some(constant), _) => {
                     let constant = self.owner.constant(constant.clone());
@@ -245,7 +246,7 @@ impl FunctionCompiler<'_, '_> {
     fn set_template_descriptor_field(&mut self, descriptor: Register, name: &str, value: Register) {
         let atom = self.owner.atom(name);
         let cache = self.owner.cache_site();
-        self.emit(OBJECT_FIELD_STORE, value, descriptor, cache, atom);
+        self.emit(OBJECT_FIELD_STORE, value, descriptor, Register::from_raw(cache), atom.raw());
     }
 
     fn call_template_intrinsic(&mut self, name: &str, arguments: &[Register]) -> Register {
@@ -315,7 +316,7 @@ impl FunctionCompiler<'_, '_> {
             self.reg();
         }
         let slot = self.emit_template_parts(template, last, base);
-        debug_assert_eq!(usize::from(slot - base), parts);
+        debug_assert_eq!(slot.index() - base.index(), parts);
         self.emit(
             STRING_CONCAT,
             base,
@@ -345,7 +346,7 @@ impl FunctionCompiler<'_, '_> {
                     Register::from_raw(0),
                     constant,
                 );
-                slot += 1;
+                slot = slot.offset(1);
             }
             let Some(expression) = template.expressions.get(index) else {
                 break;
@@ -364,7 +365,7 @@ impl FunctionCompiler<'_, '_> {
                     crate::bytecode::UNARY_TO_STRING_PRIMITIVE,
                 );
             }
-            slot += 1;
+            slot = slot.offset(1);
         }
         slot
     }

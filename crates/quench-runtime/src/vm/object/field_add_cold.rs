@@ -6,7 +6,7 @@ use super::field_cache_steps::retire_field_step;
 use super::*;
 use crate::staged::Strictness;
 use crate::vm::private_slots::refusals::PrivateAccess;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -176,7 +176,7 @@ impl Vm {
         &mut self,
         site: usize,
         atom: Atom,
-        source: (u32, u32),
+        source: (ShapeId, LayoutId),
         target_shape: ShapeId,
         slot: SlotIndex,
         prototype_guard: &AddPrototypeGuard,
@@ -233,7 +233,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         value: Value,
-        transition: (u32, u32, u32, SlotIndex),
+        transition: (ShapeId, LayoutId, ShapeId, SlotIndex),
     ) {
         let (shape, layout, target_shape, slot) = transition;
         // Once per transition: the add that creates `target_shape` seeds its slot from the
@@ -366,7 +366,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-    ) -> Option<(u32, AddPrototypeGuard)> {
+    ) -> Option<(ShapeId, AddPrototypeGuard)> {
         let data = self.heap.object_record(object)?;
         let shape = data.shape();
         if self.shape_is_dictionary(shape)

@@ -243,7 +243,7 @@ fn inc_dec_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 ) -> Option<(S::Word, F::Fact)> {
     match frame
         .int_operand(stage, operand, miss)
-        .map(super::Int32::word)
+        .map(|value| value.word())
     {
         Some(value) => {
             let one = stage.i32_constant(1);
@@ -255,7 +255,7 @@ fn inc_dec_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         }
         None => match frame
             .number_operand(stage, operand, miss)
-            .map(super::Float64::word)
+            .map(|number| number.word())
         {
             Some(number) => {
                 let one = stage.f64_constant(1.0);

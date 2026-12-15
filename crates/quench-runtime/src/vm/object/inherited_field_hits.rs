@@ -71,7 +71,7 @@ impl Vm {
         let receiver = self.heap.object(object)?;
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
-        if cache.receiver != receiver.exact_shape()
+        if cache.receiver != receiver.exact_shape().raw()
             || cache.holder != NO_FIELD_HOLDER
             || (self.proto_mutated_after_nil() && self.has_metatable(receiver))
         {
@@ -88,13 +88,13 @@ impl Vm {
     pub fn cell_own_hint(&self, object: Value, site: u16) -> Option<(u32, u16)> {
         let receiver = self.heap.object(object)?;
         let cache = self.field_cache_entry(site);
-        if cache.receiver != receiver.exact_shape()
+        if cache.receiver != receiver.exact_shape().raw()
             || cache.holder != NO_FIELD_HOLDER
             || (self.proto_mutated_after_nil() && self.has_metatable(receiver))
         {
             return None;
         }
-        Some((self.receiver_layout_hint(object)?, cache.staged_slot()))
+        Some((self.receiver_layout_hint(object)?.raw(), cache.staged_slot()))
     }
 
     /// `primary_holder_field_hit` for a receiver any heap cell holds, such as a function whose
@@ -193,7 +193,7 @@ impl Vm {
         let cache = tables.inherited.get(usize::from(index))?;
         match cache.answer {
             InheritedFieldAnswer::Absent => None,
-            InheritedFieldAnswer::Slot(_) => Some(quench_rows::Dep::prototype(cache.constant_shape)),
+            InheritedFieldAnswer::Slot(_) => Some(quench_rows::Dep::prototype(cache.constant_shape.raw())),
         }
     }
 
@@ -219,9 +219,9 @@ impl Vm {
             return Some(value);
         }
         // An entry answers the receivers of its shape and prototype, whatever their layouts.
-        (cache.receiver == receiver.shape() && cache.prototype == receiver.proto_link())
+        (cache.receiver == receiver.shape().raw() && cache.prototype == receiver.proto_link())
             .then_some(())?;
-        cache.layout = receiver.layout_id();
+        cache.layout = receiver.layout_id().raw();
         Some(cache.constant)
     }
 

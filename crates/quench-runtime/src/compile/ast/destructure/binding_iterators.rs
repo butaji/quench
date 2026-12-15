@@ -12,9 +12,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             next,
-            FieldBase::register(iterator).0,
-            cache,
-            next_atom,
+            Register::from_raw(FieldBase::register(iterator).0),
+            Register::from_raw(cache),
+            next_atom.raw(),
         );
         let done = self.literal(Constant::Boolean(false));
         BindingIterator {
@@ -89,9 +89,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             done_value,
-            FieldBase::register(result).0,
-            done_cache,
-            done_atom,
+            Register::from_raw(FieldBase::register(result).0),
+            Register::from_raw(done_cache),
+            done_atom.raw(),
         );
         self.emit(
             Op::Move,
@@ -120,9 +120,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             value,
-            FieldBase::register(result).0,
-            value_cache,
-            value_atom,
+            Register::from_raw(FieldBase::register(result).0),
+            Register::from_raw(value_cache),
+            value_atom.raw(),
         );
         self.patch(end_step);
         self.code.len() as u32

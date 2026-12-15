@@ -134,7 +134,7 @@ pub trait Operations: Emit {
 
     /// A read of the field `name` of the object in `base`, through the cache site `site`.
     fn get_field(&mut self, result: Register, base: Register, site: u16, name: Atom) -> Pc {
-        self.emit_get_field(result, FieldBase::register(base).0, site, name)
+        self.emit_get_field(result, FieldBase::register(base).0, site, name.raw())
     }
 
     /// An object of the named fields of the object site `site`, their values in `count`

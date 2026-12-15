@@ -51,16 +51,16 @@ impl Window {
         self.0
     }
     const fn limit(self) -> Register {
-        self.0 + 1
+        self.0.offset(1)
     }
     const fn step(self) -> Register {
-        self.0 + 2
+        self.0.offset(2)
     }
     const fn remaining(self) -> Register {
-        self.0 + 3
+        self.0.offset(3)
     }
     const fn mode(self) -> Register {
-        self.0 + 4
+        self.0.offset(4)
     }
 }
 
@@ -73,15 +73,15 @@ impl<W, P> super::Operation<W, P> {
         Some(match instruction.op() {
             Op::CountedLoopPrep => Self::CountedLoop {
                 phase: LoopPhase::Prep,
-                register: instruction.a(),
-                window: instruction.a(),
+                register: Register::from_raw(instruction.a()),
+                window: Register::from_raw(instruction.a()),
                 target: instruction.imm(),
                 static_range: instruction.boolean_field(InstructionField::C).unwrap_or(false),
             },
             Op::CountedLoopStep => Self::CountedLoop {
                 phase: LoopPhase::Step,
-                register: instruction.a(),
-                window: instruction.b(),
+                register: Register::from_raw(instruction.a()),
+                window: Register::from_raw(instruction.b()),
                 target: instruction.imm(),
                 static_range: false,
             },
@@ -118,7 +118,7 @@ fn number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 ) -> Option<S::Word> {
     frame
         .number_operand(stage, Operand::register(register), miss)
-        .map(super::Float64::word)
+        .map(super::Float64::into_word)
 }
 
 /// Whether the counter and step of the window are both integers, which Lua runs as a counted loop.

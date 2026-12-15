@@ -1,6 +1,7 @@
 //! Own-field cache hits: compiled probes, primary own and chained reads, and formed entries.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
 
@@ -88,7 +89,7 @@ impl Vm {
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
             self.heap
-                .own_field_hit(receiver, cache.receiver, cache.staged_slot())
+                .own_field_hit(receiver, ShapeId::from_raw(cache.receiver), cache.staged_slot())
         }
     }
 
@@ -137,7 +138,7 @@ impl Vm {
         else {
             return entry;
         };
-        if receiver.exact_shape() != entry.receiver {
+        if receiver.exact_shape().raw() != entry.receiver {
             return entry;
         }
         if entry.holder == NO_FIELD_HOLDER {
@@ -151,7 +152,7 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id))
         {
-            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) => FieldCache {
+            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)) => FieldCache {
                 receiver: receiver.hint_layout().raw(),
                 holder: holder.hint_layout().raw(),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,

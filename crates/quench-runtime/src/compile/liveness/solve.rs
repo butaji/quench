@@ -13,7 +13,7 @@ use quench_rows::Lattice;
 use std::ops::Not;
 
 /// A set of registers, one bit each, at a width that holds every register of the function.
-pub(crate) trait LiveMask: Lattice + Not<Output = Self> + Into<RegisterSet> {
+pub(crate) trait LiveMask: Copy + Lattice + Not<Output = Self> + Into<RegisterSet> {
     /// `set` at this width; a function whose registers fit it has no wider register.
     fn narrow(set: RegisterSet) -> Self;
 }

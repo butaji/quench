@@ -58,7 +58,7 @@ impl Access {
             self,
             address,
             0,
-            false,
+            None,
         )?;
         Ok(WasmValue::from_bits(self.ty, word))
     }
@@ -79,7 +79,7 @@ impl Access {
             address,
             0,
             value.word(),
-            false,
+            None,
         )
     }
 
@@ -212,11 +212,11 @@ impl Memory {
 pub fn bound_memory_register(instruction: WideInstruction) -> Option<crate::bytecode::Register> {
     let op = instruction.op();
     if MemoryLoad::from_direct_op(op).is_some() || MemoryStore::from_direct_op(op).is_some() {
-        return Some(instruction.b());
+        return Some(instruction.register_b());
     }
     match Memory::of(op)? {
-        Memory::Size => Some(instruction.b()),
-        Memory::Fill => Some(instruction.a()),
+        Memory::Size => Some(instruction.register_b()),
+        Memory::Fill => Some(instruction.register_a()),
         Memory::Load(_) | Memory::Store(_) | Memory::Grow | Memory::Copy => None,
     }
 }
@@ -443,12 +443,12 @@ impl Memory {
                 [
                     Some(instruction.b()),
                     Some(instruction.c()),
-                    Some(destination),
+                    Some(destination.raw()),
                 ]
             }
             Self::Copy => {
                 let (destination, source) = instruction.register_pair();
-                [Some(destination), Some(source), Some(instruction.c())]
+                [Some(destination.raw()), Some(source.raw()), Some(instruction.c())]
             }
         }
     }

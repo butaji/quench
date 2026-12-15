@@ -11,7 +11,8 @@ use super::property::{
 };
 use quench_facts::held::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
-use crate::bytecode::{FieldBase, Register};
+use crate::bytecode::{Atom, FieldBase, Register};
+use quench_edge::ShapeId;
 use crate::typed_ir::Type;
 
 #[path = "property_write/arm_stores.rs"]
@@ -22,7 +23,7 @@ type Stored<W> = (W, Type);
 
 /// The operands of one named store: the receiver register (`None` for `this`), the atom and site,
 /// the value's tagged word, and the miss edge a failed guard leaves at.
-type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
+type Operands<W, M> = (Option<Register>, (Atom, u16), W, M);
 
 /// `base.atom = value` through cache site `site`: the stored word, or a leave at `miss`.
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
@@ -32,7 +33,7 @@ pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let plans = frame.plans();
@@ -63,7 +64,7 @@ pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     base: Option<Register>,
     (value, fact): (S::Word, Type),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let plans = frame.plans();
@@ -80,7 +81,7 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    (place, proof): (super::sealed::Place, StoredProof),
+    (place, _proof): (super::sealed::Place, StoredProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = base_word(
@@ -120,7 +121,7 @@ fn emit_sealed_store<S: Stage>(
 fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
+    (base, site, miss): (Option<Register>, (Atom, u16), S::Miss),
     stored: Stored<S::Word>,
     plan: StorePlan<'_>,
 ) -> Option<S::Word> {
@@ -362,7 +363,16 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(stage, at.record, record_id, id, true, slot, (value, Type::ANY), miss)
+    own_store(
+        stage,
+        at.record,
+        record_id,
+        ShapeId::from_raw(id),
+        true,
+        slot,
+        (value, Type::ANY),
+        miss,
+    )
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot
@@ -373,7 +383,7 @@ fn vm_store<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     join: StoreJoin,
     (owner, object): (Owner, S::Word),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {

@@ -11,8 +11,15 @@ use crate::bytecode::Register;
 pub fn capture_read<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, (u16, u16), bool)> {
-    let fields = operation?.as_load_capture()?;
-    Some((fields.destination, (fields.depth, fields.slot), fields.root))
+    match operation? {
+        Operation::LoadCapture {
+            destination,
+            depth,
+            slot,
+            root,
+        } => Some((*destination, (*depth, *slot), *root)),
+        _ => None,
+    }
 }
 
 /// The capture slot the decoded `operation` loads from the frame's own scope (a capture read at depth zero).
@@ -25,11 +32,10 @@ pub fn own_capture_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<u16
 pub fn number_arithmetic_operator<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<crate::vm::operations::NumberArithmetic> {
-    match operation?.as_number()?.0 {
-        NumberOperation::Arithmetic(crate::staged::numeric::ArithmeticOperation {
-            operation,
-            ..
-        }) => Some(operation),
+    match operation? {
+        Operation::Number(NumberOperation::Arithmetic(
+            crate::staged::numeric::ArithmeticOperation { operation, .. },
+        )) => Some(*operation),
         _ => None,
     }
 }
@@ -39,12 +45,12 @@ pub fn number_arithmetic_operator<W, P>(
 pub fn number_bitwise_operator<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<crate::vm::operations::NumberBitwise> {
-    match operation?.as_number()?.0 {
-        NumberOperation::Bitwise(crate::staged::numeric::BitwiseOperation {
+    match operation? {
+        Operation::Number(NumberOperation::Bitwise(crate::staged::numeric::BitwiseOperation {
             operation,
             mode: crate::staged::numeric::ArithmeticMode::Canonical,
             ..
-        }) => Some(operation),
+        })) => Some(*operation),
         _ => None,
     }
 }
@@ -55,8 +61,14 @@ pub fn number_bitwise_operator<W, P>(
 pub fn jump_if_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, bool, crate::staged::TruthRule)> {
-    let fields = operation?.as_jump_if()?;
-    Some((fields.register, fields.taken, fields.truth))
+    match operation? {
+        Operation::JumpIf {
+            register,
+            taken,
+            truth,
+        } => Some((*register, *taken, *truth)),
+        _ => None,
+    }
 }
 
 /// The access a decoded `operation` makes to an array: `Some(true)` for an element read, `Some(false)` for an
@@ -66,7 +78,7 @@ pub fn element_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> Op
     match operation? {
         Operation::ElementRead { .. } => Some(true),
         Operation::ElementWrite { .. } | Operation::RequireObjectCoercible { .. } => Some(false),
-        operation_variants!() => None,
+        Operation::CountedLoop { .. } | operation_variants!() => None,
     }
 }
 
@@ -82,7 +94,10 @@ pub fn element_access_base<W, P>(operation: Option<&Operation<W, P>>) -> Option<
 /// The source register a decoded `Throw` throws, where `operation` is one.
 #[allow(unreachable_patterns)]
 pub fn thrown_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    Some(operation?.as_throw()?.source)
+    match operation? {
+        Operation::Throw { source } => Some(*source),
+        _ => None,
+    }
 }
 
 /// The array, element index and value of a decoded literal `DefineElement`, where `operation` is one.
@@ -90,8 +105,14 @@ pub fn thrown_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Regi
 pub fn define_element_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, u32, Register)> {
-    let fields = operation?.as_define_element()?;
-    Some((fields.array, fields.index, fields.value))
+    match operation? {
+        Operation::DefineElement {
+            array,
+            index,
+            value,
+        } => Some((*array, *index, *value)),
+        _ => None,
+    }
 }
 
 /// The destination and constant of a decoded `LoadConst`, where `operation` is one.
@@ -99,8 +120,13 @@ pub fn define_element_parts<W, P>(
 pub fn load_const_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, super::Constant)> {
-    let fields = operation?.as_load_const()?;
-    Some((fields.destination, fields.constant))
+    match operation? {
+        Operation::LoadConst {
+            destination,
+            constant,
+        } => Some((*destination, constant.clone())),
+        _ => None,
+    }
 }
 
 /// The destination, source and truthiness rule of a decoded `LogicalNot`, where `operation` is one.
@@ -108,8 +134,14 @@ pub fn load_const_parts<W, P>(
 pub fn logical_not_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, Register, crate::staged::TruthRule)> {
-    let fields = operation?.as_logical_not()?;
-    Some((fields.destination, fields.source, fields.truth))
+    match operation? {
+        Operation::LogicalNot {
+            destination,
+            source,
+            truth,
+        } => Some((*destination, *source, *truth)),
+        _ => None,
+    }
 }
 
 /// The destination, source and direction of a decoded Number increment or decrement into a register.
@@ -117,13 +149,13 @@ pub fn logical_not_parts<W, P>(
 pub fn inc_dec_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, Register, bool)> {
-    match operation?.as_number()?.0 {
-        NumberOperation::IncDec(crate::staged::numeric::IncDecOperation {
+    match operation? {
+        Operation::Number(NumberOperation::IncDec(crate::staged::numeric::IncDecOperation {
             destination,
             source,
             decrement,
             ..
-        }) => Some((destination, source, decrement)),
+        })) => Some((*destination, *source, *decrement)),
         _ => None,
     }
 }
@@ -133,14 +165,14 @@ pub fn inc_dec_parts<W, P>(
 pub fn int_case_parts<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, crate::bytecode::Operand, i32, i32)> {
-    match operation?.as_number()?.0 {
-        NumberOperation::IntCase(crate::staged::numeric::IntCaseOperation {
+    match operation? {
+        Operation::Number(NumberOperation::IntCase(crate::staged::numeric::IntCaseOperation {
             destination,
             source,
             minimum,
             maximum,
             ..
-        }) => Some((destination, source, minimum, maximum)),
+        })) => Some((*destination, *source, *minimum, *maximum)),
         _ => None,
     }
 }
@@ -154,8 +186,15 @@ pub fn negated_comparison_jump<W, P>(
     crate::bytecode::Operand,
     crate::bytecode::Operand,
 )> {
-    let fields = operation?.as_compare_jump()?;
-    fields.negate.then_some((fields.comparison, fields.left, fields.right))
+    match operation? {
+        Operation::CompareJump {
+            comparison,
+            left,
+            right,
+            negate,
+        } => (*negate).then_some((*comparison, *left, *right)),
+        _ => None,
+    }
 }
 
 /// The checked access a decoded frame-environment local row makes: a read, unless `numeric_write` (a numeric

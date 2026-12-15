@@ -132,7 +132,7 @@ impl<'a> Compiler<'a> {
             return *marker;
         }
         let prefix = kind.map_or(CATCH_CAPTURE_PREFIX, |kind| kind.capture_prefix());
-        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source as usize]));
+        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source.index()]));
         self.names.capture_markers.insert((kind, source), marker);
         marker
     }
@@ -289,13 +289,13 @@ impl<'a> Compiler<'a> {
     pub(super) fn name_shared_cache_site(&mut self, access: NamedAccess, atom: Atom) -> u16 {
         const SHARED: u16 = crate::bytecode::SHARED_UNCACHED_SITE;
         match &mut self.sites.name_shared_sites {
-            NameSharedSites::Replay(sites) => sites.get(&(access, atom)).copied().unwrap_or(SHARED),
+            NameSharedSites::Replay(sites) => sites.get(&(access, atom.raw())).copied().unwrap_or(SHARED),
             NameSharedSites::Chunk(load, chunks) => load
-                .get(&(access, atom))
+                .get(&(access, atom.raw()))
                 .copied()
                 .unwrap_or_else(|| chunks.site(access, atom)),
             NameSharedSites::Load { sites, next } => {
-                if let Some(&site) = sites.get(&(access, atom)) {
+                if let Some(&site) = sites.get(&(access, atom.raw())) {
                     return site;
                 }
                 if *next == SHARED {
@@ -303,7 +303,7 @@ impl<'a> Compiler<'a> {
                 }
                 let site = *next;
                 *next += 1;
-                sites.insert((access, atom), site);
+                sites.insert((access, atom.raw()), site);
                 site
             }
         }
@@ -318,11 +318,11 @@ impl<'a> Compiler<'a> {
         site: Register,
         imm: u32,
     ) -> Register {
-        if site != crate::bytecode::SHARED_UNCACHED_SITE {
+        if site != Register::from_raw(crate::bytecode::SHARED_UNCACHED_SITE) {
             return site;
         }
         let access =
-            if op.traits().has(Traits::FIELD_LEAF) && base != crate::bytecode::FieldBase::NESTED {
+            if op.traits().has(Traits::FIELD_LEAF) && base != Register::from_raw(crate::bytecode::FieldBase::NESTED) {
                 NamedAccess::Load
             } else if op
                 .traits()
@@ -332,7 +332,7 @@ impl<'a> Compiler<'a> {
             } else {
                 return site;
             };
-        self.name_shared_cache_site(access, imm)
+        Register::from_raw(self.name_shared_cache_site(access, Atom::from_raw(imm)))
     }
 
     pub(super) fn template_site(&mut self) -> u32 {

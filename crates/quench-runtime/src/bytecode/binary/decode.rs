@@ -20,7 +20,7 @@ pub(super) enum ReadAtoms<'a> {
 struct SiteTables {
     cache_sites: u16,
     method_sites: Vec<MethodSite>,
-    method_arguments: Vec<u16>,
+    method_arguments: Vec<Register>,
     field_sites: Vec<FieldSite>,
     object_sites: Vec<ObjectSite>,
     regexp_literal_sites: Vec<RegExpLiteralSite>,
@@ -176,7 +176,7 @@ fn encoded_records(
 fn read_site_tables(input: &mut BinaryReader<'_>, functions: usize) -> Result<SiteTables, String> {
     let cache_sites = input.u16()?;
     let method_sites = input.list(read_method_site)?;
-    let method_arguments = input.u16s()?;
+    let method_arguments = input.list(|input| Ok(Register::from_raw(input.u16()?)))?;
     let field_sites = input.list(read_field_site)?;
     let object_sites = input.list(|input| {
         Ok(ObjectSite {
@@ -293,7 +293,7 @@ fn read_chunk_room(
         *value = input.u32()?;
     }
     let (site_capacity, direct_stubs, next_site) = (input.u16()?, input.bool()?, input.u16()?);
-    let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?, input.u16()?)))?;
+    let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?.raw(), input.u16()?)))?;
     Ok(Some(crate::bytecode::chunk_append::KeptChunkRoom {
         spares,
         lengths,

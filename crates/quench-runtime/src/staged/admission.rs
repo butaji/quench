@@ -39,6 +39,7 @@ impl<W, P> Operation<W, P> {
             | Self::StoreLocalChecked { source, result, .. } => [Some(source), result],
             Self::InitializeLocal { .. } => [None, None],
             Self::RequireObjectCoercible { register } => [Some(register), None],
+            Self::CountedLoop { register, window, .. } => [Some(window), Some(register)],
             Self::LoadConst { .. } |
             Self::Jump { .. } |
             Self::JumpIf { .. } |
@@ -196,7 +197,9 @@ impl WideInstruction {
             InstructionField::C if layout.is_operand_field() => self.operand_c().register_index(),
             InstructionField::A { .. } |
             InstructionField::B { .. } |
-            InstructionField::C { .. } => layout.reads_register().then(|| self.field_value(field)),
+            InstructionField::C { .. } => layout
+                .reads_register()
+                .then(|| Register::from_raw(self.field_value(field))),
         }
     }
 

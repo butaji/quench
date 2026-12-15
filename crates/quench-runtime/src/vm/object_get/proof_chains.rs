@@ -150,7 +150,7 @@ impl Vm {
         &mut self,
         object: Value,
         key: PropertyKey,
-        probed: Option<(u32, Option<super::super::symbol_load_proof::FactWord>)>,
+        probed: Option<(quench_edge::LayoutId, Option<super::super::symbol_load_proof::FactWord>)>,
     ) -> Option<Value> {
         let data = self.proved_read_receiver(object, key)?;
         if let Some(key32) = key.key32() {

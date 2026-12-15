@@ -56,7 +56,7 @@ impl Vm {
     /// (`closure_in_realm`), `DELETED` before any exists, which no name slot holds.
     pub fn empty_string_word(&self) -> Value {
         self.heap
-            .atom_string(self.atom.runtime.empty, true)
+            .atom_string(self.atom.runtime.empty.raw(), true)
             .unwrap_or(Value::DELETED)
     }
 
@@ -72,11 +72,11 @@ impl Vm {
     /// dynamic atom only where its kind bounds how many there can be, as a function's name
     /// is. Any other atom's string lives as long as something else holds it.
     pub(super) fn atom_string_kept(&mut self, atom: Atom, keep: bool) -> Value {
-        if let Some(value) = self.heap.atom_string(atom, keep) {
+        if let Some(value) = self.heap.atom_string(atom.raw(), keep) {
             return value;
         }
         let value = self.heap.alloc_string(self.atom_value(atom));
-        self.heap.register_string_atom(value, atom, keep);
+        self.heap.register_string_atom(value, atom.raw(), keep);
         value
     }
 
@@ -85,7 +85,7 @@ impl Vm {
         // record instead of copying its text into a new one for every closure made with it.
         if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.is_string(key) {
             if let Some(slot) = self.inferred_function_name_slot(function) {
-                self.heap.property_set(function, slot, key);
+                self.heap.property_set(function, slot.index(), key);
                 self.capture_function_name(function, key);
             }
             return;
@@ -110,7 +110,7 @@ impl Vm {
             return;
         };
         let value = self.heap.alloc_string(text.into());
-        self.heap.property_set(function, slot, value);
+        self.heap.property_set(function, slot.index(), value);
         self.capture_function_name(function, value);
     }
 

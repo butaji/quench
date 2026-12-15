@@ -28,7 +28,7 @@ struct JsonLayout {
 struct JsonLayoutEdge {
     key: Range<u32>,
     atom: Atom,
-    to: u32,
+    to: LayoutId,
 }
 
 /// Where an object's keys have led so far: its layout, `JSON_UNPLANNED` once a key repeats;
@@ -43,9 +43,11 @@ pub(super) struct JsonObjectLayout {
 
 /// The layout of an object whose keys repeat one, which therefore needs a property store
 /// per key rather than one shape (`JsonHeapBuilder::object`); and an edge not taken yet.
-const JSON_UNPLANNED: u32 = u32::MAX;
+const JSON_UNPLANNED: LayoutId = LayoutId::from_raw(u32::MAX);
 /// The layout of an object before its first key.
-const JSON_EMPTY_LAYOUT: u32 = 0;
+const JSON_EMPTY_LAYOUT: LayoutId = LayoutId::from_raw(0);
+/// The edge a layout or context expects next, or the last edge an object took, before any.
+const JSON_NO_EDGE: u32 = u32::MAX;
 /// The context of an object that is no member's value, nor within one.
 const JSON_ROOT_CONTEXT: u32 = 0;
 
@@ -195,7 +197,7 @@ impl<'v> JsonHeapBuilder<'v> {
         let to = self.layout_after_add(next);
         let key = self.key_source_range(atom);
         self.cache.edges.push(JsonLayoutEdge { key, atom, to });
-        self.cache.first_keys.push(JSON_UNPLANNED);
+        self.cache.first_keys.push(JSON_NO_EDGE);
         let edge = (self.cache.edges.len() - 1) as u32;
         self.cache.edge_index.insert((layout, atom), edge);
         self.take(object, edge);
@@ -208,9 +210,9 @@ impl<'v> JsonHeapBuilder<'v> {
         }
         self.cache.layouts.push(JsonLayout {
             shape,
-            expected: JSON_UNPLANNED,
+            expected: JSON_NO_EDGE,
         });
-        (self.cache.layouts.len() - 1) as u32
+        LayoutId::from_raw((self.cache.layouts.len() - 1) as u32)
     }
 
     /// The range of the key's text in `key_bytes`, which the source of the key is matched
@@ -227,7 +229,7 @@ impl<'v> JsonHeapBuilder<'v> {
             self.cache.key_bytes.extend_from_slice(text.as_bytes());
             start..self.cache.key_bytes.len() as u32
         } else {
-            JSON_UNPLANNED..JSON_UNPLANNED
+            u32::MAX..u32::MAX
         }
     }
 
@@ -330,12 +332,12 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     }
     fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
         let context = match parent {
-            Some(parent) if parent.last != JSON_UNPLANNED => parent.last + 1,
+            Some(parent) if parent.last != JSON_NO_EDGE => parent.last + 1,
             _ => JSON_ROOT_CONTEXT,
         };
         JsonObjectLayout {
             layout: JSON_EMPTY_LAYOUT,
-            last: JSON_UNPLANNED,
+            last: JSON_NO_EDGE,
             context,
         }
     }

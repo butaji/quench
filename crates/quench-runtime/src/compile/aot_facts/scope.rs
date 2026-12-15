@@ -27,10 +27,10 @@ pub(super) struct Scope {
     pub(super) immediates: Vec<Option<Type>>,
     /// Each nested field lookup's base and fields (`base.first.second`), by site index, which a read's
     /// classes follow field by field (`effects::member_type`); `None` for a site with a sink.
-    pub(super) site_paths: Vec<Option<(FieldBase, u32, Option<Atom>)>>,
+    pub(super) site_paths: Vec<Option<(FieldBase, Atom, Option<Atom>)>>,
     /// Each root slot's global var (`RootSlotRule::GlobalVar`), by slot: a property of the global
     /// object, which the root writes by name and a closure reads through its capture of the slot.
-    root_globals: Vec<Option<u32>>,
+    root_globals: Vec<Option<Atom>>,
 }
 
 impl Scope {
@@ -131,7 +131,7 @@ fn immediate_types(program: &ResidualProgram) -> Vec<Option<Type>> {
         .collect()
 }
 
-fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, u32, Option<Atom>)>> {
+fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, Atom, Option<Atom>)>> {
     program
         .field_sites
         .iter()
@@ -143,7 +143,7 @@ fn field_site_paths(program: &ResidualProgram) -> Vec<Option<(FieldBase, u32, Op
         .collect()
 }
 
-fn root_global_slots(program: &ResidualProgram) -> Vec<Option<u32>> {
+fn root_global_slots(program: &ResidualProgram) -> Vec<Option<Atom>> {
     (0..program.with_record(ROOT, |root| root.local_atoms.len()))
         .map(|slot| match program.root_slot_rule(slot) {
             RootSlotRule::GlobalVar(atom) => Some(atom),

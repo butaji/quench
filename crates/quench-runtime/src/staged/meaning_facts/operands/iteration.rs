@@ -10,7 +10,7 @@ use crate::staged::{Operation, Protocol};
 pub fn iterator_result_checked<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::RequireIteratorResult { register }) => Some(*register),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -19,7 +19,7 @@ pub fn iterator_result_checked<W, P>(operation: Option<&Operation<W, P>>) -> Opt
 pub fn iterator_cleanup_pushed<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::IteratorCleanupPush { iterator, .. }) => Some(*iterator),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -32,7 +32,7 @@ pub fn for_in_started_register<W, P>(operation: Option<&Operation<W, P>>) -> Opt
             operands: [_, object],
             ..
         }) => *object,
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -45,6 +45,6 @@ pub fn async_iterable_register<W, P>(operation: Option<&Operation<W, P>>) -> Opt
             operands: [_, source],
             ..
         }) => *source,
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }

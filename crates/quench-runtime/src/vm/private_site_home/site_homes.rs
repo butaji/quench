@@ -32,7 +32,7 @@ struct SiteHome {
 }
 
 /// `SiteHome::shape` of an entry that records no shape.
-const NO_SHAPE: u32 = u32::MAX;
+const NO_SHAPE: ShapeId = ShapeId::from_raw(u32::MAX);
 
 /// `SiteHome::slot` of a read site's shape that carries the brand of a private method or
 /// accessor, not a field (`record_brand_shape`): the read answers the entry's element.

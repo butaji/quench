@@ -23,6 +23,16 @@ impl Effect {
     fn field_read(base: FieldBase, atom: Atom) -> Self {
         if base == FieldBase::THIS { Self::Read(atom) } else { Self::Quiet }
     }
+
+    /// Whether this effect observes `this` while the atoms `own` are stored on it: an escape always
+    /// does, and a read does unless it reads a field already established as own.
+    fn observes(&self, own: &[Atom]) -> bool {
+        match self {
+            Self::Observes => true,
+            Self::Read(atom) => !own.contains(atom),
+            Self::Store(_) | Self::Quiet => false,
+        }
+    }
 }
 
 // Before any escape a call through registers cannot reach the fresh receiver.

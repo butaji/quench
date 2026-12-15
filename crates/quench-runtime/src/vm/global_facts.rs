@@ -1,7 +1,6 @@
 //! The global scope's values as Stable facts (`heap::global_value_fact`): the cell a by-name
 //! read of the global scope resolves to now, which a lane body folds under a dependency, and
 //! the global lexical assignments and declarations that retire the code holding one.
-use quench_rows::SlotIndex;
 
 use super::require::Expected;
 use super::{Atom, Value, Vm};
@@ -301,9 +300,10 @@ impl Vm {
         if store && (held || inherited) {
             return None;
         }
-        let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);
+        let slot = u16::try_from(hint.slot.index()).ok()?;
+        let (ty, dependency) = self.observed_slot_type(ShapeId::from_raw(hint.receiver), slot);
         Some(GlobalSlot {
-            slot: hint.slot,
+            slot,
             storage_len: self.shapes.get(ShapeId::from_raw(hint.receiver).index())?.storage_len(),
             ty,
             dependency,
@@ -315,8 +315,8 @@ impl Vm {
 
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
-    fn observed_slot_type(&self, receiver: u32, slot: SlotIndex) -> (Type, Option<SlotDependency>) {
-        let observed = self.heap.slot_facts(receiver, slot.index());
+    fn observed_slot_type(&self, receiver: ShapeId, slot: u16) -> (Type, Option<SlotDependency>) {
+        let observed = self.heap.slot_facts(receiver, usize::from(slot));
         let ty = observed.ty();
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,

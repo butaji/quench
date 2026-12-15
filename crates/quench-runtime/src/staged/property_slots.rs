@@ -2,9 +2,9 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
+use quench_edge::LayoutId;
 use quench_rows::ShapeId;
 
-use super::super::Stage;
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};
@@ -25,6 +25,7 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
+    let shape = ShapeId::from_raw(shape);
     let shaped = ic::guard_shape_formed(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), at.record, storage_len);
@@ -51,7 +52,7 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
         slots: super::super::object::Slots::Flat(super::super::object::arena_run(stage, payload)),
         storage_len,
     };
-    frame.keep_layout(owner, (key, shaped), layout);
+    frame.keep_layout(owner, (key.raw(), shaped), layout);
     layout
 }
 
@@ -72,11 +73,11 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     {
         Some(layout) => layout,
         None => {
-            let layout = ic::slot_layout(stage, at, form, storage_len, miss)?;
+            let layout = ic::slot_layout(stage, ic::slot_receiver(at)?, form, storage_len, miss)?;
             frame.keep_layout(
                 owner,
                 (
-                    shape,
+                    shape.raw(),
                     at.shaped.expect("a slot read follows the guard of its shape"),
                 ),
                 layout,
@@ -102,8 +103,9 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let shape = ic::layout_shape(word);
-    if frame.proven_shape(stage, owner) == Some(shape)
+    let id = LayoutId::from_raw(word);
+    let shape = ic::layout_shape(id);
+    if frame.proven_shape(stage, owner) == Some(shape.raw())
         && let Some(layout) = frame
             .kept_layout(owner, shape)
             .filter(|layout| usize::from(slot) < layout.storage_len)
@@ -112,15 +114,21 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     }
     let shaped = ic::guard_layout(stage, at, word, miss)?;
     // A form the site fixed is the layout's own: a constant, not a read of the layout table.
-    let bits = form.unwrap_or_else(|| ic::layout_form(word));
+    let bits = form.unwrap_or_else(|| ic::layout_form(id));
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     let formed = Reached {
         formed: Some(bits),
         shaped: Some(shaped),
         ..*at
     };
-    let layout = ic::slot_layout(stage, &formed, ic::form_of_layout(word), storage_len, miss)?;
-    frame.keep_layout(owner, (shape, shaped), layout);
+    let layout = ic::slot_layout(
+        stage,
+        ic::slot_receiver(&formed)?,
+        ic::form_of_layout(id),
+        storage_len,
+        miss,
+    )?;
+    frame.keep_layout(owner, (shape.raw(), shaped), layout);
     Some(read_slot_value(stage, layout, slot, rep))
 }
 
@@ -138,10 +146,10 @@ pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S
     id: ShapeId,
     miss: S::Miss,
 ) -> Option<super::super::Shaped<S::Word>> {
-    if frame.proven_shape(stage, owner) == Some(id) {
+    if frame.proven_shape(stage, owner) == Some(id.raw()) {
         return Some(super::super::Shaped::of_guard(at.record));
     }
-    let shaped = ic::guard_image_layout(stage, at, id.word() & !ic::SYMBOLIC_SHAPE, miss)?;
+    let shaped = ic::guard_image_layout(stage, at, id.raw() & !ic::SYMBOLIC_SHAPE, miss)?;
     frame.prove_shape(stage, owner, (id, shaped), direct);
     Some(shaped)
 }
@@ -159,8 +167,8 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (owner, id) = (owned.0, key | ic::SYMBOLIC_SHAPE);
-    if frame.proven_shape(stage, owner) == Some(id)
+    let (owner, id) = (owned.0, ShapeId::from_raw(key | ic::SYMBOLIC_SHAPE));
+    if frame.proven_shape(stage, owner) == Some(id.raw())
         && let Some(layout) = frame
             .kept_layout(owner, id)
             .filter(|layout| usize::from(slot) < layout.storage_len)

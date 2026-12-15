@@ -10,6 +10,7 @@ use super::abstract_stage::{Abstract, AbstractValue};
 use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Frame};
+use quench_edge::Lattice;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
 use std::rc::Rc;
@@ -30,13 +31,19 @@ pub struct Slot {
     pub ty: Type,
 }
 
+/// `old` widened by `next` as the integer types widen: the bounds `next` moved open a step, so a
+/// chain of widenings is finite.
+fn widen_ints(old: IntRange, next: IntRange) -> IntRange {
+    Type::int(old).widen(Type::int(next)).int_range().unwrap_or(IntRange::FULL)
+}
+
 impl Slot {
     /// `self`, grown from `old` once too often, widened: its numbers to their widened ranges and
     /// any word, its type widened; the sites it names stay, since they are finitely many.
     pub fn widened(mut self, old: Self) -> Self {
         if self.value != old.value {
             self.value.reals = self.value.reals().widen(old.value.reals());
-            self.value.ints = old.value.ints.widen(self.value.ints);
+            self.value.ints = widen_ints(old.value.ints, self.value.ints);
             self.value.word = AbstractWord::TOP;
         }
         self.ty = old.ty.widen(self.ty);

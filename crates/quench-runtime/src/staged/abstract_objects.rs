@@ -9,6 +9,7 @@ use crate::staged::abstract_half::AbstractHalf;
 use crate::staged::ArenaStage;
 use super::abstract_word::AbstractCond;
 use crate::bytecode::Atom;
+use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
@@ -102,6 +103,7 @@ pub struct Objects {
     /// Pool index to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<Atom>>,
     pub(super) prototype: Atom,
+    pub(super) proto_atom: Atom,
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [Atom; 2],
     pub(super) length: Atom,
@@ -109,8 +111,10 @@ pub struct Objects {
     pub(super) value_of: Atom,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
+    /// The program set's texts, by text id: `None` where a text is not a string.
+    pub(super) texts: Vec<Option<std::rc::Rc<str>>>,
     /// The atom `message`: the own field an Error record holds its message at (`abstract_errors`).
-    pub(super) message: u32,
+    pub(super) message: Atom,
     /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
     pub(super) errors: BTreeMap<Site, ErrorRecord>,
     /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
@@ -211,7 +215,7 @@ impl Abstract {
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
         if self.objects.definite.contains(&(site, atom))
-            || self.proven_field(site, atom, stored)
+            || self.proven_field(site, atom.raw(), stored)
             || self.messageless(site, atom)
         {
             return own;
@@ -277,7 +281,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<Atom> {
+    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }
@@ -339,7 +343,7 @@ impl Abstract {
         let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
         for (index, value) in values.enumerate() {
             let atom = self.objects.literals[shape][index];
-            empty &= value.ty == Type::UNDEFINED;
+            empty &= value.ty == Type::language(ValueType::Undefined);
             self.define(record, atom, value);
         }
         empty
@@ -434,7 +438,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> supe
         stage: &mut T,
         destination: Register,
         allocation: super::Allocation,
-        _proof: (),
+        _proof: <T as crate::staged::Stage>::Proof,
     ) -> Option<AbstractValue> {
         let stage = stage.abstract_half();
         let value = stage.allocate(self.at, allocation);

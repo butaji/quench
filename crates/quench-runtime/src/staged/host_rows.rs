@@ -186,6 +186,10 @@ impl HostRow {
             HostIntrinsic::FloatRemainderTruncated { .. } | HostIntrinsic::FloatSplit { .. } |
             HostIntrinsic::RestCount { .. } | HostIntrinsic::RestFrom { .. } |
             HostIntrinsic::StringLen { .. } | HostIntrinsic::StringFind { .. } |
+            HostIntrinsic::StringByte { .. } | HostIntrinsic::StringChar { .. } |
+            HostIntrinsic::StringRep { .. } | HostIntrinsic::StringMatch { .. } |
+            HostIntrinsic::StringGmatch { .. } | HostIntrinsic::StringGsub { .. } |
+            HostIntrinsic::StringFormat { .. } |
             HostIntrinsic::SetMetaDescriptor { .. } => return None,
         })
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::Atom;
 use crate::ExecutionInterrupt;
 use crate::host::HostStatics;
 
@@ -129,10 +130,10 @@ impl Vm {
             dynamic_strings: None,
             typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
             symbol_registry: FxHashMap::default(),
-            length: u32::MAX,
+            length: Atom::from_raw(u32::MAX),
             prototype: builtins::NO_CACHED_ATOM,
-            to_fixed: u32::MAX,
-            to_precision: u32::MAX,
+            to_fixed: Atom::from_raw(u32::MAX),
+            to_precision: Atom::from_raw(u32::MAX),
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
         }

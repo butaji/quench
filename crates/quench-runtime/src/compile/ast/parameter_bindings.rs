@@ -133,8 +133,8 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             Op::SetFunctionName,
             value,
             Register::from_raw(0),
-            site,
-            name,
+            Register::from_raw(site),
+            name.raw(),
         );
     }
 

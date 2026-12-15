@@ -20,7 +20,7 @@ use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
-use quench_rows::{Dep, Dependencies, Space, Stamp};
+use quench_rows::{Dep, Dependencies, Stamp, spaces};
 
 /// Bits of an entry's index (`shape_key_index`).
 const FIELD_STUB_BITS: u32 = 12;
@@ -103,7 +103,7 @@ impl FieldStubs {
     /// (`Specializations::retire`). A shape's retirement evicts the entries it rested on; any
     /// other dependency clears the table, since a holder's descriptors do not move its shape.
     pub(super) fn retire(&mut self, registry: &mut Dependencies, affected: &AffectedFrames) {
-        if affected.dependency.space() != Space::SHAPE {
+        if affected.dependency.space() != spaces::SHAPE {
             return self.flush(registry);
         }
         for (_, resident) in self.residents.follow(affected) {
@@ -211,7 +211,7 @@ impl Vm {
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
-        if holder.exact_shape() != entry.holder {
+        if holder.exact_shape() != ShapeId::from_raw(entry.holder) {
             return None;
         }
         // SAFETY: as for a site's prototype entry (`polymorphic_field_entries_hit`): the

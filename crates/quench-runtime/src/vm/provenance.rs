@@ -29,7 +29,7 @@ impl FunctionNameShapes {
         self.entries
             .get(shape_key_index(
                 shape,
-                name,
+                name.raw(),
                 FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros(),
             ))
             .filter(|&(base, atom, _)| base == shape && atom == name)
@@ -38,7 +38,7 @@ impl FunctionNameShapes {
 
     fn record(&self, shape: ShapeId, name: Atom, named: ShapeId) {
         self.entries.set(
-            shape_key_index(shape, name, FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros()),
+            shape_key_index(shape, name.raw(), FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros()),
             (shape, name, named),
         );
     }
@@ -205,7 +205,7 @@ impl Vm {
     /// and the word of the name's string, which the interpreter's own run found (`atom_string`). `None`
     /// where the site recorded none.
     pub fn native_function_name(&self, site: u16, name: Atom) -> Option<(Transition, u64)> {
-        let word = self.heap.atom_string(name, true)?;
+        let word = self.heap.atom_string(name.raw(), true)?;
         let edge = self.native_field_add(site, name, false)?;
         Some((edge.transition, word.to_bits()))
     }

@@ -4,7 +4,7 @@
 use super::wasm_jump::WasmJump;
 use super::*;
 
-const ZERO: Register = Register::from_raw(0);
+const ZERO: u16 = 0;
 
 #[path = "operation/variants.rs"]
 mod variants;
@@ -224,7 +224,8 @@ impl Operation<u64, ()> {
             Self::Move { .. } | Self::LoadConst { .. } | Self::LoadLocalPlain { .. } |
             Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. } |
             Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } |
-            Self::JumpIf { .. } | Self::LoadThis { .. } | Self::LoadCallee { .. } |
+            Self::JumpIf { .. } | Self::CountedLoop { .. } | Self::LoadThis { .. } |
+            Self::LoadCallee { .. } |
             Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
             Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |
             Self::TypeofString { .. } | Self::IndexWrite { .. } | Self::AddSite { .. } |
@@ -282,7 +283,8 @@ impl Operation<u64, ()> {
             Op::StoreCapture { .. } | Op::LoadName { .. } | Op::LoadNameCall { .. } |
             Op::LoadNameTypeof { .. } | Op::ResolveName { .. } | Op::LoadResolvedName { .. } |
             Op::DeleteName { .. } | Op::StoreName { .. } | Op::LoadGlobalLexical { .. } |
-            Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } | Op::LoadThis { .. } |
+            Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } |
+            Op::StoreResolvedNameStrict { .. } | Op::LoadThis { .. } |
             Op::LoadCallee { .. } | Op::LoadImportMeta { .. } | Op::MakeClosure { .. } |
             Op::MakeArray { .. } | Op::MakeConstArray { .. } | Op::IntCaseIndex { .. } |
             Op::MakeLiteralTemplate { .. } | Op::MakeObject { .. } | Op::MakeObject2 { .. } |
@@ -298,12 +300,14 @@ impl Operation<u64, ()> {
             Op::ToPropertyKey { .. } | Op::ToNumeric { .. } | Op::CopyDataProperties { .. } |
             Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } | Op::SetField { .. } |
             Op::DefineComputedField { .. } | Op::SetThisField { .. } | Op::SetIndex { .. } |
+            Op::SetIndexStrict { .. } |
             Op::DefineArrayElement { .. } | Op::Binary { .. } | Op::IncDec { .. } |
-            Op::Unary { .. } | Op::StringConcat { .. } | Op::Delete { .. } |
-            Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } |
+            Op::Unary { .. } | Op::StringConcat { .. } | Op::Delete { .. } | Op::DeleteStrict { .. } |
+            Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } |
             Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
             Op::CallMethod { .. } | Op::CallThisMethod { .. } | Op::Construct { .. } |
-            Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
+            Op::Jump { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } |
+            Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
             Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
             Op::NumericMultiply { .. } | Op::InitializeThis { .. } |
             Op::CacheTemplateObject { .. } | Op::LoadCachedTemplateObject { .. } |

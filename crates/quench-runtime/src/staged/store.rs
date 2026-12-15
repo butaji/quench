@@ -302,9 +302,9 @@ pub(crate) fn recorded_fact(
     class: &Proven<SlotClass>,
 ) -> Type {
     let recorded = heap.slot_type(shape, usize::from(slot));
-    if !SlotType::from_type(recorded).edge_class().contains(class.fact()) {
+    if !SlotType::from_type(recorded).edge_class().contains(*class.fact()) {
         Type::ANY
-    } else if class.fact() == SlotClass(slot_class::INT32) {
+    } else if *class.fact() == SlotClass(slot_class::INT32) {
         Type::INT32
     } else {
         recorded

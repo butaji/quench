@@ -24,7 +24,7 @@ impl FunctionCompiler<'_, '_> {
                 if let Some(reference) = reference {
                     let store =
                         self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
-                    self.emit(store, value, reference, Register::from_raw(0), atom);
+                    self.emit(store, value, reference, Register::from_raw(0), atom.raw());
                 } else {
                     self.initialize_atom(atom, value);
                 }
@@ -246,7 +246,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.atom(name);
         let dst = self.reg();
         let cache = self.owner.cache_site();
-        self.emit(Op::ResolveName, dst, Register::from_raw(0), cache, atom);
+        self.emit(Op::ResolveName, dst, Register::from_raw(0), Register::from_raw(cache), atom.raw());
         Some(dst)
     }
 

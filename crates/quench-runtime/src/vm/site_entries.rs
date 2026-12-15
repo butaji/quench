@@ -44,9 +44,9 @@ pub(in crate::vm) struct AddPrototypeGuard {
 impl AddPrototypeGuard {
     pub(in crate::vm) const EMPTY: Self = Self {
         depth: 0,
-        shapes: [NO_FIELD_RECEIVER; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
+        shapes: [ShapeId::from_raw(NO_FIELD_RECEIVER); FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
     };
-    pub(in crate::vm) fn shapes(&self) -> &[u32] {
+    pub(in crate::vm) fn shapes(&self) -> &[ShapeId] {
         &self.shapes[..usize::from(self.depth)]
     }
 }
@@ -54,10 +54,10 @@ impl AddPrototypeGuard {
 impl FieldAddCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         atom: Atom::from_raw(u32::MAX),
-        source_shape: NO_FIELD_RECEIVER,
-        target_shape: NO_FIELD_RECEIVER,
+        source_shape: ShapeId::from_raw(NO_FIELD_RECEIVER),
+        target_shape: ShapeId::from_raw(NO_FIELD_RECEIVER),
         slot: 0,
-        layouts: [0; 2],
+        layouts: [LayoutId::from_raw(0); 2],
         prototype_depth: 0,
         chain: 0,
         proved: None,
@@ -69,7 +69,7 @@ impl FieldAddCache {
             before: self.source_shape,
             after: self.target_shape,
             slot: self.slot,
-            layouts: self.layouts,
+            layouts: self.layouts.map(LayoutId::raw),
         }
     }
     /// Whether the entry's chain was proved for a receiver whose prototype `link` names.

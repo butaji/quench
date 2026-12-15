@@ -354,7 +354,7 @@ fn void<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     let undefined = Constant {
         value: Value::UNDEFINED,
-        ty: Type::UNDEFINED,
+        ty: Type::language(crate::ValueType::Undefined),
         string_index: None,
     };
     let (value, fact) = frame.constant(stage, undefined);

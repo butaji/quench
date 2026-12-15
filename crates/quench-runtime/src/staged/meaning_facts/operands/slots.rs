@@ -1,6 +1,6 @@
 //! The operands of local slots, arguments, constants and plain moves: the registers and slots a row reads or writes.
 
-use crate::bytecode::{Register, Traits, WideInstruction};
+use crate::bytecode::{Atom, Register, Traits, WideInstruction};
 use crate::staged::meaning::{Meaning, means, operation_variants};
 use crate::staged::Operation;
 
@@ -16,7 +16,7 @@ pub fn typeof_test_parts<W, P>(
             index,
             negated,
         }) => Some((*destination, *source, *index, *negated)),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -31,7 +31,7 @@ pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
 pub fn argument_index<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::ArgumentGet { index, .. }) => Some(*index),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -42,7 +42,7 @@ pub fn loaded_local_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<(R
         Some(Operation::LoadLocalChecked {
             destination, slot, ..
         }) => Some((*destination, *slot)),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -51,7 +51,7 @@ pub fn loaded_local_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<(R
 pub fn loaded_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
     match operation {
         Some(Operation::LoadLocalPlain { destination, slot }) => Some((*destination, *slot)),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -65,7 +65,7 @@ pub fn stored_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(
             slot,
             result: None,
         }) => Some((*source, *slot)),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -74,7 +74,7 @@ pub fn stored_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(
 pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::Move { source, .. }) => Some(*source),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -83,7 +83,7 @@ pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Regi
 pub fn coerced_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::RequireObjectCoercible { register }) => Some(*register),
-        None | Some(operation_variants!()) => None,
+        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
     }
 }
 
@@ -98,9 +98,9 @@ pub fn made_closure_function(instruction: WideInstruction) -> Option<u32> {
 
 /// The atom and cache site of a by-name global read (`LoadName`, `LoadNameCall`), where `instruction` is one.
 #[allow(unreachable_patterns)]
-pub fn loaded_name_site(instruction: WideInstruction) -> Option<(u32, u16)> {
+pub fn loaded_name_site(instruction: WideInstruction) -> Option<(Atom, u16)> {
     match Operation::<(), ()>::decode_load_name(instruction, ())? {
         Operation::LoadName { atom, site, .. } => Some((atom, site)),
-        operation_variants!() => None,
+        Operation::CountedLoop { .. } | operation_variants!() => None,
     }
 }

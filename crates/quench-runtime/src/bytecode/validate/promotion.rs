@@ -171,9 +171,9 @@ pub(super) fn promoted_atom_valid(
         && atom.index() < atoms.len()
         && &atoms[atom.index()] != "arguments"
         // A hidden argument slot is a parameter's own (`arguments_own_their_slots`).
-        && (!atoms[*atom as usize].starts_with('\0')
+        && (!atoms[atom.index()].starts_with('\0')
             || entry.local < function.params
-                && atoms[*atom as usize].starts_with(super::super::HIDDEN_PARAMETER_PREFIX))
+                && atoms[atom.index()].starts_with(super::super::HIDDEN_PARAMETER_PREFIX))
         && entry.local != function.self_binding_slot.unwrap_or(u16::MAX)
 }
 

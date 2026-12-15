@@ -89,7 +89,7 @@ impl Vm {
             link,
             shape: object.exact_shape(),
             slot: u16::try_from(slot.index()).ok()?,
-            holder: self.heap.object(object.proto())?.exact_shape(),
+            holder: self.heap.object(object.proto())?.exact_shape().raw(),
             chain: self.has_instance_chain(constructor)?,
         })
     }

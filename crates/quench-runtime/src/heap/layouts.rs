@@ -206,7 +206,7 @@ fn intern_slow(word: u64, slot: usize) -> LayoutId {
 pub(crate) fn snapshot_rows() -> Vec<u64> {
     let _map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let next = NEXT.load(Ordering::Acquire) as usize;
-    (1..next).map(|id| word(id as u32)).collect()
+    (1..next).map(|id| word(LayoutId::from_raw(id as u32))).collect()
 }
 
 /// Installs a snapshot's rows (`snapshot_rows`), so id `index + 1` names `rows[index]`: the ids are

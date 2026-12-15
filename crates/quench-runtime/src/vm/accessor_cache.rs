@@ -120,7 +120,7 @@ impl Vm {
         let (shape, proto) = (receiver.shape(), receiver.proto());
         Some((
             receiver,
-            self.site_entry(site, |cache| shape == cache.receiver && proto == cache.prototype)?,
+            self.site_entry(site, |cache| shape.raw() == cache.receiver && proto == cache.prototype)?,
         ))
     }
 

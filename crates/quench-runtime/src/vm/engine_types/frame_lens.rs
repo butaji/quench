@@ -158,12 +158,12 @@ impl Lens<Scratch, Box<[Value]>> for FrameMap {
 
 impl Lens<Registers, Box<[Value]>> for FrameMap {
     fn get(&self, registers: &mut Registers) -> Box<[Value]> {
-        self.live.iter().map(|&(register, _)| registers.0[usize::from(register)]).collect()
+        self.live.iter().map(|&(register, _)| registers.0[register.index()]).collect()
     }
 
     fn put(&self, registers: &mut Registers, values: Box<[Value]>) {
         for (&(register, _), value) in self.live.iter().zip(values) {
-            registers.0[usize::from(register)] = value;
+            registers.0[register.index()] = value;
         }
     }
 }

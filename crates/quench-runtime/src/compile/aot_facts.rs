@@ -57,7 +57,7 @@ pub struct AotFacts {
     /// Function id → register → the Number representation it always holds.
     pub(crate) numbers: DenseMap<Box<[Option<Rep>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
-    pub(crate) prototype_fields: DenseMap<Vec<u32>>,
+    pub(crate) prototype_fields: DenseMap<Vec<Atom>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
     /// that name holds, which a tier keeps only under the slot's dependency.
     pub(crate) field_types: DenseMap<crate::typed_ir::Type>,
@@ -72,7 +72,7 @@ impl AotFacts {
     /// The names stored into `function`'s `prototype`, each once, in the order the program's code
     /// first stores them (`AotFacts::prototype_fields`): a guess of its prototype's layout after
     /// `constructor`, which a loader checks against the object it finds (`aot_image::symbols`).
-    pub fn prototype_fields(&self, function: u32) -> &[u32] {
+    pub fn prototype_fields(&self, function: u32) -> &[Atom] {
         self.prototype_fields
             .get(&function)
             .map_or(&[], |fields| fields.as_slice())
@@ -91,7 +91,7 @@ impl AotFacts {
     /// anything else retires the code. Any value where a store may write the name unseen.
     pub fn field_type(&self, atom: Atom) -> crate::typed_ir::Type {
         self.field_types
-            .get(&atom)
+            .get(&atom.raw())
             .copied()
             .unwrap_or(crate::typed_ir::Type::ANY)
     }

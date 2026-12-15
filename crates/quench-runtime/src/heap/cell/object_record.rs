@@ -54,7 +54,7 @@ impl InlineObjectHeader {
         let object = Object::with_inline_values(proto, shape, &[])
             .expect("undefined inline values are narrow");
         Self {
-            layout: object.layout,
+            layout: object.layout_id(),
         }
     }
 
@@ -63,7 +63,7 @@ impl InlineObjectHeader {
     /// apart from the run's position.
     #[inline]
     pub fn of_run(proto: Value, shape: ShapeId, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
-        Self::of_storage(proto, ValueVec::from_parts(0, shape), extras, elements)
+        Self::of_storage(proto, ValueVec::from_parts(0, shape.raw()), extras, elements)
     }
 
     pub(super) fn of_storage(
@@ -82,7 +82,7 @@ impl InlineObjectHeader {
             elements,
         ));
         Self {
-            layout: object.layout,
+            layout: object.layout_id(),
         }
     }
 }

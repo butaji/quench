@@ -3,7 +3,7 @@
 use quench_rows::SlotIndex;
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// CreateDataPropertyOrThrow of the non-index key `atom` (a class field or literal
@@ -21,7 +21,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
         let cacheable = self.specialized && p.specialized && self.field_cache_atom_eligible(atom);
-        let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable) else {
+        let Some(shape) = self.class_field_define_target(object).filter(|_| cacheable).map(ShapeId::from_raw) else {
             return self.define_class_field(p, object, key, value);
         };
         // The site's proved define, as the lane takes it inline: above all the plain value write
@@ -60,7 +60,7 @@ impl Vm {
             return Ok(());
         }
         let plain = self.class_field_is_plain_add(object, key);
-        let layout = self.object_data(object).map_or(0, Object::layout_id);
+        let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
         if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {

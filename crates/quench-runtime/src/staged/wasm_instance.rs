@@ -63,7 +63,7 @@ impl Instance {
             Self::Constant => Some(instruction.a()..instruction.a() + 1),
             Self::Fill => {
                 let window = instruction.register_window();
-                Some(window.base..window.base + window.count)
+                Some(window.base.raw()..window.base.raw() + window.count)
             }
             _ => None,
         }

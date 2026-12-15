@@ -103,7 +103,7 @@ impl Heap {
     /// Notes an object's move from shape `previous` to `next` (`ValueArena::note_shape_transition`),
     /// which retires the code that holds `previous` stable past a call.
     #[inline(always)]
-    pub(crate) fn note_shape_departure(&mut self, previous: u32, next: u32) {
+    pub(crate) fn note_shape_departure(&mut self, previous: ShapeId, next: ShapeId) {
         self.properties.note_shape_transition(previous, next);
     }
 

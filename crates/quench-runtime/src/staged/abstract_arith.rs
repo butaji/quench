@@ -8,7 +8,7 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
-use quench_edge::{int32_of_type, number_of_type};
+use quench_edge::{Lattice, int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -91,7 +91,7 @@ fn concatenate(binary: GeneralBinary, [left, right]: [Type; 2]) -> Option<Effect
             Some(TextPart::Text(operand))
         } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER) {
             Some(TextPart::Number(operand))
-        } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER.join(Type::UNDEFINED)) {
+        } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER.join(Type::language(ValueType::Undefined))) {
             Some(TextPart::MaybeNumber(operand))
         } else {
             None
@@ -113,8 +113,8 @@ impl AbstractFrame {
             if slot.ty != Type::language(ValueType::String) {
                 return None;
             }
-            let &[index] = stage.string_indices(&slot.value)? else { return None };
-            let atom = (*stage.objects.string_keys.get(index as usize)?)?;
+            let &[text] = stage.string_indices(&slot.value)? else { return None };
+            let atom = (*stage.objects.string_keys.get(text.index() as usize)?)?;
             stage.objects.names.get(atom.index())
         };
         let (a, b) = (text(binary.left)?, text(binary.right)?);
@@ -466,7 +466,7 @@ fn comparison_domain(ty: Type) -> super::compare::Held {
         Held::Int32
     } else if ty.is_subtype(Type::NUMBER) {
         Held::Float64
-    } else if ty == Type::NUMBER.join(Type::UNDEFINED) {
+    } else if ty == Type::NUMBER.join(Type::language(ValueType::Undefined)) {
         Held::Optional
     } else if ty == Type::language(ValueType::Boolean) {
         Held::Byte

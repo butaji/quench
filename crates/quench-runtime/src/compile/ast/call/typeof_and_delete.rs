@@ -42,8 +42,8 @@ impl FunctionCompiler<'_, '_> {
                     Op::LoadNameTypeof,
                     input,
                     Register::from_raw(0),
-                    cache,
-                    atom,
+                    Register::from_raw(cache),
+                    atom.raw(),
                 );
                 return input;
             }
@@ -180,7 +180,7 @@ impl FunctionCompiler<'_, '_> {
             result,
             Register::from_raw(0),
             Register::from_raw(0),
-            atom,
+            atom.raw(),
         );
         result
     }

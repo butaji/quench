@@ -11,7 +11,7 @@ use self::stores::{write, writes};
 use self::values::value_of;
 use super::scope::Scope;
 use super::value::{Class, AotSlot, Key, Origin, PrototypeBase};
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Atom, WideInstruction};
 use crate::staged::{DecodeContext, Operation};
 use crate::typed_ir::Type;
 
@@ -46,7 +46,7 @@ pub(super) struct Events {
     /// Whether a store through a key the analysis cannot name may write a named property.
     pub(super) wild_member: bool,
     /// The named property a store writes into a function's `prototype` (`Origin::Prototype`).
-    pub(super) prototype_write: Option<(PrototypeBase, u32)>,
+    pub(super) prototype_write: Option<(PrototypeBase, Atom)>,
 }
 
 /// The staged operation an instruction decodes to, with no constants or sites resolved.
@@ -144,7 +144,7 @@ fn define_registers(instruction: WideInstruction, state: &mut [AotSlot], value: 
 /// The type and class a read of field `atom` off `owner` takes (`types::Types::field`): the class the
 /// stores into that field of `owner`'s class wrote (`Key::MemberOn`), else every store of the name's
 /// (`Key::Member`); any value in the passes that find call targets.
-fn member_type(ctx: &Ctx<'_>, owner: Option<AotSlot>, atom: u32) -> (Type, Class) {
+fn member_type(ctx: &Ctx<'_>, owner: Option<AotSlot>, atom: Atom) -> (Type, Class) {
     let Some(types) = ctx.types else {
         return (Type::ANY, Class::Many);
     };

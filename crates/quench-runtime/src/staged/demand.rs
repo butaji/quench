@@ -322,7 +322,7 @@ pub struct Demands {
 impl Demands {
     /// What the readers of `register` observe of the value it holds after `pc`. A position past the code observes it whole.
     pub fn after(&self, pc: usize, register: Register) -> Demand {
-        let index = usize::from(register);
+        let index = register.index();
         if index >= self.registers {
             return Demand::Whole;
         }
@@ -418,7 +418,7 @@ impl<'a> Semantics for Settle<'a> {
 fn settle(settled: &mut Settled, at: &RowAt<'_>) {
     let registers = settled.demands.registers;
     let base = at.pc * registers;
-    let returned = at.decoded.returned.map(usize::from);
+    let returned = at.decoded.returned.map(Register::index);
     for register in 0..registers {
         let demand = match returned == Some(register) {
             true => Demand::Whole,
@@ -447,7 +447,7 @@ fn put(changed: &mut bool, slot: &mut Demand, demand: Demand) {
 /// observe of it, joined with what passes through unless the row defines it.
 fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
     let read = read_demand(at, after, reads_of(at, register));
-    let passed = match at.decoded.defined.map(usize::from) == Some(register) {
+    let passed = match at.decoded.defined.map(Register::index) == Some(register) {
         true => Demand::Unread,
         false => after[register],
     };
@@ -458,7 +458,7 @@ fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
 /// operands are read as their low 32 bits, and any other read is whole. Unread where the row reads no such register.
 fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
     match (at.decoded.tested, &at.decoded.reads) {
-        (Some(tested), _) => match usize::from(tested) == register {
+        (Some(tested), _) => match tested.index() == register {
             true => Demand::Truthiness,
             false => Demand::Unread,
         },
@@ -468,7 +468,7 @@ fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
                 true => Demand::Low32,
                 false => Demand::Whole,
             };
-            match reads.iter().any(|&read| usize::from(read) == register) {
+            match reads.iter().any(|&read| read.index() == register) {
                 true => demand,
                 false => Demand::Unread,
             }
@@ -486,7 +486,7 @@ fn read_demand(at: &RowAt<'_>, after: &[Demand], demand: Demand) -> Demand {
     let result = at
         .decoded
         .defined
-        .map(usize::from)
+        .map(Register::index)
         .and_then(|defined| after.get(defined))
         .copied()
         .unwrap_or(Demand::Whole);
@@ -509,7 +509,7 @@ fn exact_operand(at: &RowAt<'_>, operand: Operand) -> bool {
         (Some(register), _) => at
             .before
             .slots
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|slot| sums_exactly(slot.ty)),
         (None, Some(index)) => at
             .context

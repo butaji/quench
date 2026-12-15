@@ -48,7 +48,7 @@ impl Vm {
     /// whole chain's layouts: marking a link that was no prototype yet changes no layout, so the
     /// finding holds under the hold made after it.
     fn prove_iterator_absence(&mut self, proto: Value, atom: Atom) {
-        let held = HeldCache::hold((proto, atom), |dependent| {
+        let held = HeldCache::hold((proto, atom.raw()), |dependent| {
             self.hold_chain_to_end(proto, dependent)
         });
         *self.proof.iterator_absence.borrow_mut() = held;
@@ -65,7 +65,7 @@ impl Vm {
         let key = PropertyKey::string(self.atom.runtime.iterator_return);
         // An iterator with no own property (the empty shape, no side table) above a proved
         // prototype: the proof alone answers, without the lookup of `key` in its shape.
-        if object.shape() == 0
+        if object.shape() == ShapeId::from_raw(0)
             && !object.has_side_descriptors(&self.heap.extras_arena)
             && self.iterator_absence_proved(object.proto(), key)
         {

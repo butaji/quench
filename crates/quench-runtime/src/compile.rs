@@ -36,7 +36,7 @@ impl HostScriptOptions {
 
 /// The most registers a function's promoted locals may take: half of the register domain,
 /// leaving the other half for the temporaries of any one statement.
-const PROMOTED_LOCAL_REGISTER_BUDGET: Register = crate::bytecode::SET_THIS_REGISTER / 2;
+const PROMOTED_LOCAL_REGISTER_BUDGET: Register = Register::from_raw(crate::bytecode::SET_THIS_REGISTER / 2);
 /// The frame-local binding ops and their environment and plain forms, by role.
 const LOCAL_LOAD_OP: Op = the_op(Traits::LOCAL_BINDING_LOAD);
 const LOCAL_STORE_OP: Op = the_op(Traits::LOCAL_BINDING_STORE);

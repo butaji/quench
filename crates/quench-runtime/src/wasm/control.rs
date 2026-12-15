@@ -383,7 +383,7 @@ impl Lowering<'_> {
         let (base, params, saved_inputs) = (control.base, control.params, control.saved_inputs);
         if let Some(first) = saved_inputs {
             for offset in 0..params {
-                self.emit_emission(wasm_emit::load_local(base.offset(offset), first.offset(offset)))?;
+                self.emit_emission(wasm_emit::load_local(base.offset(offset), first.offset(offset).raw()))?;
             }
         }
         Ok(())

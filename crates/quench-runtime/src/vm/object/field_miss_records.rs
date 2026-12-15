@@ -57,10 +57,10 @@ impl Vm {
             return None;
         }
         let entry = FieldCache {
-            receiver: receiver.shape(),
-            holder: holder_shape,
+            receiver: receiver.shape().raw(),
+            holder: holder_shape.raw(),
             slot,
-            holder_id,
+            holder_id: holder_id.raw(),
         };
         Some((entry, slot, value))
     }

@@ -49,7 +49,7 @@ impl<W: Copy> Int32<W> {
     }
     /// The same proof over the word `f` makes of this one: the fact still holds of the word it names.
     #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Int32<U> {
+    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Int32<U> {
         Proved::new_proved(f(self.0))
     }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
@@ -77,7 +77,7 @@ impl<W: Copy> Int32<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        stage.to_int32(number.word(), miss).map(Proved::new_proved)
+        stage.to_int32(number.into_word(), miss).map(Proved::new_proved)
     }
 }
 
@@ -92,9 +92,14 @@ impl<W: Copy> Float64<W> {
     pub(crate) fn of_row(word: W) -> Self {
         Proved::new_proved(word)
     }
+    /// The binary64's word, moved out.
+    #[inline(always)]
+    pub(crate) fn into_word(self) -> W {
+        self.0
+    }
     /// The same proof over the word `f` makes of this one (see `Int32::map`).
     #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Float64<U> {
+    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Float64<U> {
         Proved::new_proved(f(self.0))
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
@@ -192,7 +197,7 @@ impl<W: Copy> Float64<W> {
     /// The binary64 an int32 is.
     #[inline]
     pub fn of_int<S: NumericStage<Word = W>>(stage: &mut S, int: Int32<W>) -> Self {
-        Proved::new_proved(stage.i32_to_f64(int.word()))
+        Proved::new_proved(stage.i32_to_f64(int.0))
     }
     /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
     #[inline]
@@ -253,12 +258,8 @@ impl HeldShapes {
         let edge::SiteFact::Shape(shape) = *proof.fact() else {
             return None;
         };
-        self.0.insert_growing(shape as usize);
-        Some(Held::from_dependency(record, proof))
-    }
-    /// The held shapes, leaving none.
-    pub fn take(&mut self) -> crate::bitset::BitSet {
-        std::mem::take(&mut self.0)
+        self.record(shape);
+        Some(edge::Held::from_dependency(record, proof))
     }
 }
 
@@ -273,12 +274,8 @@ impl HeldLayouts {
     /// Holds `layout`: the code depends on it from now on, and the record, read under it, is the guarded receiver.
     #[inline]
     pub fn hold<W: Copy>(&mut self, layout: crate::heap::GlobalLayoutFact, record: W) -> Shaped<W> {
-        self.0.insert(layout);
+        self.record(layout);
         Shaped::of_guard(record)
-    }
-    /// The held layouts, leaving none.
-    pub fn take(&mut self) -> std::collections::BTreeSet<crate::heap::GlobalLayoutFact> {
-        std::mem::take(&mut self.0)
     }
 }
 
@@ -290,7 +287,7 @@ impl<W: Copy> Shaped<W> {
     }
     /// The same proof over the record `f` makes of this one (see `Int32::map`).
     #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Shaped<U> {
+    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Shaped<U> {
         Proved::new_proved(f(self.0))
     }
     /// A record a staged guard in this module tree just tested.
@@ -407,11 +404,7 @@ impl HeldViews {
     /// of `kind`, read under them, is the proof.
     #[inline]
     pub fn hold<W: Copy>(&mut self, words: (W, W), kind: super::typed_elements::NativeKind) -> Viewed<W> {
-        self.0 = true;
+        self.record(());
         Viewed::of_guard(words.0, words.1, kind)
-    }
-    /// Whether the code holds them, leaving it not.
-    pub fn take(&mut self) -> bool {
-        std::mem::take(&mut self.0)
     }
 }

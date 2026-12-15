@@ -5,6 +5,7 @@ use super::*;
 use crate::staged::machine::Machine as _;
 use crate::staged::wasm_float::Float;
 use crate::staged::wasm_operation::Form;
+use crate::bytecode::Register;
 
 impl Vm {
     /// The word a register value of type `ty` gives a staged Wasm stage: a raw register holds
@@ -66,7 +67,7 @@ impl Vm {
         let nan_agnostic = numeric_nan_agnostic(operation);
         let (left_register, _) = operation.reads(i);
         let left = self.wasm_word(
-            self.read(f, left_register),
+            self.read(f, Register::from_raw(left_register)),
             operation.operand_type(),
             raw,
             nan_agnostic,
@@ -150,7 +151,7 @@ impl Vm {
         Ok(match form.right(i) {
             Operand::Constant(value) => stage.constant(width, value),
             Operand::Register(register) => {
-                self.wasm_word(self.read(f, register), width.ty(), raw, false)?
+                self.wasm_word(self.read(f, Register::from_raw(register)), width.ty(), raw, false)?
             }
         })
     }

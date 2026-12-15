@@ -12,14 +12,14 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
     );
     let operand_wide = wide(operation.operand_type());
     let result_wide = wide(operation.result_type());
-    let mut uses = Vec::new();
+    let mut uses: Vec<Register> = Vec::new();
     let definitions = if result_wide { vec![a] } else { vec![] };
     match operation {
         WasmOperation::Binary { form, .. } if !form.branches() => {
             if operand_wide {
-                uses.push(form.left(instruction));
+                uses.push(Register::from_raw(form.left(instruction)));
                 if let Operand::Register(right) = form.right(instruction) {
-                    uses.push(right);
+                    uses.push(Register::from_raw(right));
                 }
             }
         }

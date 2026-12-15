@@ -60,7 +60,7 @@ impl Vm {
     #[inline(always)]
     pub fn hinted_private_field(&self, hint: FieldCache, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.shape() != hint.receiver || !self.private.classes.unique_name(atom) {
+        if data.shape().raw() != hint.receiver || !self.private.classes.unique_name(atom) {
             return None;
         }
         self.heap.property_get(data, hint.slot.index())

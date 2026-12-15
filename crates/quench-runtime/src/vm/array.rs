@@ -16,7 +16,6 @@ mod values;
 /// `ArrayConstructor` fuse holds for `prototype` its slot still holds that constructor, so a
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
-#[derive(PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
     shape: ShapeId,
     prototype: Value,
@@ -24,6 +23,23 @@ pub(super) struct ArraySpeciesProof {
     /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
     constructor: Option<(Value, std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>)>,
 }
+
+impl PartialEq for ArraySpeciesProof {
+    /// Two proofs are equal when they name the same shape, prototype and constructor dependent (by identity).
+    fn eq(&self, other: &Self) -> bool {
+        self.shape == other.shape
+            && self.prototype == other.prototype
+            && match (&self.constructor, &other.constructor) {
+                (Some((value, dependent)), Some((other_value, other_dependent))) => {
+                    value == other_value && std::rc::Rc::ptr_eq(dependent, other_dependent)
+                }
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Eq for ArraySpeciesProof {}
 
 impl Vm {
     /// The element `Array.prototype.at` reads for `value` among `length` elements: ToIntegerOrInfinity

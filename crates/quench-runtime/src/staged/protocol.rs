@@ -238,7 +238,7 @@ pub(crate) fn fill_window<S: Stage>(
     source: S::Word,
     fill: WindowFill,
 ) {
-    let arguments = stage.add_imm(source, word_bytes(fill.first));
+    let arguments = stage.add_imm(source, word_bytes(fill.first.raw()));
     fill_call(
         stage,
         top,

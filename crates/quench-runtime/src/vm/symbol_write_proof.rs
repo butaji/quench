@@ -8,6 +8,7 @@
 use super::Value;
 use quench_edge::ShapeId;
 use super::cache_dependents::ClearOnRetire;
+use crate::code_dependencies::DependentCode;
 use std::cell::RefCell;
 use std::rc::Rc;
 

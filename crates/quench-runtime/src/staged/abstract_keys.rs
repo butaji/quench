@@ -15,6 +15,7 @@ use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use crate::bytecode::{Atom, Operand, Register};
 use crate::typed_ir::Type;
+use quench_edge::Lattice;
 
 /// The cell key of what stores of keys the solve does not know wrote: every read of the site
 /// joins it.
@@ -49,8 +50,8 @@ pub(super) fn string_keys(
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys.resize(index + 1, None);
-        keys[index] = Some(Atom::from_raw(*atom));
+        keys.resize(id + 1, None);
+        keys[id] = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -63,7 +64,7 @@ impl Abstract {
         if !key.ty.is_subtype(Type::language(crate::ValueType::String)) {
             return None;
         }
-        let mut atoms = smallvec::SmallVec::new();
+        let mut atoms: smallvec::SmallVec<[Atom; 1]> = smallvec::SmallVec::new();
         for &index in self.string_indices(&key.value)? {
             let atom = self.objects.string_key(index)?;
             if atoms.last() != Some(&atom) {
@@ -278,7 +279,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
 impl Abstract {
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<Atom> {
+    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<(u32, u32)> {
         use super::abstract_objects::Position;
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
@@ -316,7 +317,7 @@ impl Abstract {
 
     /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one
     /// record `site` makes.
-    pub(super) fn proven_field(&mut self, site: Site, atom: u32, stored: &[Stored]) -> bool {
+    pub(super) fn proven_field(&mut self, site: Site, atom: Atom, stored: &[Stored]) -> bool {
         stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some()
     }
 
@@ -366,7 +367,7 @@ impl Abstract {
             return None;
         }
         let own = self.own(site, atom);
-        (!Type::UNDEFINED.is_subtype(own.ty)).then_some(own)
+        (!Type::language(crate::ValueType::Undefined).is_subtype(own.ty)).then_some(own)
     }
 }
 
@@ -389,7 +390,7 @@ impl AbstractFrame {
             && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-            if stage.bindings().once.contains(owner as usize) {
+            if stage.bindings().once.contains(owner.0 as usize) {
                 return;
             }
         }

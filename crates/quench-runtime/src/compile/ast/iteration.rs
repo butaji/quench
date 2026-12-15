@@ -232,9 +232,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             next_method,
-            FieldBase::register(iterator).0,
-            next_cache,
-            next_atom,
+            Register::from_raw(FieldBase::register(iterator).0),
+            Register::from_raw(next_cache),
+            next_atom.raw(),
         );
         let next_method_atom = self.frame_temporary("for-of-next-method");
         self.store_atom(next_method_atom, next_method);
@@ -262,7 +262,7 @@ impl FunctionCompiler<'_, '_> {
         let pattern_only = u16::from(!await_values && Self::value_only_to_array_pattern(left));
         self.emit(
             Op::RequireIteratorResult,
-            pattern_only,
+            Register::from_raw(pattern_only),
             result,
             Register::from_raw(0),
             0,
@@ -302,9 +302,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             dst,
-            FieldBase::register(result).0,
-            cache,
-            atom,
+            Register::from_raw(FieldBase::register(result).0),
+            Register::from_raw(cache),
+            atom.raw(),
         );
         dst
     }

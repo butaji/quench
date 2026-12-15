@@ -177,7 +177,7 @@ fn entry_sites(stage: &Abstract, record: &Function, body: &Solved) -> Vec<Vec<Si
 
 /// The sites register `register` names in `snapshot`.
 fn sites_of(stage: &Abstract, snapshot: &Snapshot, register: Register) -> Vec<Site> {
-    snapshot.slots.get(usize::from(register)).map_or_else(Vec::new, |slot| stage.sites(slot.value).to_vec())
+    snapshot.slots.get(register.index()).map_or_else(Vec::new, |slot| stage.sites(slot.value).to_vec())
 }
 
 /// What the escapes of the rows walked so far name: the sites they name, and whether some row's values are unnameable.

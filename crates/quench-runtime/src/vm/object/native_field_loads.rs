@@ -6,6 +6,7 @@ use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
 use quench_edge::LayoutId;
+use quench_rows::SlotIndex;
 
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
@@ -23,7 +24,7 @@ impl Vm {
         let mut load = self.native_field_entry(site, cache)?;
         load.storage = receiver
             .and_then(|receiver| self.heap.object_record(receiver))
-            .filter(|object| object.exact_shape() == cache.receiver)
+            .filter(|object| object.exact_shape().raw() == cache.receiver)
             .and_then(Object::plain_property_storage);
         Some(load)
     }
@@ -46,9 +47,9 @@ impl Vm {
         self.native_field_entry(
             site,
             FieldCache {
-                receiver: shape,
+                receiver: shape.raw(),
                 holder: NO_FIELD_HOLDER,
-                slot,
+                slot: SlotIndex::from_word(u32::from(slot)),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,
             },
         )
@@ -114,7 +115,7 @@ impl Vm {
             let Some((slot, value)) = self.inherited_load_answer(&cache, holder) else {
                 continue;
             };
-            let Some(specialization) = self.field_shape_specialization(site, cache.receiver) else {
+            let Some(specialization) = self.field_shape_specialization(site, ShapeId::from_raw(cache.receiver)) else {
                 continue;
             };
             loads.push(Self::inherited_native_load(
@@ -161,7 +162,7 @@ impl Vm {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
             cache: site_cache,
-            holder: Some(holder.exact_shape()),
+            holder: Some(holder.exact_shape().raw()),
             slot,
             storage_len: usize::from(slot) + 1,
             storage: None,
@@ -224,7 +225,7 @@ impl Vm {
         slot: u16,
     ) -> Option<crate::vm::engine_types::InheritedConstant> {
         let mut holders = Vec::new();
-        for prototype in self.heap.prototypes_of_shape(holder) {
+        for prototype in self.heap.prototypes_of_shape(ShapeId::from_raw(holder)) {
             let value = self
                 .heap
                 .property_get(self.heap.object(prototype)?, usize::from(slot))?;
@@ -239,7 +240,7 @@ impl Vm {
     /// The layout id an entry keeps in `FieldCache::holder_id`, `None` where it keeps none.
     /// For an own entry it is the receiver's layout (`formed`), for a holder entry the holder's.
     fn entry_layout_id(entry: FieldCache) -> Option<LayoutId> {
-        (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id)
+        (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then(|| LayoutId::from_raw(entry.holder_id))
     }
 
     /// The descriptor of one cache entry of `site`: its receiver's shape, its holder's where it names
@@ -258,8 +259,8 @@ impl Vm {
         if entry.slot.index() >= storage_len {
             return None;
         }
-        let specialization = self.field_shape_specialization(site, entry.receiver)?;
-        let observed = self.heap.slot_facts(owner, entry.slot.index());
+        let specialization = self.field_shape_specialization(site, ShapeId::from_raw(entry.receiver))?;
+        let observed = self.heap.slot_facts(ShapeId::from_raw(owner), entry.slot.index());
         let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
@@ -272,8 +273,8 @@ impl Vm {
             slot_layout: if holder.is_none() { observed.layout() } else { None },
             inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.staged_slot())),
             function_shape: false,
-            formed: layout.filter(|_| holder.is_none()),
-            holder_id: layout.filter(|_| holder.is_some()),
+            formed: layout.filter(|_| holder.is_none()).map(LayoutId::raw),
+            holder_id: layout.filter(|_| holder.is_some()).map(LayoutId::raw),
             absent: false,
         })
     }
@@ -286,7 +287,7 @@ impl Vm {
             .observe(
                 Site::cache(self.active.program.raw(), u32::from(site)),
                 Dep::shape(shape),
-                (SiteFact::Shape(shape), Observed::Shape(shape)),
+                (SiteFact::Shape(shape.raw()), Observed::Shape(shape.raw())),
             )
             .map(|observation| *observation.specialization())
     }

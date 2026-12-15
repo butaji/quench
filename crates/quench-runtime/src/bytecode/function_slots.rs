@@ -31,8 +31,8 @@ impl PackedHeader {
         };
         Self {
             parent: Self::word(header.parent),
-            name: Self::word(header.name),
-            inferred_name: Self::word(header.inferred_name),
+            name: Self::word(header.name.map(Atom::raw)),
+            inferred_name: Self::word(header.inferred_name.map(Atom::raw)),
             span_start,
             span_end,
             length: header.length,
@@ -50,8 +50,8 @@ impl PackedHeader {
             kind: FunctionKind::from_code(self.flags & Self::KIND_MASK)
                 .expect("a packed header holds a kind code"),
             parent: Self::option(self.parent),
-            name: Self::option(self.name),
-            inferred_name: Self::option(self.inferred_name),
+            name: Self::option(self.name).map(Atom::from_raw),
+            inferred_name: Self::option(self.inferred_name).map(Atom::from_raw),
             source_span: Self::option(self.span_start).map(|start| SourceSpan {
                 start,
                 end: self.span_end,

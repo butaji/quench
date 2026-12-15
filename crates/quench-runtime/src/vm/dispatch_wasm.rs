@@ -87,7 +87,7 @@ impl Vm {
             .ok_or_else(|| JsError::validation("constant index is outside program".into()))?;
         // The registers the staged fill names (`Instance::Fill`).
         for register in Instance::Fill.constant_registers(i).into_iter().flatten() {
-            self.write(f, register, value);
+            self.write(f, crate::bytecode::Register::from_raw(register), value);
         }
         Ok(())
     }

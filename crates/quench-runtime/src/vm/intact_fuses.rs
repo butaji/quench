@@ -206,7 +206,7 @@ impl Vm {
             .array_iteration
             .as_ref()
             .and_then(|memo| memo.with(|memo| *memo));
-        memoized == Some(shape) || self.prove_shape_iteration(shape)
+        memoized == Some(shape.raw()) || self.prove_shape_iteration(shape)
     }
 
     /// `shape_iteration_intact` past its memo: the proof, memoized where the shape keeps its
@@ -219,7 +219,7 @@ impl Vm {
             return false;
         }
         if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
-            self.shape.array_iteration = HeldCache::fuses(shape, &FUSES);
+            self.shape.array_iteration = HeldCache::fuses(shape.raw(), &FUSES);
         }
         true
     }

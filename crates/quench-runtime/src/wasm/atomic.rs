@@ -286,7 +286,7 @@ impl super::Lowering<'_> {
         self.emit_emission(wasm_emit::atomic_access(
             result,
             memory,
-            operator.input_count(),
+            Register::from_raw(operator.input_count()),
             operator as u32,
         ))?;
         self.depth = result.raw();

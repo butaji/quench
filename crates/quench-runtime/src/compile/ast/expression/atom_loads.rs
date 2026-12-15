@@ -75,7 +75,7 @@ impl FunctionCompiler<'_, '_> {
                 Op::LoadGlobalLexical,
                 dst,
                 Register::from_raw(0),
-                cache,
+                Register::from_raw(cache),
                 declaration,
             );
             return dst;
@@ -84,10 +84,10 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         match receiver {
             Some(receiver) => {
-                self.emit(Op::LoadNameCall, dst, receiver, cache, atom);
+                self.emit(Op::LoadNameCall, dst, receiver, Register::from_raw(cache), atom.raw());
             }
             None => {
-                self.emit(Op::LoadName, dst, Register::from_raw(0), cache, atom);
+                self.emit(Op::LoadName, dst, Register::from_raw(0), Register::from_raw(cache), atom.raw());
             }
         }
         dst

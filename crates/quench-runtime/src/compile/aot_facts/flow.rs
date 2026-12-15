@@ -6,7 +6,7 @@ use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{AotSlot, Key, PrototypeBase};
 use crate::bitset::BitSet;
-use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
+use crate::bytecode::{Atom, ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
 use crate::typed_ir::{Rep, Type};
 
@@ -16,7 +16,7 @@ use crate::typed_ir::{Rep, Type};
 pub(super) enum Target {
     Register,
     Known(u32),
-    Method(u32),
+    Method(Atom),
 }
 
 /// A call or a `new` a function makes, with its callee's fact and its arguments' facts.
@@ -47,7 +47,7 @@ pub(super) struct FunctionFlow {
     /// Per register, the Number representation it holds at every read and write.
     pub(super) numbers: Box<[Option<Rep>]>,
     /// The named properties stored into a function's `prototype`, in code order.
-    pub(super) prototype_writes: Vec<(PrototypeBase, u32)>,
+    pub(super) prototype_writes: Vec<(PrototypeBase, Atom)>,
     /// Per named field read or store, by PC, the class of the object it reads or stores (`effects::field_owner`).
     pub(super) field_owners: crate::dense_map::DenseMap<super::value::Class>,
     /// How many parameters the function binds from its arguments one to one: `None` for a rest,
@@ -188,7 +188,7 @@ struct Record {
     wild_owner: bool,
     wild_global: bool,
     wild_member: bool,
-    prototype_writes: Vec<(PrototypeBase, u32)>,
+    prototype_writes: Vec<(PrototypeBase, Atom)>,
     /// Per register, the join of the facts it is defined with.
     defs: Vec<Option<AotSlot>>,
     /// The registers a read saw a value that is not a Number of.

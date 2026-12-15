@@ -15,6 +15,7 @@
 //! prototypes the headers name and free the constructor itself; the entry learns it again.
 use super::*;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
+use quench_edge::LayoutId;
 
 impl Vm {
     /// The receiver of a construction by `constructor` with itself as `new.target`, born from its
@@ -36,7 +37,7 @@ impl Vm {
         if slots > INLINE_PROPERTY_COUNT {
             return self.heap.alloc_reserved_receiver(entry.header, slots);
         }
-        let template = InlineObjectHeader::of_layout(entry.template);
+        let template = InlineObjectHeader::of_layout(LayoutId::from_raw(entry.template));
         Some(
             self.heap
                 .alloc_unfilled_object_under_flagged_prototype(template),
@@ -65,7 +66,7 @@ impl Vm {
         let edge = headers.and_then(|_| self.hold_receiver_edge(constructor));
         if let Some((template, header)) = headers.filter(|_| edge.is_some()) {
             let entry = &mut self.call.learned_receivers[index];
-            (entry.template, entry.header) = (template, header);
+            (entry.template, entry.header) = (template.raw(), header);
         }
         self.call.receiver_edges[index] = Some(edge.unwrap_or_else(HeldCache::empty));
         self.call.learned_receivers[index]
@@ -81,7 +82,7 @@ impl Vm {
     /// The layout of `this` and the header of its receivers over a run, where it is a receiver
     /// template: inline storage, no properties, no extras or exotic access, outside dictionary
     /// storage.
-    pub(super) fn template_headers(&mut self, this: Value) -> Option<(u32, InlineObjectHeader)> {
+    pub(super) fn template_headers(&mut self, this: Value) -> Option<(LayoutId, InlineObjectHeader)> {
         let data = self.object_data(this)?;
         let (prototype, shape, layout) = (data.proto(), data.shape(), data.layout_id());
         if data.inline_properties(self.heap.extras_arena()).is_none()

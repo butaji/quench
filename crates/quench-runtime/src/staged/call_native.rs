@@ -74,7 +74,7 @@ pub fn step_in_place_call_of<S: Stage, B: InPlaceBody<S>>(
         registers,
         word_offset(call.receiver),
     );
-    let arguments = stage.add_imm(registers, word_bytes(call.arguments));
+    let arguments = stage.add_imm(registers, word_bytes(call.arguments.raw()));
     let value = body.in_place_value(stage, receiver, arguments, miss)?;
     stage.store_u64(
         Region::Frame.mutable(),

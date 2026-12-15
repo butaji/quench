@@ -262,7 +262,7 @@ impl Vm {
         self.record_field_cache(
             site,
             FieldCache {
-                receiver: data_shape,
+                receiver: data_shape.raw(),
                 holder: NO_FIELD_HOLDER,
                 slot,
                 holder_id: NO_FIELD_HOLDER_LAYOUT,

@@ -2,7 +2,6 @@
 //! Keep this separate from environment identity. A direct call from the
 //! entry prefix proves at most one activation, without changing lexical scope.
 
-use crate::bytecode::Atom;
 use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
@@ -95,7 +94,7 @@ impl Abstract {
         });
     }
 
-    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<Atom> {
+    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<(u32, u32)> {
         let bindings = self.bindings();
         if !bindings.once.contains(owner as usize) {
             return None;
@@ -125,17 +124,13 @@ impl Abstract {
     }
 
     /// Whether the activations of body `index` run at most once in total: it is a run-once entry, or it is only
-    /// called from the allocation prefix of a run-once entry, which still runs once.
+    /// called from the allocation prefix of a run-once entry, which still runs once. The caller
+    /// watches a direct body's activation (`allocated_once`).
     fn runs_once_activation(&self, index: u32) -> bool {
-        let bindings = self.bindings();
-        match bindings.bodies[index as usize].activation {
-            Activation::Entry => true,
-            Activation::Direct(_) => {
-                self.watch(Location::Activation(index));
-                true
-            }
-            Activation::Unseen | Activation::Repeated => false,
-        }
+        matches!(
+            self.bindings().bodies[index as usize].activation,
+            Activation::Entry | Activation::Direct(_)
+        )
     }
 
     /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,

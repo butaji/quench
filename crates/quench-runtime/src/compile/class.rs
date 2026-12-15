@@ -95,7 +95,7 @@ impl FunctionCompiler<'_, '_> {
             LOCAL_BINDING_STORE,
             value,
             Register::from_raw(0),
-            u16::from(true),
+            Register::from_raw(u16::from(true)),
             u32::from(slot),
         );
     }

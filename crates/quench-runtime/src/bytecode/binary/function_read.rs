@@ -159,7 +159,7 @@ fn read_head(
 fn read_head_names(
     input: &mut BinaryReader<'_>,
     header: Option<&crate::bytecode::FunctionHeader>,
-) -> Result<(Option<u32>, Option<u32>, Option<u32>, bool), String> {
+) -> Result<(Option<u32>, Option<Atom>, Option<Atom>, bool), String> {
     let Some(header) = header else {
         let parent = input.option_u32()?;
         let name = input.option_atom()?;

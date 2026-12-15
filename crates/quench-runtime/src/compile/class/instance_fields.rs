@@ -29,7 +29,7 @@ impl FunctionCompiler<'_, '_> {
         );
         let home = self.instance_home_register(fields, private_methods);
         for atom in private_methods {
-            self.emit(PRIVATE_NAME_MARK, Register::from_raw(0), this, home, *atom);
+            self.emit(PRIVATE_NAME_MARK, Register::from_raw(0), this, home, atom.raw());
         }
         self.emit_field_run(fields, this, home, fresh_receiver);
     }
@@ -124,7 +124,7 @@ impl FunctionCompiler<'_, '_> {
         };
         // Only private elements read the private home object.
         if private_methods.is_empty() && !fields.iter().any(private_field) {
-            0
+            Register::from_raw(0)
         } else {
             let home_atom = self
                 .supers
@@ -217,13 +217,19 @@ impl FunctionCompiler<'_, '_> {
         );
         if private {
             let field_atom = name.unwrap();
-            self.emit(PRIVATE_FIELD_DEFINE, value, this, home, field_atom);
+            self.emit(PRIVATE_FIELD_DEFINE, value, this, home, field_atom.raw());
         } else if let Some(key) = computed_key {
             self.emit(COMPUTED_FIELD_DEFINE, value, this, key, 0);
         } else if matches!(field, ClassField::AutoAccessor { .. }) {
             let field_atom = name.unwrap();
             let cache = self.owner.cache_site();
-            self.emit(OBJECT_FIELD_STORE, value, this, cache, field_atom);
+            self.emit(
+                OBJECT_FIELD_STORE,
+                value,
+                this,
+                Register::from_raw(cache),
+                field_atom.raw(),
+            );
         } else {
             return self.define_plain_field(name.unwrap(), value, this, constant, skip);
         }
@@ -249,7 +255,13 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => self.owner.cache_site(),
         };
-        self.emit(Op::DefineField, value, this, cache, field_atom);
+        self.emit(
+            Op::DefineField,
+            value,
+            this,
+            Register::from_raw(cache),
+            field_atom.raw(),
+        );
         let Some(constant) = constant else {
             return false;
         };
@@ -283,7 +295,7 @@ impl FunctionCompiler<'_, '_> {
             return None;
         }
         let held = self.reg();
-        self.emit(Op::ConstantFieldsHeld, held, this, site, 0);
+        self.emit(Op::ConstantFieldsHeld, held, this, Register::from_raw(site), 0);
         let jump = self.emit(
             Op::JumpTrue,
             held,

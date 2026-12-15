@@ -182,8 +182,8 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::StoreGlobalLexical,
                 value,
-                u16::from(initializing),
-                cache,
+                Register::from_raw(u16::from(initializing)),
+                Register::from_raw(cache),
                 declaration,
             );
         } else {
@@ -191,9 +191,9 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::StoreName,
                 value,
-                u16::from(initializing),
-                cache,
-                binding.atom,
+                Register::from_raw(u16::from(initializing)),
+                Register::from_raw(cache),
+                binding.atom.raw(),
             );
         }
     }
@@ -228,7 +228,7 @@ impl FunctionCompiler<'_, '_> {
                 Op::StoreLocal,
                 value,
                 Register::from_raw(0),
-                u16::from(initializing),
+                Register::from_raw(u16::from(initializing)),
                 u32::from(slot),
             );
         }
@@ -254,9 +254,9 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::StoreName,
                 value,
-                u16::from(initializing),
-                cache,
-                source_atom,
+                Register::from_raw(u16::from(initializing)),
+                Register::from_raw(cache),
+                source_atom.raw(),
             );
         }
     }

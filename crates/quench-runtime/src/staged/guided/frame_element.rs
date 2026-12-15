@@ -93,9 +93,11 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         proof: (u32, Shaped<GuidedWord<S>>),
         layout: Layout<GuidedWord<S>, GuidedCond<S>>,
     ) {
+        let (shape, shaped) = proof;
+        let inner_proof = Shaped::<S::Word>::by_token(inner::<S>(shaped.word()), shaped.fact());
         self.inner.keep_layout(
             owner,
-            proof,
+            (shape, inner_proof),
             map_layout(layout, inner::<S>, inner_cond::<S>),
         )
     }

@@ -38,7 +38,7 @@ impl Object {
         Some(Self {
             head: ObjectHead {
                 payload: Self::pack_inline(inline)?,
-                layout: header.layout,
+                layout: header.layout.raw(),
             },
         })
     }
@@ -50,7 +50,7 @@ impl Object {
         Self {
             head: ObjectHead {
                 payload: u64::from(start),
-                layout: header.layout,
+                layout: header.layout.raw(),
             },
         }
     }

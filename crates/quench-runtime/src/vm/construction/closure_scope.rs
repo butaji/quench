@@ -187,7 +187,7 @@ impl Vm {
         parts: &ClosureParts,
         env: Value,
         layout: Option<ClosureLayout>,
-    ) -> (Value, u32) {
+    ) -> (Value, ShapeId) {
         let (shape, prototype) = match layout {
             Some(ClosureLayout { shape, .. }) => {
                 let name = parts.plan_name.unwrap_or(self.atom.runtime.empty);
@@ -363,7 +363,7 @@ impl Vm {
         plan: &crate::bytecode::FunctionHeader,
         prototype: Option<Value>,
         prototype_atom: Option<Atom>,
-    ) -> Result<Option<(u32, u32)>, JsError> {
+    ) -> Result<Option<(ShapeId, ShapeId)>, JsError> {
         if let Some(prototype) = prototype
             && let Some(atom) = prototype_atom
         {

@@ -8,7 +8,7 @@ use super::object::Form;
 use super::store::recorded_fact;
 use crate::heap::{Heap, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::value_vec::range_has_room;
-use quench_edge::class_of;
+use quench_edge::{ShapeId, class_of};
 
 #[quench_macros::test_visible]
 /// One resolved shape transition as an add site records it: objects of `before` take the value at
@@ -18,8 +18,8 @@ use quench_edge::class_of;
 /// the link and the integrity bits, and one id store moves the record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Transition {
-    pub(crate) before: u32,
-    pub(crate) after: u32,
+    pub(crate) before: ShapeId,
+    pub(crate) after: ShapeId,
     pub slot: u16,
     pub layouts: [u32; 2],
 }
@@ -185,8 +185,8 @@ mod tests {
         let before =
             Object::layout_with_shape(heap.object(object).expect("an object").layout_id(), len);
         Transition {
-            before: len,
-            after: len + 1,
+            before: ShapeId::from_raw(len),
+            after: ShapeId::from_raw(len + 1),
             slot: len as u16,
             layouts: [before, Object::layout_with_shape(before, len + 1)],
         }
@@ -279,8 +279,8 @@ mod tests {
     fn the_form_is_a_fact_of_the_slot() {
         let form = |slot| {
             Transition {
-                before: 0,
-                after: 0,
+                before: ShapeId::from_raw(0),
+                after: ShapeId::from_raw(0),
                 slot,
                 layouts: [0; 2],
             }

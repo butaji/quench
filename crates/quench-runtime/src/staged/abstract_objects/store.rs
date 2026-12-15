@@ -42,7 +42,7 @@ impl Objects {
                 .programs()
                 .flat_map(|(file, program)| {
                     program.object_sites.iter().map(move |site| {
-                        site.atoms.iter().map(|&local| set.atom(file, local)).collect()
+                        site.atoms.iter().map(|&local| Atom::from_raw(set.atom(file, local))).collect()
                     })
                 })
                 .collect(),
@@ -66,7 +66,7 @@ impl Objects {
     }
 
     /// The atom of the property a string key of global text id `text` names, where the key names one.
-    pub fn string_key(&self, text: TextId) -> Option<u32> {
+    pub fn string_key(&self, text: TextId) -> Option<Atom> {
         self.string_keys.get(text.index() as usize).copied().flatten()
     }
 }

@@ -12,7 +12,7 @@ pub(crate) fn i32_unary(
     source: Register,
     operator: I32UnaryOperator,
 ) -> Emission {
-    Emission::new(Op::WasmI32Unary, destination, source, 0, operator as u32)
+    Emission::new(Op::WasmI32Unary, destination, source, Register::from_raw(0), operator as u32)
 }
 
 /// `destination = left operator right` for an i64 operator.
@@ -35,9 +35,8 @@ pub(crate) fn scalar_convert(
         Op::WasmScalarConvert,
         destination,
         source,
-        0,
-        operator as u32,
-    )
+        Register::from_raw(0),
+        operator as u32)
 }
 
 /// `destination = left operator right` for an i32 operator in its register form.
@@ -59,7 +58,7 @@ pub(crate) fn i32_binary_immediate(
     left: Register,
     constant: u32,
 ) -> Emission {
-    Emission::new(operator.immediate_op(), destination, left, 0, constant)
+    Emission::new(operator.immediate_op(), destination, left, Register::from_raw(0), constant)
 }
 
 /// `destination = (source >>> amount) & mask`, the bit-field extract a logical shift and a mask
@@ -75,8 +74,7 @@ pub(crate) fn bit_field_extract(
         destination,
         source,
         amount,
-        mask,
-    )
+        mask)
 }
 
 /// `destination = left operator constant` on i64, the constant a signed 16-bit value and the
@@ -91,9 +89,8 @@ pub(crate) fn i64_binary_immediate(
         Op::WasmI64BinaryImmediate,
         destination,
         left,
-        constant as u16,
-        selector,
-    )
+        Register::from_raw(constant as u16),
+        selector)
 }
 
 /// The families the lowering emits by selector: each names one opcode, and the operator is the

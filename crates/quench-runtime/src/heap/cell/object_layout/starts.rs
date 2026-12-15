@@ -21,7 +21,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn formed_narrow_start(&self, hint: LayoutId) -> Option<usize> {
         use crate::value_vec::{NARROW_FORM, STORAGE_FORM};
-        let narrow = self.layout == hint
+        let narrow = self.layout_id() == hint
             && super::super::layouts::auxiliary(hint) & STORAGE_FORM == NARROW_FORM
             && self.payload >> u32::BITS == NARROW_RUN_TAG >> u32::BITS;
         narrow.then_some(self.payload as u32 as usize)

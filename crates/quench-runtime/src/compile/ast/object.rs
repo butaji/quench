@@ -133,7 +133,7 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_into(&property.value, *destination);
             }
             self.regs.next_reg = temporaries;
-            self.emit(Op::MakeObjectLiteral, dst, value_registers[0], count, site);
+            self.emit(Op::MakeObjectLiteral, dst, value_registers[0], Register::from_raw(count), site);
             return true;
         }
         false
@@ -263,7 +263,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit_function_name(item, atom);
         }
         let cache = self.owner.cache_site();
-        self.emit(Op::DefineField, item, dst, cache, atom);
+        self.emit(Op::DefineField, item, dst, Register::from_raw(cache), atom.raw());
     }
 
     /// A property keyed by an expression that is not a computed key (`property.key` is not an identifier or

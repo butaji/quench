@@ -5,6 +5,7 @@
 //! own.
 
 use crate::bytecode::Atom;
+use quench_edge::Lattice;
 use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
@@ -64,6 +65,8 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
     match position {
         Position::Native(_) => true,
         Position::Intrinsic(holder) => function_holder(holder),
+        Position::View { .. } |
+        Position::Backing(_) |
         Position::Allocation { .. } |
         Position::Construction { .. } |
         Position::Chunk { .. } |
@@ -172,6 +175,8 @@ impl Abstract {
             }
             Position::Native(native) => TypedArrayKind::of_constructor(native)?,
             Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
+            Position::View { .. } |
+            Position::Backing(_) |
             Position::Allocation { .. } |
             Position::Construction { .. } |
             Position::Chunk { .. } |
@@ -187,6 +192,8 @@ impl Abstract {
         }
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
+            Position::View { .. } |
+            Position::Backing(_) |
             Position::Allocation { .. } |
             Position::Construction { .. } |
             Position::Chunk { .. } |
@@ -389,6 +396,8 @@ impl Abstract {
             .iter()
             .filter_map(|&site| match self.sites[site as usize].0 {
                 Position::Native(native) => Some(native),
+                Position::View { .. } |
+                Position::Backing(_) |
                 Position::Allocation { .. } |
                 Position::Construction { .. } |
                 Position::Chunk { .. } |
@@ -416,6 +425,8 @@ impl Abstract {
                         None |
                         Some(Global::Namespace { .. }) => None,
                     },
+                    Position::View { .. } |
+                    Position::Backing(_) |
                     Position::Allocation { .. } |
                     Position::Construction { .. } |
                     Position::Chunk { .. } |

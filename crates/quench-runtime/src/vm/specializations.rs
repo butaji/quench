@@ -65,7 +65,7 @@ pub struct Specializations {
     installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
     /// The non-row facts the sites proved (a store site's shape, a call site's argument kinds), one per site, stamped in
     /// the same registry. The residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, Zero, Specialization>,
+    facts: Memo<Site, Zero, Observation>,
     /// The dense owner of each call site's argument observation (`call_site_dependency`), in first-observed order.
     call_owners: HashMap<Site, u32>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
@@ -105,7 +105,7 @@ impl Specializations {
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
         self.sweep_retired();
-        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
+        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
@@ -123,12 +123,12 @@ impl Specializations {
     /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp and on the meta
     /// assumptions (`META_ASSUMPTIONS`), replacing the site's previous fact (whose frame is freed). `false` where the
     /// stamp is already stale.
-    pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
+    pub fn publish_fact(&mut self, observation: Observation) -> bool {
         self.sweep_retired();
-        let site = specialization.site();
+        let site = observation.specialization().site();
         registry(|registry| {
-            let stamps = fact_stamps(specialization, &*registry);
-            let Ok(entry) = publish(*specialization, &stamps, registry) else {
+            let stamps = fact_stamps(observation.specialization(), &*registry);
+            let Ok(entry) = publish(observation, Certificate::exact(), &stamps, registry) else {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
@@ -147,7 +147,7 @@ impl Specializations {
         self.installed.follow(&affected);
         self.regions.follow(&affected);
         registry(|registry| self.stubs.retire(registry, &affected));
-        let sites = self.facts.follow(&affected).into_iter().map(|fact| fact.site()).collect();
+        let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
         Retired { affected, sites }
     }
 
@@ -165,13 +165,16 @@ impl Specializations {
 
     /// The argument observation of the call site `site`, if it has one: the kinds its calls were seen to hold, widened
     /// over them (`observe_call_arguments`), resting on the site's own dependency.
-    pub fn observed_call(&self, site: Site) -> Option<Specialization> {
-        self.facts.get(&site).copied().filter(|spec| args_of(*spec).is_some())
+    pub fn observed_call(&self, site: Site) -> Option<&Specialization> {
+        self.facts
+            .get(&site)
+            .map(Observation::specialization)
+            .filter(|spec| args_of(spec).is_some())
     }
 
     /// The argument observations of the call sites among `pcs` of `function`, by PC: what a body's plan keys its
     /// callees by (`ArgFacts::with_seen`), and what it subscribes to.
-    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, Specialization)> {
+    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, &Specialization)> {
         pcs.filter_map(|pc| {
             let site = Site::Instr(instr_site(function, pc)?);
             Some((u32::try_from(pc).ok()?, self.observed_call(site)?))
@@ -203,9 +206,9 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
         let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
-        Some(Key::single(combinator, specialization.stamp()))
+        Some(Key::single(combinator, observation.specialization().stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.
@@ -227,7 +230,7 @@ impl Specializations {
             return false;
         }
         registry(|registry| {
-            let Ok(entry) = publish(region, key.evidence(), registry) else {
+            let Ok(entry) = publish(region, Certificate::exact(), key.evidence(), registry) else {
                 return false;
             };
             self.regions.insert(key, entry);
@@ -244,7 +247,7 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec
 }
 
 /// The argument kinds a specialization of a call site holds, if it is one.
-fn args_of(spec: Specialization) -> Option<ArgFactBits> {
+fn args_of(spec: &Specialization) -> Option<ArgFactBits> {
     match spec.fact() {
         SiteFact::Args(bits) => Some(bits),
         _ => None,
@@ -275,7 +278,7 @@ impl Vm {
             .borrow()
             .observe(site, dependency, (SiteFact::Args(next), Observed::Args(next)));
         if let Some(observed) = observed {
-            self.specializations().borrow_mut().publish_fact(&observed);
+            self.specializations().borrow_mut().publish_fact(observed);
         }
         previous.is_some()
     }

@@ -109,7 +109,7 @@ impl Vm {
         constructor: Value,
         new_target: Value,
     ) -> Value {
-        let start = object.shape();
+        let start = object.shape().raw();
         let this = self.heap.alloc_object(object);
         self.preshape_receiver(this, start, constructor, new_target);
         this

@@ -46,7 +46,7 @@ impl Vm {
     /// snapshot (`ForInWalk`) when every object of it is provable, else the walk is forgotten.
     fn walk_and_record_keys(
         &mut self,
-        chain: &[(Value, u32)],
+        chain: &[(Value, ShapeId)],
         last: usize,
         provable: bool,
     ) -> Value {
@@ -67,7 +67,7 @@ impl Vm {
     /// has an enumerable key (`None` if none has), the receiver's own memo and whether every object
     /// has one. `None` where an object's keys do not live in its shape.
     fn collect_for_in_chain(&mut self, receiver: Value) -> Option<ForInChain> {
-        let mut chain = smallvec::SmallVec::<[(Value, u32); 4]>::new();
+        let mut chain = smallvec::SmallVec::<[(Value, ShapeId); 4]>::new();
         let mut last = None;
         let mut receiver_slots = None;
         let mut slots_known = true;
@@ -111,7 +111,7 @@ impl Vm {
 
     /// Whether every object of `chain` has no side descriptors and no dictionary shape, so that its
     /// keys are those its shape lists.
-    fn chain_provable(&self, chain: &[(Value, u32)]) -> bool {
+    fn chain_provable(&self, chain: &[(Value, ShapeId)]) -> bool {
         chain.iter().all(|&(object, _)| {
             self.object_data(object).is_some_and(|data| {
                 !data.has_side_descriptors(self.heap.extras_arena()) && !self.shape_is_dictionary(data.shape())
@@ -122,7 +122,7 @@ impl Vm {
     /// The keys of the chain up to its object `last`, each once and in order: an object's keys are
     /// its memoized slots where it has them, else its own names, and a name an earlier object owns
     /// is skipped.
-    fn walk_chain_keys(&mut self, chain: &[(Value, u32)], last: usize) -> Vec<Value> {
+    fn walk_chain_keys(&mut self, chain: &[(Value, ShapeId)], last: usize) -> Vec<Value> {
         let mut visited = BitSet::default();
         let mut result: Vec<Value> = Vec::new();
         for (depth, &(object, _)) in chain[..=last].iter().enumerate() {
@@ -170,7 +170,7 @@ impl Vm {
     /// as the receiver's shape (`ForInWalk`), which is all a step over its keys needs.
     fn record_receiver_for_in_keys(
         &mut self,
-        chain: &[(Value, u32)],
+        chain: &[(Value, ShapeId)],
         slots: EnumerableSlots,
         provable: bool,
     ) -> Value {

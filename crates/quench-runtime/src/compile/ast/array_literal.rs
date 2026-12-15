@@ -60,7 +60,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::MakeConstArray,
             dst,
-            value.elements.len() as u16,
+            Register::from_raw(value.elements.len() as u16),
             Register::from_raw(0),
             start,
         );
@@ -199,7 +199,7 @@ impl FunctionCompiler<'_, '_> {
             Op::AppendArray,
             dst,
             crate::bytecode::encode_optional_register(value),
-            u16::from(spread),
+            Register::from_raw(u16::from(spread)),
             holes,
         );
     }

@@ -2,6 +2,7 @@
 //! construction of one makes (an error site, tagged with its class and holding its message), and the sites that are
 //! Error records. A site's class is a fact of the object table (`Objects::errors`); the layout the storage gives such a
 //! site is `error_class`'s.
+use crate::bytecode::Atom;
 use super::abstract_frame::Slot;
 use super::abstract_stage::{Abstract, Points, Site};
 use super::error_class::ErrorClass;
@@ -62,7 +63,7 @@ impl Abstract {
 
     /// Whether `atom` of `site` is the message of an Error record its construction gave none: no own field, so a read
     /// takes the inherited `Error.prototype.message`, which is the empty string the record's own message word holds too.
-    pub(super) fn messageless(&self, site: Site, atom: u32) -> bool {
+    pub(super) fn messageless(&self, site: Site, atom: Atom) -> bool {
         atom == self.objects.message && self.error_record(site).is_some_and(|record| !record.has_message)
     }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::typed_ir::Referent;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 /// The inline slots of a planned object: its first `len` values, `undefined` past them.
 #[inline]
@@ -166,7 +166,7 @@ impl Heap {
     pub(crate) fn reserve_receiver_run(
         &mut self,
         object: Value,
-        template: u32,
+        template: LayoutId,
         header: InlineObjectHeader,
         slots: usize,
     ) -> bool {
@@ -197,7 +197,7 @@ impl Heap {
     fn rewrite_receiver_run(
         &mut self,
         record_id: u32,
-        template: u32,
+        template: LayoutId,
         header: InlineObjectHeader,
         slots: usize,
     ) -> bool {

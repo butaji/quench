@@ -280,7 +280,7 @@ fn arrow_tables(record: &mut BcFunction, mut function: FunctionCompiler<'_, '_>)
     record.local_registers = function.promoted_local_layout().into();
     record.binding_sites = std::mem::take(&mut function.records.binding_sites).into();
     record.source_positions = function.source_positions.freeze();
-    record.registers = function.regs.max_reg;
+    record.registers = function.regs.max_reg.raw();
     record.handlers = std::mem::take(&mut function.records.handlers).into();
     record.wide = function.wide;
     record.code = function.code;

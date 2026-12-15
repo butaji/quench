@@ -27,7 +27,7 @@ impl ValueArena {
             let referent = referent_at(referents, slot);
             let class = class_of(value.to_bits());
             if !self.owner_admits(owner, &class, referent) {
-                self.widen_owner_type(owner, SlotType::from_class(class.fact()), referent);
+                self.widen_owner_type(owner, SlotType::from_class(*class.fact()), referent);
             }
         }
     }
@@ -93,7 +93,7 @@ impl ValueArena {
                 *self.owner_referents.get_unchecked(owner.index()),
             )
         };
-        held.edge_class().contains(class.fact()) && held_referent.join(referent) == held_referent
+        held.edge_class().contains(*class.fact()) && held_referent.join(referent) == held_referent
     }
 
     #[inline(never)]
@@ -162,6 +162,6 @@ impl ValueArena {
         referent: Referent,
     ) -> bool {
         self.tracking
-            && self.join_owner_type(owner, || SlotType::from_class(class.fact()), referent)
+            && self.join_owner_type(owner, || SlotType::from_class(*class.fact()), referent)
     }
 }

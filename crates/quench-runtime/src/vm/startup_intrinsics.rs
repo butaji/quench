@@ -80,7 +80,7 @@ impl StartupIntrinsics {
     /// Follows shape compaction (`mapping` from old to new shape ids).
     pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
         for holder in &mut self.holders {
-            holder.shape = mapping[holder.shape.index()];
+            holder.shape = ShapeId::from_raw(mapping[holder.shape.index()]);
         }
     }
 }
@@ -433,7 +433,7 @@ impl StartupIntrinsics {
         } in holders
         {
             writer.value(*holder);
-            writer.u32(*shape);
+            writer.u32(shape.raw());
             writer.values(values);
             writer.values(roots);
         }
@@ -446,7 +446,7 @@ impl StartupIntrinsics {
         let holders = crate::snapshot::read_list(reader, |reader| {
             Ok(SealedHolder {
                 holder: reader.value()?,
-                shape: reader.u32()?,
+                shape: ShapeId::from_raw(reader.u32()?),
                 values: reader.values()?.into(),
                 roots: reader.values()?.into(),
             })

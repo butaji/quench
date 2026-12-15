@@ -2,6 +2,7 @@
 //! with constants (or its declared layout), laid over a template shape as a memo entry.
 use super::*;
 use crate::bytecode::{FieldConstant, Function, ResidualProgram};
+use quench_edge::ShapeId;
 
 /// One leading field of a layout: how it is named, its constant, and the slot type its declaration
 /// seeds (`None` when the declaration seeds nothing).
@@ -25,7 +26,7 @@ impl Vm {
     pub(super) fn derive_preshaped_receiver(
         &mut self,
         constructor: Value,
-        start: u32,
+        start: ShapeId,
     ) -> PreshapedReceiver {
         let none = PreshapedReceiver::none(constructor, start);
         let Some(FunctionKind::User(program_id, id)) =
@@ -33,7 +34,8 @@ impl Vm {
         else {
             return none;
         };
-        if self.shape_is_dictionary(start) || self.shapes[start.index()].storage_len() != 0 {
+        let start_shape = ShapeId::from_raw(start);
+        if self.shape_is_dictionary(start_shape) || self.shapes[start_shape.index()].storage_len() != 0 {
             return none;
         }
         let fields = {
@@ -129,7 +131,7 @@ fn constant_field_layout(
         // A program's atom ids are the VM's: the defines name these very atoms.
         let name = program.atoms.get(field.atom.index())?;
         if let FieldConstant::String(text) = field.value
-            && program.atoms.get(text as usize).is_none()
+            && program.atoms.get(text.index()).is_none()
         {
             return None;
         }

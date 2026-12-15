@@ -6,6 +6,7 @@
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};
+use crate::bytecode::Atom;
 use super::closed_numbers::NumberHeld;
 use super::error_class::ErrorClass;
 use super::program_set::ProgramSet;
@@ -246,13 +247,13 @@ impl Collect {
         &mut self,
         stage: &Abstract,
         row: &Snapshot,
-        (base, atom, access): (Slot, u32, Access),
+        (base, atom, access): (Slot, Atom, Access),
     ) -> Result<(), (&'static str, String)> {
         let (kind, rep) = match access {
             Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(ClosedRep::Optional)),
             Access::Read(..) => return Ok(()),
             Access::Store(value) => {
-                let slot = row.slots[usize::from(value)];
+                let slot = row.slots[value.index()];
                 ("store", representation(stage, slot).map_err(|why| ("store", why))?)
             }
         };
@@ -260,7 +261,7 @@ impl Collect {
             if !stage.data_field(site, atom) {
                 return Err((kind, "a property without an ordinary data slot".into()));
             }
-            self.fields.push(((site, atom), rep));
+            self.fields.push(((site, atom.raw()), rep));
         }
         Ok(())
     }

@@ -186,7 +186,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn private_home_binding_atom(&mut self, private: Atom) -> Atom {
-        self.intern_atom(&format!("\0quench:private-home:{private}"))
+        self.intern_atom(&format!("\0quench:private-home:{}", private.raw()))
     }
 
     pub(super) fn direct_eval_context(

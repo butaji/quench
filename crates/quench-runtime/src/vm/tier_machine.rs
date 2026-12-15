@@ -23,6 +23,7 @@ use quench_rows::depth_state::{AnyDepth, Admits, CapFor, CapLevel, Capped, Full,
 use quench_rows::lifecycle::{self, Change, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::residual::Certificate;
+use quench_rows::registry::Registry;
 use quench_rows::{Dep, Dependencies, FunctionId, Space, Stamp};
 use std::hash::Hash;
 use std::rc::Rc;

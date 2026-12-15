@@ -142,13 +142,13 @@ impl Vm {
     pub(super) fn decode_row_completed(
         i: WideInstruction,
         context: crate::staged::DecodeContext<'_>,
-    ) -> Option<(crate::staged::Operation<u64, ()>, crate::bytecode::Register)> {
+    ) -> Option<(crate::staged::Operation<u64, ()>, u16)> {
         if i.result_flags() == 0 || i.op().result_layout().allowed_flags() == 0 {
             return Self::decode_row(i, context).map(|operation| (operation, 0));
         }
         // Every decoder the row takes (`decode_row`: the general one, a name load, the lane's), over the record without its flags.
         let (plain, flags) = crate::staged::Operation::<u64, ()>::completion_split(i)?;
-        Self::decode_row(plain, context).map(|operation| (operation, flags))
+        Self::decode_row(plain, context).map(|operation| (operation, flags.raw()))
     }
 
     /// Runs `operation` as its staged row, then completes the frame as the record asks: a return of the
@@ -162,12 +162,14 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
         operation: crate::staged::Operation<u64, ()>,
-        completes: crate::bytecode::Register,
+        completes: u16,
     ) -> RowRun {
         // A numeric local target names a local slot, not a register: the plain row writes its result to the
         // register of that index, which holds another value (a hoisted closure in TypeScript's checker), so the
         // register is put back once the local has the result.
-        let kept = i.numeric_local_target().map(|local| self.read(f, local));
+        let kept = i
+            .numeric_local_target()
+            .map(|local| self.read(f, crate::bytecode::Register::from_raw(local)));
         // A read that writes `this` pushes no getter: its value is stored to `this` once it is read.
         let run = self.run_row(
             p,
@@ -192,7 +194,7 @@ impl Vm {
         p: &ResidualProgram,
         f: usize,
         i: WideInstruction,
-        completes: crate::bytecode::Register,
+        completes: u16,
         kept: Option<Value>,
         run: RowRun,
     ) -> RowRun {
@@ -208,7 +210,7 @@ impl Vm {
             let value = self.read(f, i.result_register());
             self.frames[f].locals[local as usize] = value;
             if let Some(kept) = kept {
-                self.write(f, local, kept);
+                self.write(f, crate::bytecode::Register::from_raw(local), kept);
             }
         }
         run

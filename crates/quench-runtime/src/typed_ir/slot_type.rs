@@ -61,7 +61,7 @@ impl SlotType {
     /// `from_type(Type::immediate(value))`, read straight off the value's exact class: writes call it.
     #[inline(always)]
     pub fn of(value: Value) -> Self {
-        Self::from_class(class_of(value.to_bits()).fact())
+        Self::from_class(*class_of(value.to_bits()).fact())
     }
 
     /// The slot type of an edge class (`SlotType::ALL` is in discriminant order).
@@ -78,7 +78,7 @@ impl SlotType {
 
     pub fn from_type(ty: Type) -> Self {
         let ty = ty.without_object_shape().machine();
-        match ty.0 {
+        match ty.kind() {
             TypeKind::Int(_) => Self::Int32,
             TypeKind::DirectObjectFamily => Self::DirectObject,
             TypeKind::NullableDirectObjectFamily(bits) => Self::nullable_direct_object(bits),
@@ -137,9 +137,9 @@ impl SlotType {
 
     /// The direct-object-or-nullish family named by its nullable bits.
     fn nullable_direct_object(bits: u16) -> Self {
-        if bits == Type::language(ValueType::Null).kinds() {
+        if Some(bits) == Type::language(ValueType::Null).language_bits() {
             Self::DirectObjectOrNull
-        } else if bits == Type::language(ValueType::Undefined).kinds() {
+        } else if Some(bits) == Type::language(ValueType::Undefined).language_bits() {
             Self::DirectObjectOrUndefined
         } else {
             Self::DirectObjectOrNullish

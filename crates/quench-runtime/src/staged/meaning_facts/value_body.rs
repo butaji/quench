@@ -99,10 +99,11 @@ fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
             atom,
             base,
         },
-        Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::LoadConst { .. } |
+        Operation::StoreLocalPlain { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |

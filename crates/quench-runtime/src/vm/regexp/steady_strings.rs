@@ -154,12 +154,12 @@ impl Vm {
     fn steady_layout_values_proven(
         &mut self,
         proto: Value,
-        (receiver_shape, prototype_shape): (u32, u32),
+        (receiver_shape, prototype_shape): (ShapeId, ShapeId),
         position: usize,
         native: Native,
     ) -> Option<bool> {
         let realm = self.realm.globals;
-        let method_slot = SlotIndex::from_word(self.regexp.symbol_layouts[position].slot);
+        let method_slot = self.regexp.symbol_layouts[position].slot;
         let exec_slot = self
             .regexp
             .builtin_layouts
@@ -171,7 +171,6 @@ impl Vm {
                     && layout.prototype == prototype_shape
             })?
             .exec_slot;
-        let exec_slot = SlotIndex::from_word(exec_slot);
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
             self.regexp.symbol_layouts[position].steady =

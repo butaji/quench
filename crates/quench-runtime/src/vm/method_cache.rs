@@ -15,7 +15,7 @@ pub(super) use table::MethodCacheTable;
 pub(super) const METHOD_CACHE_WAYS: usize = 2;
 /// The shape a method lookup on a receiver without object data compares: it matches no
 /// recorded entry, the empty entry included.
-const NON_OBJECT_RECEIVER_SHAPE: u32 = u32::MAX - 1;
+const NON_OBJECT_RECEIVER_SHAPE: ShapeId = ShapeId::from_raw(u32::MAX - 1);
 
 /// What a method refill's walk found: the data property `callee` on `owner`, the receiver
 /// itself at `depth` 0 else the prototype `depth` links up.
@@ -186,7 +186,7 @@ impl Vm {
         let start = metadata.argument_start as usize;
         let registers = &p.method_arguments[start..start + metadata.argument_count as usize];
         let arguments = CallArguments::from_values(
-            registers.iter().map(|register| self.read(frame, register)),
+            registers.iter().map(|&register| self.read(frame, register)),
         );
 
         let key = self.method_receiver_key(this);
@@ -221,7 +221,7 @@ impl Vm {
     fn record_method_refill(
         &mut self,
         cache_site: usize,
-        (shape, proto): (u32, Value),
+        (shape, proto): (ShapeId, Value),
         (this, atom): (Value, Atom),
         MethodHolder {
             owner,
@@ -308,7 +308,7 @@ impl Vm {
 
     /// The shape and prototype method caches key a lookup on `this` by: an object's own, else
     /// the key no entry serves (`NON_OBJECT_RECEIVER_SHAPE`).
-    fn method_receiver_key(&self, this: Value) -> (u32, Value) {
+    fn method_receiver_key(&self, this: Value) -> (ShapeId, Value) {
         self.object_data(this)
             .map(|object| (object.shape(), object.proto()))
             .unwrap_or((NON_OBJECT_RECEIVER_SHAPE, Value::UNDEFINED))
@@ -322,7 +322,7 @@ impl Vm {
         &self,
         cache_site: usize,
         atom: Atom,
-        (shape, proto): (u32, Value),
+        (shape, proto): (ShapeId, Value),
         this: Value,
         specialized: bool,
     ) -> Option<(Value, CallTarget, usize)> {
@@ -379,7 +379,7 @@ impl Vm {
 
 /// The key a method entry's fact rests on: the holder shape's values, and the receiver's prototype, which fixes
 /// the chain of prototypes between it and the holder.
-pub(super) type MethodKey = (u32, Value);
+pub(super) type MethodKey = (ShapeId, Value);
 
 impl MethodSites {
     /// The live dependent of `key`, subscribed at its first fill and again after a write retired it: it retires

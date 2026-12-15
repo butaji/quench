@@ -49,7 +49,7 @@ pub struct StepReads {
 /// generator's step does not. A site operand, so a tier decides it at decode, no row.
 #[inline]
 pub const fn resumes_at_site(result: Register) -> bool {
-    result & RETURN_REGISTER == 0
+    result.raw() & RETURN_REGISTER == 0
 }
 
 /// Admits a resumed generator's activation at index `depth` (the activations' count) within
@@ -111,9 +111,9 @@ pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
 #[inline(always)]
 fn write_done<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, done: S::Word) {
     let at = Region::Frame.mutable();
-    stage.store_u64(at, registers, word_bytes(reads.done) as i32, done);
+    stage.store_u64(at, registers, word_bytes(reads.done.raw()) as i32, done);
     if let Some(flag) = reads.flag {
-        stage.store_u64(at, registers, word_bytes(flag) as i32, done);
+        stage.store_u64(at, registers, word_bytes(flag.raw()) as i32, done);
     }
 }
 
@@ -132,7 +132,7 @@ pub(crate) fn step_yielded<S: Stage>(
     stage.store_u64(
         Region::Frame.mutable(),
         registers,
-        word_bytes(reads.value) as i32,
+        word_bytes(reads.value.raw()) as i32,
         value,
     );
 }

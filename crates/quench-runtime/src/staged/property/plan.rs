@@ -40,7 +40,7 @@ pub struct Arm<'a> {
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).
-    pub holds: Option<u32>,
+    pub holds: Option<ShapeId>,
 }
 
 /// Which of the VM's entry lookups a read takes where its plan has no op for the receiver: the
@@ -157,6 +157,7 @@ impl StoreArm {
     /// the arm admits an int32, or for a slot that holds any direct object, that type; `None`
     /// where the slot's type holds no such value, so every store of it goes through the VM.
     pub fn of((shape, slot): (u32, u16), slot_ty: Type, fact: Type) -> Option<Self> {
+        let shape = ShapeId::from_raw(shape);
         if fact.is_subtype(slot_ty) {
             return Some(Self {
                 shape,

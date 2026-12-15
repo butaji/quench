@@ -25,7 +25,7 @@ fn native_arguments<S: Stage, F: CallFrame<S>>(
     (site, plan): (&Invocation, &DirectPlan),
 ) -> Option<(S::Word, u16)> {
     if let (Arguments::Window { first, count }, None) = (site.arguments, plan.bound) {
-        return Some((stage.add_imm(file, word_bytes(first)), count));
+        return Some((stage.add_imm(file, word_bytes(first.raw())), count));
     }
     let count = site.arguments.count() + plan.bound.map_or(0, |bound| bound.arguments.count);
     let room = frame.call_room(stage, miss)?;

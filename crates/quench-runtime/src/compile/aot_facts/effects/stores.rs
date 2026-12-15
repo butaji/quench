@@ -1,7 +1,7 @@
 //! The bindings and named properties an instruction writes, and the writes the analysis cannot follow.
 
 use super::*;
-use crate::bytecode::{Register, Traits};
+use crate::bytecode::{Atom, Register, Traits};
 use crate::staged::Protocol;
 use crate::staged::protocol_literals::LiteralStep;
 
@@ -73,7 +73,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], 
     match operation {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
-        Operation::StoreEnvLocal { source, slot, .. } => write(
+        Some(Operation::StoreEnvLocal { source, slot, .. }) => write(
             ctx,
             pc,
             true,
@@ -81,7 +81,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], 
             ctx.scope.binding(ctx.id, slot),
             state[source.index()],
         ),
-        Operation::StoreLocalPlain { source, slot, .. } => write(
+        Some(Operation::StoreLocalPlain { source, slot, .. }) => write(
             ctx,
             pc,
             false,
@@ -89,17 +89,17 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], 
             ctx.scope.binding(ctx.id, slot),
             state[source.index()],
         ),
-        Operation::StoreCapture {
+        Some(Operation::StoreCapture {
             source,
             depth,
             slot,
-        } => capture_store(ctx, pc, (source, depth, slot), state, events),
-        Operation::IncDecLocal { local, .. } => write(
+        }) => capture_store(ctx, pc, (source, depth, slot), state, events),
+        Some(Operation::IncDecLocal { local, .. }) => write(
             ctx,
             pc,
             true,
             events,
-            ctx.scope.binding(ctx.id, local),
+            ctx.scope.binding(ctx.id, local.raw()),
             AotSlot::UNKNOWN,
         ),
         _ => {}
@@ -149,12 +149,12 @@ fn global_stores(
             Key::Global(atom),
             state[source.index()],
         ),
-        Some(
-            Operation::SetField { atom, .. }
-            | Operation::StoreField { atom, .. }
-            | Operation::FieldStoreMiss { atom, .. }
-            | Operation::FieldAdd { atom, .. },
-        ) => write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN),
+        Operation::SetField { atom, .. }
+        | Operation::StoreField { atom, .. }
+        | Operation::FieldStoreMiss { atom, .. }
+        | Operation::FieldAdd { atom, .. } => {
+            write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN)
+        }
         _ => {}
     }
 }
@@ -191,7 +191,7 @@ fn operation_member_stores(
         Operation::StoreField { atom, .. }
             | Operation::FieldStoreMiss { atom, .. }
             | Operation::FieldAdd { atom, .. } => events.writes.push((Key::Member(atom), AotSlot::UNKNOWN)),
-        Operation::ElementWrite { key, .. } if !state[usize::from(key)].is_number() => {
+        Operation::ElementWrite { key, .. } if !state[key.index()].is_number() => {
             events.wild_member = true
         }
         Operation::IndexWrite { .. }
@@ -258,7 +258,7 @@ fn set_field_store(
     ctx: &Ctx<'_>,
     value: Register,
     base: Option<Register>,
-    atom: u32,
+    atom: Atom,
     state: &[AotSlot],
     events: &mut Events,
 ) {

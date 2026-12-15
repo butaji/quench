@@ -22,9 +22,9 @@ impl WasmHostFields {
     fn of(instruction: WideInstruction) -> Self {
         Self {
             op: instruction.op(),
-            a: instruction.a(),
-            b: instruction.b(),
-            c: instruction.c(),
+            a: instruction.register_a(),
+            b: instruction.register_b(),
+            c: instruction.register_c(),
             imm: instruction.imm(),
         }
     }
@@ -32,7 +32,7 @@ impl WasmHostFields {
     /// The instruction these fields are.
     #[inline(always)]
     pub(crate) fn instruction(self) -> WideInstruction {
-        WideInstruction::new(self.op, self.a, self.b, self.c, self.imm)
+        WideInstruction::new(self.op, self.a.raw(), self.b.raw(), self.c.raw(), self.imm)
     }
 }
 
@@ -88,7 +88,7 @@ host_steps! {
 /// reads, it reads from the running frame.
 #[inline(always)]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
     match instruction.op().wasm_operand_route() {
         WasmOperandRoute::WriteAB => [Some(a), Some(b)],
         WasmOperandRoute::ReadBC => [Some(b), Some(c)],

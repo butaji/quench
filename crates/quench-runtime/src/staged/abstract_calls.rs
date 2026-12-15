@@ -1,13 +1,14 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
 use crate::staged::CallKind;
+use quench_edge::Lattice;
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::{Calls, closures};
 use super::abstract_stage::Abstract;
 use super::edge_checks::parameter_entry;
-use super::{Allocation, Frame, Invocation};
+use super::{Allocation, Frame, Invocation, Stage};
 
 mod elements;
 mod heritage;
@@ -329,22 +330,6 @@ fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>
         Some(function) => Some(vec![function]),
         None => closures(stage, value),
     }
-    stage
-        .sites(value.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            Allocation::Closure { function } => Some(function),
-            Allocation::Empty { .. } |
-            Allocation::Array { .. } |
-            Allocation::ArrayOf { .. } |
-            Allocation::RegExp { .. } |
-            Allocation::ConstArray { .. } |
-            Allocation::ObjectPair { .. } |
-            Allocation::ObjectLiteral { .. } |
-            Allocation::Template { .. } |
-            Allocation::Concat { .. } => None,
-        })
-        .collect()
 }
 
 /// The values `site` passes: its registers' in order, then `undefined`; a forwarding call's

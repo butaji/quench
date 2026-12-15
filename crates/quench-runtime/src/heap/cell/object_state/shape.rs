@@ -82,7 +82,7 @@ impl Object {
 
     #[inline(never)]
     pub(in crate::heap::cell) fn clear_constant_mark(&mut self) {
-        prototype_values::retire(self.exact_shape());
+        prototype_values::retire(self.exact_shape().raw());
         self.note_shape_layout_change();
         self.set_aux(self.aux() & !crate::value_vec::CONSTANT_FORM);
     }

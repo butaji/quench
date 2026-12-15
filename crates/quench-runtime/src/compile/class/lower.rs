@@ -362,9 +362,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             FIELD_READ,
             prototype,
-            FieldBase::register(class_value).0,
-            prototype_cache,
-            prototype_atom,
+            Register::from_raw(FieldBase::register(class_value).0),
+            Register::from_raw(prototype_cache),
+            prototype_atom.raw(),
         );
         self.define_class_method(prototype, class_value, None, Some("constructor"));
         self.store_atom(constructor_home_atom, prototype);
@@ -393,7 +393,7 @@ impl FunctionCompiler<'_, '_> {
                     Register::from_raw(0),
                     class_value,
                     class_value,
-                    atom,
+                    atom.raw(),
                 );
             }
         }
@@ -435,9 +435,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             FIELD_READ,
             base_prototype,
-            FieldBase::register(base).0,
-            prototype_cache,
-            prototype_atom,
+            Register::from_raw(FieldBase::register(base).0),
+            Register::from_raw(prototype_cache),
+            prototype_atom.raw(),
         );
         self.patch(skip_constructor_prototype);
         self.set_prototype(prototype, base_prototype);

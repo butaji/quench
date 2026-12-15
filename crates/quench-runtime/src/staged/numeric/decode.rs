@@ -143,7 +143,12 @@ pub(crate) fn binary64_number<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<(S::Word, bool)> {
-    match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
+    match binary_operation(
+        operator,
+        Register::from_raw(0),
+        Operand::register(Register::from_raw(0)),
+        Operand::register(Register::from_raw(1)),
+    ) {
         Some(NumberOperation::Arithmetic(ArithmeticOperation {
             operation, mode, ..
         })) => Some((

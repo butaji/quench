@@ -76,6 +76,7 @@ impl Stored {
 
 mod activations;
 mod host_steps;
+mod imports;
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
@@ -257,7 +258,7 @@ impl AbstractFrame {
     /// The capture `slot`, `depth` scopes out of the running function, as the stage holds it.
     #[cold]
     pub(super) fn capture(&mut self, stage: &mut Abstract, depth: u16, slot: u16) -> Option<Slot> {
-        let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
+        let owner = stage.bindings().scopes.capture(self.at.0, depth)?.raw();
         let binding = stage.bindings().scopes.slot(owner, slot);
         let value = self.read(stage, binding);
         self.environment_access(stage, binding, value, false);
@@ -303,7 +304,7 @@ impl AbstractFrame {
         (depth, slot): (u16, u16),
         value: AbstractValue,
     ) -> Option<()> {
-        let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
+        let owner = stage.bindings().scopes.capture(self.at.0, depth)?.raw();
         let binding = stage.bindings().scopes.slot(owner, slot);
         let stored = self.tagged_slot(value);
         stage.import_store(owner, slot);

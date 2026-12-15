@@ -8,7 +8,8 @@ macro_rules! non_return_rows {
          Operation::ArgumentsLength { .. } | Operation::ArrayAppend { .. } | Operation::ArrayLength { .. } |
          Operation::BackEdge { .. } | Operation::Binary { .. } | Operation::BodyEntry { .. } |
          Operation::BranchTable { .. } | Operation::Call { .. } | Operation::CloneEnv { .. } |
-         Operation::CompareJump { .. } | Operation::DefineElement { .. } | Operation::Delete { .. } |
+         Operation::CompareJump { .. } | Operation::CountedLoop { .. } | Operation::DefineElement { .. } |
+         Operation::Delete { .. } |
          Operation::DirectArray { .. } | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
          Operation::ElementWrite { .. } | Operation::EnumeratedGet { .. } | Operation::Equality { .. } |
          Operation::FieldAdd { .. } | Operation::FieldGetHost { .. } | Operation::FieldStoreMiss { .. } |
@@ -36,8 +37,6 @@ macro_rules! non_return_rows {
          Operation::WasmJump { .. } | Operation::WasmState { .. } | Operation::WasmVector { .. }
     };
 }
-
-pub(super) use non_return_rows;
 
 use super::*;
 

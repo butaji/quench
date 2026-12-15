@@ -62,9 +62,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             dst,
-            FieldBase::register(object).0,
-            cache,
-            atom,
+            Register::from_raw(FieldBase::register(object).0),
+            Register::from_raw(cache),
+            atom.raw(),
         );
         true
     }
@@ -99,13 +99,13 @@ impl FunctionCompiler<'_, '_> {
         Some(if truthy {
             Default::default()
         } else {
-            smallvec::smallvec![self.emit(
+            smallvec::smallvec![crate::bytecode::Pc::from(self.emit(
                 Op::Jump,
                 Register::from_raw(0),
                 Register::from_raw(0),
                 Register::from_raw(0),
                 0
-            )]
+            ))]
         })
     }
 

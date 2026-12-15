@@ -6,10 +6,11 @@
 //! reader of that number, which may over-retire across holders of one thread.
 
 use super::DependentCode;
+use super::space;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
-use quench_rows::registry::{FrameId, Registry};
+use quench_rows::registry::FrameId;
 use quench_rows::residual::{Certificate, Installed};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
@@ -128,7 +129,7 @@ fn report_retire(affected: &AffectedFrames) {
     let dep = affected.dependency;
     eprintln!(
         "QUENCH_RETIRE dep={}:{} generation={}",
-        dep.space().0,
+        dep.space().raw(),
         dep.index(),
         affected.generation.0
     );
@@ -203,15 +204,15 @@ pub(crate) fn retire(space: Space, owner: u32) -> bool {
 /// feedback `Feedback`, the rest `Callee`.
 fn class_of(space: Space) -> DependencyClass {
     match space {
-        Space::SHAPE
-        | Space::SLOT
-        | Space::LAYOUT
-        | Space::GLOBAL_LAYOUT
-        | Space::PROTOTYPE_LAYOUT
-        | Space::FIELD_CACHE
-        | Space::INTEGRITY
-        | Space::FIELD_TABLE => DependencyClass::Shape,
-        Space::SITE_FEEDBACK => DependencyClass::Feedback,
+        space::SHAPE
+        | space::SLOT
+        | space::LAYOUT
+        | space::GLOBAL_LAYOUT
+        | space::PROTOTYPE_LAYOUT
+        | space::FIELD_CACHE
+        | space::INTEGRITY
+        | space::FIELD_TABLE => DependencyClass::Shape,
+        space::SITE_FEEDBACK => DependencyClass::Feedback,
         _ => DependencyClass::Callee,
     }
 }

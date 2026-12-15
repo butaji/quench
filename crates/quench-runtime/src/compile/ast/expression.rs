@@ -94,7 +94,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         }
         let instruction = self.code[last];
-        if dst > crate::bytecode::REGISTER_MASK {
+        if dst.raw() > crate::bytecode::REGISTER_MASK {
             return false;
         }
         if instruction.is_wide() {
@@ -127,7 +127,7 @@ impl FunctionCompiler<'_, '_> {
         {
             return false;
         }
-        self.wide[index].set_a(dst);
+        self.wide[index].set_a(dst.raw());
         true
     }
 
@@ -260,7 +260,7 @@ impl FunctionCompiler<'_, '_> {
                 let atom = self.owner.private_name_atom(value.left.span);
                 let object = self.expression(&value.right);
                 let result = self.reg();
-                self.emit(Op::PrivateIn, result, object, Register::from_raw(0), atom);
+                self.emit(Op::PrivateIn, result, object, Register::from_raw(0), atom.raw());
                 result
             }
             Expression::UnaryExpression(value) => self.unary(value),
@@ -353,7 +353,7 @@ impl FunctionCompiler<'_, '_> {
                 function,
                 Register::from_raw(0),
                 Register::from_raw(0),
-                name,
+                name.raw(),
             );
         }
         function
@@ -372,7 +372,7 @@ impl FunctionCompiler<'_, '_> {
                 function,
                 Register::from_raw(0),
                 Register::from_raw(0),
-                name,
+                name.raw(),
             );
         }
         function

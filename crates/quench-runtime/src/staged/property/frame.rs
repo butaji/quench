@@ -191,7 +191,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     ) -> Option<S::Word> {
         match fast(stage, self, miss) {
             Some(word) => Some(word),
-            None => self.field_probe(stage, owner, object, atom, site, miss),
+            None => self.field_probe(stage, owner, object, Atom::from_raw(atom), site, miss),
         }
     }
 
@@ -386,7 +386,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         (value, _fact): (S::Word, Type),
         miss: S::Miss,
     ) -> Option<()> {
-        self.field_store_host(stage, object, atom, site, value, miss)
+        self.field_store_host(stage, object, Atom::from_raw(atom), site, value, miss)
     }
 
     /// Stores `value` through the slot a loop's entry projected for the access at `site`, which

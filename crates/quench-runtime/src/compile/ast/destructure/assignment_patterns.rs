@@ -44,9 +44,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             Op::GetField,
             selected,
-            FieldBase::register(value).0,
-            cache,
-            atom,
+            Register::from_raw(FieldBase::register(value).0),
+            Register::from_raw(cache),
+            atom.raw(),
         );
         if let Some(init) = &property.init {
             self.assign_default_value_named(selected, init, Some(atom));

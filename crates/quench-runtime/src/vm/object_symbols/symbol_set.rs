@@ -60,7 +60,7 @@ impl Vm {
                 return None;
             }
             if attributes.writable {
-                self.heap.property_set(object, slot, value);
+                self.heap.property_set(object, slot.index(), value);
             }
             return Some(attributes.writable);
         }
@@ -114,7 +114,7 @@ impl Vm {
                 .slot_attributes(data, slot)
                 .is_some_and(|attributes| !attributes.accessor && attributes.writable);
             if writable {
-                self.heap.property_set(object, slot, value);
+                self.heap.property_set(object, slot.index(), value);
             }
             return writable;
         }
@@ -149,7 +149,7 @@ impl Vm {
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 let before = self.prototype_mutations_before_add();
-                self.heap.property_add(object, value, target);
+                self.heap.property_add(object, value, quench_edge::ShapeId::from_raw(target));
                 self.sync_prototype_nil_invalidation(PropertyKey::symbol(key), before);
             }
             _ => return false,
@@ -188,7 +188,7 @@ impl Vm {
     fn symbol_write_step(
         &self,
         object: Value,
-        before: u32,
+        before: quench_edge::ShapeId,
         key: Value,
     ) -> Option<super::super::symbol_write_proof::SymbolWriteStep> {
         use super::super::symbol_write_proof::SymbolWriteStep;
@@ -206,7 +206,7 @@ impl Vm {
             }
             return Some(SymbolWriteStep::Add {
                 prototype,
-                target: after,
+                target: after.raw(),
             });
         }
         let slot = self.property_shape_slot(before, PropertyKey::symbol(key))?;

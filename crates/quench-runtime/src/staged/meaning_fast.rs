@@ -26,7 +26,8 @@ pub fn require_iterator_result_operand(instruction: WideInstruction) -> Option<R
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::LogicalNot { .. } |
         Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
@@ -102,7 +103,8 @@ pub fn direct_feedback<W, P>(
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
@@ -191,7 +193,8 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
@@ -232,16 +235,19 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
 /// `operation` is one.
 pub fn set_field_store<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Option<Register>, u32, u16, bool)> {
-    let fields = operation?.as_set_field()?;
-    Some((fields.value, fields.base, fields.atom, fields.site, fields.strict))
+) -> Option<(Register, Option<Register>, Atom, u16, bool)> {
+    let Operation::SetField { value, base, atom, site, strict } = operation? else {
+        return None;
+    };
+    Some((*value, *base, *atom, *site, *strict))
 }
 
 /// Whether the decoded `operation` is a comparison jump whose comparison is the one `operator` names (`Comparison::of_operator`).
 pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u32) -> bool {
-    operation
-        .and_then(|op| op.as_compare_jump())
-        .is_some_and(|fields| fields.comparison == Comparison::of_operator(operator))
+    let Some(Operation::CompareJump { comparison, .. }) = operation else {
+        return false;
+    };
+    *comparison == Comparison::of_operator(operator)
 }
 
 /// The comparison jump `operation` decodes to, its comparison and operands rewritten by `rewrite`; `None` for any

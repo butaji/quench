@@ -26,7 +26,7 @@ mod visit;
 use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionReader;
 use crate::vm::activation::GeneratorRecord;
-use super::element_arena::{ElementRead, ElementReader};
+use super::element_arena::ElementReader;
 use super::environment_arena::EnvironmentReader;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{

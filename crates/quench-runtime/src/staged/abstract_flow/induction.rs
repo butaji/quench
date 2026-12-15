@@ -145,7 +145,7 @@ fn updates(
         let Some(update) = update(&code[pc..], context, constants) else {
             continue;
         };
-        let reg = usize::from(update.register);
+        let reg = update.register.index();
         if !written.contains(reg) {
             continue;
         }
@@ -184,7 +184,7 @@ fn update(
         _ => return None,
     };
     if result != register
-        && !decoded((*code.get(1)?, &code[2..]), context, false)
+        && !decoded((*code.get(1)?, &code[2..]), context, false, None)
             .and_then(|op| op.as_move())
             .is_some_and(|fields| fields.source == result && fields.destination == register)
     {

@@ -68,7 +68,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         debug_assert!(
             crate::staged::wasm_gc::gc_value_op(i.op()),
@@ -83,7 +83,7 @@ impl Vm {
     fn wasm_host_table(
         &mut self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let op = TableOp::of(i.op())
             .ok_or_else(|| JsError::validation("invalid Wasm table operation".into()))?;
@@ -94,7 +94,7 @@ impl Vm {
     fn wasm_host_memory_init(
         &mut self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let destination = read(&*self, i.register_a());
         let source = read(&*self, i.register_b());
@@ -116,7 +116,7 @@ impl Vm {
         &mut self,
         step: WasmHostStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         match step {
             WasmHostStep::WasmExceptionMatch(_) => {

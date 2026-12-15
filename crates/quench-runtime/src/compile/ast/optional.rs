@@ -98,9 +98,9 @@ impl FunctionCompiler<'_, '_> {
         let constant = self.constant_operand(constant);
         self.emit(
             Op::JumpBinaryFalse,
-            operator as u16,
-            Operand::register(value).0,
-            constant.0,
+            Register::from_raw(operator as u16),
+            Register::from_raw(Operand::register(value).0),
+            Register::from_raw(constant.0),
             0,
         )
     }

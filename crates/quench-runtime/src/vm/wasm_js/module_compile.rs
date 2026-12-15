@@ -51,7 +51,6 @@ impl Vm {
             .collect::<Vec<_>>();
         let mut values = Vec::with_capacity(sections.len());
         for bytes in sections {
-            let length = bytes.len();
             values.push(self.new_array_buffer_cell(bytes.into(), BufferState::Fixed));
         }
         Ok(self.new_array(values))

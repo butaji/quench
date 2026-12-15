@@ -177,7 +177,7 @@ impl Vm {
             |vm| {
                 let mut first_error = None;
                 for cleanup in continuation.frame.active_iterators.iter().rev() {
-                    let Some(&done) = continuation.frame.registers.get(usize::from(cleanup.done))
+                    let Some(&done) = continuation.frame.registers.get(cleanup.done.index())
                     else {
                         first_error.get_or_insert_with(|| {
                             JsError("invalid iterator cleanup state".into())
@@ -190,7 +190,7 @@ impl Vm {
                     let Some(&iterator) = continuation
                         .frame
                         .registers
-                        .get(usize::from(cleanup.iterator))
+                        .get(cleanup.iterator.index())
                     else {
                         first_error.get_or_insert_with(|| {
                             JsError("invalid iterator cleanup target".into())

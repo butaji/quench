@@ -28,7 +28,7 @@ impl FunctionCompiler<'_, '_> {
         );
         let end = self.code.len() as u32;
         if let Some(edges) = condition_end {
-            self.patch_edges(&edges, end);
+            self.patch_edges(&edges.iter().map(|&pc| usize::from(pc)).collect::<Vec<_>>(), end);
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(head));
@@ -60,7 +60,7 @@ impl FunctionCompiler<'_, '_> {
         );
         let end = self.code.len() as u32;
         if let Some(edges) = end_edge {
-            self.patch_edges(&edges, end);
+            self.patch_edges(&edges.iter().map(|&pc| usize::from(pc)).collect::<Vec<_>>(), end);
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(condition));
@@ -105,7 +105,7 @@ impl FunctionCompiler<'_, '_> {
         );
         let end = self.code.len() as u32;
         if let Some(edges) = condition_end {
-            self.patch_edges(&edges, end);
+            self.patch_edges(&edges.iter().map(|&pc| usize::from(pc)).collect::<Vec<_>>(), end);
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(update));

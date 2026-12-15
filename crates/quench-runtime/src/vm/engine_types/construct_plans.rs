@@ -250,7 +250,7 @@ impl NativeFieldLoad {
     /// The receiver shape the load reads: the payload of its `SiteFact::Shape`; `None` for any other fact.
     pub fn shape(&self) -> Option<ShapeId> {
         match self.specialization.fact() {
-            SiteFact::Shape(shape) => Some(shape),
+            SiteFact::Shape(shape) => Some(ShapeId::from_raw(shape)),
             SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Decoded => None,
         }
     }

@@ -170,13 +170,13 @@ impl InitializerScan {
             || self
                 .stores
                 .iter()
-                .any(|stored| stored.atom == define.imm() && stored.home.is_some())
+                .any(|stored| stored.atom == Atom::from_raw(define.imm()) && stored.home.is_some())
         {
             return None;
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: Atom::from_raw(define.imm()),
             site: 0,
             value,
             home: Some(capture),
@@ -188,7 +188,7 @@ impl InitializerScan {
     /// it passes (the receiver holds the field) and the store, of a parameter or a temporary.
     pub(super) fn private_field_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let (register, set) = cursor.private_assignment()?;
-        let atom = set.imm();
+        let atom = Atom::from_raw(set.imm());
         let home = self
             .stores
             .iter()
@@ -263,7 +263,7 @@ impl InitializerScan {
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: Atom::from_raw(define.imm()),
             site: define.c(),
             value,
             home: None,
@@ -329,7 +329,7 @@ impl InitializerScan {
             return None;
         }
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value: InitializerValue::Parameter {
                 parameter: p.raw(),
@@ -354,7 +354,7 @@ impl InitializerScan {
             None => self.temporaries.value(set.register_a())?,
         };
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value,
             home: None,
@@ -386,7 +386,7 @@ pub(super) fn conditional_jump_shaped(
     jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
         && copy.op().copies_register()
         && copy.register_b() == p
-        && copy.result_register() >= cursor.params
+        && copy.result_register() >= Register::from_raw(cursor.params)
         && skip.op().traits().has(Traits::UNCONDITIONAL_JUMP)
         && skip.jump_target() == cursor.target(CONDITIONAL_STORE_OFFSET)
 }

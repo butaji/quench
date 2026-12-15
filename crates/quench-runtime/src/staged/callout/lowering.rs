@@ -147,7 +147,7 @@ impl<W, P> Operation<W, P> {
             Self::CompareJump { comparison, left, right, .. } if left.register_index().is_some() && right.register_index().is_some() => {
                 comparison.operator().map_or(HostRow::Inert, |operator| HostRow::Binary(GeneralBinary { operator, left, right }, None))
             }
-            Self::CompareJump { .. } => HostRow::Inert,
+            Self::CountedLoop { .. } | Self::CompareJump { .. } => HostRow::Inert,
             Self::PropertyKey { destination, .. }
             | Self::ForInNext { destination, .. }
             | Self::EnumeratedGet { destination, .. }

@@ -20,6 +20,9 @@ pub(super) struct HolderHint {
     #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
     pub(super) guard: u64,
     pub(super) holder: Value,
+    /// The own field's name the hint answers for (`own_constant_hint_hit` tests it).
+    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
+    pub(super) atom: Atom,
     pub(super) value: Value,
     /// The holder's exact shape when the hint was taken: the dependency (`Dep::prototype`) the site
     /// that installs the hint rests on, so a write to that shape retires the hint's record.
@@ -37,6 +40,8 @@ pub(super) struct GetterHint {
     #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
     guard: u64,
     pub(super) holder: Value,
+    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
+    atom: Atom,
     slot: u16,
     /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
     pub(super) shape: ShapeId,
@@ -130,6 +135,7 @@ impl Vm {
         let hint = GetterHint {
             guard,
             holder: prototype,
+            atom,
             slot,
             shape,
         };
@@ -155,21 +161,21 @@ impl Vm {
     /// The dependency of holder (or string or number) hint `index`: its holder's shape when the hint was taken.
     pub fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_hint(&self.field.holder_hints.holder, index, |hint| {
-            Some(quench_rows::Dep::prototype(hint.shape))
+            Some(quench_rows::Dep::prototype(hint.shape.raw()))
         })
     }
 
     /// The dependency of own-constant hint `index`: the hinted object's shape when the hint was taken.
     pub fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_hint(&self.field.holder_hints.own, index, |hint| {
-            Some(quench_rows::Dep::prototype(hint.shape))
+            Some(quench_rows::Dep::prototype(hint.shape.raw()))
         })
     }
 
     /// The dependency of getter hint `index`: its holder's shape when the hint was taken.
     pub fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         read_getter(&self.field.holder_hints.getter, index, |hint| {
-            Some(quench_rows::Dep::prototype(hint.shape))
+            Some(quench_rows::Dep::prototype(hint.shape.raw()))
         })
     }
 
@@ -216,6 +222,7 @@ impl Vm {
         let hint = HolderHint {
             guard,
             holder: object,
+            atom,
             value,
             shape,
         };

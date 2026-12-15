@@ -46,7 +46,7 @@ impl FieldCache {
     pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
-            receiver.layout_id()
+            receiver.layout_id().raw()
         } else {
             NO_FIELD_HOLDER_LAYOUT
         };
@@ -124,7 +124,7 @@ impl AccessorFieldCache {
     /// Empties the entry once its fact retired: no receiver's layout is `NO_FIELD_RECEIVER`, so it answers nothing.
     pub(in crate::vm) fn forget(&mut self) {
         self.receiver = NO_FIELD_RECEIVER;
-        self.layout = NO_FIELD_RECEIVER;
+        self.layout = LayoutId::from_raw(NO_FIELD_RECEIVER);
         self.fact = None;
     }
 }

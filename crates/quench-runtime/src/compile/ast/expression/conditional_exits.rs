@@ -72,6 +72,6 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
         }
         let (left, right) = self.binary_operands(binary);
         let (operator, left, right) = constant_right(binary.operator as u32, left, right);
-        Some(Pc::from(self.emit(Op::JumpBinaryFalse, operator as u16, left.0, right.0, 0)))
+        Some(Pc::from(self.emit(Op::JumpBinaryFalse, Register::from_raw(operator as u16), Register::from_raw(left.0), Register::from_raw(right.0), 0)))
     }
 }

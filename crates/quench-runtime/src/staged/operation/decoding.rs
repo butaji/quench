@@ -49,7 +49,7 @@ impl<W, P> Operation<W, P> {
             Decoder::Flow if unobserved_count => Self::flow(instruction, context),
             Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
             Decoder::Value { .. } | Decoder::Property { .. } | Decoder::Element { .. } |
-            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::WasmInt { .. } |
+            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::CountedLoop { .. } | Decoder::WasmInt { .. } |
             Decoder::WasmFloat { .. } | Decoder::WasmJump { .. } | Decoder::WasmState { .. } |
             Decoder::WasmMemory { .. } | Decoder::WasmVector { .. } | Decoder::Lane { .. } => Self::decode(instruction, context),
         }
@@ -102,7 +102,7 @@ impl<W, P> Operation<W, P> {
             Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
             Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
             Operation::InitializeLocal { .. } | Operation::Jump { .. } |
-            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::JumpIf { .. } | Operation::CountedLoop { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
             Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
             Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
@@ -154,7 +154,7 @@ impl<W, P> Operation<W, P> {
             Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
             Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
             Operation::InitializeLocal { .. } | Operation::Jump { .. } |
-            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::JumpIf { .. } | Operation::CountedLoop { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
             Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
             Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
@@ -263,7 +263,7 @@ impl<W, P> Operation<W, P> {
         } else {
             instruction
         };
-        Some((plain, flags))
+        Some((plain, Register::from_raw(flags)))
     }
 
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a

@@ -36,7 +36,7 @@ fn declare(set: &ProgramSet<'_>, file: usize, root: &Function, initial: &mut [In
     ];
     for (atoms, start) in declared {
         for &atom in atoms {
-            initial[set.atom(file, atom) as usize] = start;
+            initial[set.atom(file, atom.raw()) as usize] = start;
         }
     }
 }
@@ -84,7 +84,7 @@ fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
 /// The program's scope structure, as the solve resolves accesses by it.
 #[derive(Default)]
 pub struct Scopes {
-    parents: Vec<Option<Atom>>,
+    parents: Vec<Option<u32>>,
     prepared: Vec<Option<Scope>>,
     /// Per function, each of its slots where it is parentless (a root), `RootSlot`.
     root_slots: Vec<Vec<RootSlot>>,
@@ -114,7 +114,11 @@ impl Scopes {
         for (file, _) in set.programs() {
             let root = set.record(set.global(file, 0));
             declare(set, file, root, &mut initial);
-            lexical.extend(root.global_lexical_atoms().iter().map(|&atom| set.atom(file, atom)));
+            lexical.extend(
+                root.global_lexical_atoms()
+                    .iter()
+                    .map(|&atom| Atom::from_raw(set.atom(file, atom.raw()))),
+            );
         }
         let root_slots = root_slots(set, &parents);
         let imported: FxHashSet<(u32, u16)> = root_slots.iter().flatten().filter_map(|slot| slot.cell).collect();
@@ -151,11 +155,10 @@ impl Scopes {
     /// declaration makes it a global.
     pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
         let rule = self
-            .parents
+            .root_slots
             .get(owner as usize)
-            .copied()
-            .flatten()
-            .map_or_else(|| self.root_rules.get(usize::from(slot)).copied(), |_| None);
+            .and_then(|slots| slots.get(usize::from(slot)))
+            .map(|root| root.rule);
         match rule {
             Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
                 Binding::Name(atom)
@@ -174,9 +177,9 @@ impl Scopes {
 
     /// The binding a capture of `slot`, `depth` scopes out of `function`, reads.
     pub(super) fn capture(&self, function: u32, depth: u16) -> Option<Atom> {
-        (0..=depth).try_fold(function, |at, _| {
-            self.parents.get(at as usize).copied().flatten()
-        })
+        (0..=depth)
+            .try_fold(function, |at, _| self.parents.get(at as usize).copied().flatten())
+            .map(Atom::from_raw)
     }
 
     /// How `binding` starts.

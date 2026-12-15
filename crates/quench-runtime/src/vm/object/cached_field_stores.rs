@@ -79,7 +79,7 @@ impl Vm {
     fn own_store_slot(&self, index: usize, shape: ShapeId) -> Option<SlotIndex> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(index) };
-        if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
             Some(cache.slot)
         } else {
             self.inline_megamorphic_field_slot(index, shape)
@@ -173,7 +173,7 @@ impl Vm {
             return None;
         }
         let cache = self.field_cache_entry(site);
-        if cache.holder != NO_FIELD_HOLDER || cache.receiver != data.exact_shape() {
+        if cache.holder != NO_FIELD_HOLDER || cache.receiver != data.exact_shape().raw() {
             return None;
         }
         let slot = cache.slot;

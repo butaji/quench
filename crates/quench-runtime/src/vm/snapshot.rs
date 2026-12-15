@@ -178,7 +178,7 @@ impl Vm {
         self.native.table = Snap::unsnap(reader)?;
         Vec::<(Atom, Value)>::unsnap(reader)?
             .into_iter()
-            .for_each(|(atom, string)| self.heap.register_string_atom(string, atom, true));
+            .for_each(|(atom, string)| self.heap.register_string_atom(string, atom.raw(), true));
         self.startup_intrinsics = startup_intrinsics::StartupIntrinsics::read_snapshot(reader)?;
         self.scope.with_entered = reader.bool()?;
         self.refresh_call_refusal();
@@ -190,10 +190,10 @@ impl Vm {
     fn read_symbols_and_descriptors(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.atom.symbol_registry = Snap::unsnap(reader)?;
         self.well_known_symbols = Snap::unsnap(reader)?;
-        self.atom.length = reader.u32()?;
-        self.atom.prototype = reader.u32()?;
-        self.atom.to_fixed = reader.u32()?;
-        self.atom.to_precision = reader.u32()?;
+        self.atom.length = Atom::from_raw(reader.u32()?);
+        self.atom.prototype = Atom::from_raw(reader.u32()?);
+        self.atom.to_fixed = Atom::from_raw(reader.u32()?);
+        self.atom.to_precision = Atom::from_raw(reader.u32()?);
         self.atom.runtime = Snap::unsnap(reader)?;
         self.descriptors = Snap::unsnap(reader)?;
         Ok(())
@@ -351,7 +351,7 @@ impl Vm {
             .filter(|records| records.atoms.is_none())
             .and_then(|records| {
                 ResidualProgram::decode_trusted_interned(records.bytes.clone(), &mut |name| {
-                    self.intern_atom(name)
+                    self.intern_atom(name).raw()
                 })
                 .ok()
             });
@@ -364,7 +364,7 @@ impl Vm {
                     |source| source.text.clone(),
                 );
                 let bytes: crate::KeptBytes = Rc::new(bytes);
-                ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name), text)
+                ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name).raw(), text)
                     .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))?
             }
         };

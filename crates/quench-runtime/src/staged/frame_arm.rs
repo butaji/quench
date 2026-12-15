@@ -68,7 +68,7 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::LoadNameCall { .. } | Op::LoadNameTypeof { .. } | Op::ResolveName { .. } |
         Op::LoadResolvedName { .. } | Op::DeleteName { .. } | Op::StoreName { .. } |
         Op::LoadGlobalLexical { .. } | Op::StoreGlobalLexical { .. } |
-        Op::StoreResolvedName { .. } | Op::LoadThis { .. } | Op::LoadCallee { .. } |
+        Op::StoreResolvedName { .. } | Op::StoreResolvedNameStrict { .. } | Op::LoadThis { .. } | Op::LoadCallee { .. } |
         Op::LoadImportMeta { .. } | Op::MakeClosure { .. } | Op::MakeArray { .. } |
         Op::MakeConstArray { .. } | Op::StringCaseIndex { .. } | Op::IntCaseIndex { .. } |
         Op::MakeLiteralTemplate { .. } | Op::MakeObject { .. } | Op::MakeObject2 { .. } |
@@ -82,15 +82,15 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::Yield { .. } | Op::YieldStar { .. } | Op::GetField { .. } | Op::GetIndex { .. } |
         Op::ToPropertyKey { .. } | Op::ToNumeric { .. } | Op::CopyDataProperties { .. } |
         Op::MarkPrivateName { .. } | Op::DefinePrivateField { .. } |
-        Op::DefineComputedField { .. } | Op::SetIndex { .. } | Op::DefineArrayElement { .. } |
+        Op::DefineComputedField { .. } | Op::SetIndex { .. } | Op::SetIndexStrict { .. } | Op::DefineArrayElement { .. } |
         Op::Binary { .. } | Op::IncDec { .. } | Op::Unary { .. } | Op::StringConcat { .. } |
-        Op::Delete { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Call { .. } |
+        Op::Delete { .. } | Op::DeleteStrict { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Call { .. } | Op::IteratorCall { .. } |
         Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
         Op::CallMethod { .. } | Op::CallThisMethod { .. } | Op::Construct { .. } |
-        Op::Jump { .. } | Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
+        Op::Jump { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } | Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
         Op::NumericMultiply { .. } | Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } |
         Op::LoadCachedTemplateObject { .. } | Op::DefineField { .. } |
-        Op::ValidateClassHeritage { .. } | Op::CallForwardingArguments { .. } |
+        Op::ValidateClassHeritage { .. } | Op::CallForwardingArguments { .. } | Op::CloseScope { .. } |
         Op::WasmI32Add { .. } | Op::WasmI32Subtract { .. } | Op::WasmI32Multiply { .. } |
         Op::WasmI32DivideSigned { .. } | Op::WasmI32DivideUnsigned { .. } |
         Op::WasmI32RemainderSigned { .. } | Op::WasmI32RemainderUnsigned { .. } |
@@ -194,7 +194,7 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::StoreCapture { .. } | Op::LoadName { .. } | Op::LoadNameCall { .. } |
         Op::LoadNameTypeof { .. } | Op::ResolveName { .. } | Op::LoadResolvedName { .. } |
         Op::DeleteName { .. } | Op::StoreName { .. } | Op::LoadGlobalLexical { .. } |
-        Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } | Op::LoadThis { .. } |
+        Op::StoreGlobalLexical { .. } | Op::StoreResolvedName { .. } | Op::StoreResolvedNameStrict { .. } | Op::LoadThis { .. } |
         Op::LoadCallee { .. } | Op::LoadImportMeta { .. } | Op::MakeClosure { .. } |
         Op::MakeArray { .. } | Op::MakeConstArray { .. } | Op::StringCaseIndex { .. } |
         Op::IntCaseIndex { .. } | Op::MakeLiteralTemplate { .. } | Op::MakeObject { .. } |
@@ -209,16 +209,16 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
         Op::ToPropertyKey { .. } | Op::CopyDataProperties { .. } | Op::MarkPrivateName { .. } |
         Op::DefinePrivateField { .. } | Op::SetField { .. } | Op::DefineComputedField { .. } |
         Op::SetThisField { .. } | Op::DefineArrayElement { .. } | Op::Unary { .. } |
-        Op::StringConcat { .. } | Op::Delete { .. } | Op::CheckPrivate { .. } |
-        Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } | Op::CallArray { .. } |
+        Op::StringConcat { .. } | Op::Delete { .. } | Op::DeleteStrict { .. } | Op::CheckPrivate { .. } |
+        Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } | Op::IteratorCall { .. } | Op::CallArray { .. } |
         Op::CallSpread { .. } | Op::CallKnown { .. } | Op::CallMethod { .. } |
-        Op::CallThisMethod { .. } | Op::Construct { .. } | Op::Jump { .. } |
+        Op::CallThisMethod { .. } | Op::Construct { .. } | Op::Jump { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } |
         Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } | Op::Return { .. } | Op::Throw { .. } |
         Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } |
         Op::LoadCachedTemplateObject { .. } | Op::DefineField { .. } |
         Op::ValidateClassHeritage { .. } | Op::SetFieldStrict { .. } |
         Op::SetThisFieldStrict { .. } | Op::LoadLocalPlain { .. } | Op::StoreLocalPlain { .. } |
-        Op::JumpTrue { .. } | Op::CallForwardingArguments { .. } | Op::WasmI32Add { .. } |
+        Op::JumpTrue { .. } | Op::CallForwardingArguments { .. } | Op::CloseScope { .. } | Op::WasmI32Add { .. } |
         Op::WasmI32Subtract { .. } | Op::WasmI32Multiply { .. } | Op::WasmI32DivideSigned { .. } |
         Op::WasmI32DivideUnsigned { .. } | Op::WasmI32RemainderSigned { .. } |
         Op::WasmI32RemainderUnsigned { .. } | Op::WasmI32And { .. } | Op::WasmI32Or { .. } |

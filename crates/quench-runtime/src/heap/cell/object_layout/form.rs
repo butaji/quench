@@ -9,7 +9,7 @@ impl Object {
     /// `exact_shape`, which leaves the form out.
     #[inline(always)]
     pub(crate) fn guard_word(&self) -> u64 {
-        u64::from(self.layout.raw())
+        u64::from(self.layout)
     }
 
     #[quench_macros::test_visible]
@@ -23,7 +23,7 @@ impl Object {
             self.aux() & crate::value_vec::STORAGE_FORM,
             self.storage_form()
         );
-        self.layout
+        self.layout_id()
     }
 
     /// The storage-form bits of the auxiliary word (`value_vec::STORAGE_FORM`) the header's
