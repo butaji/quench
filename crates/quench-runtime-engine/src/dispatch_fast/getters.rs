@@ -65,16 +65,10 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
             // A getter only the general path has called has not run its read in the lane yet: it
             // takes the kind its first run would.
             // SAFETY: as `call_read_in_lane`; the context's program outlives the lane run.
-            let (entry, code) = unsafe { ((*target.view).records(), &*(*cx).code) };
-            if unsafe { record_kind(entry, entry) } == lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF).kind() {
-                // SAFETY: `entry` is the target view's first record, which holds itself.
-                unsafe {
-                    requicken_at(
-                        entry,
-                        entry,
-                        returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry), rewrite::Rule::Quicken,
-                    )
-                };
+            let entry = unsafe { (*target.view).records() };
+            // SAFETY: `entry` is the target view's first record, which holds itself.
+            if let Some((row, proof)) = unsafe { crate::dispatch_fast::proof::sites::prove_first_run::<NOT_LEAF>(cx, entry) } {
+                unsafe { requicken_at(entry, entry, row, crate::dispatch_fast::rewrite::Why::quicken(proof)) };
             }
         // SAFETY: a cached target of the running program.
         } else if let Some(value) = unsafe { constant_body_value(target) } {
@@ -458,7 +452,7 @@ fn getter_refresh_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
         Some(value)
     });
     let Some(value) = held else {
-        requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), rewrite::Rule::Quicken);
+        requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
         return None;
     };
     r.set(i.a, value);

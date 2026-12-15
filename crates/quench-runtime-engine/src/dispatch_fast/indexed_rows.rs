@@ -1,5 +1,4 @@
 //! dispatch_fast: indexed rows.
-#![allow(unused_imports)]
 use super::*;
 use super::quickening::field_site_at;
 
@@ -171,15 +170,14 @@ pub(super) fn requicken_typed(
     read: bool,
     kind: Option<TypedArrayKind>,
 ) {
-    let Some(index) = kind.and_then(quench_runtime::staged::typed_elements::native_kind_index)
-    else {
+    let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_typed_kind(kind) else {
         return;
     };
     // SAFETY: `ip` is a live element record of the view; an element record's operand holds no
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
     let handler = element_typed_row(field_site_at(cx, ip), read, index);
-    requicken(cx, ip, handler, rewrite::Rule::Quicken);
+    requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for

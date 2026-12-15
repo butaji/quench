@@ -121,7 +121,7 @@ impl AccessorCall {
                     {
                         protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16
                     },
-                >(), rewrite::Rule::Quicken,
+                >(), crate::dispatch_fast::rewrite::Why::WIDEN,
             );
         }
     }

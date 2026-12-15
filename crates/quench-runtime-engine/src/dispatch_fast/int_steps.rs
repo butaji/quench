@@ -37,15 +37,15 @@ pub(super) fn prove_compare_jumps(
                 .is_some_and(|register| kinds.speculating_at(pc, register))
         };
         let (left, right) = (Operand(record.b), Operand(record.c));
-        let Some((proven_handler, formed)) =
-            super::lane_frame::proven_compare_jump(record, constants, proven)
+        let Some(((proven_handler, formed), proof)) =
+            crate::dispatch_fast::proof::operands::prove_int32_compare(record, constants, proven)
         else {
             continue;
         };
         if speculative(left) || speculative(right) {
             speculating.push((pc as u32, proven_handler, formed));
         }
-        rewrite::draft(record, proven_handler, rewrite::Rule::Quicken);
+        rewrite::draft(record, proven_handler, crate::dispatch_fast::rewrite::Why::quicken(proof).rule());
     }
 }
 

@@ -134,7 +134,7 @@ pub(crate) fn specialize(
             quench_runtime::staged::STRING_CASE_INDEX_ROW,
             super::super::ACC_NONE,
             super::super::lane_frame::FLAG_CASE_FILTER
-        ), rewrite::Rule::Install);
+        ), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     }
     filters
 }

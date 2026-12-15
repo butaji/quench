@@ -3,6 +3,8 @@
 use super::*;
 
 use crate::dispatch_fast::rewrite;
+use crate::dispatch_fast::proof::operands::prove_unshared_array;
+use crate::dispatch_fast::rewrite::Why;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and leaves to the protocol row where that declines.
@@ -95,14 +97,8 @@ pub(crate) fn specialize_proved_arrays(decoded: &[WideInstruction], records: &mu
     let loops = loop_ranges(decoded);
     let candidates = proved_candidates(decoded, records, &loops);
     for &(pc, proved, base, index) in &candidates {
-        let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
-        let shared = candidates.iter().any(|&(_, _, other, other_index)| {
-            other_index == index
-                && other != base
-                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
-        });
-        if !shared {
-            rewrite::draft(&mut records[pc], proved, rewrite::Rule::Quicken);
+        if let Some(proof) = prove_unshared_array(&candidates, base, index) {
+            rewrite::draft(&mut records[pc], proved, Why::quicken(proof).rule());
         }
     }
 }

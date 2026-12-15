@@ -1,5 +1,4 @@
 //! dispatch_fast: field sites.
-#![allow(unused_imports)]
 use super::*;
 use quench_runtime::vm::engine_types::LeafRow;
 
@@ -65,7 +64,7 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
 
 mod field_forms;
 use field_forms::{FieldForm, TYPED_FORMS, plain_field_row, store_form};
-use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT, field_site_at, quicken_site};
+use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT};
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind, where `at`
 /// saw the kind's form (`requicken_typed`).
@@ -171,8 +170,8 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
-        requicken(script, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_store_form::<OP>(script, ip, form) {
+        requicken(script, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 

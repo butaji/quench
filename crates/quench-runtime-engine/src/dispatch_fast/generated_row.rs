@@ -13,8 +13,12 @@ view_handler! {
     pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
-            let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
-            requicken(cx, ip, flagged, rewrite::Rule::Quicken);
+            let (flagged, proof) = crate::dispatch_fast::proof::sites::prove_flag_row(
+                i,
+                lane_row!(generated_row; OP, ACC, FLAG_SET),
+                lane_row!(generated_row; OP, ACC, FLAG_CLEAR),
+            );
+            requicken(cx, ip, flagged, crate::dispatch_fast::rewrite::Why::quicken(proof));
             sibling!(flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,

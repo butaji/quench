@@ -8,8 +8,8 @@ use quench_runtime::vm::rewrite::Rule;
 
 mod calls;
 mod derivation;
-mod operands;
-mod sites;
+pub(super) mod operands;
+pub(super) mod sites;
 use std::marker::PhantomData;
 
 /// A fact a quickened row assumes: a marker type, one per distinct fact (never per site).

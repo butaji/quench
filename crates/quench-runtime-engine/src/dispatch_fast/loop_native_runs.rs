@@ -1,5 +1,4 @@
 //! dispatch_fast: loop native runs.
-#![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
 
@@ -215,8 +214,8 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     }
     // SAFETY: as `requicken_at`: the record lives in an `UnsafeCell` of the view `base` starts.
     unsafe {
-        rewrite::loop_header(site, record_row(base, header), rewrite::Rule::Install);
-        rewrite::live(base, header, lane_row!(loop_header_miss), rewrite::Rule::Install);
+        rewrite::loop_header(site, record_row(base, header), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+        rewrite::live(base, header, lane_row!(loop_header_miss), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     }
 }
 
@@ -236,7 +235,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     loop_release_header_in_lane(unsafe { (*cx).base }, header, site);
     // A run of this site still on the stack (a native attempt that retired it) must not hold
     // the header again on its way out (`loop_hold_header_in_lane`).
-    rewrite::loop_header(site, RETIRED_HEADER, rewrite::Rule::Retire);
+    rewrite::loop_header(site, RETIRED_HEADER, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
     // A retired loop enters no native code, so the loops inside it take their own regions (`LoopSite::inside_admitted_loop`).
     site.entering.set(false);
     // No site holds the header from now on, so its record, which linked this site alone, takes
@@ -247,7 +246,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     unsafe {
         (*ip.cast_mut()).operand = LaneOperand { jump: site.jump };
     }
-    requicken(cx, ip, jump_row::<JUMP>(true), rewrite::Rule::Retire);
+    requicken(cx, ip, jump_row::<JUMP>(true), crate::dispatch_fast::rewrite::Why::RETIRE);
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now.
     if site.backedge > site.header {
@@ -298,14 +297,14 @@ fn refuse_fused_back_edge(cx: *mut LaneContext, ip: Ip, header: Ip) {
     let kind = unsafe { record_kind((*cx).base, header) };
     if let Some(plain) = lane_frame::unformed_compare_jump(kind) {
         unsafe { (*header.cast_mut()).mode = 0 };
-        requicken(cx, header, plain, rewrite::Rule::Retire);
+        requicken(cx, header, plain, crate::dispatch_fast::rewrite::Why::RETIRE);
     }
     // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
     let update = unsafe { ip.sub(1) };
     if let Some((fused, mode)) = update_fusion(unsafe { (*cx).base }, unsafe { &*update }, unsafe { &*ip }) {
         // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
         unsafe { (*update.cast_mut()).mode = mode };
-        requicken(cx, update, fused, rewrite::Rule::Fuse);
+        requicken(cx, update, fused, crate::dispatch_fast::rewrite::Why::FUSE);
     }
 }
 
@@ -356,10 +355,10 @@ fn update_direction(base: Ip, record: &LaneInstruction) -> Option<bool> {
 }
 
 pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
-    let held = rewrite::loop_header_take(site, rewrite::Rule::Retire);
+    let held = rewrite::loop_header_take(site, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
     if held.kind() != RowKind::NONE && held.kind() != RETIRED_HEADER.kind() {
         // SAFETY: the validated site owns this record on the view `base` starts, on this thread.
-        unsafe { rewrite::live(base, header, held, rewrite::Rule::Retire) };
+        unsafe { rewrite::live(base, header, held, crate::dispatch_fast::rewrite::Why::RETIRE.rule()) };
     }
 }
 

@@ -50,7 +50,7 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
         // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
         unsafe { (*cx).binding.object_base = base };
     }
-    set_field_hint(cx, ip, vm.form_hint(entry, object));
+    let proof = crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, vm.form_hint(entry, object));
     requicken(
         cx,
         ip,
@@ -58,6 +58,6 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
             quench_runtime::staged::GET_FIELD_ROW,
             ACC_NONE,
             LOCAL_FIELD_SITE
-        ), rewrite::Rule::Quicken,
+        ), crate::dispatch_fast::rewrite::Why::quicken(proof),
     );
 }

@@ -23,7 +23,7 @@ fn memo_call_value<const SHAPE: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, 
     });
     let value = value.map(Value::from_bits);
     if value.is_none() {
-        requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+        requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
     }
     value
 }
@@ -76,9 +76,11 @@ miss_projection! {
     /// `RETURNING_FIELD`, whose cached read prepares them. Every kind keeps the record's leaf
     /// form (`LEAF`, `LaneView::specialize_leaf_returns`).
     #[inline(never)]
-    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view)
-        let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-        => requicken handler, rewrite::Rule::Quicken
+    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view) chain [
+        let (handler, proof) = crate::dispatch_fast::proof::sites::prove_returning_first::<LEAF>(cx, i);
+        step requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
+        general
+    ]
 }
 
 /// The row a returning field read's miss moves its record to (`None`: it keeps its own).
@@ -115,8 +117,8 @@ fn returning_field_miss_resumed<const LEAF: u8>(cx: *mut LaneContext, r: Registe
             return return_value_resumed::<LEAF>(cx, ip, value);
         }
     }
-    if let Some(handler) = returning_field_row::<LEAF>(cx, r, i) {
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_returning_field_row::<LEAF>(cx, r, i) {
+        requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
@@ -153,7 +155,7 @@ miss_projection! {
     /// The frame call row's miss (`CallForm::frame`): a record its row does not admit (a forwarding
     /// or listed call) leaves the lane, its record resolving anew.
     pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) chain [
-        step requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+        step requicken(cx, ip, script_call_handler(i.imm()), crate::dispatch_fast::rewrite::Why::WIDEN);
         exit
     ]
 }

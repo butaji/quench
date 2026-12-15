@@ -1,5 +1,7 @@
 //! dispatch_fast: window and frame specialization.
 use super::*;
+use super::proof::sites::prove_frame_local;
+use super::rewrite::Why;
 use quench_runtime::bitset::BitSet;
 use crate::dispatch_fast::rewrite;
 
@@ -36,7 +38,7 @@ pub(super) fn specialize_environment_window(
     let counts = function.arguments_slot.filter(|_| reads_passed);
     for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(row) = row {
-            rewrite::draft(&mut records[pc], row, rewrite::Rule::Install);
+            rewrite::draft(&mut records[pc], row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -134,7 +136,7 @@ pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
         } else {
             continue;
         };
-        rewrite::draft(record, row, rewrite::Rule::Install);
+        rewrite::draft(record, row, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     }
 }
 
@@ -163,14 +165,14 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
                     row.kind(),
                 )
             });
-            rewrite::draft(record, pair.unwrap_or(row), rewrite::Rule::Fuse);
+            rewrite::draft(record, pair.unwrap_or(row), crate::dispatch_fast::rewrite::Why::FUSE.rule());
         }
     }
 }
 
 /// Whether `record` (for decoded `instruction`) accesses a frame local slot (`Some(true)` for load,
 /// `Some(false)` for store), and whether it came from an `ENV_LOCAL` row rather than plain `LOCAL_*` fallback.
-fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Option<(bool, bool)> {
+pub(super) fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Option<(bool, bool)> {
     if is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind()) {
         return Some((true, true));
     }
@@ -199,26 +201,16 @@ pub(super) fn specialize_frame_locals(
 ) {
     let dynamic_scope = function.has_dynamic_scope_access();
     for (record, &instruction) in records.iter_mut().zip(decoded) {
-        let Some((load, env_row)) = local_record_kind(record, instruction) else {
-            continue;
-        };
-        if keeps_generic_local_row(
-            function,
-            record.imm() as usize,
-            load,
-            env_row,
-            dynamic_scope,
-        ) {
-            continue;
+        if let Some((row, proof)) = prove_frame_local(function, record, instruction, dynamic_scope) {
+            rewrite::draft(record, row, Why::quicken(proof).rule());
         }
-        rewrite::draft(record, frame_local_row(load), rewrite::Rule::Quicken);
     }
 }
 
 /// Whether a local record of `slot` keeps its generic row (`local_record_kind`'s `load` and `env_row`): a frame
 /// outside any function nests no binding, a mapped `arguments` or an environment binding claims the slot, and a
 /// store keeps its row where a self binding or a dynamic scope may read the slot.
-fn keeps_generic_local_row(
+pub(super) fn keeps_generic_local_row(
     function: &Function,
     slot: usize,
     load: bool,
@@ -232,7 +224,7 @@ fn keeps_generic_local_row(
 }
 
 /// The generated frame row of a local access: a load of the slot (`LOCAL_LOAD_ROW`), else its store (`LOCAL_STORE_ROW`).
-fn frame_local_row(load: bool) -> LaneRow {
+pub(super) fn frame_local_row(load: bool) -> LaneRow {
     if load {
         lane_row!(
             generated_row;
@@ -272,7 +264,7 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    rewrite::draft(record, handler, rewrite::Rule::Install);
+    rewrite::draft(record, handler, crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     record.b = left;
     record.operand = LaneOperand { constant };
 }
