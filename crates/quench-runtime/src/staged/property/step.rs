@@ -8,7 +8,8 @@ use super::super::{
     NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
 };
 use super::Owner;
-use super::read::get_field;
+use super::read::get_field_with;
+use super::PlanSource;
 use crate::bytecode::Register;
 use super::ArenaStage;
 use op_kind::{split_admitted, admitted, kind_types::*};
@@ -21,9 +22,21 @@ pub(in crate::staged) fn property_step_of<KIND: KindGroup, S: NumericStage + Are
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
+    property_step_with::<KIND, _, _, _>(stage, frame, operation, F::plans)
+}
+
+/// Supply the read evidence at the site where its concrete type is known.
+/// The frame still owns the receiver check, miss handling and store plans.
+#[inline(always)]
+pub fn property_step_with<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>, P: PlanSource>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+    source: impl FnOnce(&F) -> P,
+) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let operation = match split_admitted::<KIND, GetField_, _, _>(operation) {
-        Ok(fields) => return get_step(stage, frame, fields, miss),
+        Ok(fields) => return get_step_with(stage, frame, fields, miss, source),
         Err(operation) => operation,
     };
     let word = match split_admitted::<KIND, SetField_, _, _>(operation) {
@@ -58,6 +71,7 @@ fn write_or_host_word<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
 }
 
 /// `GetField`: the read through the site's plan; where the plan leaves, the VM's named read.
+#[cfg(stencil_build)]
 #[inline(always)]
 pub(in crate::staged) fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -65,12 +79,23 @@ pub(in crate::staged) fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<
     fields: GetFieldFields,
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
+    get_step_with(stage, frame, fields, miss, F::plans)
+}
+
+#[inline(always)]
+fn get_step_with<S: NumericStage + ArenaStage, F: NumericFrame<S>, P: PlanSource>(
+    stage: &mut S,
+    frame: &mut F,
+    fields: GetFieldFields,
+    miss: S::Miss,
+    source: impl FnOnce(&F) -> P,
+) -> Step<S::Word, F::Control> {
     let GetFieldFields {
         base,
         lookup,
         destination,
     } = fields;
-    match get_field(stage, frame, base, lookup, miss) {
+    match get_field_with(stage, frame, base, lookup, miss, source) {
         Some(word) => Step::Value(word),
         None if frame.general_loads() => {
             stage.heap_read();

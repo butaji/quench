@@ -31,7 +31,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     Some(shaped)
 }
 
-/// `run_owned` of `FieldPlan::Own`: the layout guard and the slot it proves.
+/// `run_owned` of `OwnRead`: the layout guard and the slot it proves.
 #[inline(always)]
 pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
