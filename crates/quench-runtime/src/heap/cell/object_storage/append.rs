@@ -15,12 +15,13 @@ impl Object {
         value: Value,
     ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
-        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, value) {
-            self.set_inline_property_wide(extras, slot, value);
+        let class = quench_edge::class_of(value.to_bits());
+        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, &class) {
+            self.set_inline_property_wide(extras, elements, slot, value);
         }
     }
 
-    /// Stores `value` at inline `slot` unless the payload word holds the inline values and
+    /// Stores the value proved by `class` at inline `slot` unless the payload word holds the inline values and
     /// cannot hold `value`; `false` leaves the object unchanged for the caller to move its
     /// values to the arena.
     #[inline(always)]
@@ -29,18 +30,18 @@ impl Object {
         extras: &mut ExtrasArena,
         elements: &mut ElementArena,
         slot: usize,
-        value: Value,
+        class: &quench_edge::Proven<quench_edge::SlotClass>,
     ) -> bool {
         debug_assert!(self.properties(extras).has_inline_property_storage());
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
-        match (self.has_extras(), value.to_narrow()) {
+        match (self.has_extras(), Value::narrow_of(class)) {
             (false, Some(narrow)) => {
                 self.store_payload_narrow(slot, narrow);
                 true
             }
             (false, None) => false,
             (true, _) => {
-                self.set_inline_property_wide(extras, elements, slot, value);
+                self.set_inline_property_wide(extras, elements, slot, Value::from_bits(*class.subject()));
                 true
             }
         }

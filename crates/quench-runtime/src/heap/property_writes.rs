@@ -110,7 +110,7 @@ impl Heap {
         let vector = data.properties(extras);
         if !vector.has_inline_property_storage() {
             properties.set(vector, slot, value);
-        } else if !data.store_inline_narrow(extras, elements, slot, value) {
+        } else if !data.store_inline_narrow(extras, elements, slot, &class) {
             self.property_set(object, slot, value);
         }
     }
@@ -121,7 +121,7 @@ impl Heap {
         let stored = self
             .object_store_mutation(object, value)
             .expect("property owner is an object")
-            .store_value_slot(slot, &class, value);
+            .store_value_slot(slot, &class);
         let Err(vector) = stored else {
             return;
         };
@@ -175,7 +175,7 @@ impl Heap {
         let stored = self
             .object_store_mutation(object, value)
             .expect("property owner is an object")
-            .store_value_slot(slot, &class, value);
+            .store_value_slot(slot, &class);
         let Err(vector) = stored else {
             return;
         };

@@ -79,7 +79,7 @@ pub(super) fn append_property(
             data.set_properties(vector, properties, extras, elements);
         }
     } else if slot < INLINE_PROPERTY_COUNT {
-        if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits()), value) {
+        if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
             widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
         }
     } else {

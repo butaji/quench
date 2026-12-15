@@ -32,7 +32,6 @@ impl Heap {
             self.properties.track();
         }
         for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
-            let shape = ShapeId::from_word(shape as u32);
             debug_assert!(
                 parent.is_none_or(|(parent, _)| parent.index() < shape),
                 "a parent precedes its children"

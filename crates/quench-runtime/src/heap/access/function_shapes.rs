@@ -10,7 +10,7 @@ impl Heap {
     pub fn function_shapes(&self) -> BitSet {
         let mut shapes = BitSet::new(0);
         self.function_records.for_each_live(|_, function| {
-            shapes.insert_growing(function.object.shape() as usize);
+            shapes.insert_growing(function.object.shape().index());
         });
         shapes
     }

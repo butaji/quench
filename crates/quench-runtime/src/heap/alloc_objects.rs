@@ -207,7 +207,7 @@ impl Heap {
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         let class = class_of(value.to_bits());
         if !data.properties(extras_arena).has_inline_property_storage()
-            || !data.store_inline_narrow(extras_arena, element_arena, slot, &class, value)
+            || !data.store_inline_narrow(extras_arena, element_arena, slot, &class)
         {
             return self.property_set(object, slot, value);
         }

@@ -426,7 +426,7 @@ pub(crate) unsafe fn concrete_narrow_store(
         return false;
     };
     let class = class_of(value.to_bits());
-    let Some(narrow) = value.to_narrow_of(&class) else {
+    let Some(narrow) = crate::Value::narrow_of(&class) else {
         return false;
     };
     if !heap.store_unlogged_proven(super::StagedRecordSpace::Object, record_id, &class) {

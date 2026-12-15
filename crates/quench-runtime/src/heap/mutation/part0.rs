@@ -15,14 +15,13 @@ impl<'o> Mutation<'o> {
         &mut self,
         slot: usize,
         class: &Proven<SlotClass>,
-        value: Value,
     ) -> Result<(), ValueVec> {
         self.object.note_value_write(self.extras, slot);
         let vector = self.object.properties(self.extras);
         if vector.has_inline_property_storage()
             && self
                 .object
-                .store_inline_narrow(self.extras, self.elements, slot, class, value)
+                .store_inline_narrow(self.extras, self.elements, slot, class)
         {
             Ok(())
         } else {

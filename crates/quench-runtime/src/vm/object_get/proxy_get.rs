@@ -235,7 +235,7 @@ impl Vm {
         &self,
         target: Value,
         atom: Atom,
-    ) -> Option<(u32, u32, &crate::heap::Object)> {
+    ) -> Option<(LayoutId, u32, &crate::heap::Object)> {
         self.heap
             .ordinary_object(target)
             .or_else(|| self.heap.ordinary_builtin_object(target))
@@ -268,7 +268,7 @@ impl Vm {
         let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
-                self.shape_slot_attributes(data.shape(), SlotIndex::from_word(word.slot()))
+                self.shape_slot_attributes(data.shape(), SlotIndex::from_usize(word.slot()))
                     .is_some_and(|attributes| attributes.configurable),
             ),
             KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),
