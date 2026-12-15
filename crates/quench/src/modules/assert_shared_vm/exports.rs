@@ -1,5 +1,6 @@
 //! The `assert` module's surface: its assertion functions, `AssertionError`, `Assert` with its
 //! options symbol, and `assert.strict`.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::error_object::error_class;
 use super::{Assertion, DEFAULT_DIFF, cache, cached};
 use crate::modules::js::{Context, arg, get, is_undefined, put};
@@ -214,7 +215,8 @@ pub(crate) fn assert_constructor(
     let error_class = error_class(c)?;
     put(c, instance, "AssertionError", error_class)?;
     let symbol = options_symbol(c)?;
-    c.define_data_property_rooted(instance, symbol, options, false, false, false)?;
+    let options_member = Member::Data(Key::Rooted(symbol), DataValue::Capture(0));
+    install_members(c, instance, &[options_member], Attrs::of(&[]), &[options])?;
     let strict = get(c, options, "strict")?;
     if c.truthy_rooted(strict)? {
         for (loose, strict) in STRICT_ALIASES {

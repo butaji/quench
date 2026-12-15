@@ -209,7 +209,8 @@ const fn field_getter(name: &'static str, index: f64) -> Member {
         key: Key::Name(name),
         getter: crate::host::shared_vm::marked_operation!("stringDecoderField"),
         setter: None,
-        data: MethodData::Index(index),
+        getter_data: MethodData::Index(index),
+        setter_data: MethodData::Plain,
         naming: AccessorName::Bare,
     })
 }
@@ -315,7 +316,8 @@ pub(crate) fn construct(
         .unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;
     let key = state_symbol(c)?;
-    c.define_data_property_rooted(this, key, state, true, true, true)?;
+    let state_member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+    install_members(c, this, &[state_member], Attrs::ENUMERABLE, &[state])?;
     Ok(if called { c.undefined() } else { this })
 }
 

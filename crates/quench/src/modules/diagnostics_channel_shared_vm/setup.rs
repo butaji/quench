@@ -45,7 +45,8 @@ const CHANNEL_MEMBERS: [Member; 7] = [
         key: Key::Name("hasSubscribers"),
         getter: marked_operation!("diagnosticsChannelHasSubscribers"),
         setter: None,
-        data: MethodData::Capture(0),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
         naming: AccessorName::Keyed,
     }),
     Member::Method(
@@ -103,7 +104,8 @@ const ACTIVE_CHANNEL_MEMBERS: [Member; 7] = [
         key: Key::Name("hasSubscribers"),
         getter: marked_operation!("diagnosticsChannelHasSubscribers"),
         setter: None,
-        data: MethodData::Capture(0),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
         naming: AccessorName::Keyed,
     }),
     Member::Method(
@@ -130,7 +132,8 @@ const TRACING_MEMBERS: [Member; 6] = [
         key: Key::Name("hasSubscribers"),
         getter: marked_operation!("diagnosticsTracingHasSubscribers"),
         setter: None,
-        data: MethodData::Capture(0),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
         naming: AccessorName::Keyed,
     }),
     Member::Method(
