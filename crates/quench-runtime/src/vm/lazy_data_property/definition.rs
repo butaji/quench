@@ -34,17 +34,6 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED)
     }
 
-    /// A member's key as a property key: its string's atom, or the symbol itself.
-    pub(super) fn lazy_member_key(&mut self, key: Value) -> Result<PropertyKey, JsError> {
-        match self.heap.get(key) {
-            _ if let Some(atom) = self.string_key_atom(key) => Ok(PropertyKey::string(atom)),
-            _ if self.heap.is_symbol(key) => Ok(PropertyKey::symbol(key)),
-            _ => Err(JsError(
-                "lazy data property key is a string or symbol".into(),
-            )),
-        }
-    }
-
     pub(super) fn group_slot(&self, group: Value, slot: GroupSlot) -> Value {
         self.heap
             .environment_slot(group, slot as usize)

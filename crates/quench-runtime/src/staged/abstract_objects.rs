@@ -282,7 +282,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+    pub fn dense_at(&self, site: Site) -> Option<u32> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }

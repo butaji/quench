@@ -70,7 +70,7 @@ impl Vm {
             }
             let prototype = object.proto();
             for key in self.own_named_keys(current) {
-                if self.atom_class(key).contains(AtomClass::ARRAY_INDEX)
+                if self.is_array_index_atom(key)
                     || self
                         .property_attributes(current, PropertyKey::string(key))
                         .is_some_and(|attributes| !attributes.enumerable)

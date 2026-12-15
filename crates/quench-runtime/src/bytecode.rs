@@ -81,6 +81,7 @@ pub use unary_operators::*;
 mod source_positions;
 pub(crate) use source_positions::{SourcePositions, SourcePositionsBuilder};
 mod function_caches;
+pub(crate) use atoms::AtomText;
 pub use atoms::{AtomSequence, AtomTable};
 pub use function_caches::{FunctionCaches, LazyFlag, PROVEN_ARGS_SEEDS, ProvenArgsEntry};
 
@@ -357,7 +358,7 @@ mod iterator_window;
 pub use iterator_window::IteratorWindow;
 mod validate;
 pub use operands::{
-    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, OperandRef, REGISTER_MASK,
+    ConstructArguments, FieldBase, FieldLookup, LOOP_WINDOW_LEN, LoopWindow, Operand, OperandKind, OperandRef, REGISTER_MASK,
     RegisterWindow, SET_THIS_REGISTER,
 };
 mod this_reads;

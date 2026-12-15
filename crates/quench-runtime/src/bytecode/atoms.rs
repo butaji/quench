@@ -169,6 +169,13 @@ impl Index<usize> for AtomTable {
 /// grows, so its names never move.
 const ATOM_SEQUENCE_CHUNK: usize = 256;
 
+/// A base name has a UTF-8 spelling. Appended names retain all JS code
+/// units, including lone surrogates that have no lossless UTF-8 spelling.
+pub(crate) enum AtomText<'a> {
+    Host(&'a str),
+    Js(&'a JsString),
+}
+
 /// A VM's atom names in id order, shared by every program whose atoms are a prefix of them,
 /// and the VM's only record of the names it appends. The base never changes and appended
 /// names are never removed or replaced, so a name borrowed from the sequence stays valid as
@@ -182,6 +189,13 @@ pub struct AtomSequence {
 }
 
 impl AtomSequence {
+    /// Size the initial index for the same growth unit as appended storage.
+    pub(crate) const FIRST_CHUNK: usize = ATOM_SEQUENCE_CHUNK;
+
+    pub(crate) fn base(&self) -> &AtomTable {
+        &self.base
+    }
+
     pub(crate) fn new(base: AtomTable) -> Self {
         Self {
             base,
@@ -257,10 +271,18 @@ impl AtomSequence {
     }
 
     #[inline]
-    pub(crate) fn name(&self, index: usize) -> &str {
+    pub(crate) fn text(&self, index: usize) -> AtomText<'_> {
         match index.checked_sub(self.base.len()) {
-            None => &self.base[index],
-            Some(offset) => self.appended(offset).host_string(),
+            None => AtomText::Host(&self.base[index]),
+            Some(offset) => AtomText::Js(self.appended(offset)),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn name(&self, index: usize) -> &str {
+        match self.text(index) {
+            AtomText::Host(name) => name,
+            AtomText::Js(name) => name.host_string(),
         }
     }
 }

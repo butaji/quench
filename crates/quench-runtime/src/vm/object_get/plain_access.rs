@@ -154,7 +154,7 @@ impl Vm {
         match key {
             PropertyKey::Symbol(_) => true,
             PropertyKey::String(atom) => {
-                atom != self.atom.length && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+                atom != self.atom.length && !self.is_array_index_atom(atom)
             }
             PropertyKey::Private(..) => false,
         }

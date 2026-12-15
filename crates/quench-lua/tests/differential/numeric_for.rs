@@ -128,3 +128,141 @@ fn numeric_for_control_types() {
     "#,
     );
 }
+
+#[test]
+fn counted_edges_advance_once_across_allocations_and_widening() {
+    assert_matches_lua(
+        "counted_edges",
+        r#"
+        local function check(first, last, step)
+            local expected, count = first, 0
+            local slots = {}
+            for i = first, last, step do
+                assert(i == expected and math.type(i) == math.type(first))
+                count = count + 1
+                slots[count % 31 + 1] = {i}
+                expected = expected + step
+            end
+            print(count, expected)
+        end
+        check(1, 50000, 1)
+        check(50000, 1, -3)
+        check(2147483646, 2147483650, 1)
+        check(-2147483647, -2147483650, -1)
+        check(1.0, 3.0, 0.5)
+    "#,
+    );
+}
+
+#[test]
+fn constant_store_loops_resume_at_the_intercepted_index() {
+    assert_matches_lua(
+        "constant_store_edges",
+        r#"
+        local function write(t, first, last, step)
+            for i = first, last, step do t[i] = true end
+        end
+        local calls = 0
+        local proxy = setmetatable({}, {__newindex = function(t, k, v)
+            assert(v and k == calls + 1)
+            calls = calls + 1
+            rawset(t, k, v)
+        end})
+        write(proxy, 1, 1500, 1)
+        write(proxy, 1500, 1, -1)
+        print(calls, proxy[1], proxy[1500])
+        local t = {}
+        write(t, 1, 10000, 1)
+        write(t, 10000, 1, -2)
+        write(t, 0, 5, 0.5)
+        print(t[0], t[2.5], t[10000], t[10001])
+    "#,
+    );
+}
+
+#[test]
+fn counted_stores_cover_only_the_writable_prefix() {
+    assert_matches_lua(
+        "counted_store_prefix",
+        r#"
+        local t = {}
+        local function fill(a, first, last)
+            for i = first, last do a[i] = true end
+        end
+        fill(t, 1, 32769)
+        for i = 2, 32768, 2 do t[i] = nil end
+        fill(t, 3, 32767)
+        for i = 3, 32767 do assert(t[i] == true) end
+        print(t[2], t[32768], t[32769], t[32770])
+        local seen = {}
+        setmetatable(t, {__newindex = function(a, i, v)
+            seen[#seen + 1] = i
+            rawset(a, i, v)
+        end})
+        fill(t, 1, 32770)
+        print(#seen, seen[1], seen[2], seen[3])
+        for i = 4, 32769 do t[i] = nil end
+        print(t[3], t[4], t[32769], t[32770])
+    "#,
+    );
+}
+
+#[test]
+fn strided_writes_preserve_the_last_increment_and_intercepted_keys() {
+    assert_matches_lua(
+        "strided_edges",
+        r#"
+        local function mark(t, k, limit, step)
+            while k <= limit do
+                t[k - 3] = false
+                k = k + step
+            end
+            return k
+        end
+        local function strict(t, k, limit, step)
+            while k < limit do
+                t[k + 2] = true
+                k = k + step
+            end
+            return k
+        end
+        local t = {}
+        for i = 1, 40000 do t[i] = true end
+        print(mark(t, 4, 40003, 3), t[1], t[2], t[39997], t[40000])
+        for i = 1, 40000 do assert(t[i] == (i % 3 ~= 1)) end
+        print(strict(t, 2, 39998, 3), t[4], t[39997], t[40000])
+        print(mark(t, 0, 8, 2), t[-3], t[1], t[3], t[5])
+        print(mark(t, 4, 6, 0.5), t[1.5], t[2.5])
+        print(mark(t, 2147483645, 2147483647, 1), t[2147483644])
+        local seen = {}
+        local proxy = setmetatable({[1] = true}, {__newindex = function(a, i, v)
+            seen[#seen + 1] = i
+            if i == 10 then error('stop') end
+            rawset(a, i, v)
+        end})
+        local ok = pcall(mark, proxy, 4, 25, 3)
+        print(ok, #seen, seen[1], seen[2], seen[3], proxy[1], proxy[13])
+    "#,
+    );
+}
+
+#[test]
+fn indexed_values_keep_their_numeric_kind_across_an_integer_fallback() {
+    assert_matches_lua(
+        "fallback_join",
+        r#"
+        local function magnitude(a)
+            local i, n = 1, #a + 1
+            local sum = 0
+            while i <= n do
+                local x = a[i] or 0
+                if x < 0 then x = -x end
+                sum = sum + x
+                i = i + 1
+            end
+            return sum
+        end
+        print(magnitude({0,-3.0,0,-4.0}), magnitude({0,-3,0,-4}), magnitude({-3.5,0,4,0}))
+    "#,
+    );
+}

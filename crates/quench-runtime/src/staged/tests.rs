@@ -4,6 +4,7 @@ use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
 use crate::heap::{Cell, Heap, Object};
+mod row_laws;
 mod steps;
 
 /// The registers an allocation row reads from its window.

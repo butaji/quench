@@ -73,7 +73,7 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         with_objects: Vec::new(),
         with_base: 0,
         fixed_this: false,
-        region_base: 0,
+        region_base: Default::default(),
     }));
 }
 
@@ -169,7 +169,7 @@ fn pooled_test_frame() -> super::super::Frame {
         with_objects: vec![Value::heap(16)],
         with_base: 0,
         fixed_this: false,
-        region_base: 0,
+        region_base: Default::default(),
     }
 }
 
@@ -179,7 +179,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     let mut frame = Box::new(super::super::Frame::empty(
         super::super::program_store::ProgramId::MAIN,
         0,
-        0,
+        Default::default(),
     ));
     frame.prepare_registers(u16::MAX, quench_runtime::bytecode::InitialRegister::I32Zero);
     let prior_capacity = frame.registers.capacity();

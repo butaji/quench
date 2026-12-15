@@ -2,9 +2,71 @@
 //! slot, and the data and accessor adds that extend the object's shape.
 
 use super::*;
+use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 
+/// The exclusive borrow holds the proof of absence and extensibility until the
+/// one write consumes it. No intervening callback can change the source shape.
+pub(in crate::vm) struct VacantProperty<'vm> {
+    vm: &'vm mut Vm,
+    object: Value,
+    key: PropertyKey,
+    shape: ShapeId,
+}
+
+impl VacantProperty<'_> {
+    pub(in crate::vm) fn define(self, descriptor: DescriptorFields<Value>) {
+        let attributes = descriptor.fold_attributes(DEFAULT_PROPERTY_ATTRIBUTES, true);
+        match DataAttributes::of(attributes) {
+            Some(data) => self.data(descriptor.value.unwrap_or(Value::UNDEFINED), data),
+            None => self.accessor(attributes),
+        }
+    }
+
+    pub(in crate::vm) fn data(self, value: Value, attributes: DataAttributes) {
+        let Self { vm, object, key, shape } = self;
+        let next_shape = vm.transition_data_property_shape(shape, key, attributes);
+        let before = vm.prototype_mutations_before_add();
+        vm.heap.property_add(object, value, next_shape);
+        vm.note_meta_descriptor_write(object, key);
+        vm.sync_prototype_nil_invalidation(key, before);
+    }
+
+    fn accessor(self, attributes: PropertyAttributes) {
+        let Self { vm, object, key, shape } = self;
+        let (next_shape, recorded) = vm.accessor_add_transition(shape, key, attributes);
+        let value = vm.slot_accessor_value(attributes, recorded);
+        let before = vm.prototype_mutations_before_add();
+        vm.heap.property_add(object, value, next_shape);
+        // A getter and setter pair is held by the shape's accessor table, not by the slot, so
+        // the add's store passes no barrier for it: the owner is logged as a descriptor
+        // transition logs it, or a minor collection frees the young functions.
+        if recorded.table_accessors() {
+            vm.heap.write_barrier(object);
+        }
+        vm.sync_prototype_nil_invalidation(key, before);
+    }
+}
+
 impl Vm {
+    /// Only ordinary non-index keys can be proved absent by the shape alone.
+    pub(in crate::vm) fn vacant_property(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+    ) -> Option<VacantProperty<'_>> {
+        match key {
+            PropertyKey::Private(..) => return None,
+            PropertyKey::String(atom) if self.is_array_index_atom(atom) => return None,
+            _ => {}
+        }
+        let shape = self.ordinary_define_shape(object)?;
+        if self.property_shape_slot(shape, key).is_some() || self.descriptors.contains_key(&(object, key)) {
+            return None;
+        }
+        Some(VacantProperty { vm: self, object, key, shape })
+    }
+
     #[quench_macros::test_visible]
     pub(in crate::vm) fn set_shape_property(
         &mut self,
@@ -49,7 +111,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         // Under string coercion a canonical index names an element.
         if let PropertyKey::String(atom) = key
-            && self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && self.is_array_index_atom(atom)
             && self.is_element_store_owner(object)
             && let Some(index) = super::super::super::object_static::array_index(self.atom_name(atom))
         {
@@ -91,11 +153,7 @@ impl Vm {
         attributes: DataAttributes,
     ) -> Result<(), JsError> {
         self.check_property_key_write(object, key, false)?;
-        let next_shape = self.transition_data_property_shape(shape, key, attributes);
-        let before = self.prototype_mutations_before_add();
-        self.heap.property_add(object, value, next_shape);
-        self.note_meta_descriptor_write(object, key);
-        self.sync_prototype_nil_invalidation(key, before);
+        VacantProperty { vm: self, object, key, shape }.data(value, attributes);
         Ok(())
     }
 
@@ -119,17 +177,7 @@ impl Vm {
             .ok_or_else(|| JsError("property write on non-object".into()))?
             .shape();
         self.check_property_key_write(object, key, false)?;
-        let (next_shape, recorded) = self.accessor_add_transition(shape, key, attributes);
-        let value = self.slot_accessor_value(attributes, recorded);
-        let before = self.prototype_mutations_before_add();
-        self.heap.property_add(object, value, next_shape);
-        // A getter and setter pair is held by the shape's accessor table, not by the slot, so
-        // the add's store passes no barrier for it: the owner is logged as a descriptor
-        // transition logs it, or a minor collection frees the young functions.
-        if recorded.table_accessors() {
-            self.heap.write_barrier(object);
-        }
-        self.sync_prototype_nil_invalidation(key, before);
+        VacantProperty { vm: self, object, key, shape }.accessor(attributes);
         Ok(())
     }
 

@@ -52,8 +52,7 @@ pub fn solve_program(source: &str, entry: Option<&str>) -> (ResidualProgram, Abs
     let program = compile(source);
     let start = entry.map_or(0, |entry| named(&program, entry));
     let function = program.function(start);
-    let mut frame = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
-    frame.slots.fill(Slot::ANY);
+    let frame = AbstractFrame::entry(function, Slot::ANY);
     let constant_at = |index| staged::Constant::from_pool(&program, index);
     let context = DecodeContext {
         constant_at: Some(&constant_at),

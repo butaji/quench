@@ -6,7 +6,7 @@
 
 use crate::staged::LoopWindow;
 use super::*;
-use crate::bytecode::{ResidualProgram, Register};
+use crate::bytecode::{Register, ResidualProgram};
 use crate::staged::counted_loop::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP};
 use crate::staged::host_rows::{I64_BOUND_F64, I64_MIN_F64, ParsedNumber};
 
@@ -87,8 +87,12 @@ impl Vm {
             return Ok(true);
         }
         let count = integer_count(init, bound, step) as i64;
-        for (register, word) in [window.counter(), window.limit(), window.step(), window.remaining()]
-            .into_iter().zip([init, bound, step, count]) {
+        for (register, word) in [
+            (window.counter(), init),
+            (window.limit(), bound),
+            (window.step(), step),
+            (window.remaining(), count),
+        ] {
             let value = self.exact_int64(word);
             self.write(f, register, value);
         }
@@ -161,7 +165,8 @@ impl Vm {
 
     /// Writes binary64 `words` to the window's counter, limit and step, each as a float (`from_float_bits64`).
     fn write_float(&mut self, f: usize, window: LoopWindow, words: [f64; 3]) {
-        for (register, word) in [window.counter(), window.limit(), window.step()].into_iter().zip(words) {
+        let inputs = [window.counter(), window.limit(), window.step()];
+        for (register, word) in inputs.into_iter().zip(words) {
             let value = Value::from_float_bits64(word.to_bits());
             self.write(f, register, value);
         }

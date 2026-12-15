@@ -26,6 +26,16 @@ impl<'a> NativeContext<'a> {
         self.scoped_value(result)
     }
 
+    /// Read guest-visible own data, including pending host properties.
+    /// Unlike storage inspection this propagates initializer failures.
+    pub fn read_own_value(&mut self, table: RootId, key: RootId) -> Result<RootId, RootedError> {
+        let target = self.vm.embedding_value(table).map_err(|error| self.error(error))?;
+        let key = self.vm.embedding_value(key).map_err(|error| self.error(error))?;
+        let program = self.vm.embedding_program().map_err(|error| self.error(error))?;
+        let value = self.vm.read_own_value(&program, target, key).map_err(|error| self.error(error))?;
+        Ok(self.scoped_value(value))
+    }
+
     /// Writes or deletes an own key directly on `table` without metadata hook interception.
     pub fn raw_set(
         &mut self,
@@ -81,7 +91,7 @@ impl<'a> NativeContext<'a> {
             .map_err(|error| self.error(error))?;
         let next = self
             .vm
-            .next_raw_entry(None, t, k)
+            .next_raw_entry(t, k)
             .map_err(|error| self.error(error))?;
         Ok(next.map(|(nk, nv)| (self.scoped_value(nk), self.scoped_value(nv))))
     }

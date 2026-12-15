@@ -105,6 +105,29 @@ impl GroupState {
 }
 
 impl Vm {
+    /// Prepare host and builtin names in definition order. Interning and
+    /// string allocation run no guest code. Before a definition can reenter,
+    /// keep all keys on the call root stack, including later members.
+    pub(super) fn define_lazy_names<'a>(
+        &mut self,
+        program: &ResidualProgram,
+        holder: Value,
+        names: impl Iterator<Item = (&'a str, bool)>,
+        completes_keys: bool,
+        initializer: Value,
+    ) -> Result<(), JsError> {
+        let members: smallvec::SmallVec<[LazyMember; 1]> = names
+            .map(|(name, enumerable)| {
+                let atom = self.intern_atom(name);
+                LazyMember { key: self.atom_string(atom), enumerable, redefined: false }
+            })
+            .collect();
+        let roots = [holder, initializer].into_iter().chain(members.iter().map(|m| m.key));
+        self.with_call_roots(roots, |vm| {
+            vm.define_lazy_data_properties(program, holder, &members, completes_keys, initializer)
+        })
+    }
+
     /// Defines each of `members` on `holder` as one lazy group of configurable properties
     /// that `initializer` defines when any of them is observed. With `completes_keys`, the
     /// initializer also adds keys the members do not name, and listing the holder's keys
@@ -146,7 +169,6 @@ impl Vm {
         slots[MemberSlot::Group as usize] = group;
         slots[MemberSlot::Key as usize] = member.key;
         slots[MemberSlot::Redefined as usize] = Value::boolean(member.redefined);
-        self.lazy_member_key(member.key)?;
         let environment = self.native_environment(&slots);
         let accessor = self.native_with_env(Native::LazyDataProperty, environment);
         let record = DescriptorFields::<Value> {
@@ -196,7 +218,7 @@ impl Vm {
             .active_native_env()
             .ok_or_else(|| JsError("lazy data property requires its environment".into()))?;
         let group = self.member_slot(member, MemberSlot::Group);
-        let key = self.lazy_member_key(self.member_slot(member, MemberSlot::Key))?;
+        let key = self.definition_key(self.member_slot(member, MemberSlot::Key))?;
         let holder = self.group_slot(group, GroupSlot::Holder);
         let still_lazy = |vm: &Self| vm.lazy_data_group(holder, key) == Some(group);
         let watched = self.watched_lazy_member(holder, key);

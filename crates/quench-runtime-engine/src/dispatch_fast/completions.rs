@@ -45,7 +45,6 @@ pub(crate) fn complete_returning_in_lane(
 
 /// `complete_returning_in_lane` past its array step, by the innermost's `completion`: the settling
 /// and constructing returns take their own form, the others their common one.
-#[inline]
 fn complete_by_kind_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
@@ -82,7 +81,6 @@ fn complete_by_kind_in_lane(
 
 /// The common return of the innermost activation with `completion`, which
 /// `complete_activation_in_lane` completes where it yields `None`.
-#[inline]
 fn common_completion_in_lane(
     cx: *mut LaneContext,
     ip: Ip,

@@ -1,6 +1,7 @@
 use super::wtf16::JsString;
 use super::wtf16::{Units, str_text_hash, table_hash};
 use super::*;
+use crate::bytecode::AtomText;
 
 impl Vm {
     pub(super) fn atom_hash_units(units: Units<'_>) -> u64 {
@@ -11,21 +12,13 @@ impl Vm {
         table_hash(str_text_hash(text))
     }
 
-    /// The name of `index`, an atom the VM appended after its program's (`atom_text`).
-    pub(super) fn dynamic_atom(&self, index: usize) -> &JsString {
-        self.atom.sequence.appended(index - self.atom.text.len())
-    }
-
     pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
-        let index = atom.index();
-        if index < self.atom.text.len() {
-            // Both are UTF-8 text, whose UTF-16 forms are equal exactly when they are.
-            &self.atom.text[index] == text
-        } else {
-            match self.dynamic_atom(index).units() {
+        match self.atom_text(atom) {
+            AtomText::Host(name) => name == text,
+            AtomText::Js(name) => match name.units() {
                 Units::Ascii(bytes) => bytes == text.as_bytes(),
                 units => units.iter().eq(text.encode_utf16()),
-            }
+            },
         }
     }
 
@@ -88,33 +81,24 @@ impl Vm {
 
     /// The text of `atom` as it is held: a host string, or the units of an atom added later.
     pub(super) fn atom_text(&self, atom: Atom) -> AtomText<'_> {
-        let index = atom.index();
-        if index < self.atom.text.len() {
-            AtomText::Host(&self.atom.text[index])
-        } else {
-            AtomText::Js(self.dynamic_atom(index))
-        }
+        self.atom.sequence.text(atom.index())
     }
 
     #[quench_macros::test_visible]
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
-        let index = atom.index();
-        if index < self.atom.text.len() {
-            JsString::from_text(&self.atom.text[index])
-        } else {
-            self.dynamic_atom(index).clone()
+        match self.atom_text(atom) {
+            AtomText::Host(name) => JsString::from_text(name),
+            AtomText::Js(name) => name.clone(),
         }
     }
 
     pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
-        let index = atom.index();
-        if index < self.atom.text.len() {
-            match units {
-                Units::Ascii(bytes) => self.atom.text[index].as_bytes() == bytes,
-                units => self.atom.text[index].encode_utf16().eq(units.iter()),
-            }
-        } else {
-            self.dynamic_atom(index).units() == units
+        match self.atom_text(atom) {
+            AtomText::Host(name) => match units {
+                Units::Ascii(bytes) => name.as_bytes() == bytes,
+                units => name.encode_utf16().eq(units.iter()),
+            },
+            AtomText::Js(name) => name.units() == units,
         }
     }
 }
@@ -146,17 +130,40 @@ impl crate::compile::AtomPrefix for Vm {
     }
 }
 
-/// How an atom's text is held (`Vm::atom_text`).
-pub(super) enum AtomText<'a> {
-    Host(&'a str),
-    Js(&'a JsString),
-}
-
 #[cfg(test)]
 mod tests {
     use crate::Engine;
     use crate::test_host::TestHost;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn one_atom_sequence_preserves_units_across_growth_and_reset() {
+        use crate::bytecode::{Atom, AtomSequence, AtomTable};
+
+        let mut vm = super::Vm::new(TestHost::default());
+        let base = AtomTable::from_rcs(&[Rc::from("λ"), Rc::from("7")]);
+        vm.reset_atom_index(&base, AtomSequence::FIRST_CHUNK);
+        let original = vm.atom.sequence.clone();
+        let lone = super::JsString::from_units(&[0xd800]);
+        let id = vm.intern_js_atom(&lone);
+        let replacement = vm.intern_atom("\u{fffd}");
+        assert_ne!(id, replacement);
+        let capacity = vm.atoms.capacity();
+        for i in 0..=capacity {
+            vm.intern_atom(&format!("key{i}"));
+        }
+        assert!(vm.atoms.capacity() > capacity);
+        assert_eq!(vm.lookup_atom("λ"), Some(Atom::from_raw(0)));
+        assert_eq!(vm.lookup_js_atom(&lone), Some(id));
+        assert_eq!(vm.lookup_atom("\u{fffd}"), Some(replacement));
+        assert!(vm.atom_value(id).units() == lone.units());
+
+        vm.reset_atom_index(&AtomTable::default(), 0);
+        assert_eq!(vm.lookup_atom("λ"), None);
+        assert_eq!(vm.lookup_js_atom(&lone), None);
+        assert_eq!(vm.intern_atom("7"), Atom::from_raw(0));
+        assert_eq!(original.name(1), "7");
+    }
 
     /// Equal texts held narrow and wide (an ASCII tail sliced from wide text) are one key to an
     /// indexed Map and Set, and to an object, whatever storage made them.

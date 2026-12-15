@@ -20,7 +20,7 @@ use super::abstract_flow::Body;
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
-use super::lifetime::{self, PlacementColumns};
+use super::lifetime::PlacementColumns;
 use crate::bitset::BitSet;
 use crate::bytecode::{Function, WideInstruction};
 use crate::code_dependencies::readers;
@@ -61,10 +61,12 @@ impl RegionFacts {
     ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
-            let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
+            let entry = AbstractFrame::entry(function, Slot::ANY);
             let mut stage = Abstract::open(speculate);
             let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
-            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(None, &stage, &[Some(solved)], &|_, _| false));
+            let columns = (!open.speculated && !function.kind.is_async() && !function.kind.is_generator())
+                .then(|| PlacementColumns::for_interpreter(&stage, &[Some(solved)]))
+                .unwrap_or_default();
             (open, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));

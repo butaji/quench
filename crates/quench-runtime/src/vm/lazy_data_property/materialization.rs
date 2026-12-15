@@ -26,7 +26,7 @@ impl Vm {
             .unwrap_or(Value::UNDEFINED);
         self.with_call_roots([value, member, group, holder], |vm| {
             vm.materialize_lazy_group(p, group)?;
-            let key = vm.lazy_member_key(vm.member_slot(member, MemberSlot::Key))?;
+            let key = vm.definition_key(vm.member_slot(member, MemberSlot::Key))?;
             vm.get_lazy_key(p, holder, key, holder)
         })
     }

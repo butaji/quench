@@ -256,7 +256,7 @@ impl Vm {
         current: Value,
         atom: Atom,
     ) -> Option<PropertyAttributes> {
-        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+        if self.is_array_index_atom(atom)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
         {
             return self.own_index_attributes(current, index as usize, Some(atom));

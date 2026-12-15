@@ -52,6 +52,15 @@ impl Vm {
         self.reset_program_tables(program);
         self.install_fresh_realm(program, scope)
     }
+    /// A reset or restored heap can assign old object indices to unrelated values.
+    pub(super) fn forget_heap_slots(&mut self) {
+        self.region_records = Default::default();
+        // Program and function indices can also be reused by the new realm.
+        self.placements.clear();
+        self.unpublished_placements.get_mut().clear();
+        self.forget_learned_receivers();
+    }
+
     /// Resets the realm's intrinsics and its prototype-free state for the new program.
     fn reset_realm_intrinsics(&mut self) {
         self.realm.intrinsics = Default::default();
@@ -68,7 +77,7 @@ impl Vm {
         }
         self.discard_global_lexical_state();
         self.heap.reset();
-        self.forget_learned_receivers();
+        self.forget_heap_slots();
         self.native.table = Default::default();
         self.frames.clear();
         self.reuse.frames.clear();
@@ -126,20 +135,11 @@ impl Vm {
     fn reset_atom_tables(&mut self, program: &Rc<ResidualProgram>) {
         // The sealed holders and their shapes belong to the discarded heap.
         self.startup_intrinsics = Default::default();
-        self.atom.text = program.atoms.clone();
-        self.atom.sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom.text.clone()));
-        self.atoms.clear();
+        self.reset_atom_index(&program.atoms, crate::bytecode::AtomSequence::FIRST_CHUNK);
         self.shape.json_parse_cache = Default::default();
         self.shape.json_plain = Default::default();
-        self.atom.name_memo.clear();
-        self.atom.array_index.clear();
-        self.atom.classes.clear();
-        self.native.intrinsics.clear();
         self.regexp.subjects.clear();
         self.regexp.matchers.clear();
-        self.atom
-            .classes
-            .resize_with(self.atom.text.len(), Default::default);
         self.atom.dynamic_strings = None;
         self.intern_typeof_names();
         self.atom.symbol_registry.clear();
@@ -147,10 +147,6 @@ impl Vm {
         self.atom.meta_hooks.atoms = None;
         self.clear_call_targets();
         self.lane_stack.clear_script_targets();
-        let atom_text = self.atom.text.clone();
-        for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
-        }
         self.atom.runtime = self.intern_runtime_atoms();
     }
 

@@ -107,7 +107,6 @@ impl ShapeLayouts {
 #[quench_macros::test_visible]
 pub struct AtomState {
     pub(super) name_memo: name_atom_memo::NameAtomMemo,
-    pub(super) text: AtomTable,
     /// The atoms that spell canonical array indices, by index: index-keyed lookups find
     /// them without formatting and hashing the decimal text.
     pub(super) array_index: IndexAtoms,
@@ -116,8 +115,8 @@ pub struct AtomState {
     pub sequence: Rc<crate::bytecode::AtomSequence>,
     /// The atoms concatenations of atom strings and integers spelled (`Vm::memoized_concat`).
     pub(super) concat_memo: string_cache::ConcatMemo,
-    // One lazily derived class byte per atom; length tracks `atom_sequence`.
-    pub(super) classes: Vec<std::cell::Cell<u8>>,
+    /// Index atoms are classified on insertion. Only a non-index may be pending.
+    pub(super) classes: Vec<std::cell::Cell<Option<AtomClass>>>,
     pub(super) dynamic_strings: Option<Box<FxHashMap<u64, Value>>>,
     /// The `typeof` result strings, one table indexed as `bytecode::TYPEOF_NAMES`, interned when the
     /// heap is made (`Vm::intern_typeof_names`). Rooted, so `typeof` neither hashes nor allocates, and a

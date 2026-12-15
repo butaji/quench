@@ -283,3 +283,25 @@ fn restored_realm_runs_an_entry_as_the_installing_one_does() {
         assert_eq!(output_of(&mut restored, &program), expected);
     }
 }
+
+#[test]
+fn restored_names_preserve_base_and_appended_ids() {
+    let source = r#"globalThis.keys = {λ: 2, 7: 3};
+        for (let i = 0; i < 600; ++i) keys["key" + i] = i;
+        keys[String.fromCharCode(0xd800)] = 4;
+        keys[String.fromCharCode(0xfffd)] = 5;"#;
+    let program = Engine::specialize(source, "base.js").unwrap();
+    let mut builder = Runtime::new(quench_runtime::SystemHost);
+    builder.execute(&program).unwrap();
+    let snapshot = builder.snapshot_at_rest(&program, |_, _| Ok(())).unwrap();
+    let check = r#"if (keys.λ !== 2 || keys[7] !== 3 || keys["\ud800"] !== 4 ||
+        keys["\ufffd"] !== 5) throw Error("atom identity");
+        for (let i = 0; i < 600; ++i)
+            if (keys["key" + i] !== i) throw Error("lost key " + i);"#;
+    let entry = Engine::specialize(check, "entry.js").unwrap();
+    let mut restored = Runtime::new(quench_runtime::SystemHost);
+    let rebased = restored
+        .restore_snapshot(Rc::new(snapshot), &entry, |_, _| Ok(()))
+        .unwrap();
+    restored.execute_restored(&rebased).unwrap();
+}

@@ -40,12 +40,25 @@ pub struct Registers {
     len: usize,
 }
 
+impl super::AbstractFrame {
+    /// An empty lattice accumulator. No path has supplied a value yet.
+    pub fn new(registers: usize, this: Slot) -> Self {
+        Self::with_slots(Registers::new(registers, Slot::UNSET), this)
+    }
+
+    /// A reachable function entry. Incoming values are unknown until
+    /// the caller supplies facts. Bottom would drop them at the first join.
+    pub fn entry(function: &crate::bytecode::Function, this: Slot) -> Self {
+        Self::with_slots(Registers::new(usize::from(function.registers), Slot::ANY), this)
+    }
+}
+
 impl Registers {
     #[cold]
-    pub(super) fn new(len: usize) -> Self {
+    fn new(len: usize, initial: Slot) -> Self {
         let pages = (0..len)
             .step_by(PAGE)
-            .map(|start| Rc::from(vec![Slot::UNSET; PAGE.min(len - start)]))
+            .map(|start| Rc::from(vec![initial; PAGE.min(len - start)]))
             .collect();
         Self { pages, len }
     }

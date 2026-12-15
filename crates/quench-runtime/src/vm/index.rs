@@ -149,6 +149,30 @@ mod tests {
     }
 
     #[test]
+    fn index_facts_survive_classification_and_atom_reassignment() {
+        let mut vm = Vm::new(TestHost::default());
+        let names = ["0", "00", "-0", "1.0", "4294967294", "4294967295", "x"];
+        let base = crate::bytecode::AtomTable::from_rcs(&names.map(std::rc::Rc::from));
+        vm.reset_atom_index(&base, 0);
+        for reverse in [false, true] {
+            let mut order = names;
+            if reverse { order.reverse(); }
+            for name in order {
+                let atom = vm.intern_atom(name);
+                let index = matches!(name, "0" | "4294967294");
+                assert_eq!(vm.is_array_index_atom(atom), index);
+                assert_eq!(vm.atom.classes[atom.index()].get().is_some(), index);
+                let class = vm.atom_class(atom);
+                assert_eq!(class.contains(AtomClass::ARRAY_INDEX), index);
+                let numeric = index || matches!(name, "-0" | "4294967295");
+                assert_eq!(class.contains(AtomClass::TYPED_ARRAY_INDEX), numeric);
+                assert_eq!(vm.is_array_index_atom(atom), index);
+            }
+            vm.reset_atom_index(&Default::default(), 0);
+        }
+    }
+
+    #[test]
     fn array_index_atom_lookup_uses_canonical_decimal_text() {
         let mut vm = Vm::new(TestHost::default());
         for index in [0, 9, 10, 99, 100, 1023, u32::MAX as usize, usize::MAX] {

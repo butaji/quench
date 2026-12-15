@@ -3,6 +3,48 @@
 use super::*;
 use crate::dispatch_fast::proof::{self, Why};
 
+use quench_runtime::staged::JumpEffect;
+
+/// Project a single, paired or chained jump through the same continuation.
+/// The row is a thunk so admission always precedes any window writes.
+#[inline(always)]
+pub(super) fn project_jump<const OP: u16>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    backward: bool,
+    view: Carried,
+    row: impl FnOnce() -> Step<u64, LaneControl>,
+) -> Option<Resumed> {
+    let effect = const { JumpEffect::of(LaneFields::<OP>::OPCODE) };
+    let carried = match effect {
+        JumpEffect::ControlOnly => view,
+        JumpEffect::WritesRegisters => {
+            // SAFETY: the lane owns its context. When collection is due
+            // the general row must publish the target's live roots.
+            if backward && unsafe { (*cx).fuel == 0 && vm(cx).collection_due() } {
+                return Some(Resumed::Exit(exit(cx, LaneExit::At(ip as usize))));
+            }
+            Carried::past_result(view)
+        }
+    };
+    Some(match row() {
+        Step::Control(LaneControl::Edge(Edge::Target)) => {
+            take_jump(cx, r, ip, backward, carried, effect)
+        }
+        Step::Control(LaneControl::Edge(Edge::Entry(k))) => {
+            // SAFETY: validation places all table entries after the branch.
+            let entry = unsafe { ip.add(1 + k as usize) };
+            take_jump(cx, r, entry, backward, carried, JumpEffect::ControlOnly)
+        }
+        Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => {
+            Resumed::At(r, following(ip), carried)
+        }
+        Step::Unresolved => return None,
+        Step::Control(_) => unreachable!("a jump only selects a successor"),
+    })
+}
+
 /// Where opcode `op`'s jump row leaves when its words do not decide the edge: a comparison the
 /// frame leaves takes the lane's comparison chain (`binary_false_chain_miss`); any other, a truth
 /// test of a heap value among them, takes the VM's general step.
@@ -16,13 +58,13 @@ pub(super) const fn jump_row_miss<const BACKWARD: bool>(op: Op) -> Handler {
 }
 
 /// Whether opcode `op` runs its generated jump row (`row_jump`): a jump the flow decoder
-/// stages (`Decoder::Flow`), a loop's exit (`LANE_LOOP_EXIT`), whose names row makes its step and
+/// stages (`RowStep::Flow`), a loop's exit (`LANE_LOOP_EXIT`), whose names row makes its step and
 /// its edge, a jump whose row answers its edge from a comparison (`staged::compare_jump`), or a
 /// Wasm branch table, whose edge is the entry its index picks (`Edge::Entry`).
 pub(crate) const fn jumps_by_row(op: Op) -> bool {
     quench_runtime::staged::wasm_branch_table(op)
         || (op.control_flow_layout().jumps()
-            && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow))
+            && (matches!(quench_runtime::staged::row_step(op), quench_runtime::staged::RowStep::Flow)
                 || op
                     .traits()
                     .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
@@ -125,7 +167,7 @@ macro_rules! row_jump_body {
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
             if holds != negate {
-                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, JumpEffect::ControlOnly))
             }
             next!(cx, r, following(ip), view)
         }
@@ -181,8 +223,6 @@ macro_rules! row_jump_body {
             sibling!(general_step_in_lane, r, ip, view)
         };
         let mut stage = read_stage(cx);
-        // A loop's exit writes its result register, so no producer's accumulator carries past it.
-        let carried = if const { LaneFields::<OP>::RESULT_A } { Carried::past_result(view) } else { view };
         // A comparison jump steps over its operator frame (`operator_frame_row`), any other jump over the lane frame.
         macro_rules! compare_form { ($frame:ident) => {
             // A register-constant form reads its constant from the record (`mode`, set where the record took
@@ -194,7 +234,7 @@ macro_rules! row_jump_body {
             // staged comparison reads untagged, as `operator_row`'s proven forms do.
             if const { proven_compare_flag(FLAG) } { $frame.operands_int = true; }
         } }
-        let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
+        let result = project_jump::<OP>(cx, r, ip, BACKWARD, view, || if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
             let notes = const { $notes && notes_compare_operands(OP, FLAG) };
             let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, notes);
             compare_form!(operator);
@@ -217,19 +257,11 @@ macro_rules! row_jump_body {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
             step_row::<OP, _>(&mut stage, &mut frame, operation)
+        });
+        let Some(resumed) = result else {
+            sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view)
         };
-        match step {
-            Step::Control(LaneControl::Edge(Edge::Target)) => {
-                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, carried, None))
-            }
-            // A table's entry is the jump record `k` places after the table record (validation places
-            // `entries` of them after it), and the lane jumps from that record.
-            Step::Control(LaneControl::Edge(Edge::Entry(k))) => resume!(cx, crate::dispatch_fast::take_jump(cx, r, unsafe { ip.add(1 + k as usize) }, BACKWARD, carried, None)),
-            Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
-            Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
-            Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
-            Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
-        }
+        resume!(cx, resumed)
     }}
 }
 

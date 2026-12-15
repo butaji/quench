@@ -106,8 +106,7 @@ impl ArithFrame<Concrete<Arenas>> for Typed {
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
         Some(crate::staged::Float64::by_fact(
-            self.registers[2],
-            crate::staged::NumberFact::float64_home(),
+            crate::staged::Held::pinned(self.registers[2], crate::staged::Pinned::float64()),
         ))
     }
     fn prove_number(

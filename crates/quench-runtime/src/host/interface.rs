@@ -123,12 +123,14 @@ pub trait Host: core::any::Any {
         true
     }
 
-    /// A collection has finished, or a full one is starting: a host may return memory the
-    /// process no longer needs resident (its read-only pages), which nothing observable
-    /// depends on. At these boundaries the code about to run differs from the code that ran.
-    /// The runtime's memory policy says whether it should
-    /// (`MemoryPolicy::returns_pages_at_collections`).
-    fn at_collection_boundary(&mut self, _policy: crate::MemoryPolicy) {}
+    /// A collection has finished or a full collection is starting. By default
+    /// the process decides whether to release clean pages. A host can override
+    /// this hook to apply the VM's memory policy or reclaim its own resources.
+    fn at_collection_boundary(&mut self, _policy: crate::MemoryPolicy) {
+        if let Some(action) = DEFAULT_COLLECTION.get() {
+            action();
+        }
+    }
 
     /// A young collection is about to run (a full one's start is `at_collection_boundary`).
     fn before_collection(&mut self) {}

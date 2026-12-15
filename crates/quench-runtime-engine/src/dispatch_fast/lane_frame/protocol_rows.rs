@@ -83,6 +83,7 @@ pub(crate) const fn protocol_row_declines(op: Op) -> bool {
     match op.staged() {
         Some(
             D::Flow
+            | D::CountedLoop
             | D::Local
             | D::Value
             | D::Generic
@@ -97,7 +98,7 @@ pub(crate) const fn protocol_row_declines(op: Op) -> bool {
             | D::Lane
             | D::Proved,
         ) => false,
-        Some(D::Property | D::Call | D::WasmJump | D::CountedLoop) | None => true,
+        Some(D::Property | D::Call | D::WasmJump) | None => true,
     }
 }
 

@@ -68,7 +68,14 @@ pub fn release_read_only_pages() {
 /// resident counts twice for a known answer).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_pages_at_start() {
-    release_read_only_pages_weighed(false);
+    if touched::registration().is_some() {
+        release_read_only_pages_weighed(false);
+    } else {
+        // With fault-around the first access repopulates neighbouring RELRO
+        // pages. Defer their page map scan until the first full release.
+        record_release();
+        segments::release_segments(ReleasedSegment::Clean);
+    }
 }
 
 /// Releases the read-only pages at a run's one-off boundary (around output after a
@@ -105,10 +112,10 @@ fn release_read_only_pages_weighed(weighed: bool) {
 }
 
 /// A collection boundary's release (`at_collection_boundary`). Memory-first returns the
-/// read-only pages and the system allocator's free pages at every boundary. The default
-/// releases nothing: it keeps the code a run executes again right after (releasing it lowered no
-/// JetStream 3 peak RSS, 8 tests, x86_64, 2026-11-07, and cost Babylon 12% of its score), and a
-/// `malloc_trim` advises every free run of every arena with its own `madvise`, each a TLB
+/// read-only pages and the system allocator's free pages at every boundary.
+/// Throughput mode releases clean pages at new highs or on the work clock.
+/// Releasing at every collection cost Babylon 12% of its score (JetStream 3,
+/// x86_64, 2026-11-07). A `malloc_trim` advises every free run of every arena with its own `madvise`, each a TLB
 /// shootdown that interrupts the thread beside the code generator: with the paced trim removed,
 /// earley-boyer's CPU time fell 8% with no peak-RSS change on earley-boyer, raytrace or splay
 /// (V8-v7, JIT, x86_64, 2026-11-12; ~5,700 of its ~7,500 `madvise` calls).
@@ -120,7 +127,15 @@ pub fn release_at_collection(returns_pages: bool) {
         return;
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if NEW_HIGH.release_due() | !released_within_pace() {
+    release_when_due::<true>();
+}
+
+/// Release at a new high when file pages exceed the refault baseline.
+/// Hosts opting into periodic releases still sample every collection so
+/// the next comparison includes the peak just before a periodic release.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn release_when_due<const PERIODIC: bool>() {
+    if NEW_HIGH.release_due() || (PERIODIC && !released_within_pace()) {
         release_read_only_pages_weighed(false);
     }
 }

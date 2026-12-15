@@ -63,12 +63,23 @@ pub(super) use mru_chain::MRU_CHAIN_END;
 use mru_chain::{MruEntry, mru_index_of, record_mru_entry};
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
-/// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
+/// A complete classification. The low bit keeps even an ordinary name
+/// nonzero, so an unclassified name costs the same one byte.
+#[repr(transparent)]
 #[derive(Clone, Copy)]
-pub struct AtomClass(u8);
+pub struct AtomClass(core::num::NonZeroU8);
 
 impl AtomClass {
-    const DERIVED: u8 = 1 << 0;
+    fn from_bits(bits: u8) -> Self {
+        Self(core::num::NonZeroU8::MIN | bits)
+    }
+
+    /// Every canonical array index is also a canonical numeric string.
+    /// Decimal digits exclude all the other name classes.
+    pub(super) fn array_index() -> Self {
+        Self::from_bits(Self::ARRAY_INDEX | Self::TYPED_ARRAY_INDEX)
+    }
+
     pub const PRIVATE: u8 = 1 << 1;
     pub const ARRAY_INDEX: u8 = 1 << 2;
     pub(super) const TYPED_ARRAY_INDEX: u8 = 1 << 3;
@@ -92,12 +103,12 @@ impl AtomClass {
 
     #[inline]
     pub fn contains(self, bits: u8) -> bool {
-        self.0 & bits == bits
+        self.0.get() & bits == bits
     }
 
     #[inline]
     pub(super) fn intersects(self, bits: u8) -> bool {
-        self.0 & bits != 0
+        self.0.get() & bits != 0
     }
 }
 /// The shape of an object without properties, where every literal shape starts.

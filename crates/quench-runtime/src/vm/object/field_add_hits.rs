@@ -258,7 +258,7 @@ impl Vm {
     /// `define_field_cached`'s hit inline, for an object record: the site's add entry for its
     /// exact shape and `atom` proves the key absent, and a define never consults the
     /// prototype chain, so no chain proof applies; the receiver admits it as
-    /// `class_field_define_target` does. A plain append makes no call, as in
+    /// `ordinary_define_shape` does. A plain append makes no call, as in
     /// `proved_field_add_hit`. `false` changes nothing and leaves the define to
     /// `define_field_cached`.
     #[inline(always)]

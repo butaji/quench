@@ -12,8 +12,10 @@
 
 use crate::staged::ArenaStage;
 use super::math::FloatUnary;
+use super::register_frame::Row;
 use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Step};
+pub use crate::bytecode::LoopWindow;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
@@ -42,43 +44,7 @@ pub const MODE_REM: f64 = 2.0;
 /// continues with is boxed as the integer Lua holds (`Value::number_inline`).
 const I32_BOUND: f64 = 2_147_483_648.0;
 
-/// A contiguous loop window. The base alone determines all five register roles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoopWindow(Register);
-
-impl LoopWindow {
-    /// The exclusive end must fit the frame's register count.
-    #[cfg(not(stencil_build))]
-    pub fn new(base: Register) -> Option<Self> {
-        base.raw().checked_add(crate::bytecode::LOOP_WINDOW_LEN).map(|_| Self(base))
-    }
-
-    pub const fn counter(self) -> Register {
-        self.0
-    }
-
-    pub const fn limit(self) -> Register {
-        self.0.offset(1)
-    }
-
-    pub const fn step(self) -> Register {
-        self.0.offset(2)
-    }
-
-    pub const fn remaining(self) -> Register {
-        self.0.offset(3)
-    }
-
-    pub const fn registers(self) -> [Register; 5] {
-        [self.counter(), self.limit(), self.step(), self.remaining(), self.mode()]
-    }
-
-    pub const fn mode(self) -> Register {
-        self.0.offset(4)
-    }
-}
-
-/// The staged row and the exact VM fallback use the same decoded loop edge.
+/// The staged row and exact VM fallback use the same decoded edge.
 #[derive(Clone, Copy, Debug)]
 pub struct CountedLoop {
     pub(crate) window: LoopWindow,
@@ -161,22 +127,25 @@ fn integer_loop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage.both(counter_is_int, step_is_int)
 }
 
-/// Keep the representation and its write fact together. A tagged frame consumes
-/// the boxed Lua value unchanged. A numeric frame consumes the raw binary64.
+/// Produce the window in the frame's representation. A tagged integer interpreted
+/// as raw binary64 would become NaN. An unboxed frame needs no conversion.
 #[inline(always)]
-fn loop_number<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn results<S: NumericStage + ArenaStage, F: NumericFrame<S>, const N: usize>(
     stage: &mut S,
     frame: &F,
     counted: S::Cond,
-    word: S::Word,
-) -> (S::Word, F::Fact) {
+    words: [S::Word; N],
+) -> ([S::Word; N], F::Fact) {
     let Some(fact) = frame.tagged_number_fact() else {
-        return (word, frame.number_fact());
+        return (words, frame.number_fact());
     };
-    let number = super::Float64::of_row(word);
-    let integer = stage.box_number(number);
-    let float = stage.box_float(number);
-    (stage.select(counted, integer, float), fact)
+    let tagged = words.map(|word| {
+        let number = super::Float64::of_row(word);
+        let integer = stage.box_number(number);
+        let float = stage.box_float(number);
+        stage.select(counted, integer, float)
+    });
+    (tagged, fact)
 }
 
 /// Leaves the row where the step is zero or an operand's magnitude is not below `I32_BOUND` (a NaN included): those
@@ -286,13 +255,12 @@ fn prepare<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     let not_nan = stage.not(not_a_number);
     let counting = stage.both(counted, not_nan);
     let remaining = remaining_count(stage, counting, operands, step_positive);
-    let (counter_bits, fact) = loop_number(stage, frame, counted, counter);
-    frame.write(stage, window.counter(), counter_bits, fact);
-    let (remaining_bits, fact) = loop_number(stage, frame, counted, remaining);
-    frame.write(stage, window.remaining(), remaining_bits, fact);
-    let (mode_bits, fact) = loop_number(stage, frame, counted, mode);
-    frame.write(stage, window.mode(), mode_bits, fact);
-    Step::Control(frame.branch(stage, skip))
+    let ([counter, remaining, mode], fact) =
+        results(stage, frame, counted, [counter, remaining, mode]);
+    Row::write(window.counter(), counter, fact)
+        .seq(Row::write(window.remaining(), remaining, fact))
+        .seq(Row::write(window.mode(), mode, fact))
+        .branch(stage, frame, skip)
 }
 
 /// Whether any operand is NaN: a binary64 word is not equal to itself exactly then.
@@ -320,42 +288,90 @@ fn advance<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     register: Register,
     window: LoopWindow,
 ) -> Step<S::Word, F::Control> {
-    let miss = frame.miss();
-    let (Some(counter), Some(bound), Some(step), Some(remaining), Some(mode)) = (
-        number(stage, frame, miss, window.counter()),
-        number(stage, frame, miss, window.limit()),
-        number(stage, frame, miss, window.step()),
-        number(stage, frame, miss, window.remaining()),
-        number(stage, frame, miss, window.mode()),
-    ) else {
+    let Some(([next_bits, left_bits], fact, cont)) = integer_step(stage, frame, window)
+        .or_else(|| number_step(stage, frame, window))
+    else {
         return Step::Unresolved;
     };
+    advance_effects(window, register, [next_bits, left_bits], fact).branch(stage, frame, cont)
+}
+
+#[inline(always)]
+fn advance_effects<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    window: LoopWindow,
+    register: Register,
+    [next_bits, left_bits]: [S::Word; 2],
+    fact: F::Fact,
+) -> Row<S, F, impl FnOnce(&mut S, &mut F)> {
+    Row::write(window.counter(), next_bits, fact)
+        .seq(Row::write(window.remaining(), left_bits, fact))
+        .seq(Row::write(register, next_bits, fact))
+}
+
+/// The prepared count already incorporates the bound. When the frame holds
+/// tagged integers, only an addition and a countdown remain. If either result
+/// needs a wider representation, leave the window untouched for number_step.
+#[inline(always)]
+fn integer_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: LoopWindow,
+) -> Option<([S::Word; 2], F::Fact, S::Cond)> {
+    frame.tagged_number_fact()?;
+    let mode = frame.tagged(stage, window.mode());
+    let rem = stage.i32_constant(MODE_REM as i32);
+    let tag = frame.int_result(stage, rem);
+    let counted = stage.eq(mode, tag);
+    if !stage.known(counted)? {
+        return None;
+    }
+    let miss = frame.miss();
+    let mut int = |r| frame.int_register(stage, r, miss).map(super::Int32::word);
+    let counter = int(window.counter())?;
+    let step = int(window.step())?;
+    let remaining = int(window.remaining())?;
+    let (next, overflow) = stage.int_arithmetic(NumberArithmetic::Add, counter, step);
+    let negative = stage.i32_is_negative(remaining);
+    let wide = stage.either(overflow, negative);
+    if stage.known(wide)? {
+        return None;
+    }
+    let one = stage.i32_constant(1);
+    let left = stage.int_wrapping(NumberArithmetic::Subtract, remaining, one);
+    let done = stage.i32_is_zero(remaining);
+    let words = [next, left].map(|word| frame.int_result(stage, word));
+    Some((words, frame.int_fact(), stage.not(done)))
+}
+
+#[inline(always)]
+fn number_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: LoopWindow,
+) -> Option<([S::Word; 2], F::Fact, S::Cond)> {
+    let miss = frame.miss();
+    let mut read = |r| number(stage, frame, miss, r);
+    let counter = read(window.counter())?;
+    let bound = read(window.limit())?;
+    let step = read(window.step())?;
+    let remaining = read(window.remaining())?;
+    let mode = read(window.mode())?;
     let one = stage.f64_constant(1.0);
     let next = stage.float_arithmetic(NumberArithmetic::Add, counter, step);
     let left = stage.float_arithmetic(NumberArithmetic::Subtract, remaining, one);
-    let cont = continues(stage, [next, bound, left], mode);
     let counted = stage.f64_constant(MODE_REM);
     let is_counted = stage.float_eq(mode, counted);
-    let (next_bits, next_fact) = loop_number(stage, frame, is_counted, next);
-    let (left_bits, left_fact) = loop_number(stage, frame, is_counted, left);
-    frame.write(stage, window.counter(), next_bits, next_fact);
-    frame.write(stage, window.remaining(), left_bits, left_fact);
-    frame.write(stage, register, next_bits, next_fact);
-    Step::Control(frame.branch(stage, cont))
+    let cont = continues(stage, [next, bound, left], mode, is_counted);
+    let ([next_bits, left_bits], fact) = results(stage, frame, is_counted, [next, left]);
+    Some(([next_bits, left_bits], fact, cont))
 }
 
 /// Whether the loop continues after the step: its count is nonnegative in a counted loop, the counter is within
 /// the limit in the loop's direction otherwise.
 #[inline(always)]
-fn continues<S: NumericStage>(
-    stage: &mut S,
-    [next, bound, left]: [S::Word; 3],
-    mode: S::Word,
-) -> S::Cond {
+fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], mode: S::Word, is_counted: S::Cond) -> S::Cond {
     let zero = stage.f64_constant(0.0);
     let ascending_constant = stage.f64_constant(MODE_ASC);
-    let counted_constant = stage.f64_constant(MODE_REM);
-    let is_counted = stage.float_eq(mode, counted_constant);
     let is_ascending = stage.float_eq(mode, ascending_constant);
     let counting = stage.relation(NumberRelation::GreaterEqual, Domain::Float64, left, zero);
     let up = stage.relation(NumberRelation::LessEqual, Domain::Float64, next, bound);
@@ -370,6 +386,9 @@ fn continues<S: NumericStage>(
     stage.either(counted_cont, ordered)
 }
 
+
+#[cfg(not(stencil_build))]
+mod repeat;
 #[cfg(all(test, not(stencil_build)))]
 #[path = "counted_loop/edge_tests.rs"]
 mod edge_tests;
@@ -388,7 +407,7 @@ pub use trips::Trips;
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
     let count = if matches!(edge.phase, LoopPhase::Prep { .. }) { 3 } else { 5 };
-    Some(edge.window.registers().into_iter().take(count))
+    Some(edge.window.registers().take(count))
 }
 
 #[cfg_attr(stencil_build, inline(always))]

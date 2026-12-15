@@ -12,6 +12,13 @@ view_handler! {
     /// row to the residual a hand-written handler would be (Futamura's first projection).
     pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
+        if const { FLAG == FLAG_SET && ACC == ACC_NONE
+            && quench_runtime::staged::element_write_family(LaneFields::<OP>::OPCODE) } {
+            if let Err(miss) = span_store::<OP, TYPED>(cx, r, ip, i, view, None) {
+                sibling!(miss, r, ip, Carried::script_in(cx, view))
+            }
+            next!(cx, r, following(ip), view)
+        }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let (flagged, proof) = crate::dispatch_fast::proof::sites::prove_flag_row(
                 i,
@@ -402,6 +409,8 @@ view_handler! {
                 let carried = Carried::script_in(cx, view);
                 // Reads keep their result accumulator on the full heap path.
                 if const { FLAG == FLAG_SET } {
+                    // SAFETY: the element row has finished using this span.
+                    unsafe { (*cx).proofs.forget_prefix(i.b) };
                     if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD, TYPED).dispatch(), r, ip, carried) }
                     sibling!(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch(), r, ip, carried)
                 }

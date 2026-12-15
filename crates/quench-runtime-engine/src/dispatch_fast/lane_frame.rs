@@ -109,6 +109,39 @@ use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
 pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
+/// Run a dense store at its own record, including its observation and miss.
+#[inline(always)]
+fn span_store<const OP: u16, const TYPED: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    known: Option<crate::dispatch_fast::operand_feedback::OperandKinds>,
+) -> Result<(), Handler> {
+    use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element, note_element_kinds};
+    let mut stage = read_stage(cx);
+    let mut frame = row_frame::<OP, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    // The span belongs to the frame. Strictness belongs to the instruction.
+    let Some(operation) = LaneFields::<OP>(i).decode() else {
+        return Err(general_step_in_lane);
+    };
+    let Step::Value(word) = step_row::<OP, _>(&mut stage, &mut frame, operation) else {
+        // SAFETY: the row finished using the lane's span. An in-place
+        // append may have extended the backing beyond its proved prefix.
+        unsafe { (*cx).proofs.forget_prefix(i.b) };
+        return Err(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch());
+    };
+    // SAFETY: this is the store's record, including in a fused sequence.
+    unsafe {
+        match known {
+            Some(kinds) => note_element_kinds(cx, ip, kinds),
+            None => note_element(cx, ip, OperandKinds::DENSE, Value::from_bits(word)),
+        }
+    }
+    Ok(())
+}
+
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
 pub(crate) use generated_shards::*;

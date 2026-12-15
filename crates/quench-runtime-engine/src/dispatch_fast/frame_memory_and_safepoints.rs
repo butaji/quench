@@ -77,24 +77,6 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     target
 }
 
-/// `safepoint_at` for a jump that writes `register` when taken.
-#[cold]
-#[inline(never)]
-pub(super) fn safepoint_writing(
-    r: Registers,
-    ip: Ip,
-    target: Ip,
-    acc: Slot<Value>,
-    register: Register,
-    value: Value,
-) -> Ip {
-    let next = safepoint_at(ip, target, acc);
-    if next == target {
-        r.set(register, value);
-    }
-    next
-}
-
 /// Continue in `frame` at `pc`: the record the frame's function resumes at.
 #[inline(always)]
 pub(super) fn enter_frame_in_lane(cx: *mut LaneContext, frame: usize, pc: usize) -> Resumed {

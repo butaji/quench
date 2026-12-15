@@ -47,20 +47,10 @@ impl<W: Copy> Proved<W, tag::ArrayRecord> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<W> {
-        use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
         let object = self.object(stage);
         let inline = super::super::object::inline_storage(stage, object);
         let backed = stage.not(inline);
         stage.guard(backed, miss)?;
-        let word = stage.load_u64(
-            super::super::region::Region::Payload.mutable(),
-            self.word(),
-            ARRAY.elements_offset as i32,
-        );
-        let plain = super::super::object::plain_payload(stage, word);
-        stage.guard(plain, miss)?;
-        let run =
-            super::super::stage::id_of_bits::<_, super::super::elements::ElementRuns>(stage, word);
-        Some(super::super::elements::element_run(stage, run))
+        super::super::elements::array_header(stage, self.word(), miss)
     }
 }

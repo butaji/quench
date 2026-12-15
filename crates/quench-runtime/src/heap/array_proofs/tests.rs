@@ -77,6 +77,7 @@ fn a_decline_replaces_a_live_span_and_retires_with_it() {
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert!(!heap.prove_array_storage(&mut proofs, 0, inline));
+    proofs.forget_prefix(0);
     assert!(proofs.declines(0, inline));
     assert!(!proofs.declines(0, base));
     assert!(!proofs.holds(0, base));
@@ -84,6 +85,22 @@ fn a_decline_replaces_a_live_span_and_retires_with_it() {
     proofs.retire();
     assert!(!proofs.declines(0, inline));
     assert!(!proofs.holds(0, inline));
+}
+
+#[test]
+fn a_prefix_miss_rebinds_only_its_slot() {
+    let mut heap = Heap::new();
+    let base = array(&mut heap);
+    let other = array(&mut heap);
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, base));
+    assert!(heap.prove_array_storage(&mut proofs, 1, other));
+    proofs.forget_prefix(ARRAY_PROOF_SLOTS as u16);
+    assert!(!proofs.holds(0, base));
+    assert!(proofs.holds(1, other));
+    assert!(heap.prove_array_storage(&mut proofs, 0, base));
+    assert_eq!(proofs.element(0, base, 1), Some(Value::integer(2)));
 }
 
 #[test]

@@ -33,7 +33,7 @@ pub(super) fn make_allocation(
 }
 
 /// The collector's object allocations. The interpreter has no row form to carry a placement: a site's placement
-/// is chosen once when its lane row is derived (`vm::allocation_forms`), so the interpreter always leaves an
+/// is chosen once when its lane row is derived (`specialize_allocations`), so the interpreter always leaves an
 /// object to the collector, which is sound for every placement.
 fn container_allocation(
     vm: &mut Vm,

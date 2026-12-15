@@ -407,3 +407,14 @@ impl HeldViews {
         Viewed::of_guard(words.0, words.1, kind)
     }
 }
+
+#[cfg(not(stencil_build))]
+pub(crate) type ImmediateElement = Proved<crate::Value, tag::ImmediateElement>;
+
+#[cfg(not(stencil_build))]
+impl ImmediateElement {
+    /// A value a dense backing can write without retaining a heap object.
+    pub(crate) fn element(value: crate::Value, _edge: &FactEdge<'_>) -> Option<Self> {
+        (value.heap_index().is_none() && !value.is_deleted()).then(|| Proved::new_proved(value))
+    }
+}

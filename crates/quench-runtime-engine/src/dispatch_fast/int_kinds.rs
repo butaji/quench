@@ -89,21 +89,19 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
 /// The int32 facts of `function` (index `index`, decoded as `decoded`), over its program's
 /// `constants`, with its liveness `masks`; `None` where the function admits none (module
 /// documentation), where no row of it reads one (`reads_operator_operands`), where its solve would cost
-/// more than `MOST_SOLVED`, or where none is proved. `speculate` admits `Stable` facts; with
+/// more than `MOST_SOLVED`, or where no solve is possible. Allocation proofs survive even without an int32 proof. `speculate` admits `Stable` facts; with
 /// handlers (exception edges, which the solve does not follow) a register is followed only where
 /// its fact holds at every reached pc.
-pub(crate) fn analyze(
+pub(crate) fn analyze<'live>(
     (function, index): (&Function, u32),
     decoded: &[WideInstruction],
     constants: &[Value],
-    masks: Option<&RegisterMasks>,
+    masks: impl FnOnce() -> Option<&'live RegisterMasks>,
     dynamic_scope: bool,
     native_exits: bool,
     speculate: bool,
-    publish: &dyn Fn(PlacementColumns),
-) -> Option<IntKinds> {
+) -> Option<(Option<IntKinds>, PlacementColumns)> {
     let registers = usize::from(function.registers);
-    let width = covered(masks?)?.min(registers);
     if dynamic_scope
         || decoded.is_empty()
         || decoded.len().checked_mul(registers)? > MOST_SOLVED
@@ -114,11 +112,11 @@ pub(crate) fn analyze(
     {
         return None;
     }
+    let width = covered(masks()?)?.min(registers);
     let handlers = !function.handlers.is_empty();
     let demand = if handlers || native_exits { Demand::Frame } else { Demand::Operands };
     let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
-    publish(placements);
-    kinds_of(region, width, decoded.len(), handlers)
+    Some((kinds_of(region, width, decoded.len(), handlers), placements))
 }
 
 /// Only immediate constants can enter the open solve as known words.

@@ -24,7 +24,7 @@ pub mod tag {
         };
     }
 
-    proof_tags!(Int32, Float64, Shaped, Linked, ArrayRecord, TypedView);
+    proof_tags!(Int32, Float64, Shaped, Linked, ArrayRecord, TypedView, ImmediateElement);
 }
 
 /// Subtyping relation between proof tags: a proof of `Self` implies a proof of `Target`.

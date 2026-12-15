@@ -13,10 +13,9 @@ pub(in crate::dispatch_fast) const fn holds_edge(holds: bool) -> quench_runtime:
 
 /// A taken jump. Backward jumps, the only ones that close a loop, are
 /// safepoints: they leave the lane when a collection is due; forward jumps
-/// dispatch directly. Every jump's direction is fixed when the view is
-/// derived. Leaving hands the whole instruction to the general path, so
-/// `commit`, the register write the instruction makes before its jump,
-/// applies only when the lane takes the jump itself.
+/// dispatch directly. A row that has committed register writes must resume
+/// at the target even when the poll leaves the lane. Replaying that row
+/// would advance its state twice.
 #[inline(always)]
 pub(in crate::dispatch_fast) fn take_jump(
     cx: *mut LaneContext,
@@ -24,7 +23,7 @@ pub(in crate::dispatch_fast) fn take_jump(
     ip: Ip,
     backward: bool,
     view: Carried,
-    commit: Option<(Register, Value)>,
+    effect: quench_runtime::staged::JumpEffect,
 ) -> Resumed {
     let jump = unsafe { (*ip).jump() };
     // SAFETY: the view records the distance to a validated jump target.
@@ -33,13 +32,11 @@ pub(in crate::dispatch_fast) fn take_jump(
     // (`script_fuel_out`): a decrement of `LaneContext::fuel` and a branch, with no
     // thread-local load of the counter's address (`fuel_out`).
     if backward && script_fuel_out(cx) {
-        return Resumed::Exit(match commit {
-            None => safepoint_at(ip, target, view.acc),
-            Some((register, value)) => safepoint_writing(r, ip, target, view.acc, register, value),
-        });
-    }
-    if let Some((register, value)) = commit {
-        r.set(register, value);
+        let resume = match effect {
+            quench_runtime::staged::JumpEffect::ControlOnly => ip,
+            quench_runtime::staged::JumpEffect::WritesRegisters => target,
+        };
+        return Resumed::Exit(safepoint_at(resume, target, view.acc));
     }
     Resumed::At(r, target, view)
 }

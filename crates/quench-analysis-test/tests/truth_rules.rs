@@ -1,15 +1,19 @@
 //! Branch facts from the same rows that the closed projection specializes.
 use quench_runtime::ValueType;
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::{Abstract, AbstractValue};
 use quench_runtime::staged::{self, Edge, Operation, TruthRule};
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::{IntRange, Lattice, Type};
 
 type Row = Operation<AbstractValue, ()>;
+const R0: Register = Register::from_raw(0);
+const R1: Register = Register::from_raw(1);
+const R2: Register = Register::from_raw(2);
 
 fn jump(truth: TruthRule, taken: bool) -> Row {
     Row::JumpIf {
-        register: 0,
+        register: R0,
         taken,
         truth,
     }
@@ -70,14 +74,14 @@ fn stored_and_fused_comparisons_agree_on_unboxed_numbers() {
 
     let mut stage = Abstract::default();
     let mut frame = AbstractFrame::new(3, Slot::ANY);
-    let [left, right] = [0, 1].map(Operand::register);
+    let [left, right] = [R0, R1].map(Operand::register);
     frame.slots[0] = Slot::of_ints(IntRange::singleton(42));
     for n in [41, 42] {
         frame.slots[1] = Slot::of_reals(Reals::of_ints(IntRange::singleton(n)));
         for negated in [true, false] {
             let comparison = Comparison::ValueEquality { negated };
             let store = Row::Binary {
-                destination: 2,
+                destination: R2,
                 left,
                 right,
                 operator: comparison.operator().unwrap(),
@@ -109,7 +113,7 @@ fn compare_constant(left: Slot, right: quench_runtime::Value, expected: bool) {
     frame.constants = Constants([Some(Constant::untyped(right))].into());
     for negated in [false, true] {
         let row = Row::CompareJump {
-            left: Operand::register(0),
+            left: Operand::register(R0),
             right: Operand::constant(0).unwrap(),
             comparison: Comparison::ValueEquality { negated },
             negate: false,

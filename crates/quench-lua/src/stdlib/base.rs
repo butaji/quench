@@ -176,7 +176,7 @@ fn prefix_error_location(cx: &mut NativeContext<'_>, err: RootId, level: usize) 
 pub(crate) fn host_rawget(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "rawget", 1)?;
     let key = check_arg(args, cx, "rawget", ARG_2)?;
-    Ok(cx.raw_get(tbl, key))
+    cx.read_own_value(tbl, key)
 }
 
 pub(crate) fn host_rawset(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {

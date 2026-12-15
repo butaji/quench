@@ -66,7 +66,7 @@ pub struct Frame {
     /// frames `this` is authoritative and the binding lookup can be skipped.
     pub fixed_this: bool,
     /// The region records the activation's region begins at (`Vm::enter_region`): what its return frees above.
-    pub(in crate::vm) region_base: usize,
+    pub(in crate::vm) region_base: crate::vm::placements::RegionMark,
 }
 
 /// A frame's innermost capture slots, valid for `env` until the next collection, which clears
@@ -143,7 +143,7 @@ impl Frame {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize, region_base: usize) -> Self {
+    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize, region_base: crate::vm::placements::RegionMark) -> Self {
         Self {
             context: CallOrigin::Internal,
             reflected_parameters: 0,

@@ -1,8 +1,31 @@
 //! Realm builtin installation: atom interning.
 
 use super::*;
+use crate::bytecode::{AtomSequence, AtomText};
 
 impl Vm {
+    /// A fresh realm and a restored snapshot start with the same indexed
+    /// prefix. Keep existing capacity on reset and hash each base name once.
+    pub(in crate::vm) fn reset_atom_index(&mut self, base: &AtomTable, extra: usize) {
+        let capacity = base.len() + extra;
+        self.atom.sequence = Rc::new(AtomSequence::new(base.clone()));
+        if self.atoms.capacity() < capacity {
+            self.atoms = hashbrown::HashTable::with_capacity(capacity);
+        } else {
+            self.atoms.clear();
+        }
+        self.atom.array_index.clear();
+        self.atom.name_memo.clear();
+        self.atom.classes.clear();
+        self.atom.classes.reserve(capacity);
+        self.native.intrinsics.clear();
+        for (id, name) in base.iter().enumerate() {
+            let atom = Atom::from_raw(id as u32);
+            self.register_atom_name(name, atom);
+            self.index_atom_hash(Self::atom_hash_str(name), atom);
+        }
+    }
+
     pub fn lookup_atom(&self, name: &str) -> Option<Atom> {
         self.find_atom(Self::atom_hash_str(name), |atom| {
             self.atom_units_equal_str(atom, name)
@@ -43,45 +66,33 @@ impl Vm {
 
     pub(in crate::vm) fn insert_dynamic_atom(&mut self, name: JsString, hash: u64) -> Atom {
         let atom = Atom::from_raw(self.atom.sequence.len() as u32);
-        self.record_array_index_atom(name.host_string(), atom);
+        self.register_atom_name(name.host_string(), atom);
         self.atom.sequence.append(name);
-        self.atom.classes.push(Default::default());
         self.index_atom_hash(hash, atom);
         atom
     }
 
-    /// Makes `atom`, spelled `name`, findable by its text and, for a canonical array index,
-    /// by that index.
-    pub(in crate::vm) fn index_atom(&mut self, hash: u64, atom: Atom, name: &str) {
-        self.record_array_index_atom(name, atom);
-        self.index_atom_hash(hash, atom);
-    }
-
-    pub(super) fn record_array_index_atom(&mut self, name: &str, atom: Atom) {
-        if let Some(index) = super::super::object_static::array_index(name) {
-            // The first atom with a text is the one text lookup finds.
+    /// Classify the spelling once for both directions of index lookup.
+    fn register_atom_name(&mut self, name: &str, atom: Atom) {
+        debug_assert_eq!(atom.index(), self.atom.classes.len());
+        let class = super::super::object_static::array_index(name).map(|index| {
             self.atom.array_index.insert_first(index, atom);
-        }
+            AtomClass::array_index()
+        });
+        self.atom.classes.push(std::cell::Cell::new(class));
     }
 
     pub(super) fn index_atom_hash(&mut self, hash: u64, atom: Atom) {
-        let (text, sequence) = (&self.atom.text, &self.atom.sequence);
+        let sequence = &self.atom.sequence;
         self.atoms.insert_unique(hash, atom, |&atom| {
-            let index = atom.index();
-            if index < text.len() {
-                Self::atom_hash_str(&text[index])
-            } else {
-                Self::atom_hash_units(sequence.appended(index - text.len()).units())
+            match sequence.text(atom.index()) {
+                AtomText::Host(name) => Self::atom_hash_str(name),
+                AtomText::Js(name) => Self::atom_hash_units(name.units()),
             }
         });
     }
 
     pub fn atom_name(&self, atom: Atom) -> &str {
-        let index = atom.index();
-        if index < self.atom.text.len() {
-            &self.atom.text[index]
-        } else {
-            self.dynamic_atom(index).host_string()
-        }
+        self.atom.sequence.name(atom.index())
     }
 }

@@ -167,7 +167,7 @@ mod ids;
 pub(crate) mod bytecode {
     pub(crate) use super::ids::{Atom, Register};
     pub(crate) use super::operands::{
-        ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+        ConstructArguments, FieldBase, FieldLookup, LoopWindow, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,
     };
     pub(crate) use super::register_list::{ARRAY_LITERAL_WINDOW, RegisterList};

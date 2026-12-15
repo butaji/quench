@@ -196,13 +196,12 @@ impl Vm {
             return None;
         }
         let key = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        match self.next_raw_entry(None, tbl, key) {
-            Ok(Some((next_k, next_v))) => Some(self.set_return_values(&[next_k, next_v])),
-            Ok(None) => {
+        match self.try_next_raw_entry(tbl, key)? {
+            Some((next_k, next_v)) => Some(self.set_return_values(&[next_k, next_v])),
+            None => {
                 self.reset_extra_returns_if_set();
                 Some(Value::UNDEFINED)
             }
-            Err(_) => None,
         }
     }
 
