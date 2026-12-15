@@ -12,7 +12,7 @@ const NUMBER_FORMAT_MAX_INTEGER_DIGITS: f64 = 21.0;
 /// The largest `roundingIncrement`.
 const ROUNDING_INCREMENT_MAXIMUM: f64 = 5000.0;
 /// The `roundingIncrement` values the spec allows.
-const ROUNDING_INCREMENTS: &[usize] = &[
+pub(crate) const ROUNDING_INCREMENTS: &[usize] = &[
     1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
 ];
 /// The length of an ISO 4217 currency code.

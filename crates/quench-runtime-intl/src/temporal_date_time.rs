@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_date::{
     IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date, iso_day_of_week, iso_day_of_year,
-    iso_days_in_month, iso_days_in_year, iso_is_leap_year, temporal_iso_week,
+    iso_days_in_month, iso_days_in_year, temporal_iso_week,
 };
 use crate::temporal_date_projection::TemporalDateProjectionVm;
 use crate::temporal_plain_date_time_conversion::TIME_FIELDS;

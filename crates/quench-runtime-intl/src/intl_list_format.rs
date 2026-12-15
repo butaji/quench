@@ -145,9 +145,9 @@ impl Vm {
         let kind = list_format_option::<ListType>(self, p, this, LIST_FORMAT_TYPE_SLOT)?;
         let style = list_format_option::<ListStyle>(self, p, this, LIST_FORMAT_STYLE_SLOT)?;
         let result = self.object();
-        self.set_intl_string_property(result, "locale", &locale)?;
-        self.set_intl_string_property(result, "type", kind.name())?;
-        self.set_intl_string_property(result, "style", style.name())?;
+        self.set_hidden_string(result, "locale", &locale)?;
+        self.set_hidden_string(result, "type", kind.name())?;
+        self.set_hidden_string(result, "style", style.name())?;
         Ok(result)
     }
 
@@ -157,7 +157,7 @@ impl Vm {
             let object = self.allocate_object(Self::empty_object(
                 self.realm_object_prototype(self.realm.globals),
             ));
-            self.set_intl_string_property(object, "type", part.kind)?;
+            self.set_hidden_string(object, "type", part.kind)?;
             let atom = self.atom.runtime.value;
             let value = self.allocate_string(part.value);
             self.set_property(object, atom, value)?;
