@@ -18,10 +18,10 @@ impl Function {
     /// registers becoming the continuation the reaction resumes.
     #[inline]
     pub(super) fn settles_in_loop(&self, suspended_registers: bool) -> bool {
-        self.is_async
-            && !self.is_generator
-            && !self.is_class_constructor
-            && !self.derived_constructor
+        self.kind.is_async()
+            && !self.kind.is_generator()
+            && !self.kind.is_class_constructor()
+            && !self.kind.derived()
             && (!self.suspends() || suspended_registers)
     }
 
@@ -50,10 +50,10 @@ impl Function {
     /// The register layout and call facts of this body's activation, derived from its static shape.
     pub(super) fn activation_shape(&self, tables: &impl FactTables) -> ActivationShape {
         let layout = self.register_layout(tables);
-        let in_loop = !self.is_async
-            && !self.is_generator
-            && !self.is_class_constructor
-            && !self.derived_constructor;
+        let in_loop = !self.kind.is_async()
+            && !self.kind.is_generator()
+            && !self.kind.is_class_constructor()
+            && !self.kind.derived();
         let kept_arguments = self.kept_arguments();
         let addresses_locals = self.instructions().any(|instruction| {
             instruction.op().captures_environment()
@@ -82,7 +82,7 @@ impl Function {
     /// frameless and settling forms.
     pub(super) fn register_layout(&self, tables: &impl FactTables) -> RegisterLayout {
         let any_kind = self.registers_layout_of_any_kind();
-        let registers_layout = any_kind && !self.is_generator && !self.is_async;
+        let registers_layout = any_kind && !self.kind.is_generator() && !self.kind.is_async();
         // Plain but for an `arguments` binding. An arrow's `this` is its environment's, which
         // its activation binds (`Vm::lexical_activation_this`). One that reaches `super` reads a
         // hidden name (`activation_binding_reads`) or its home as a capture, as any closure does.
@@ -110,7 +110,7 @@ impl Function {
     /// frameless when constructed: it has no rest parameter and reads no binding beside its class.
     #[inline]
     pub(super) fn constructs_frameless(&self, tables: &impl FactTables) -> bool {
-        self.is_class_constructor && !self.rest && !self.binding_reads_beside_class(tables)
+        self.kind.is_class_constructor() && !self.rest && !self.binding_reads_beside_class(tables)
     }
 
     /// Whether the body is laid out as its registers whatever kind of function it is: a
@@ -123,7 +123,7 @@ impl Function {
             .count();
         // A plain activation makes no closure, whichever bindings it would see.
         self.parent.is_some()
-            && !self.derived_constructor
+            && !self.kind.derived()
             && self.self_binding_slot.is_none()
             && !self.inherited_with_scope
             && promoted_parameters == usize::from(self.params)
@@ -184,7 +184,9 @@ impl Function {
     /// activation (`Vm::root_binding`).
     #[inline]
     pub(super) fn suspended_environment(&self, tables: &impl FactTables, suspended: bool) -> bool {
-        suspended && (self.parent.is_some() || self.is_async) && self.locals_ride_window(tables)
+        suspended
+            && (self.parent.is_some() || self.kind.is_async())
+            && self.locals_ride_window(tables)
     }
 
     /// Whether the body's registers hold its whole activation (`CallPlan::registers_only`).

@@ -1,3 +1,5 @@
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 mod retain;
 mod table;
@@ -148,17 +150,17 @@ impl Vm {
         key: super::property_key::PropertyKey,
         depth: u16,
         data: &Object,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<MethodHolder> {
         // The slot the shape resolved serves the attributes too, so it is not looked up again.
-        if slot > u16::MAX as usize
+        if slot.index() > u16::MAX as usize
             || self
                 .property_attributes_at(owner, key, Some(slot))
                 .is_some_and(|attributes| attributes.accessor)
         {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.heap.property_get(data, slot.index())?;
         if self.is_accessor_pair(data.shape(), value) {
             return None;
         }
@@ -183,7 +185,7 @@ impl Vm {
         let start = metadata.argument_start as usize;
         let registers = &p.method_arguments[start..start + metadata.argument_count as usize];
         let arguments = CallArguments::from_values(
-            registers.iter().map(|register| self.read(frame, *register)),
+            registers.iter().map(|register| self.read(frame, register)),
         );
 
         let key = self.method_receiver_key(this);
@@ -451,7 +453,7 @@ impl MethodCache {
     /// Whether this entry answers a lookup of `atom` on a receiver of `shape` whose prototype
     /// is `proto` (or that is itself the recorded prototype).
     #[inline(always)]
-    fn serves(&self, shape: u32, atom: Atom, proto: Value, this: Value) -> bool {
+    fn serves(&self, shape: ShapeId, atom: Atom, proto: Value, this: Value) -> bool {
         self.shape == shape
             && self.atom == atom
             && (self.proto == proto || self.proto == this)

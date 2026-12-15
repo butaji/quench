@@ -58,14 +58,17 @@ impl Vm {
         let prototype = Value::direct_object(link.object_record_id()?);
         let data = self.object_data(prototype)?;
         let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
-        let constructor = self.heap_reads().property_get(data, slot)?;
-        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) =
-            self.function_record(constructor).map(quench_runtime::tier_surface::FunctionRecord::kind)
+        let constructor = self.heap_reads().property_get(data, slot.index())?;
+        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
+            .function_record(constructor)
+            .map(quench_runtime::tier_surface::FunctionRecord::kind)
         else {
             return None;
         };
         let body = program.function_get(index as usize)?;
-        if !body.is_class_constructor || body.source_span.map(|span| span.start) != Some(class) {
+        if !body.kind.is_class_constructor()
+            || body.source_span.map(|span| span.start) != Some(class)
+        {
             return None;
         }
         let members = self.class_members(code, (register, shape, prototype));
@@ -88,26 +91,25 @@ impl Vm {
         &self,
         code: &[WideInstruction],
         (register, shape, instance): (Register, u32, Value),
-    ) -> Option<u32> {
-        let data = self.object_data(instance)?;
-        let arena = data.plain_property_storage() == Some(PlainPropertyStorage::Arena);
-        (arena && self.sites_hold_shape(code, register, shape)).then(|| data.layout_id())
-    }
-
-    /// Whether every cache site `code` makes of `register` holds `shape` as an own field.
-    fn sites_hold_shape(&self, code: &[WideInstruction], register: Register, shape: u32) -> bool {
-        code.iter()
-            .filter(|instruction| {
-                let read = matches!(
-                    instruction.field_lookup(),
-                    Some(FieldLookup::Atom { base, .. }) if base.register_index() == Some(register)
-                );
-                read || instruction.field_store_register() == Some(register)
-            })
-            .all(|instruction| {
-                let entry = self.field_cache_entry(instruction.cache_site_index());
-                entry.receiver == shape && entry.holder == quench_runtime::vm::NO_FIELD_HOLDER
-            })
+    ) -> bool {
+        let arena = self
+            .object_data(instance)
+            .and_then(|data| data.plain_property_storage())
+            == Some(PlainPropertyStorage::Arena);
+        arena
+            && code
+                .iter()
+                .filter(|instruction| {
+                    let read = matches!(
+                        instruction.field_lookup(),
+                        Some(FieldLookup::Atom { base, .. }) if base.register_index() == Some(register)
+                    );
+                    read || instruction.field_store_register() == Some(register)
+                })
+                .all(|instruction| {
+                    let entry = self.field_cache_entry(instruction.cache_site_index());
+                    entry.receiver == shape && entry.holder == quench_runtime::vm::NO_FIELD_HOLDER
+                })
     }
 
     /// The prototype's own data values of the names `code` reads of `register` that the instance's exact `shape` does not own.

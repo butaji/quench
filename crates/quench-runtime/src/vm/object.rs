@@ -1,4 +1,4 @@
-use quench_edge::Lattice;
+use quench_rows::{ShapeId, SlotIndex};
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
@@ -100,7 +100,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: u32 = 0;
+const EMPTY_SHAPE: ShapeId = ShapeId::from_word(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
@@ -153,7 +153,7 @@ impl PolymorphicHit {
     /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
     /// rules out dictionary storage, so its layout id names shape and form at once.
     #[inline]
-    pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
+    pub(crate) fn own(receiver: &Object, slot: SlotIndex) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
             layout: receiver.hint_shape(),
@@ -379,9 +379,9 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, u16), SlotType> =
+        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();
@@ -390,7 +390,7 @@ impl Vm {
             }
             let Some(len) = self
                 .shapes
-                .get(shape as usize)
+                .get(shape.index())
                 .map(|shape| shape.storage_len())
             else {
                 return;
@@ -402,7 +402,7 @@ impl Vm {
                     continue;
                 }
                 let class = SlotType::of(value);
-                let joined = classes.entry((shape, slot as u16)).or_insert(class);
+                let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }
         });

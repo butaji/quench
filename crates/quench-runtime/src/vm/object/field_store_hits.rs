@@ -13,7 +13,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint is an own entry of the global object.
         unsafe {
             self.heap
-                .global_field_hit(receiver, hint.receiver, hint.slot)
+                .global_field_hit(receiver, hint.receiver, hint.staged_slot())
         }
     }
 
@@ -38,7 +38,7 @@ impl Vm {
         // SAFETY: as `cached_ordinary_holder_field_value`.
         Some(unsafe {
             self.heap
-                .holder_property_get_flat(holder, cache.slot as usize)
+                .holder_property_get_flat(holder, cache.slot.index())
         })
     }
 
@@ -100,7 +100,7 @@ impl Vm {
         unsafe {
             self.heap.record_property_set_flat::<LOGS>(
                 record_id,
-                usize::from(cache.slot),
+                cache.slot.index(),
                 value,
                 layout,
             )
@@ -120,7 +120,7 @@ impl Vm {
                     record_id,
                     cache.receiver,
                     false,
-                    cache.slot,
+                    cache.staged_slot(),
                     value,
                 )
             }
@@ -139,7 +139,7 @@ impl Vm {
     ) -> bool {
         if plain_arena
             // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) }
+            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.staged_slot(), value) }
         {
             return true;
         }
@@ -147,7 +147,7 @@ impl Vm {
         unsafe {
             self.heap.record_property_set_unlogged(
                 record_id,
-                usize::from(cache.slot),
+                cache.slot.index(),
                 value,
                 layout,
             )
@@ -188,14 +188,14 @@ impl Vm {
         unsafe {
             if TRACKED {
                 self.heap
-                    .hinted_tracked_store(record_id, hint.receiver, hint.slot, value)
+                    .hinted_tracked_store(record_id, hint.receiver, hint.staged_slot(), value)
             } else {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
                     hint.receiver,
                     true,
-                    hint.slot,
+                    hint.staged_slot(),
                     value,
                 )
             }
@@ -223,7 +223,7 @@ impl Vm {
                 &mut self.heap,
                 record_id,
                 hint.receiver,
-                hint.slot,
+                hint.staged_slot(),
                 value,
             )
         }
@@ -240,7 +240,7 @@ impl Vm {
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
         let cache = self.field_cache_entry(site);
-        let (shape, slot) = (cache.receiver, cache.slot as usize);
+        let (shape, slot) = (cache.receiver, cache.slot.index());
         // SAFETY: a recorded own entry names a non-dictionary shape holding `slot`.
         cache.holder == NO_FIELD_HOLDER
             && unsafe {

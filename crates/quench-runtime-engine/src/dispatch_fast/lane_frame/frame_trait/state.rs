@@ -224,7 +224,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             return None;
         }
         Some((
-            self.registers.get(self.kept + index).to_bits(),
+            self.registers.get(Register::from_raw(self.kept + index)).to_bits(),
             Boxing::Value,
         ))
     }

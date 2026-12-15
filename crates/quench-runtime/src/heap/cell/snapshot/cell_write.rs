@@ -1,6 +1,7 @@
 //! Writes a cell: its tag, then the fields of its variant.
 
 use super::*;
+use crate::heap::BufferState;
 
 fn write_view_length(writer: &mut Writer, length: ViewLength) {
     writer.bool(length.is_tracking());
@@ -63,25 +64,9 @@ fn unsupported_cell(cell: &Cell) -> SnapshotError {
 
 fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
     match cell {
-        Cell::ArrayBuffer {
-            object,
-            bytes,
-            shared,
-            detached,
-            max_byte_length,
-            resizable,
-            immutable,
-        } => write_array_buffer(
-            writer,
-            extras,
-            object,
-            bytes,
-            *shared,
-            *detached,
-            *max_byte_length,
-            *resizable,
-            *immutable,
-        ),
+        Cell::ArrayBuffer { object, bytes, state } => {
+            write_array_buffer(writer, extras, object, bytes, *state)
+        }
         Cell::TypedArray {
             object,
             buffer,
@@ -132,11 +117,7 @@ fn write_array_buffer(
     extras: &impl ExtrasRead,
     object: &Object,
     bytes: &BufferBytes,
-    shared: bool,
-    detached: bool,
-    max_byte_length: usize,
-    resizable: bool,
-    immutable: bool,
+    state: BufferState,
 ) -> SnapshotResult<()> {
     let Some((contents, pinned_residue)) = bytes.snapshot_contents() else {
         return Err(SnapshotError::unsupported(
@@ -148,11 +129,11 @@ fn write_array_buffer(
     writer.bytes(contents);
     writer.bool(pinned_residue.is_some());
     writer.len(pinned_residue.unwrap_or_default());
-    writer.bool(shared);
-    writer.bool(detached);
-    writer.u64(max_byte_length as u64);
-    writer.bool(resizable);
-    writer.bool(immutable);
+    writer.bool(state.shared());
+    writer.bool(state.detached());
+    writer.u64(state.max_byte_length().unwrap_or_default() as u64);
+    writer.bool(state.resizable());
+    writer.bool(state.immutable());
     Ok(())
 }
 
@@ -316,7 +297,7 @@ fn write_regexp(
         matcher: _,
     } = meta;
     source.write_snapshot(writer);
-    writer.str(&flags.text());
+    writer.str(&flags.to_source_string());
     match legacy_constructor {
         RegExpLegacyOwner::Enabled(value) => {
             writer.u8(0);

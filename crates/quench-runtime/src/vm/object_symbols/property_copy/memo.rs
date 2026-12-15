@@ -1,6 +1,8 @@
 //! Object symbol-keyed property: the memos of plain copies, the shapes a copy reached and the
 //! holds that prove them.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::vm::cache_dependents::HeldCache;
 
@@ -72,7 +74,7 @@ impl Vm {
     pub(super) fn initialize_recorded_copy(
         &mut self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         copies: &PlainCopies,
     ) {
         let values = copies
@@ -87,7 +89,7 @@ impl Vm {
     pub(in crate::vm) fn initialize_plain_copy(
         &mut self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) {
         self.heap
@@ -99,8 +101,8 @@ impl Vm {
     /// or some slot's encoding differs.
     fn plain_copy_words_epoch(
         &self,
-        source_shape: u32,
-        shape: u32,
+        source_shape: ShapeId,
+        shape: ShapeId,
         slots: &EnumerableSlots,
     ) -> Option<u64> {
         (slots.contiguous()

@@ -255,7 +255,7 @@ fn pinned_argument(plan: &CallPlan, k: usize) -> Option<(Place, Register)> {
     if k >= usize::from(plan.shape.argc).min(PLACED_ARGUMENTS) {
         return None;
     }
-    let register = plan.shape.window + k as Register;
+    let register = plan.shape.window.offset(k as u16);
     let (place, _) = plan
         .spills
         .iter()

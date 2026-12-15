@@ -2,6 +2,7 @@
 //! write of its element.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     /// The checks a DataView element access makes before it reads or writes, in their order: an
@@ -44,7 +45,7 @@ impl Vm {
         matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         )

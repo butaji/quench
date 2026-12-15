@@ -1,5 +1,7 @@
 //! ProgramStore: regexp literal cache.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::vm::cache_dependents::HeldCache;
 
@@ -16,7 +18,7 @@ pub(crate) struct RegExpArgumentShare {
     pub(crate) realm: Value,
     pub(crate) constructor: Value,
     /// The exact shape of `RegExp.prototype`, whose values the share holds.
-    pub(crate) holder_shape: u32,
+    pub(crate) holder_shape: ShapeId,
 }
 
 impl ProgramStore {

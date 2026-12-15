@@ -114,7 +114,7 @@ fn single_writes(code: &[WideInstruction], registers: usize) -> Option<BitSet> {
     for reg in code
         .iter()
         .flat_map(|row| row.written_registers())
-        .map(usize::from)
+        .map(Register::index)
     {
         if reg >= registers {
             return None;
@@ -184,8 +184,9 @@ fn update(
         _ => return None,
     };
     if result != register
-        && !matches!(decoded((*code.get(1)?, &code[2..]), context, false, None),
-        Some(Operation::Move { source, destination }) if source == result && destination == register)
+        && !decoded((*code.get(1)?, &code[2..]), context, false)
+            .and_then(|op| op.as_move())
+            .is_some_and(|fields| fields.source == result && fields.destination == register)
     {
         return None;
     }

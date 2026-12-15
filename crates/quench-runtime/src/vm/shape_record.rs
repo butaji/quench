@@ -1,5 +1,7 @@
 //! Shape records: the shape tree, its facts, its lookup index and its memo.
 
+use quench_rows::ShapeId;
+
 use super::shape_lookup::set_stored_attributes;
 use super::*;
 
@@ -287,7 +289,7 @@ pub(in crate::vm) fn introduced(fact: bool, bit: u16) -> u16 {
 
 /// Each shape's storage length and its parent's id and length, in table order (a parent
 /// precedes its children): the table as the heap registers slot owners from it.
-pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32, usize)>)> {
+pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(ShapeId, usize)>)> {
     shapes
         .iter()
         .map(|shape| {
@@ -295,7 +297,7 @@ pub(in crate::vm) fn shape_layouts(shapes: &[Shape]) -> Vec<(usize, Option<(u32,
                 shape.storage_len(),
                 shape
                     .parent()
-                    .map(|parent| (parent, shapes[parent as usize].storage_len())),
+                    .map(|parent| (parent, shapes[parent.index()].storage_len())),
             )
         })
         .collect()
@@ -373,8 +375,8 @@ impl Shape {
     }
 
     #[inline(always)]
-    pub(in crate::vm) fn parent(&self) -> Option<u32> {
-        (self.parent != NO_PARENT_SHAPE).then_some(self.parent)
+    pub(in crate::vm) fn parent(&self) -> Option<ShapeId> {
+        (self.parent != NO_PARENT_SHAPE).then_some(ShapeId::from_word(self.parent))
     }
 
     #[quench_macros::test_visible]
@@ -433,14 +435,14 @@ impl Shape {
     }
 
     pub(in crate::vm) fn child(
-        parent: Option<u32>,
+        parent: Option<ShapeId>,
         transition: ShapeTransition,
         storage_len: usize,
         dictionary_trigger: Option<DictionaryTrigger>,
         parent_facts: ShapeFacts,
     ) -> Self {
         Self {
-            parent: parent.unwrap_or(NO_PARENT_SHAPE),
+            parent: parent.map_or(NO_PARENT_SHAPE, ShapeId::word),
             transition,
             storage_len: u32::try_from(storage_len).expect("object property index exceeds u32"),
             facts: parent_facts

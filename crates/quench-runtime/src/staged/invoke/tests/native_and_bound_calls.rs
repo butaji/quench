@@ -1,5 +1,6 @@
 //! Staged invocation tests: native and bound calls.
 
+use crate::bytecode::Atom;
 use super::*;
 
 #[test]
@@ -38,7 +39,7 @@ fn a_natives_listed_arguments_and_bound_prefix_are_gathered_into_the_room() {
     (probe.constants, probe.records, probe.method) = (vec![7], Some(vec![9, 6, 3]), Some(IDENTITY));
     probe.file[..7].copy_from_slice(&[0, Value::integer(1).to_bits(), 0, 20, 0, 0, 30]);
     let site = Invocation {
-        callee: Callee::Method { atom: 8, site: 2 },
+        callee: Callee::Method { atom: Atom::from_raw(8), site: 2 },
         arguments: Arguments::List(RegisterList { start: 1, count: 2 }),
         ..site(Receiver::Register(1))
     };

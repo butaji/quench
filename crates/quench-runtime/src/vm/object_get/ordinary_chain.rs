@@ -1,6 +1,8 @@
 //! The `[[Get]]` walk of a non-index string key along ordinary records, one shape lookup per
 //! link: the part of `get_property_with_receiver` that needs no exotic handling.
 
+use quench_rows::SlotIndex;
+
 use super::super::object::AtomClass;
 use super::super::{Atom, JsError, PropertyKey, ResidualProgram, Value, Vm};
 use std::ops::ControlFlow;
@@ -158,7 +160,7 @@ impl Vm {
             // without the walk.
             Some(SymbolLoadAnswer::Getter { hops, slot }) if inherits || hops == 0 => {
                 let holder = self.proved_holder(data, key, hops)?;
-                self.slot_attributes(holder, slot as usize)
+                self.slot_attributes(holder, SlotIndex::from_word(slot))
                     .filter(|attributes| attributes.accessor)
                     .map(|attributes| ChainRead::Getter(attributes.getter))
             }
@@ -168,7 +170,7 @@ impl Vm {
     }
 
     /// What the shape-held property at `slot` of `data`, the record of `object`, reads as.
-    fn chain_slot_read(&self, object: Value, data: &crate::heap::Object, slot: usize) -> ChainRead {
+    fn chain_slot_read(&self, object: Value, data: &crate::heap::Object, slot: SlotIndex) -> ChainRead {
         if self.shape_may_have_accessors(data.shape())
             && let Some(attributes) = self.slot_attributes(data, slot)
             && attributes.accessor

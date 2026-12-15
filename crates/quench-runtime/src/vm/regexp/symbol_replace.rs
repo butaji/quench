@@ -1,6 +1,7 @@
 //! RegExp builtins: symbol replace.
 
 use super::*;
+use crate::staged::Strict;
 
 mod fast;
 
@@ -111,12 +112,11 @@ impl Vm {
         let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
         let last_index_atom = self.atom.runtime.last_index;
         if global {
-            self.set_property_with_program_mode(
+            self.set_property_with_program_mode::<Strict>(
                 p,
                 receiver,
                 last_index_atom,
                 Value::number(0.0),
-                true,
             )?;
         }
         let results = self.collect_protocol_results(
@@ -189,12 +189,11 @@ impl Vm {
                 let index = self.get_property(p, receiver, last_index_atom)?;
                 let index = self.regexp_to_length_value(p, index)?;
                 let next = advance_string_index_units(input.units(), index, unicode);
-                self.set_property_with_program_mode(
+                self.set_property_with_program_mode::<Strict>(
                     p,
                     receiver,
                     last_index_atom,
                     Value::number(next as f64),
-                    true,
                 )?;
             }
         }

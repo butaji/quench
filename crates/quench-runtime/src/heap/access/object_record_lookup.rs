@@ -1,5 +1,7 @@
 //! Heap access: object record lookup.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::ElementArena;
 
@@ -117,7 +119,14 @@ impl Heap {
                 HeapReference::CollectionRecord(record_id) => {
                     Some(&mut self.collection_records.get_live_mut(record_id).object)
                 }
-                _ => None,
+                HeapReference::SymbolRecord(_)
+                | HeapReference::V128Record(_)
+                | HeapReference::LegacySlot(_)
+                | HeapReference::ObjectRecord(_)
+                | HeapReference::StringRecord(_)
+                | HeapReference::AwaitRecord(_)
+                | HeapReference::EnvironmentRecord(_)
+                | HeapReference::WasmGcRecord(_) => None,
             }
         }
     }
@@ -273,7 +282,7 @@ impl Heap {
 
     #[quench_macros::test_visible]
     /// Changes a published object's shape, retiring target-shape readers first.
-    pub(crate) fn set_object_shape(&mut self, value: Value, shape: u32) {
+    pub(crate) fn set_object_shape(&mut self, value: Value, shape: ShapeId) {
         let (object, arena, extras) = self
             .object_and_arena_mut(value)
             .expect("shape owner is an object");
@@ -281,7 +290,7 @@ impl Heap {
     }
 
     /// A detached object may be a clone of a published one; notify conservatively.
-    pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: u32) {
+    pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: ShapeId) {
         object.set_shape(shape, &mut self.properties, &mut self.extras_arena);
     }
 
@@ -295,8 +304,8 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras, _)) = self.widened_object_arenas(arguments) {
-            object.set_window_depth(extras, depth);
+        if let Some(mut edge) = self.object_mutation(arguments) {
+            edge.set_window_depth(depth);
         }
     }
 

@@ -395,14 +395,14 @@ fn analyze(
         let split: Vec<Register> = homes
             .slots
             .iter()
-            .map(|web| webs.orig[usize::from(*web)])
+            .map(|web| webs.orig[web.index()])
             .filter(|register| webs.count(*register) > 1)
             .collect();
         if split.is_empty() {
             return (reprs, homes, webs, renamed);
         }
         for register in split {
-            merged.insert(usize::from(register));
+            merged.insert(register.index());
         }
     }
 }

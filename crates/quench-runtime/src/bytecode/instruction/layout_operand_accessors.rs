@@ -18,7 +18,7 @@ macro_rules! layout_operand_accessors {
                 self.op()
                     .field_layout(field)
                     .is_register_field()
-                    .then(|| self.field_value(field))
+                    .then(|| Register::from_raw(self.field_value(field)))
             }
 
             #[allow(dead_code)]
@@ -29,7 +29,7 @@ macro_rules! layout_operand_accessors {
                         .field_layout(InstructionField::C)
                         .is_register_field()
                 );
-                self.c()
+                Register::from_raw(self.c())
             }
 
             #[allow(dead_code)]
@@ -156,7 +156,7 @@ macro_rules! layout_operand_accessors {
                     FieldLayout::RegisterCount
                 );
                 RegisterWindow {
-                    base: self.b(),
+                    base: Register::from_raw(self.b()),
                     count: self.c(),
                 }
             }
@@ -222,9 +222,9 @@ macro_rules! layout_operand_accessors {
 
             #[allow(dead_code)]
             #[inline]
-            pub fn atom_index(self) -> u32 {
+            pub fn atom_index(self) -> Atom {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::AtomIndex);
-                self.imm()
+                Atom::from_raw(self.imm())
             }
 
             #[allow(dead_code)]
@@ -275,7 +275,7 @@ macro_rules! layout_operand_accessors {
                     (self.c() == 0).then_some(FieldLookup::Site(self.imm() as usize))
                 } else {
                     Some(FieldLookup::Atom {
-                        atom: self.imm(),
+                        atom: Atom::from_raw(self.imm()),
                         base: FieldBase(self.b()),
                         cache_site: self.c(),
                     })
@@ -417,7 +417,7 @@ macro_rules! layout_operand_accessors {
                     self.op().field_layout(InstructionField::C),
                     FieldLayout::ConstructArguments
                 );
-                let base = self.c();
+                let base = Register::from_raw(self.c());
                 if ImmediateLayout::construct_array_arguments(self.imm()) {
                     ConstructArguments::Array(base)
                 } else {

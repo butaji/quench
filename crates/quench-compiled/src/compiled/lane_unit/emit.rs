@@ -31,7 +31,7 @@ struct Placement<'a> {
 impl Placement<'_> {
     /// The caller register that the plan's register `register` is renamed to.
     fn rename(self, register: Register) -> Register {
-        self.base + register
+        self.base.offset(register.raw())
     }
 
     /// The unit PC a jump to the plan's instruction `target` lands on.
@@ -188,7 +188,7 @@ impl Emitter {
         let index = self.unit.frames.len();
         let marker = self.unit.instructions.len();
         self.unit.markers.push(marker);
-        let callee_base = Register::try_from(call.base).ok()?;
+        let callee_base = call.base;
         let next = more.then(|| marker + 1 + call.plan.length(false) as usize);
         let frame_record = Self::inlined_call_record(
             placement,

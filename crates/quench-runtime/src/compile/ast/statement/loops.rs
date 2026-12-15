@@ -19,7 +19,13 @@ impl FunctionCompiler<'_, '_> {
         self.statement(&item.body);
         let control = self.controls.pop().unwrap();
         self.patch_edges(&control.continues, head);
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         let end = self.code.len() as u32;
         if let Some(edges) = condition_end {
             self.patch_edges(&edges, end);
@@ -45,7 +51,13 @@ impl FunctionCompiler<'_, '_> {
         let condition = self.code.len() as u32;
         self.patch_edges(&control.continues, condition);
         let end_edge = self.loop_condition(&item.test);
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         let end = self.code.len() as u32;
         if let Some(edges) = end_edge {
             self.patch_edges(&edges, end);
@@ -84,7 +96,13 @@ impl FunctionCompiler<'_, '_> {
         if let Some(expression) = &item.update {
             self.effect_expression(expression);
         }
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         let end = self.code.len() as u32;
         if let Some(edges) = condition_end {
             self.patch_edges(&edges, end);

@@ -44,7 +44,7 @@ macro_rules! builtin_rows {
         }
         /// The protocol row of a Call of builtin row `row` (`native_call_handler`).
         const fn builtin_handler(row: u8) -> LaneRow {
-            match row { $($row => protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (BUILTIN_KIND | $row) as u16 }>(),)* _ => call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() }
+            match row { $($row => protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::LEAF_CALL | (BUILTIN_KIND | $row) as u16 }>(),)* _ => call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() }
         }
         /// The miss body of builtin row `row` (`leaf_call_miss_of`).
         pub(crate) const fn builtin_miss_of(row: u8) -> LaneRow {
@@ -160,7 +160,7 @@ in_place_rows!(
 /// The steady call of builtin row `ROW` at `ip` (`builtin_miss`): the native's value completes the call in
 /// place, the record after it continuing. `None` where the call declines, which `native_call_miss` takes.
 fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
-    let receiver = r.get(i.c);
+    let receiver = r.get(Register::from_raw(i.c));
     let mut body = SteadyLane::<ROW> { cx, i, raised: None };
     let called = in_place_call(cx, r, i, ROW as usize, const { row_native(ROW) }, &mut body);
     let vm = unsafe { vm(cx) };
@@ -184,7 +184,7 @@ fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: I
 /// Quickens the `Call` record at `ip`, which called the native of builtin row `ROW` on `receiver`, to its proved
 /// row once `receiver` proves ordinary elements (`prove_ordinary_elements`). The record rests on that fact: it
 /// subscribes to INTEGRITY (`subscribe_integrity`), and each edge that breaks the fact returns it to its builtin
-/// call row (`ordinary_elements_hint`).
+/// call row (`retiring_hint`).
 #[cold]
 #[inline(never)]
 fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver: Value) {
@@ -203,7 +203,7 @@ fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver
     // SAFETY: `ip` is a record of the running view.
     let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.ordinary_elements_hint(pc, builtin_handler(ROW));
+        view.retiring_hint(pc, builtin_handler(ROW));
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }
@@ -278,7 +278,7 @@ miss_projection! { @script
 /// then the record after it. `None` where the callee or case declines, which `native_call_miss` takes.
 fn lane_call_in_place_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
     // SAFETY: the context's program outlives the lane run.
-    let mut body = InPlaceLane::<ROW> { cx, code: unsafe { &*(*cx).code }, callee: r.get(i.b), count: usize::from(ImmediateLayout::argument_count(i.imm())) };
+    let mut body = InPlaceLane::<ROW> { cx, code: unsafe { &*(*cx).code }, callee: r.get(Register::from_raw(i.b)), count: usize::from(ImmediateLayout::argument_count(i.imm())) };
     if in_place_call(cx, r, i, const { in_place_slot(ROW) }, const { in_place_row_native(ROW) }, &mut body).is_none() {
         return None;
     }
@@ -315,7 +315,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete<Ar
 ) -> Option<u64> {
     let vm = unsafe { vm(cx) };
     // A callee the slot does not hold yet is proved first, out of line (`prove_native_identity`).
-    let (callee, held) = (r.get(i.b), vm.lane_stack.resolved.native_identities.0[slot]);
+    let (callee, held) = (r.get(Register::from_raw(i.b)), vm.lane_stack.resolved.native_identities.0[slot]);
     let identity = if callee.to_bits() == held {
         held
     } else if prove_native_identity(vm, callee, slot, native) {
@@ -426,7 +426,7 @@ pub(crate) fn native_call_handler(
         Native::StringReplace if length_only() => super::regexp_calls::replace_length_handler(),
         native if let Some(handler) = in_place_handler(native) => handler,
         native if super::number::math_numbers_inline(native) => protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+            { quench_runtime::bytecode::index::CALL },
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::CALL_MATH as u16 },
         >(),
@@ -440,7 +440,7 @@ pub(crate) fn native_call_handler(
 /// The handler of an array callback method's call site (`call_array_callback_miss`).
 fn array_callback_handler() -> LaneRow {
     protocol_handler::<
-        { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+        { quench_runtime::bytecode::index::CALL },
         ACC_NONE,
         { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
     >()
@@ -488,7 +488,7 @@ miss_projection! {
 /// The handler of a `Reflect.get` call site (`native_call_miss`'s sibling).
 pub(crate) fn reflect_get_call_handler() -> LaneRow {
     protocol_handler::<
-        { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+        { quench_runtime::bytecode::index::CALL },
         ACC_NONE,
         { protocol_family::LEAF_CALL | REFLECT_GET_KIND as u16 },
     >()

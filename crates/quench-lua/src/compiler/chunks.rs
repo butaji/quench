@@ -7,7 +7,7 @@ use crate::ast::{Block, CallExpr, Expr};
 use crate::error::LuaError;
 use crate::parser::parse_chunk;
 use crate::stdlib::base_load::{LOAD_CHUNK_NAME, LOAD_GLOBAL};
-use quench_runtime::bytecode::{Emit as _, FunctionDraft};
+use quench_runtime::bytecode::{Emit as _, FunctionDraft, Register};
 
 impl Compiler {
     /// Compiles `block` as a chunk's main function, whose `_ENV` is the realm's global table: its id and draft.
@@ -23,7 +23,7 @@ impl Compiler {
         main_fn.code.emit_load_name(tmp, g_site, g_atom);
         main_fn
             .code
-            .emit_store_local(tmp, 0, 0, u32::from(env_slot));
+            .emit_store_local(tmp, Register::from_raw(0), 0, u32::from(env_slot));
         main_fn.next_reg = tmp;
         self.fn_stack.push(main_fn);
         let flow = self.compile_block_stmts(&block.stmts);

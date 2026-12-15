@@ -2,6 +2,7 @@
 //! so the b-jit stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter
 //! and the specializers use.
 
+use crate::bytecode::Atom;
 use super::value::TypeofKind;
 use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
@@ -201,7 +202,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _proof: S::Proof,

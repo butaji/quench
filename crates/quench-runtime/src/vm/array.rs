@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::array_view::{Match, Search};
 use super::*;
 
@@ -16,7 +18,7 @@ mod values;
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
 pub(super) struct ArraySpeciesProof {
-    shape: u32,
+    shape: ShapeId,
     prototype: Value,
     /// The constructor `prototype` holds, with the dependent that clears the proof when a fuse breaks
     /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
@@ -57,7 +59,7 @@ impl Vm {
         if self.slot_attributes(data, slot)?.accessor {
             return None;
         }
-        Some(Some(self.heap.property_get(data, slot)?))
+        Some(Some(self.heap.property_get(data, slot.index())?))
     }
 
     /// The length of a plain dense array whose `push` and `pop` reduce to appending to and

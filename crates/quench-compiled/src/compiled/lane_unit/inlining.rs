@@ -142,7 +142,7 @@ impl Planner<'_, '_> {
         // The callee's registers and budget are reserved before its own calls plan, and given
         // back if one of them is not inlined.
         let (registers, budget) = (self.registers, self.budget);
-        let base = self.registers;
+        let base = Register::from_raw(u16::try_from(self.registers).ok()?);
         self.registers += u32::from(callee.registers);
         self.budget -= code.len();
         let plan = self.plan(target.function, code, callee.strict, depth + 1);

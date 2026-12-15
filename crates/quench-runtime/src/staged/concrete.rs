@@ -1,5 +1,6 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
+use quench_rows::ShapeId;
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
@@ -38,15 +39,15 @@ const ARENA_COUNT: usize = 10;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
 /// object records, array records, extras records, element runs, environment runs, function records,
-/// string records, iterator records and collection records.
+/// string records, iterator records, collection records, Latin-1 units and wide units.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; ARENA_COUNT]);
+pub struct Arenas([u64; 12]);
 
 impl Arenas {
-    /// The ten bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// The twelve bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
     /// property values, object records, array records, extras records, element runs, environment runs,
-    /// function records, string records, iterator records and collection records (zero where the heap
-    /// has none).
+    /// function records, string records, iterator records, collection records, and the Latin-1 and wide
+    /// unit arenas (zero where the heap has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
@@ -57,6 +58,7 @@ impl Arenas {
         environment: &crate::heap::EnvironmentRuns,
         functions: u64,
         (strings, iterators, collections): (u64, u64, u64),
+        (latin1, wide): (u64, u64),
     ) -> Self {
         Self([
             values.values_base() as u64,
@@ -69,6 +71,8 @@ impl Arenas {
             strings,
             iterators,
             collections,
+            latin1,
+            wide,
         ])
     }
 }
@@ -145,6 +149,7 @@ impl Concrete<Arenas> {
                 heap.iterator_record_base().map_or(0, |base| base as u64),
                 heap.collection_record_base().map_or(0, |base| base as u64),
             ),
+            heap.string_unit_bases().unwrap_or_default(),
         ))
     }
 
@@ -195,16 +200,18 @@ impl ArenaStage for Concrete<Arenas> {
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
-            Table::PropertyValues => self.arenas.0[ARENA_PROPERTY_VALUES],
-            Table::ObjectRecords => self.arenas.0[ARENA_OBJECT_RECORDS],
-            Table::ArrayRecords => self.arenas.0[ARENA_ARRAY_RECORDS],
-            Table::ExtrasRecords => self.arenas.0[ARENA_EXTRAS_RECORDS],
-            Table::ElementRuns => self.arenas.0[ARENA_ELEMENT_RUNS],
-            Table::EnvironmentRuns => self.arenas.0[ARENA_ENVIRONMENT_RUNS],
-            Table::FunctionRecords => self.arenas.0[ARENA_FUNCTION_RECORDS],
-            Table::StringRecords => self.arenas.0[ARENA_STRING_RECORDS],
-            Table::IteratorRecords => self.arenas.0[ARENA_ITERATOR_RECORDS],
-            Table::CollectionRecords => self.arenas.0[ARENA_COLLECTION_RECORDS],
+            Table::PropertyValues => self.arenas.0[0],
+            Table::ObjectRecords => self.arenas.0[1],
+            Table::ArrayRecords => self.arenas.0[2],
+            Table::ExtrasRecords => self.arenas.0[3],
+            Table::ElementRuns => self.arenas.0[4],
+            Table::EnvironmentRuns => self.arenas.0[5],
+            Table::FunctionRecords => self.arenas.0[6],
+            Table::StringRecords => self.arenas.0[7],
+            Table::IteratorRecords => self.arenas.0[8],
+            Table::CollectionRecords => self.arenas.0[9],
+            Table::LatinUnits => self.arenas.0[10],
+            Table::WideUnits => self.arenas.0[11],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }
@@ -227,7 +234,7 @@ impl<A: Copy> Stage for Concrete<A> {
         unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool {
+    fn shape_in_site(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
         self.shape_in(shape, shapes)
     }
 
@@ -324,8 +331,8 @@ impl<A: Copy> Stage for Concrete<A> {
         }
     }
     #[inline(always)]
-    fn shape_in(&mut self, shape: u64, shapes: &[u32]) -> bool {
-        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&shape).is_ok())
+    fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
+        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_word(shape)).is_ok())
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {

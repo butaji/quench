@@ -1,6 +1,8 @@
 //! Creation of bound functions (`Function.prototype.bind`): the target's metadata read first,
 //! then the bound function object made over the target and the bound values.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// SetFunctionLength's value for a bound function of a target whose `length` is
@@ -88,8 +90,8 @@ impl Vm {
     fn bound_function_with_shapes(
         &mut self,
         parts: BoundFunctionParts,
-        shape: u32,
-        env_shape: u32,
+        shape: ShapeId,
+        env_shape: ShapeId,
     ) -> Value {
         let (storage, inline) = self.heap.initial_object_storage(
             env_shape,

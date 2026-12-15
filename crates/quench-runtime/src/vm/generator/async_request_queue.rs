@@ -288,7 +288,7 @@ impl Vm {
         promise: Value,
         frame: Box<Frame>,
         value: Value,
-        destination: u16,
+        destination: Register,
         delegated: bool,
     ) -> Result<(), JsError> {
         let continuation = self.suspend_activation(

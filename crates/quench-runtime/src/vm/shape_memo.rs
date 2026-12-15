@@ -5,6 +5,8 @@
 //! reached through a reused symbol. Entries are dropped whenever shape ids or atoms are
 //! reassigned (shape compaction, VM reset).
 
+use quench_rows::ShapeId;
+
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -184,7 +186,7 @@ pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
 #[derive(Clone, Copy)]
 pub(super) struct PlainAssignShape {
     /// The shape the copy reached.
-    pub(super) shape: u32,
+    pub(super) shape: ShapeId,
     /// The owner epoch under which the source's words are the reached shape's words, if proved.
     pub(super) words: Option<u64>,
 }
@@ -211,7 +213,7 @@ impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
 impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
     /// The memoized answer for `key` in `shape`, while its entry stands.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, key: K) -> Option<V> {
+    pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
         let entries = self.entries.borrow();
         let (recorded, recorded_key, held) = entries
             .get(direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES))?
@@ -223,7 +225,7 @@ impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
     }
 
     /// Records `held`, the answer for `key` in `shape`, in its direct-mapped entry.
-    pub(super) fn record(&self, shape: u32, key: K, held: crate::vm::cache_dependents::HeldCache<V>) {
+    pub(super) fn record(&self, shape: ShapeId, key: K, held: crate::vm::cache_dependents::HeldCache<V>) {
         let mut entries = self.entries.borrow_mut();
         if entries.is_empty() {
             entries.resize_with(SHAPE_MEMO_ENTRIES, || None);
@@ -281,9 +283,9 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 /// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
 /// table keyed by a shape and an atom shares this index, so each site chooses only its size.
 #[inline(always)]
-pub(crate) const fn shape_key_index(shape: u32, key: u32, bits: u32) -> usize {
+pub(crate) const fn shape_key_index(shape: ShapeId, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
-    (((shape as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
+    ((((shape.word() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
         >> (u64::BITS - bits)) as usize
 }
 
@@ -292,13 +294,13 @@ const SHAPE_KEY_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
 impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
     #[inline(always)]
-    fn index(shape: u32, key: K) -> usize {
+    fn index(shape: ShapeId, key: K) -> usize {
         direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)
     }
 
     /// The memoized answer for `key` in `shape`, if one is recorded.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, key: K) -> Option<V> {
+    pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
         match self.entries.get(Self::index(shape, key)) {
             Some((recorded, recorded_key, value)) if recorded == shape && recorded_key == key => {
                 Some(value)
@@ -307,7 +309,7 @@ impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
         }
     }
 
-    pub(super) fn record(&self, shape: u32, key: K, value: V) {
+    pub(super) fn record(&self, shape: ShapeId, key: K, value: V) {
         self.entries
             .set(Self::index(shape, key), (shape, key, value));
     }

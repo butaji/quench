@@ -363,7 +363,7 @@ impl Vm {
         f: usize,
         window: crate::bytecode::RegisterWindow,
     ) -> Result<Value, JsError> {
-        let start = usize::from(window.base);
+        let start = window.base.index();
         self.string_concat(p, usize::from(window.count), |vm, part| {
             vm.frames[f].registers[start + part]
         })

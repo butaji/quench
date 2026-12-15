@@ -2,6 +2,8 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
+use quench_rows::ShapeId;
+
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
@@ -43,7 +45,7 @@ impl<S: Stage> Stage for Guided<S> {
             bits: v,
         }
     }
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         let inner = self.inner().shape_site(shape);
         let bits = self.abstract_op(|f| f.shape_site(shape));
         GuidedImm { inner, bits }
@@ -165,10 +167,10 @@ impl<S: Stage> Stage for Guided<S> {
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond {
         paired!(self, number_truthy, bits)
     }
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in, (shape.0, shapes), (shape.1, shapes))
     }
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in_site, (shape.0, shapes), (shape.1, shapes))
     }
 

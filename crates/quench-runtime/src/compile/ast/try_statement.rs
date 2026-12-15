@@ -45,7 +45,13 @@ impl FunctionCompiler<'_, '_> {
             "try catch exclusion scope",
         );
         let end = self.code.len() as u32;
-        let skip = self.emit(Op::Jump, 0, 0, 0, 0);
+        let skip = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let target = self.code.len() as u32;
         self.push_catch_handlers(start, end, &close_exclusions, target, slot);
         self.clear_statement_completion();
@@ -147,7 +153,13 @@ impl FunctionCompiler<'_, '_> {
             "try finally exclusion scope",
         );
         let end = self.code.len() as u32;
-        let exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let catch_target = self.code.len() as u32;
         let handlers_start = self.records.handlers.len();
         self.push_catch_handlers(start, end, &close_exclusions, catch_target, catch_slot);
@@ -174,7 +186,13 @@ impl FunctionCompiler<'_, '_> {
         );
         self.pop_lexical_scope();
         let end = self.code.len() as u32;
-        let exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         ProtectedBlock {
             start,
             end,
@@ -231,11 +249,23 @@ impl FunctionCompiler<'_, '_> {
         error_atom: Atom,
     ) -> (usize, u32) {
         self.scoped_finalizer_statements(&finalizer.body);
-        let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let normal_exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let exceptional_target = self.code.len() as u32;
         self.scoped_finalizer_statements(&finalizer.body);
         let error = self.load_atom(error_atom);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         (normal_exit, exceptional_target)
     }
 
@@ -313,7 +343,7 @@ impl FunctionCompiler<'_, '_> {
         finalizer: &BlockStatement<'_>,
         return_atom: Atom,
     ) -> Option<u32> {
-        if context.return_edges.is_empty() && !self.generator {
+        if context.return_edges.is_empty() && !self.kind.is_generator() {
             return None;
         }
         let return_target = self.code.len() as u32;
@@ -337,7 +367,7 @@ impl FunctionCompiler<'_, '_> {
         return_target: Option<u32>,
         return_atom: Atom,
     ) -> (Option<u32>, Option<u16>) {
-        let return_target = return_target.filter(|_| self.generator);
+        let return_target = return_target.filter(|_| self.kind.is_generator());
         (
             return_target,
             return_target.and_then(|_| self.local_slot(return_atom)),
@@ -349,11 +379,23 @@ impl FunctionCompiler<'_, '_> {
         finalizer: &BlockStatement<'_>,
         error_atom: Atom,
     ) -> (u32, u32) {
-        let skip = self.emit(Op::Jump, 0, 0, 0, 0);
+        let skip = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let start = self.code.len() as u32;
         self.scoped_finalizer_statements(&finalizer.body);
         let error = self.load_atom(error_atom);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let end = self.code.len() as u32;
         self.patch_to(skip, end);
         self.iterations.close_ranges.push((start, end));
@@ -418,11 +460,17 @@ impl FunctionCompiler<'_, '_> {
         super::super::early::collect_pattern_names(&parameter.pattern, &mut names);
         for name in names {
             let atom = self.owner.atom(&name);
-            if self.function_scope.contains(atom as usize) {
+            if self.function_scope.contains(atom.index()) {
                 continue;
             }
             if let Some(slot) = self.local_slot(atom) {
-                self.emit(Op::InitializeTdz, 0, 0, 0, u32::from(slot));
+                self.emit(
+                    Op::InitializeTdz,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    u32::from(slot),
+                );
             }
         }
     }
@@ -439,7 +487,7 @@ impl FunctionCompiler<'_, '_> {
         };
         let completion = self.reg();
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, completion, undefined, 0, 0);
+        self.emit(Op::Move, completion, undefined, Register::from_raw(0), 0);
         self.statement_completion = StatementCompletion::Finally {
             current: completion,
             target,
@@ -450,7 +498,7 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn record_finalizer_abrupt_completion(&mut self) {
         if let StatementCompletion::Finally { current, target } = self.statement_completion {
-            self.emit(Op::Move, target, current, 0, 0);
+            self.emit(Op::Move, target, current, Register::from_raw(0), 0);
         }
     }
 

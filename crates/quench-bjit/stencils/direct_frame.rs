@@ -142,8 +142,11 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// record lives on the lane stack).
     #[inline(always)]
     fn register(&self, at: usize) -> Register {
-        StencilStage::from_hole(0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32)
-            as Register
+        Register::from_raw(StencilStage::from_hole(0).load_u16(
+            Region::Frame.mutable(),
+            self.record as u64,
+            at as i32,
+        ) as u16)
     }
 
     /// The call the record makes: its callee register, receiver register and window of `ARGC` arguments.
@@ -193,7 +196,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
                 _ => stage.load_u64(
                     Region::Frame.mutable(),
                     s.frame as u64,
-                    word_offset(window + k as u16),
+                    word_offset(window.offset(k as u16)),
                 ),
             };
         }

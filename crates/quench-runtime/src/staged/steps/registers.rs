@@ -1,25 +1,15 @@
 //! The register operations of `step`: moves, constants, the local slots and the safepoint, plus
 //! `!` and `Nop`, each reaching the arm that owns it.
-use super::locals::{LOCAL_KINDS, local_step_of};
+use crate::staged::op_kind::{KindGroup, kind_group};
+use super::locals::{LocalKinds_, local_step_of};
 use super::*;
 
 /// The kinds of the register operations `register_step_of` and `step_of` route here.
-pub(super) const REGISTER_KINDS: &[u16] = &[
-    super::op_kind::MOVE,
-    super::op_kind::LOAD_CONST,
-    super::op_kind::LOAD_LOCAL_PLAIN,
-    super::op_kind::STORE_LOCAL_PLAIN,
-    super::op_kind::LOAD_LOCAL_CHECKED,
-    super::op_kind::STORE_LOCAL_CHECKED,
-    super::op_kind::INITIALIZE_LOCAL,
-    super::op_kind::LOGICAL_NOT,
-    super::op_kind::SAFEPOINT,
-    super::op_kind::NOP,
-];
+kind_group!(RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::Safepoint_, super::op_kind::kind_types::Nop_);
 
 /// The operations that only move values between registers, locals and the stage.
 #[inline(always)]
-pub(super) fn register_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -30,14 +20,14 @@ pub(super) fn register_step_of<const KIND: u16, S: NumericStage + ArenaStage, F:
             source,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::MOVE],
+            super::op_kind::kind_types::Move_,
             Step::Value(frame.move_register(stage, destination, source))
         ),
         Operation::LoadConst {
             destination,
             constant,
         } => {
-            admitted_arm!(KIND, &[super::op_kind::LOAD_CONST], {
+            admitted_arm!(KIND, super::op_kind::kind_types::LoadConst_, {
                 let (value, fact) = frame.constant(stage, constant);
                 frame.write(stage, destination, value, fact);
                 Step::Value(value)
@@ -49,7 +39,7 @@ pub(super) fn register_step_of<const KIND: u16, S: NumericStage + ArenaStage, F:
 
 /// The local-slot arm of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_local_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn register_local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -61,7 +51,7 @@ fn register_local_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Nume
         | Operation::StoreLocalChecked { .. }
         | Operation::InitializeLocal { .. }) => admitted_arm!(
             KIND,
-            LOCAL_KINDS,
+            LocalKinds_,
             local_step_of::<KIND, _, _>(stage, frame, local)
         ),
         rest => register_effect_step_of::<KIND, _, _>(stage, frame, rest),
@@ -70,7 +60,7 @@ fn register_local_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Nume
 
 /// The `!`, `Nop` and safepoint arms of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_effect_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn register_effect_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -82,11 +72,11 @@ fn register_effect_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
             truth,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOGICAL_NOT],
+            super::op_kind::kind_types::LogicalNot_,
             logical_not(stage, frame, destination, source, truth)
         ),
         Operation::Nop => {
-            admitted_arm!(KIND, &[super::op_kind::NOP], Step::Value(stage.constant(0)))
+            admitted_arm!(KIND, super::op_kind::kind_types::Nop_, Step::Value(stage.constant(0)))
         }
         rest => register_safepoint_step_of::<KIND, _, _>(stage, frame, rest),
     }
@@ -94,7 +84,7 @@ fn register_effect_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
 
 /// The safepoint arm of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_safepoint_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn register_safepoint_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -102,12 +92,12 @@ fn register_safepoint_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: 
     match operation {
         Operation::Safepoint { proof } => admitted_arm!(
             KIND,
-            &[super::op_kind::SAFEPOINT],
+            super::op_kind::kind_types::Safepoint_,
             match frame.safepoint(stage, proof) {
                 Some(()) => Step::Value(stage.constant(0)),
                 None => Step::Unresolved,
             }
         ),
-        _ => excluded_arm!(KIND, REGISTER_KINDS, Step::Unresolved),
+        _ => excluded_arm!(KIND, RegisterKinds_, Step::Unresolved),
     }
 }

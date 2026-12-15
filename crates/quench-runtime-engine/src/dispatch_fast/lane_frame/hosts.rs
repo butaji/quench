@@ -15,7 +15,7 @@ pub(super) struct LaneHost {
 #[derive(Clone, Copy)]
 pub(super) struct EnvironmentClones {
     pub(super) context: *mut LaneContext,
-    pub(super) window: u16,
+    pub(super) window: Register,
 }
 
 /// The window scope a row of a window activation whose names resolve through its scope reads and
@@ -28,7 +28,7 @@ pub(super) struct ScopeReads {
     pub(super) ip: super::super::Ip,
     /// The closure's function, and its window's register count (`environment_window_fields`).
     pub(super) function: u32,
-    pub(super) window: u16,
+    pub(super) window: Register,
     /// The name load's global-read cache site (`LOAD_NAME`'s `c`), which its `name` reads at.
     pub(super) site: u16,
     /// Whether `FLAG_WINDOW_CLOSURE` uses `window_closure_into` instead of `scoped_closure_into`.
@@ -179,7 +179,7 @@ pub(super) fn field_proved_store(
     cx: *mut LaneContext,
     typed: bool,
     object: Value,
-    atom: u32,
+    atom: Atom,
     site: u16,
     value: Value,
 ) -> bool {
@@ -201,7 +201,7 @@ pub(super) fn field_primary_store(
     cx: *mut LaneContext,
     typed: bool,
     object: Value,
-    atom: u32,
+    atom: Atom,
     site: u16,
     value: Value,
 ) -> bool {
@@ -274,7 +274,7 @@ pub(super) fn field_polymorphic_store(
 pub(super) fn field_general_store(
     cx: *mut LaneContext,
     object: Value,
-    atom: u32,
+    atom: Atom,
     site: u16,
     value: Value,
 ) -> bool {
@@ -300,7 +300,7 @@ fn private_store_in_lane(
     cx: *mut LaneContext,
     code: &ResidualProgram,
     object: Value,
-    atom: u32,
+    atom: Atom,
     value: Value,
 ) -> bool {
     let Some((environment, function, frame)) = crate::dispatch_fast::private_site_in_lane(cx)

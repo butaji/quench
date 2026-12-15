@@ -1,5 +1,7 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
+use quench_rows::ShapeId;
+
 use super::property_writes::direct_referent;
 use super::*;
 use crate::staged::{Arenas, Concrete};
@@ -58,7 +60,7 @@ pub(super) fn append_property(
     elements: &mut ElementArena,
     slot: usize,
     value: Value,
-    shape: u32,
+    shape: ShapeId,
     want: usize,
     referent: Referent,
 ) {
@@ -96,7 +98,7 @@ pub(super) fn outgrow_inline_storage(
     extras: &mut ExtrasArena,
     elements: &mut ElementArena,
     slot: usize,
-    shape: u32,
+    shape: ShapeId,
     value: Value,
 ) {
     debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);

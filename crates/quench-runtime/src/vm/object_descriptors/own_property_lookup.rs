@@ -1,5 +1,7 @@
 //! object descriptor builtins: own property lookup.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -256,7 +258,7 @@ impl Vm {
     /// is in no shape, so it declines to the indexed store.
     pub(super) fn shape_own_query<const ENUMERABLE: bool>(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         key: Value,
     ) -> Option<Option<bool>> {
         let atom = self.string_key_atom(key)?;

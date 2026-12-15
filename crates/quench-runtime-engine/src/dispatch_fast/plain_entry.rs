@@ -115,7 +115,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete<Arenas>>
 /// parameters takes the keeping form.
 pub(super) struct LanePlainActivation<'a> {
     pub(super) entry: LanePlainEntry<'a, true, false>,
-    pub(super) arguments: u16,
+    pub(super) arguments: Register,
 }
 
 impl<'a> LanePlainActivation<'a> {
@@ -124,11 +124,11 @@ impl<'a> LanePlainActivation<'a> {
         r: Registers,
         ip: Ip,
         target: &'a ScriptCallTarget,
-        arguments: u16,
+        arguments: Register,
         (this, constructs): (Value, bool),
     ) -> Self {
         // SAFETY: the call's window of `r` holds its values.
-        let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+        let passed = unsafe { r.0.add(arguments.index()).cast_const() };
         Self {
             entry: LanePlainEntry::new(cx, (r, ip), target, passed, (this, constructs)),
             arguments,

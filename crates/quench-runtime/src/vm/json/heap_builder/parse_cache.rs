@@ -1,5 +1,7 @@
 //! What JSON parses learn and reuse: the layouts their objects took, and their keys' atoms and strings.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 #[derive(Default)]
@@ -71,7 +73,7 @@ impl JsonParseState {
 
     /// `prepare` of a cache another epoch or realm filled.
     #[cold]
-    pub(super) fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: u32) {
+    pub(super) fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: ShapeId) {
         self.owner = Some((epoch, object_prototype));
         self.layouts.clear();
         self.layouts.push(JsonLayout {

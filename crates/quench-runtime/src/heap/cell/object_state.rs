@@ -1,5 +1,7 @@
 //! The object record's state: its brand, structured-serialization policy, boxed and stack data, and its constant marks.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::bitset::BitSet;
 use crate::heap::mutation::Integrity;
@@ -70,7 +72,8 @@ impl Object {
         self.rare(extras)?.stack_data.as_ref()
     }
 
-    pub(crate) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
+    /// The raw stack-data write; `Mutation::set_stack_data` routes it.
+    pub(in crate::heap) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
         self.rare_mut(extras, elements).stack_data = Some(data);
     }
 
@@ -240,15 +243,15 @@ impl Object {
 
     /// Both shape departures and in-place changes invalidate a stored layout.
     /// Withdraw the fact before notifying readers, including any active frames.
-    pub(crate) fn retire_shape_layout(shape: u32) {
+    pub(crate) fn retire_shape_layout(shape: ShapeId) {
         LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape as usize);
+            set.borrow_mut().insert_growing(shape.index());
         });
         crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape);
     }
 
-    pub(crate) fn layout_unstable(shape: u32) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape as usize))
+    pub(crate) fn layout_unstable(shape: ShapeId) -> bool {
+        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape.index()))
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
@@ -288,7 +291,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn set_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
     ) {
@@ -360,6 +363,8 @@ impl Object {
     pub(crate) fn window_depth(&self, extras: &impl ExtrasRead) -> Option<usize> {
         self.rare(extras)?.window_depth.map(|depth| depth as usize)
     }
+    /// The raw window-depth write; `Mutation::set_window_depth` routes it. No cached proof reads it:
+    /// `LaneStack::window_parameter` checks the depth's activation against the object on each use.
     pub(in crate::heap) fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
         if let Some(rare) = self.rare_existing_mut(extras) {
             rare.window_depth = u32::try_from(depth).ok();

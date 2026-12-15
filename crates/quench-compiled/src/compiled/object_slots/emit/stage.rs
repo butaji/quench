@@ -402,7 +402,11 @@ impl ArenaStage for Emit<'_, '_> {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
                 None => panic!("an operation addressing the function records has its payload"),
             },
-            Table::StringRecords | Table::IteratorRecords | Table::CollectionRecords => match self.payload {
+            Table::StringRecords
+            | Table::IteratorRecords
+            | Table::CollectionRecords
+            | Table::LatinUnits
+            | Table::WideUnits => match self.payload {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
                 None => panic!("an operation addressing a heap arena has its payload"),
             },

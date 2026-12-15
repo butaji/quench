@@ -1,6 +1,7 @@
 //! Embedder message hooks: a message's host objects and shared buffers, by index.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// Hooks for messages within and between agents (Node's messaging delegate): host
 /// objects are the message's transferables by index, shared buffers its shared blocks.
@@ -92,7 +93,8 @@ impl ReadHooks for MessageHooks {
                 let backing = backing.clone_for_agent();
                 let (maximum, growable) = (backing.maximum(), backing.growable());
                 let bytes = crate::heap::BufferBytes::from_shared(backing);
-                vm.new_array_buffer_cell(bytes, true, maximum, growable, false)
+                let state = BufferState::new(true, growable.then_some(maximum));
+                vm.new_array_buffer_cell(bytes, state)
             }
             None => Value::UNDEFINED,
         })

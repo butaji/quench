@@ -49,22 +49,22 @@ impl Frame<Concrete<Arenas>> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn register_type(&self, register: Register) -> Option<Type> {
-        self.types.get(usize::from(register)).copied().flatten()
+        self.types.get(register.index()).copied().flatten()
     }
     fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
         self.refined.push((register, ty, edge));
     }
     fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
     fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
     fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
@@ -245,15 +245,12 @@ fn decode_comparison_jump(operator: BinaryOperator) -> Option<Operation<u64, ()>
 
 #[test]
 fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
-    let Some(Operation::CompareJump {
-        comparison,
-        left,
-        right,
-        negate,
-    }) = decode_comparison_jump(BinaryOperator::LessThan)
+    let Some(jump) =
+        decode_comparison_jump(BinaryOperator::LessThan).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };
+    let (comparison, left, right, negate) = (jump.comparison, jump.left, jump.right, jump.negate);
     assert_eq!(
         comparison,
         Comparison::Relation {
@@ -276,7 +273,7 @@ fn equality_operators_decode_to_equality_comparisons() {
         (BinaryOperator::StrictEquality, true, false),
         (BinaryOperator::StrictInequality, true, true),
     ] {
-        let Some(Operation::CompareJump { comparison, .. }) = decode_comparison_jump(operator)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) = decode_comparison_jump(operator).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };
@@ -290,8 +287,8 @@ fn equality_operators_decode_to_equality_comparisons() {
 }
 
 fn instanceof_and_in_decode_to_the_vm_comparisons() {
-    let Some(Operation::CompareJump { comparison, .. }) =
-        decode_comparison_jump(BinaryOperator::Instanceof)
+    let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::Instanceof).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };
@@ -302,8 +299,8 @@ fn instanceof_and_in_decode_to_the_vm_comparisons() {
             Some(BinaryOperator::Instanceof as u32)
         )
     );
-    let Some(Operation::CompareJump { comparison, .. }) =
-        decode_comparison_jump(BinaryOperator::In)
+    let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::In).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };

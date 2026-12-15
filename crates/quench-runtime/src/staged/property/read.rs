@@ -135,7 +135,17 @@ pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, readable), object, ops, entry, miss)
         }
-        _ => unreachable!(),
+        FieldPlan::Entry(_)
+        | FieldPlan::Arms(_)
+        | FieldPlan::Readable(_)
+        | FieldPlan::Probed { .. }
+        | FieldPlan::Chain(_)
+        | FieldPlan::Known
+        | FieldPlan::Host { .. }
+        | FieldPlan::Geometry { .. }
+        | FieldPlan::Length
+        | FieldPlan::Private { .. }
+        | FieldPlan::Sealed(_) => None,
     }
 }
 
@@ -163,7 +173,18 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
             |stage, frame, miss| read_nested(stage, frame, (owner, readable), object, *fast, miss),
         ),
         FieldPlan::Chain(links) => chain(stage, frame, (owner, readable), object, links, miss),
-        _ => unreachable!(),
+        FieldPlan::Ops(_)
+        | FieldPlan::Own { .. }
+        | FieldPlan::Entry(_)
+        | FieldPlan::Hinted { .. }
+        | FieldPlan::Arms(_)
+        | FieldPlan::Inherited { .. }
+        | FieldPlan::Known
+        | FieldPlan::Host { .. }
+        | FieldPlan::Geometry { .. }
+        | FieldPlan::Length
+        | FieldPlan::Private { .. }
+        | FieldPlan::Sealed(_) => None,
     }
 }
 
@@ -186,7 +207,14 @@ pub(super) fn callout_read<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
         FieldPlan::Private { atom } => frame.private_field(stage, object, atom, miss),
         FieldPlan::Sealed(place) => Some(sealed::read(stage, object, place)),
-        _ => unreachable!(),
+        FieldPlan::Ops(_)
+        | FieldPlan::Own { .. }
+        | FieldPlan::Hinted { .. }
+        | FieldPlan::Arms(_)
+        | FieldPlan::Inherited { .. }
+        | FieldPlan::Readable(_)
+        | FieldPlan::Probed { .. }
+        | FieldPlan::Chain(_) => None,
     }
 }
 

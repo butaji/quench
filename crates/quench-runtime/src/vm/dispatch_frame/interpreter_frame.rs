@@ -3,7 +3,7 @@
 //! (captures, name reads and writes, `typeof`, suspensions, completions). A row the frame does not
 //! decide is `Step::Unresolved`, and the general path takes it under the VM's own rules.
 
-use crate::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
+use crate::bytecode::{Atom, FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use crate::staged::CallFrame as _;
 use crate::staged::Frame as _;
 use crate::staged::invoke::CallForm;
@@ -361,7 +361,11 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         let program = self.program;
         let result = self
             .vm()
-            .set_function_name(program, Value::from_bits(function), (name, site));
+            .set_function_name(
+                program,
+                Value::from_bits(function),
+                (Atom::from_raw(name), site),
+            );
         super::super::call_out::stash_raise(&mut self.raised, result)
     }
 

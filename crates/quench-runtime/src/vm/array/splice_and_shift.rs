@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::heap::ArrayElements;
+use crate::staged::Strict;
 
 impl Vm {
     pub(in crate::vm) fn array_reverse_native(
@@ -42,16 +43,16 @@ impl Vm {
                 .transpose()?;
             match (lower_value, upper_value) {
                 (Some(lower_value), Some(upper_value)) => {
-                    self.set_index_mode(p, object, lower_key, upper_value, true)?;
-                    self.set_index_mode(p, object, upper_key, lower_value, true)?;
+                    self.set_index_mode::<Strict>(p, object, lower_key, upper_value)?;
+                    self.set_index_mode::<Strict>(p, object, upper_key, lower_value)?;
                 }
                 (None, Some(upper_value)) => {
-                    self.set_index_mode(p, object, lower_key, upper_value, true)?;
+                    self.set_index_mode::<Strict>(p, object, lower_key, upper_value)?;
                     self.delete_array_like_property(p, object, upper_key)?;
                 }
                 (Some(lower_value), None) => {
                     self.delete_array_like_property(p, object, lower_key)?;
-                    self.set_index_mode(p, object, upper_key, lower_value, true)?;
+                    self.set_index_mode::<Strict>(p, object, upper_key, lower_value)?;
                 }
                 (None, None) => {}
             }
@@ -81,7 +82,7 @@ impl Vm {
             let destination = Value::number((index - 1) as f64);
             if self.has_property(p, object, source)? {
                 let value = self.get_index(p, object, source)?;
-                self.set_index_mode(p, object, destination, value, true)?;
+                self.set_index_mode::<Strict>(p, object, destination, value)?;
             } else {
                 self.delete_array_like_property(p, object, destination)?;
             }
@@ -115,13 +116,13 @@ impl Vm {
                 let destination = Value::number((index + args.len() - 1) as f64);
                 if self.has_property(p, object, source)? {
                     let value = self.get_index(p, object, source)?;
-                    self.set_index_mode(p, object, destination, value, true)?;
+                    self.set_index_mode::<Strict>(p, object, destination, value)?;
                 } else {
                     self.delete_array_like_property(p, object, destination)?;
                 }
             }
             for (index, value) in args.iter().copied().enumerate() {
-                self.set_index_mode(p, object, Value::number(index as f64), value, true)?;
+                self.set_index_mode::<Strict>(p, object, Value::number(index as f64), value)?;
             }
         }
         self.set_array_like_length(p, object, new_length)?;
@@ -149,12 +150,11 @@ impl Vm {
             let new_length =
                 vm.splice_move_tail(p, object, length, start, delete_count, items.len())?;
             for (offset, value) in items.iter().copied().enumerate() {
-                vm.set_index_mode(
+                vm.set_index_mode::<Strict>(
                     p,
                     object,
                     Value::number((start + offset) as f64),
                     value,
-                    true,
                 )?;
             }
             vm.set_array_like_length(p, object, new_length)?;
@@ -281,9 +281,9 @@ impl Vm {
             .array_elements(this)?
             .range(self.heap.element_arena(), start..start + delete_count)
             .collect::<Vec<Value>>();
-        let (elements, arena) = self.heap.array_elements_and_arena(this)?;
-        let elements = super::super::index::mutable_array_elements(elements, arena);
-        elements.splice(arena, start..start + delete_count, items);
+        self.heap
+            .array_mutation(this)?
+            .splice_elements(start..start + delete_count, items);
         Some(taken)
     }
 

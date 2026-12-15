@@ -11,7 +11,7 @@ impl Vm {
         }
         let slot = self.shape_slot(data.shape(), atom)?;
         self.heap_reads()
-            .property_get(data, slot)
+            .property_get(data, slot.index())
             .map(|value| value.to_bits())
     }
 }

@@ -1,6 +1,7 @@
 //! Native context API: structured clone.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl<'a> NativeContext<'a> {
     /// Structured-clone a rooted value using the active realm's object graph.
@@ -144,19 +145,7 @@ impl<'a> NativeContext<'a> {
             M::SharedBuffer(b) => M::SharedBuffer(b),
             M::RegExp(s, f) => M::RegExp(s, f),
             M::Error(s) => M::Error(s),
-            M::Buffer {
-                bytes,
-                shared,
-                detached,
-                maximum,
-                resizable,
-            } => M::Buffer {
-                bytes,
-                shared,
-                detached,
-                maximum,
-                resizable,
-            },
+            M::Buffer { bytes, state } => M::Buffer { bytes, state },
         }
     }
 

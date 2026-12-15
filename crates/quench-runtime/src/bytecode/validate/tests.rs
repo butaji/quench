@@ -49,7 +49,7 @@ fn async_promoted_locals_are_validated() {
     assert_eq!(program.validate(), Ok(()));
     let promoted = |name: &str| {
         program.functions.iter().any(|function| {
-            function.is_async
+            function.kind.is_async()
                 && !function.local_registers.is_empty()
                 && function
                     .header()
@@ -59,9 +59,12 @@ fn async_promoted_locals_are_validated() {
     };
     assert!(promoted("trailing"));
     assert!(
-        program.functions.iter().any(|function| function.is_async
-            && function.is_arrow
-            && !function.local_registers.is_empty()),
+        program
+            .functions
+            .iter()
+            .any(|function| function.kind.is_async()
+                && function.kind.is_arrow()
+                && !function.local_registers.is_empty()),
         "a non-suspending async arrow with defaults and a trailing comma promotes its locals"
     );
     assert!(

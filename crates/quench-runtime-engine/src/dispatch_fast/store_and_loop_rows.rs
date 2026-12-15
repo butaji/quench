@@ -69,7 +69,7 @@ fn private_element_read(element: quench_runtime::vm::private_site_home::PrivateE
 fn private_read_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, read: Option<PrivateRead>) -> Resumed {
     match read {
         Some(PrivateRead::Value(value)) => {
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             Resumed::At(r, following(ip), Carried::script_in(cx, view))
         }
         // The getter runs as the read's activation, as a cached accessor's does.
@@ -98,8 +98,8 @@ miss_projection! {
 fn field_store_resumed<const OP: u16, const THIS: bool, const TYPED: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A table's `nil` store to a key it lacks writes nothing; the site stays as it is.
-    let receiver = if THIS { r.this() } else { r.get(i.b) };
-    if TYPED && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
+    let receiver = if THIS { r.this() } else { r.get(Register::from_raw(i.b)) };
+    if TYPED && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(Register::from_raw(i.a))) {
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     if let Some((handler, proof)) = proof::derivation::observed_store::<OP, THIS, TYPED>(cx, r, i) {
@@ -117,9 +117,9 @@ pub(super) fn store_site_row<const OP: u16, const THIS: bool, const TYPED: bool>
     // A receiver outside the object records (a RegExp's or a function's cell) hits the own
     // store's logged path only at one shape, so a polymorphic site of one takes the general
     // cached write from now on.
-    let cell_receiver = !THIS && r.get(i.b).direct_object_index().is_none() && vm.is_object_like(r.get(i.b));
+    let cell_receiver = !THIS && r.get(Register::from_raw(i.b)).direct_object_index().is_none() && vm.is_object_like(r.get(Register::from_raw(i.b)));
     // A private field's store takes the private element path (`row_set_field_miss_path`).
-    if vm.is_private_name(i.imm()) {
+    if vm.is_private_name(Atom::from_raw(i.imm())) {
         Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE, TYPED))
     } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {
         Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE, TYPED))

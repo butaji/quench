@@ -2,7 +2,7 @@
 //! subject's unit (`Inst::Dispatch`), where trying each branch's guard in turn costs a test
 //! of its start units per branch at every start position.
 use super::{
-    nullable, starts, Beyond, Compiler, Expr, Flags, Inst, Program, Starts, Unsupported,
+    nullable, starts, Beyond, Compiler, Expr, RegExpFlags, Inst, Program, Starts, Unsupported,
     ASCII_UNITS,
 };
 
@@ -33,7 +33,7 @@ pub(super) struct Dispatch {
 
 /// The units branch `expr` can begin with as inclusive ranges, or `None` where they are not
 /// known exactly enough: an anchor, an empty match, or a class that is not plain ranges.
-fn branch_ranges(expr: &Expr, flags: Flags) -> Option<Vec<(u32, u32)>> {
+fn branch_ranges(expr: &Expr, flags: RegExpFlags) -> Option<Vec<(u32, u32)>> {
     if nullable(expr) {
         return None;
     }
@@ -67,7 +67,7 @@ impl Compiler {
     pub(super) fn alternation(
         &mut self,
         alternatives: &[Expr],
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         // A table dispatches on the unit at the position, which a backward branch reads last.
         let ranges = if self.backward {
@@ -125,7 +125,7 @@ impl Compiler {
         Ok(())
     }
 
-    fn dispatch_ranges(&self, alternatives: &[Expr], flags: Flags) -> Option<Vec<Vec<(u32, u32)>>> {
+    fn dispatch_ranges(&self, alternatives: &[Expr], flags: RegExpFlags) -> Option<Vec<Vec<(u32, u32)>>> {
         if !(DISPATCH_MIN_BRANCHES..=DISPATCH_MAX_BRANCHES).contains(&alternatives.len()) {
             return None;
         }

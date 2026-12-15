@@ -173,7 +173,7 @@ mod tests {
     fn heap_of(shapes: u32) -> (Heap, Value) {
         let mut heap = Heap::new();
         for shape in 1..=shapes {
-            heap.register_property_shape(shape, shape as usize, None);
+            heap.register_property_shape(shape, shape.index(), None);
         }
         let object = heap.alloc_object(Object::new(Value::NULL));
         (heap, object)

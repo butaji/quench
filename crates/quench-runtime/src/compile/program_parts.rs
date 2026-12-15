@@ -50,15 +50,15 @@ impl Compiler<'_> {
                 .map(|directive| &directive.expression),
             source_span: None,
             name_binding: None,
-            async_function: async_module,
-            generator: false,
-            class_constructor: false,
-            derived_constructor: false,
-            non_constructible: false,
-            prototype_unobservable: false,
-            class_initializer: self
+            kind: if self
                 .eval_context
-                .is_some_and(|context| context.class_initializer),
+                .is_some_and(|context| context.class_initializer)
+            {
+                FunctionKind::ClassInitializer
+            } else {
+                FunctionKind::Ordinary(Body::of(async_module, false))
+            },
+            prototype_unobservable: false,
             instance_fields: None,
             instance_private_methods: None,
             super_static: false,
@@ -68,7 +68,7 @@ impl Compiler<'_> {
             super_home_atom: self.eval_context.and_then(|context| context.home_atom),
             rest_override: false,
             implicit_body: None,
-            strict: self.root_strict,
+            strictness: Strictness::of(self.root_strict),
             with_depth: 0,
         }
     }

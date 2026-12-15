@@ -2,6 +2,7 @@
 //! bit-level stage, the choice between a row and the kernel, the opcode table and the address
 //! of a vector access.
 
+use crate::bytecode::Register;
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::effective_address;
 use super::wasm_simd::{Lanes, Native, NativeOp, Simd, WasmSimd};

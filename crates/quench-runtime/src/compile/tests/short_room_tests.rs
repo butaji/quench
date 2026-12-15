@@ -67,7 +67,7 @@ impl crate::compile::AtomPrefix for SpecializedAtoms {
         0
     }
     fn name(&self, atom: crate::bytecode::Atom) -> &str {
-        unreachable!("atom {atom} lies outside the empty prefix")
+        unreachable!("atom {atom:?} lies outside the empty prefix")
     }
     fn find(&self, _: &str) -> Option<crate::bytecode::Atom> {
         None

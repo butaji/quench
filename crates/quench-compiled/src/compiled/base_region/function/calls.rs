@@ -72,7 +72,7 @@ pub fn method_call_inlined(
     instruction: WideInstruction,
 ) -> Option<Vec<What>> {
     let (plain, returning) = instruction.split_return();
-    let scratch = Register::try_from(sites.scratch).ok()?;
+    let scratch = Register::from_raw(u16::try_from(sites.scratch).ok()?);
     let shape =
         super::super::call_plan::method_shape(sites.known.program, plain, pc, scratch, returning)?;
     let method = shape.method?;
@@ -259,7 +259,7 @@ fn native_row(
         Native::ParseInt
             if shape.argc == 1
                 || (shape.argc == PARSE_INT_WITH_RADIX_ARGC
-                    && radix_is_ten(region, sites, local, shape.window + 1)) =>
+                    && radix_is_ten(region, sites, local, shape.window.offset(1))) =>
         {
             Decoded::heap(
                 Heap::ParseInt,

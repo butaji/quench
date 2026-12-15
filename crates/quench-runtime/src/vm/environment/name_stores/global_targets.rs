@@ -2,17 +2,17 @@
 //! targets: a dynamic scope record, a non-global object environment, the global object's frame-declared names.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     /// A store to a name a dynamic scope record (`eval`'s var scope) holds: its binding, or a new one
     /// in sloppy code. `None` when `object` is no such record.
-    pub(super) fn store_dynamic_scope_name(
+    pub(super) fn store_dynamic_scope_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Option<Result<(), JsError>> {
         let dynamic_bindings = self.heap.environment_bindings_mut(object)?;
         if let Some((_, binding)) = dynamic_bindings
@@ -23,7 +23,7 @@ impl Vm {
             *binding = value;
             return Some(Ok(()));
         }
-        if !strict {
+        if !S::STRICT {
             dynamic_bindings.push((atom, value));
             self.note_dynamic_scope_name(atom);
             return Some(Ok(()));
@@ -33,41 +33,39 @@ impl Vm {
 
     /// A store to a property of the non-global object environment `object` (a `with` object or a
     /// module namespace-like record), which `ResolveName` selected before the RHS ran.
-    pub(super) fn store_object_environment_name(
+    pub(super) fn store_object_environment_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let still_exists = self.has_property(p, object, key)?;
-        if strict && !still_exists {
+        if S::STRICT && !still_exists {
             return Err(self.name_not_defined(p, atom));
         }
         if let Some(success) = self.set_through_typed_array_prototype(p, object, atom, value)? {
-            if !success && strict {
-                return Err(self.expected_error(p, Expected::CannotWriteTypedArrayIndex));
+            if !success && S::STRICT {
+                return Err(self.type_error(p, "cannot write typed array index".into()));
             }
             return Ok(());
         }
-        self.set_property_with_program_mode(p, object, atom, value, strict)
+        self.set_property_with_program_mode::<S>(p, object, atom, value)
     }
 
     /// A store to a name resolved against the global object: a `with` object that holds it, a global
     /// lexical declaration, a local of the running frame, an outer scope, or else the global object.
-    pub(super) fn store_global_name(
+    pub(super) fn store_global_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.with_binding_holds(p, object, key, atom)? {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+            return self.set_property_with_program_mode::<S>(p, object, atom, value);
         }
 
         // A global environment reference consults its declarative record at
@@ -76,7 +74,7 @@ impl Vm {
             return self.store_global_lexical_assignment(p, atom, value);
         }
 
-        if self.store_frame_declared_name(p, atom, value, strict)? {
+        if self.store_frame_declared_name::<S>(p, atom, value)? {
             return Ok(());
         }
         if let Some(frame_index) = self.frames.len().checked_sub(1)
@@ -93,7 +91,7 @@ impl Vm {
                 value,
             );
         }
-        self.store_resolved_global(p, atom, value, strict)
+        self.store_resolved_global::<S>(p, atom, value)
     }
 
     /// Whether one of the `with` objects of the running frame, innermost first, holds `atom` for
@@ -121,12 +119,11 @@ impl Vm {
 
     /// The frame-local arm of `store_global_name`: a name the running frame's function declares,
     /// stored in the frame's slot. `Ok(false)` when the frame does not declare it.
-    fn store_frame_declared_name(
+    fn store_frame_declared_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some(frame_index) = self.frames.len().checked_sub(1) else {
             return Ok(false);
@@ -137,7 +134,7 @@ impl Vm {
         let Some(slot) = self.local_binding_slot(p, self.frames[frame_index].function, atom) else {
             return Ok(false);
         };
-        self.store_frame_slot(p, frame_index, slot, atom, value, strict)
+        self.store_frame_slot::<S>(p, frame_index, slot, atom, value)
     }
 
     /// Whether the function of frame `frame_index` declares `atom` as a local, a global lexical, a
@@ -153,14 +150,13 @@ impl Vm {
 
     /// Stores `value` into `slot` of frame `frame_index`, which declares `atom`: a mirrored global var
     /// is written through the global object first. Returns `Ok(true)` when the store is done.
-    fn store_frame_slot(
+    fn store_frame_slot<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         frame_index: usize,
         slot: usize,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let function = self.frames[frame_index].function;
         let mirrors_global_var = self
@@ -180,8 +176,8 @@ impl Vm {
                 self.realm.globals,
             )?
         {
-            return if strict {
-                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
+            return if S::STRICT {
+                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
             } else {
                 Ok(true)
             };

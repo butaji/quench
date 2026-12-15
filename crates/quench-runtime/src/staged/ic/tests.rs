@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
@@ -16,7 +18,7 @@ fn concrete(heap: &Heap, ops: &[IcOp], object: Value) -> Option<Value> {
 fn an_op_list_reads_a_prototype_slot_and_misses_past_its_guards() {
     let mut heap = Heap::new();
     for shape in 1..=2_u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let prototype = heap.alloc_object(Object::new(Value::NULL));
     heap.property_add(prototype, Value::number(1.5), 1);
@@ -101,7 +103,7 @@ fn the_interpreters_prototype_read_agrees_with_the_staged_one() {
     let mut heap = Heap::new();
     let wide = crate::value_vec::INLINE_PROPERTY_COUNT + 2;
     for shape in 1..=wide as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     for len in [1, wide] {
         let prototype = heap.alloc_object(Object::new(Value::NULL));
@@ -135,7 +137,7 @@ fn the_interpreters_prototype_read_agrees_with_the_staged_one() {
 /// sites give one trace and differ only in what the holes took.
 #[test]
 fn site_values_change_holes_not_the_trace() {
-    let read = |shape: u32, slot: u16| {
+    let read = |shape: ShapeId, slot: u16| {
         let mut trace = super::super::trace::Trace::default();
         let at = Reached::bare(0);
         let record = trace.constant(0);
@@ -162,7 +164,7 @@ fn site_values_change_holes_not_the_trace() {
     assert_eq!(second.holes, [6, 0]);
 }
 
-fn read_prototype_slot(receiver: u32, holder: u32) -> [IcOp<'static>; 4] {
+fn read_prototype_slot(receiver: ShapeId, holder: ShapeId) -> [IcOp<'static>; 4] {
     [
         IcOp::GuardShape(receiver),
         IcOp::Prototype,

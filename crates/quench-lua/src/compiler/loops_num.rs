@@ -26,8 +26,8 @@ impl Compiler {
         self.push_scope(ScopeKind::Block);
         let window = self.fn_mut().alloc_regs(LOOP_WINDOW_REGISTERS);
         self.compile_expr_single(start, window);
-        self.compile_expr_single(stop, window + 1);
-        self.compile_loop_step(step, window + LOOP_STEP_OFFSET);
+        self.compile_expr_single(stop, window.offset(1));
+        self.compile_loop_step(step, window.offset(LOOP_STEP_OFFSET));
         let is_static = static_range(start, stop, step);
         let prep = self
             .fn_mut()
@@ -85,6 +85,6 @@ impl Compiler {
         self.pop_scope();
         self.fn_mut()
             .code
-            .emit_counted_loop_step(visible, window, head as u32);
+            .emit_counted_loop_step(visible, window, usize::from(head) as u32);
     }
 }

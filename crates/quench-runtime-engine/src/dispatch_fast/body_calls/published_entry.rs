@@ -35,7 +35,11 @@ pub(crate) fn enter_published_body(
             // The lane grew in place: its registers moved, so the entry runs again from them. A second
             // entry finds the room grown, and does not grow again.
             // SAFETY: the context is the running lane's, and its registers are the grown window.
-            return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
+            return Resumed::At(
+                unsafe { (*cx).registers },
+                base,
+                Carried::script_in(cx, view),
+            );
         }
         drop(leased);
         vm.programs.tier_events().record(Event::Refused);
@@ -241,26 +245,27 @@ fn enter_stub_in_lane(
 /// `enter_stub_in_lane` and `enter_frame_body` pass).
 fn function_binds_this(code: &ResidualProgram, function: u32) -> bool {
     code.function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow)
+        .is_some_and(|body| !body.kind.is_arrow())
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit
 /// the run continues at after `enter_published_body`; `None` without an image.
 pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip> {
     // SAFETY: the context is the root frame's (`context_for_start`); the program's views outlive the lane run.
-    let (program, base, code, registers) = unsafe {
-        (
-            (*cx).program,
-            (*cx).base,
-            &*(*cx).code,
-            (*cx).registers,
-        )
-    };
+    let (program, base, code, registers) =
+        unsafe { ((*cx).program, (*cx).base, &*(*cx).code, (*cx).registers) };
     unsafe { vm(cx) }.programs.ahead_images(program, code)?;
     unsafe { own_view_in_lane(cx, function) }?;
     let binds_this = function_binds_this(code, function);
     Some(resumed_start_in_lane(
         cx,
-        enter_published_body(cx, base, registers, Carried::script(cx), function, binds_this),
+        enter_published_body(
+            cx,
+            base,
+            registers,
+            Carried::script(cx),
+            function,
+            binds_this,
+        ),
     ))
 }

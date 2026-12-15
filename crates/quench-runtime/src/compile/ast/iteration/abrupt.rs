@@ -8,7 +8,7 @@ impl FunctionCompiler<'_, '_> {
         let close_result = self.close_iterator(close_iterator);
         if await_values {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, close_result, 0, 0);
+            self.emit(Op::Await, awaited, close_result, Register::from_raw(0), 0);
         }
     }
 
@@ -20,21 +20,45 @@ impl FunctionCompiler<'_, '_> {
         await_values: bool,
     ) {
         let error = self.frame_temporary("for-of-body-error");
-        let skip_cleanup = self.emit(Op::Jump, 0, 0, 0, 0);
+        let skip_cleanup = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let cleanup = self.code.len() as u32;
         let exclusions = self.iterator_close_exclusions(start, end);
         let slot = self.local_slot(error);
         let with_depth = self.with_depth;
 
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.close_loop_iterator(iterator, await_values);
         let close_end = self.code.len() as u32;
-        let close_ok = self.emit(Op::Jump, 0, 0, 0, 0);
+        let close_ok = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let close_error = self.code.len() as u32;
         self.push_close_error_handler(cleanup, close_end, close_error);
 
         let original_error = self.load_atom(error);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            original_error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let (return_target, return_slot) = self.generator_return_target(iterator, await_values);
         self.push_handlers_excluding(start, end, &exclusions, |start, end| {
             crate::bytecode::Handler {
@@ -88,12 +112,18 @@ impl FunctionCompiler<'_, '_> {
         iterator: Atom,
         await_values: bool,
     ) -> (Option<u32>, Option<u16>) {
-        if !self.generator {
+        if !self.kind.is_generator() {
             return (None, None);
         }
         let return_atom = self.frame_temporary("for-of-body-return");
         let return_target = self.code.len() as u32;
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.close_loop_iterator(iterator, await_values);
         // This loop has closed. Compile the original return through the
         // remaining loop/finally owners, as for an explicit return statement.

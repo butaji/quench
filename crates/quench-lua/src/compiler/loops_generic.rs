@@ -52,7 +52,7 @@ impl Compiler {
             BINARY_OP_VALUE_NOT_EQUAL,
             Operand::register(v1),
             nil_op,
-            0,
+            Pc::UNPATCHED,
         );
         self.store_reg_to_storage(ctrl, v1);
         self.fn_mut().next_reg = saved;
@@ -68,13 +68,13 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let base = self.fn_mut().alloc_regs(ITER_RESULT_OFFSET + var_storages.len() as u16);
         self.move_storage_into(base, state.0);
-        self.move_storage_into(base + 1, state.1);
-        self.move_storage_into(base + 2, state.2);
+        self.move_storage_into(base.offset(1), state.1);
+        self.move_storage_into(base.offset(2), state.2);
         self.fn_mut()
             .code
             .emit_iterator_call(base, var_storages.len() as u16);
         for (offset, &st) in var_storages.iter().enumerate() {
-            self.store_reg_to_storage(st, base + ITER_RESULT_OFFSET + offset as u16);
+            self.store_reg_to_storage(st, base.offset(ITER_RESULT_OFFSET + offset as u16));
         }
         self.fn_mut().next_reg = saved;
     }
@@ -103,7 +103,7 @@ impl Compiler {
         let base_depth = top.scope_depth;
         let close_slots = self.fn_mut().close_slots_above(base_depth);
         self.emit_close_list(&close_slots);
-        let j = self.fn_mut().code.jump(0);
+        let j = self.fn_mut().code.jump(Pc::UNPATCHED);
         self.fn_mut()
             .loops
             .last_mut()

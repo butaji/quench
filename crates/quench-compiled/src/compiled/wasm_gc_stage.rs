@@ -47,6 +47,7 @@ use quench_runtime::wasm::gc::{GcField, GcFieldAccess, static_offset};
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
 use std::convert::Infallible;
+use quench_runtime::bytecode::Register;
 mod callouts;
 pub(super) use callouts::{
     field_lane, gc_admits, gc_array_mutable, gc_copy_fields, gc_field_count, gc_field_slot,
@@ -330,17 +331,17 @@ impl Emitter<'_, '_> {
         match op {
             GcOp::Field => self.gc_field(instruction),
             GcOp::ArrayLength => {
-                let reference = self.read(instruction.b(), Kind::Reference);
+                let reference = self.read(instruction.register_b(), Kind::Reference);
                 let length = infallible(array_length(self, reference));
                 let length = self.convert(Conversion::WrapI64, length);
-                self.write(instruction.a(), Kind::I32, length);
+                self.write(instruction.register_a(), Kind::I32, length);
             }
             GcOp::Null => self.gc_null(instruction),
             GcOp::Equal => {
-                let left = self.read(instruction.b(), Kind::Reference);
-                let right = self.read(instruction.c(), Kind::Reference);
+                let left = self.read(instruction.register_b(), Kind::Reference);
+                let right = self.read(instruction.register_c(), Kind::Reference);
                 let equal = self.operate(Binary::Equal, Width::I64, left, right);
-                self.write(instruction.a(), Kind::I32, equal);
+                self.write(instruction.register_a(), Kind::I32, equal);
             }
             GcOp::Test => self.gc_test(instruction),
             GcOp::Allocating => self.gc_allocate(pc, instruction),
@@ -390,7 +391,7 @@ impl Emitter<'_, '_> {
 
     /// The index a field access names: a struct's is its field's index, an array's is the index
     /// register, zero-extended to the word.
-    fn field_index(&mut self, index: Option<u16>, field: GcField) -> ir::Value {
+    fn field_index(&mut self, index: Option<Register>, field: GcField) -> ir::Value {
         match index {
             Some(index) => {
                 let index = self.read(index, Kind::I32);
@@ -401,7 +402,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The word a field write stores from `data`: an `I32` zero-extended, else the register's bits.
-    fn field_store_bits(&mut self, data: u16, kind: Kind) -> ir::Value {
+    fn field_store_bits(&mut self, data: Register, kind: Kind) -> ir::Value {
         match kind {
             Kind::I32 => {
                 let value = self.read(data, Kind::I32);
@@ -413,15 +414,15 @@ impl Emitter<'_, '_> {
 
     /// `ref.is_null` (a flag) and `ref.as_non_null` (the reference, or its null trap).
     fn gc_null(&mut self, instruction: WideInstruction) {
-        let reference = self.read(instruction.b(), Kind::Reference);
+        let reference = self.read(instruction.register_b(), Kind::Reference);
         if GcStep::of(instruction.op()) == Some(GcStep::IsNull) {
             let flag = self.is_null(reference);
-            self.write(instruction.a(), Kind::I32, flag);
+            self.write(instruction.register_a(), Kind::I32, flag);
             return;
         }
         let check = NonNullCheck::from_tag(instruction.imm()).expect("validated non-null check");
         let word = infallible(non_null(self, reference, check.trap()));
-        self.write(instruction.a(), Kind::Reference, word);
+        self.write(instruction.register_a(), Kind::Reference, word);
     }
 
     /// `ref.test` (a flag) and `ref.cast` (the reference, or a cast failure), against the
@@ -434,7 +435,7 @@ impl Emitter<'_, '_> {
             .wasm_signatures(analysis.program)
             .map(|signatures| &signatures.declarations)
             .expect("the analysis admits a reference test only with declarations");
-        let reference = self.read(instruction.b(), Kind::Reference);
+        let reference = self.read(instruction.register_b(), Kind::Reference);
         let target = ReferenceTarget::validated(instruction.imm());
         if GcStep::of(instruction.op())
             == Some(GcStep::Test {
@@ -444,10 +445,10 @@ impl Emitter<'_, '_> {
         {
             let admitted = self.admits(reference, target, declarations);
             let flag = self.convert(Conversion::WrapI64, admitted);
-            self.write(instruction.a(), Kind::I32, flag);
+            self.write(instruction.register_a(), Kind::I32, flag);
         } else {
             let word = infallible(reference_cast(self, reference, target, declarations));
-            self.write(instruction.a(), Kind::Reference, word);
+            self.write(instruction.register_a(), Kind::Reference, word);
         }
     }
 }

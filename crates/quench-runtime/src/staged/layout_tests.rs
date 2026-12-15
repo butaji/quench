@@ -36,7 +36,7 @@ fn observed(object: &Object, extras: &ExtrasArena) -> Observed {
 fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
     let wide = INLINE_PROPERTY_COUNT + 2;
     for shape in 1..=wide {
-        heap.register_property_shape(shape as u32, shape, None);
+        heap.register_property_shape(shape, shape, None);
     }
     let reference = heap.alloc(Cell::Error("reference".into()));
     let value_sets: Vec<Vec<Value>> = vec![

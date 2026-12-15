@@ -12,6 +12,7 @@ mod views;
 mod worklist;
 pub(super) use readers::{Location, Readers};
 
+use crate::bytecode::Atom;
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
@@ -61,7 +62,7 @@ pub(super) fn callees_of(stage: &Abstract, solved: &[Option<Solved>], effect: Op
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.
 #[cold]
-pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
+pub fn closure(stage: &Abstract, slot: Slot) -> Option<Atom> {
     if slot.ty == Type::NEVER
         || !slot
             .ty
@@ -233,7 +234,12 @@ impl Calls {
     /// Only constructors need this proof. Decode each reached constructor
     /// once and intersect the guarantees of all its possible targets.
     #[cold]
-    pub(super) fn common_fields(&mut self, set: &ProgramSet<'_>, callees: &[u32]) -> Vec<u32> {
+    pub(super) fn common_fields(
+        &mut self,
+        program: &ResidualProgram,
+        context: DecodeContext<'_>,
+        callees: &[Atom],
+    ) -> Vec<u32> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
@@ -265,7 +271,7 @@ impl Calls {
         let function = set.record(self.source(callee));
         if function.initial_register == crate::bytecode::InitialRegister::Undefined
             && let Some(register) = function.undefined_register
-            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+            && let Some(slot) = frame.slots.get_mut(register.index())
         {
             *slot = super::abstract_objects::undefined();
         }

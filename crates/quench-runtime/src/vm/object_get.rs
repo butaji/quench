@@ -1,3 +1,5 @@
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::property_key::PropertyKey;
 use super::*;
 use crate::heap::PrivateBrand;
@@ -25,8 +27,8 @@ mod species_diagnostics;
 /// than a chain's cell.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
-    shape: u32,
-    slot: usize,
+    shape: ShapeId,
+    slot: SlotIndex,
 }
 
 pub(super) enum DiagnosticProperty {

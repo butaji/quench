@@ -37,8 +37,8 @@ pub(crate) use module_records::{
 pub const LEXICAL_THIS_BINDING: &str = "\0quench:lexical-this";
 pub const NEW_TARGET_BINDING: &str = "\0quench:new-target";
 
-pub type Atom = u32;
-pub type Register = u16;
+mod ids;
+pub use ids::{Atom, Register};
 
 mod slot_records;
 pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
@@ -128,15 +128,16 @@ pub(crate) fn local_name_read_by_name(
 }
 #[allow(unused_imports)]
 pub use control_flow::{
-    ControlEdge, Successors, branch_table_entries, entered_only_by_fallthrough, falls_into_next,
-    for_each_instruction_successor, instruction_successors, jump_edge, may_repeat, reachable_from,
+    Algebra, ControlEdge, Dataflow, Successors, branch_table_entries, entered_only_by_fallthrough,
+    falls_into_next, fold, fold_code, for_each_instruction_successor, instruction_successors,
+    jump_edge, may_repeat, reachable_from, solve,
 };
 pub use instruction::Instr;
 pub use instruction::WideInstruction;
 pub use instruction::WrittenRegisters;
 pub(crate) use numeric_ops::specialized_numeric_op;
 pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
-pub const RETURN_REGISTER: Register = 1 << 15;
+pub const RETURN_REGISTER: u16 = 1 << 15;
 /// Property cache sites are 16-bit. A program with more sites than that gives every site
 /// past the range this last one, for which the VM never records a cache entry, so those
 /// sites always take the uncached lookup.
@@ -168,8 +169,8 @@ pub use op_catalog::{
     opcode_name,
 };
 pub(crate) use op_roles::{
-    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
-    env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
+    CALL_INVOKE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
+    SLOPPY_ELEMENT_STORE, env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
 macro_rules! opcodes {
@@ -180,12 +181,6 @@ macro_rules! opcodes {
         pub enum Op { $($name),+ }
 
         quench_macros::opcode_emitters! { $($name ($a, $b, $c) [$($immediate_role)?]),+ }
-
-        /// The catalog's opcode indices, generated here so tiers never spell an opcode name.
-        #[allow(non_upper_case_globals, dead_code)]
-        pub mod index {
-            $(pub const $name: u16 = super::Op::$name as u16;)+
-        }
 
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
@@ -373,12 +368,18 @@ pub use operand_layouts::*;
 mod opcode_rows;
 #[path = "bytecode/operator_rows.rs"]
 mod operator_rows;
-pub use operator_rows::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY};
 pub use opcode_rows::*;
+pub use operator_rows::{
+    BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY,
+};
 
 #[path = "bytecode/declarations.rs"]
 mod declarations;
 pub use declarations::*;
+
+#[path = "bytecode/function_kind.rs"]
+mod function_kind;
+pub use function_kind::*;
 
 #[path = "bytecode/function.rs"]
 mod function;
@@ -469,9 +470,9 @@ pub use residual_program::*;
 #[path = "bytecode/code_buffer.rs"]
 mod code_buffer;
 mod conditions;
-pub use conditions::{ConditionCompiler, ConditionExits, Test};
-pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub(crate) use code_buffer::locals_to_environment;
+pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
+pub use conditions::{ConditionCompiler, ConditionExits, Test};
 #[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;

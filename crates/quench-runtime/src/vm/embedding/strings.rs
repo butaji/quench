@@ -139,7 +139,7 @@ impl Vm {
         {
             return None;
         }
-        let value = self.heap.property_get(data, index)?;
+        let value = self.heap.property_get(data, index.index())?;
         self.heap
             .string(value)
             .map(|text| text.host_string().to_owned())

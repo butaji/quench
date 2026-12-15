@@ -136,14 +136,14 @@ fn straight_body(
 /// dispatch on the state it just set disappears). The copy repeats each
 /// instruction at its own PC and exits only to block leaders.
 pub(super) struct Thread {
-    pub(super) selector: u16,
+    pub(super) selector: Register,
     pub(super) value: i32,
     pub(super) path: Vec<usize>,
     pub(super) end: ThreadEnd,
 }
 
 /// Whether `instruction` may write `register`.
-fn writes_register(instruction: WideInstruction, register: u16) -> bool {
+fn writes_register(instruction: WideInstruction, register: Register) -> bool {
     instruction
         .written_registers()
         .any(|written| written == register)
@@ -153,10 +153,10 @@ fn writes_register(instruction: WideInstruction, register: u16) -> bool {
 /// `value`, if that alone decides it.
 pub(super) fn decided_branch(
     instruction: WideInstruction,
-    register: u16,
+    register: Register,
     value: i32,
 ) -> Option<bool> {
-    if instruction.a() != register {
+    if instruction.register_a() != register {
         return None;
     }
     match WasmOperation::of(instruction.op(), instruction.imm())? {
@@ -187,7 +187,7 @@ pub(super) fn thread_path(
     instructions: &[WideInstruction],
     plan: &Plan,
     start: usize,
-    selector: u16,
+    selector: Register,
     value: i32,
 ) -> Option<Thread> {
     let mut path = Vec::new();
@@ -205,7 +205,7 @@ fn thread_walk(
     instructions: &[WideInstruction],
     plan: &Plan,
     pc: usize,
-    selector: u16,
+    selector: Register,
     value: i32,
     path: &mut Vec<usize>,
 ) -> Option<ThreadEnd> {
@@ -219,7 +219,7 @@ fn thread_walk(
     }
     path.push(pc);
     let end = match instruction.op().control_flow_layout() {
-        ControlFlowLayout::BranchTable if instruction.a() == selector => {
+        ControlFlowLayout::BranchTable if instruction.register_a() == selector => {
             return branch_table_end(instructions, pc, instruction, value);
         }
         layout => thread_successor(
@@ -242,7 +242,7 @@ fn thread_successor(
     instructions: &[WideInstruction],
     plan: &Plan,
     (pc, instruction, layout): (usize, WideInstruction, ControlFlowLayout),
-    (selector, value): (u16, i32),
+    (selector, value): (Register, i32),
     path: &mut Vec<usize>,
 ) -> Option<ThreadEnd> {
     match layout {
@@ -289,7 +289,7 @@ fn conditional_end(
     plan: &Plan,
     pc: usize,
     instruction: WideInstruction,
-    selector: u16,
+    selector: Register,
     value: i32,
     path: &mut Vec<usize>,
 ) -> Option<ThreadEnd> {
@@ -343,7 +343,7 @@ pub(super) fn dispatch_path(
                     return None;
                 }
                 return Some(Thread {
-                    selector: instruction.a(),
+                    selector: instruction.register_a(),
                     value: 0,
                     path,
                     end: ThreadEnd::Dispatch,

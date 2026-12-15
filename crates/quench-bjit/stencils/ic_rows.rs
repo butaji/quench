@@ -33,6 +33,7 @@
 //! covers every id a patch names. The entry's holes would move from `Planned::holes` into a
 //! per-row record of field offsets for this, which the stitcher keeps beside the code.
 
+use quench_rows::ShapeId;
 use crate::bytecode::FieldBase;
 use crate::codes::{
     IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
@@ -64,14 +65,14 @@ const ENTRY_HOLES: u8 = 2;
 #[inline(always)]
 fn holder_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
     let ops = [
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::Prototype,
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::LoadPrototypeSlot(0),
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -83,7 +84,7 @@ fn holder_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> 
 #[inline(always)]
 fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Step<u64, ()> {
     let ops = [
-        IcOp::GuardShape(0),
+        IcOp::GuardShape(ShapeId::from_word(0)),
         IcOp::LoadSlot {
             slot: 0,
             form: Form::Either,
@@ -93,7 +94,7 @@ fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Ste
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.receiver = Some(receiver);
-    step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -125,7 +126,7 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let step = step_field_set_of::<{ op_kind::SET_FIELD }, _, _>(
+    let step = step_field_set_of::<op_kind::kind_types::SetField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::FlatStore { int: INT }),
         LEFT,

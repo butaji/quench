@@ -22,7 +22,7 @@ miss_projection! {
     /// call takes the general cross form.
     pub(super) fn script_call_cross_plain_miss<ARGC: u16>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         // The link proves the call (`PLAIN_LINK`, set where the general form requickened to
         // this one): its admission (`Admission::admits_across`) that the run calls script
         // functions with no construction pending, and, for this callee in this generation, a
@@ -36,9 +36,9 @@ miss_projection! {
         step debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         when !activation_room_in_lane(vm, target) => sibling!(script_call_cross_miss);
-        let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)), else sibling!(script_call_cross_miss);
+        let Some(this) = direct_call_this_in_lane(vm, target, r.get(Register::from_raw(i.c))), else sibling!(script_call_cross_miss);
         // SAFETY: the record's window of `r` holds its values.
-        let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
+        let passed = unsafe { r.0.add(ImmediateLayout::call_window_base(i.imm()).index()).cast_const() };
         let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(ARGC);
         resume Resumed::At(registers, base, Carried::script(cx))
     ]

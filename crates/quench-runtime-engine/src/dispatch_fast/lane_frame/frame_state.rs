@@ -346,7 +346,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
     ) -> Option<Value> {
         let slot = crate::dispatch_fast::field_activations::private_field_slot_at_in_lane(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
-        vm.heap_reads().property_get(vm.object_data(object)?, slot)
+        vm.heap_reads().property_get(vm.object_data(object)?, slot.index())
     }
 }
 

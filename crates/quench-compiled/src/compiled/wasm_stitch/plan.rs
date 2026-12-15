@@ -34,7 +34,7 @@ pub(super) fn row(code: WasmCode, holes: [u64; 3], taken: Option<usize>) -> Plan
 }
 
 /// A conditional row on the i32 register `selector` against `value`, taken to `target`.
-pub(super) fn compare(operator: Binary, selector: u16, value: u32, target: Target) -> Planned {
+pub(super) fn compare(operator: Binary, selector: Register, value: u32, target: Target) -> Planned {
     Planned {
         stencil: leak(codes::wasm_name((
             codes::JUMP_IF,
@@ -49,7 +49,7 @@ pub(super) fn compare(operator: Binary, selector: u16, value: u32, target: Targe
 
 /// The rows of a branch table on `selector`: past the cases, the default; inside, a binary
 /// search down to runs of equality tests.
-pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
+pub(super) fn table(selector: Register, cases: &[usize], default: usize) -> Vec<Planned> {
     let mut rows = Vec::new();
     if cases.is_empty() {
         rows.push(goto_row(default));
@@ -67,7 +67,7 @@ pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Plann
 
 /// The rows of the cases `low..high` of a branch table, appended to `rows`: a run of equality
 /// tests for a short run, else a comparison that splits it in two.
-fn table_search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
+fn table_search(rows: &mut Vec<Planned>, selector: Register, cases: &[usize], low: usize, high: usize) {
     if high - low <= LINEAR_SEARCH_CASES {
         for (case, &target) in cases.iter().enumerate().take(high - 1).skip(low) {
             rows.push(compare(
@@ -122,7 +122,7 @@ pub(super) fn leak(name: String) -> &'static str {
 /// The shape code and the right operand's hole of a row: a register, or an immediate word.
 fn operand_fields(width: Width, right: Operand) -> (u8, u64) {
     match right {
-        Operand::Register(register) => (codes::REGISTER, slot(register)),
+        Operand::Register(register) => (codes::REGISTER, slot(Register::from_raw(register))),
         Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
     }
 }
@@ -132,8 +132,8 @@ fn binary_row(
     operator: Binary,
     width: Width,
     right: Operand,
-    destination: u16,
-    left: u16,
+    destination: Register,
+    left: Register,
 ) -> Planned {
     let (shape, right) = operand_fields(width, right);
     row(
@@ -148,7 +148,7 @@ fn branch_row(
     instruction: WideInstruction,
     operator: Binary,
     width: Width,
-    left: u16,
+    left: Register,
     right: Operand,
 ) -> Planned {
     let (shape, right) = operand_fields(width, right);
@@ -199,7 +199,7 @@ fn binary_rows(
             instruction,
             operator,
             width,
-            form.left(instruction),
+            Register::from_raw(form.left(instruction)),
             form.right(instruction),
         )]
     } else {
@@ -207,8 +207,8 @@ fn binary_rows(
             operator,
             width,
             form.right(instruction),
-            instruction.a(),
-            form.left(instruction),
+            instruction.register_a(),
+            Register::from_raw(form.left(instruction)),
         )]
     }
 }
@@ -222,7 +222,7 @@ fn unary_row(instruction: WideInstruction, operator: Unary, width: Width) -> Pla
             width_code(width),
             codes::REGISTER,
         ),
-        [slot(instruction.a()), slot(instruction.b()), 0],
+        [slot(instruction.register_a()), slot(instruction.register_b()), 0],
         None,
     )
 }
@@ -238,7 +238,7 @@ fn test_rows(instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
         instruction,
         operator,
         Width::I32,
-        instruction.a(),
+        instruction.register_a(),
         Operand::Constant(0),
     )]
 }
@@ -250,14 +250,14 @@ fn add_branch_rows(instruction: WideInstruction) -> Vec<Planned> {
             Binary::Add,
             Width::I32,
             Operand::Constant(i64::from(instruction.c() as i16)),
-            instruction.a(),
-            instruction.b(),
+            instruction.register_a(),
+            instruction.register_b(),
         ),
         branch_row(
             instruction,
             Binary::NotEqual,
             Width::I32,
-            instruction.a(),
+            instruction.register_a(),
             Operand::Constant(0),
         ),
     ]
@@ -270,15 +270,15 @@ fn bit_field_rows(instruction: WideInstruction) -> Vec<Planned> {
             Binary::ShiftRightUnsigned,
             Width::I32,
             Operand::Constant(i64::from(instruction.c() as i16)),
-            instruction.a(),
-            instruction.b(),
+            instruction.register_a(),
+            instruction.register_b(),
         ),
         binary_row(
             Binary::And,
             Width::I32,
             Operand::Constant(i64::from(instruction.imm() as i32)),
-            instruction.a(),
-            instruction.a(),
+            instruction.register_a(),
+            instruction.register_a(),
         ),
     ]
 }
@@ -293,9 +293,9 @@ fn float_binary_row(instruction: WideInstruction, operator: FloatBinary, float: 
             codes::REGISTER,
         ),
         [
-            slot(instruction.a()),
-            slot(instruction.b()),
-            slot(instruction.c()),
+            slot(instruction.register_a()),
+            slot(instruction.register_b()),
+            slot(instruction.register_c()),
         ],
         None,
     )
@@ -310,7 +310,7 @@ fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Fl
             float_code(float),
             codes::REGISTER,
         ),
-        [slot(instruction.a()), slot(instruction.b()), 0],
+        [slot(instruction.register_a()), slot(instruction.register_b()), 0],
         None,
     )
 }
@@ -319,7 +319,7 @@ fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Fl
 fn convert_row(instruction: WideInstruction, operator: ScalarConversionOperator) -> Planned {
     row(
         (codes::CONVERT, operator as u32, codes::W64, codes::REGISTER),
-        [slot(instruction.a()), slot(instruction.b()), 0],
+        [slot(instruction.register_a()), slot(instruction.register_b()), 0],
         None,
     )
 }
@@ -351,8 +351,8 @@ pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec
     let offset = instruction.imm();
     (offset <= i32::MAX as u32).then_some(())?;
     let holes = [
-        slot(instruction.a()),
-        slot(instruction.c()),
+        slot(instruction.register_a()),
+        slot(instruction.register_c()),
         u64::from(offset),
     ];
     Some(vec![row(
@@ -368,8 +368,8 @@ pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec
 /// FOURTH, the callout in hole B, the length's offset in hole A's high word). The VM may grow the
 /// memory, so that row is planned only where the base is stable.
 pub(super) fn known_call(
-    destination: u16,
-    window: u16,
+    destination: Register,
+    window: Register,
     callee: usize,
     world: &World<'_>,
 ) -> Option<Planned> {
@@ -393,8 +393,8 @@ pub(super) fn known_call(
 /// The row of a call to a callee whose body is compiled here, at `cell`: it keeps the memory's
 /// base and length where the callee cannot grow the memory, else it reloads them.
 fn direct_call_row(
-    destination: u16,
-    window: u16,
+    destination: Register,
+    window: Register,
     cell: u64,
     length: u64,
     callee: usize,
@@ -418,8 +418,8 @@ fn direct_call_row(
 
 /// The row of a call through the VM's call helper, for a callee the VM resolves at `callee`.
 fn vm_call_row(
-    destination: u16,
-    window: u16,
+    destination: Register,
+    window: Register,
     callee: usize,
     length: u64,
     world: &World<'_>,

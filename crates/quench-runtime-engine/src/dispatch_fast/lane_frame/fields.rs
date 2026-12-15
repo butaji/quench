@@ -157,8 +157,8 @@ pub(crate) const FLAG_ORDINARY: u8 = 152;
 pub(crate) const FLAG_PLACED: u8 = 150;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
-        && (op == quench_runtime::staged::BINARY_ROW
-            || op == quench_runtime::staged::NUMERIC_ADD_ROW)
+        && (op == quench_runtime::bytecode::index::BINARY
+            || op == quench_runtime::bytecode::index::NUMERIC_ADD)
 }
 
 /// Whether opcode `op`'s lane handler is its staged row (`generated_row`): a row that falls through,

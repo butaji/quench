@@ -1,5 +1,7 @@
 //! Construct plans: how a constructor's object is laid out, its fields and inherited constants.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};
 
@@ -42,9 +44,9 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (u32, usize),
+    pub callee_layout: (u32, SlotIndex),
     pub prototype: Value,
-    pub shape: u32,
+    pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::finish`): of inline storage when its
     /// fields fit the inline slots, else of an arena run.
     pub header: InlineObjectHeader,
@@ -163,7 +165,7 @@ pub struct NestedField {
 #[repr(C)]
 pub struct FieldOperand {
     pub imm: u32,
-    pub shape: u32,
+    pub shape: ShapeId,
 }
 
 /// The cache tier a single-read `GetField` site's entries call for, to which a miss of its
@@ -194,7 +196,7 @@ pub enum FieldSiteTier {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnConstant {
     pub object: Value,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub value: Value,
 }
 
@@ -303,7 +305,7 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (0, 0),
+    callee_layout: (0, SlotIndex::from_word(0)),
     prototype: Value::UNDEFINED,
     shape: 0,
     header: InlineObjectHeader::EMPTY,

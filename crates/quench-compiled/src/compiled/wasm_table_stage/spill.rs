@@ -37,7 +37,7 @@ impl Emitter<'_, '_> {
         let window = instruction.call_window();
         for (offset, ty) in signature.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
-            let value = self.read(window.base + offset as u16, kind);
+            let value = self.read(window.base.offset(offset as u16), kind);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::ExtendI32Unsigned, value),
                 Kind::I64 | Kind::Reference => value,

@@ -2,6 +2,7 @@
 //! table, the registers a constant defines, the global primitives on the interpreter's stage per storage
 //! and the instance stage's scalar rules against `ConcreteWasm`.
 
+use crate::bytecode::Register;
 use super::ConcreteWasm;
 use super::machine::MachineStage;
 use super::wasm::{Width, integer_binary};

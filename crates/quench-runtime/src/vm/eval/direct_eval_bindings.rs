@@ -136,7 +136,7 @@ impl Vm {
 
     pub(super) fn in_class_initializer(&self, p: &ResidualProgram) -> bool {
         self.eval_caller_function(p)
-            .is_some_and(|function| function.class_initializer)
+            .is_some_and(|function| function.kind.in_class_initializer())
     }
 
     pub(super) fn direct_eval_function_context(&self, p: &ResidualProgram) -> bool {
@@ -208,7 +208,7 @@ impl Vm {
                     self.programs.get(program).and_then(|program| {
                         program
                             .function_get(function as usize)
-                            .map(|f| f.derived_constructor)
+                            .map(|f| f.kind.derived())
                     })
                 })
                 .unwrap_or(false);

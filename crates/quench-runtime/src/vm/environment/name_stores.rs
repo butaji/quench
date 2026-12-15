@@ -1,6 +1,7 @@
 //! Vm environment: name stores.
 
 use super::*;
+use crate::staged::{Sloppy, Strict, Strictness};
 
 mod global_targets;
 
@@ -13,16 +14,15 @@ fn local_slot_atom(owner: &ResidualProgram, function: u32, slot: u16) -> Option<
 }
 
 impl Vm {
-    pub(in crate::vm) fn store_name_binding(
+    pub(in crate::vm) fn store_name_binding<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
         binding: crate::bytecode::EvalBinding,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         self.load_name_binding(p, owner, binding)?;
-        if !self.check_named_binding_assignment(p, binding.kind, strict)? {
+        if !self.check_named_binding_assignment::<S>(p, binding.kind)? {
             return Ok(());
         }
         match binding.location {
@@ -40,13 +40,12 @@ impl Vm {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn store_resolved_name(
+    pub(in crate::vm) fn store_resolved_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if object == self.realm.globals
             && self.names_resolve_to_global_object(
@@ -55,18 +54,18 @@ impl Vm {
                 atom,
             )
         {
-            return self.store_resolved_global(p, atom, value, strict);
+            return self.store_resolved_global::<S>(p, atom, value);
         }
         if object == UNRESOLVABLE_NAME_REFERENCE {
-            return self.store_unresolvable_name(p, atom, value, strict);
+            return self.store_unresolvable_name::<S>(p, atom, value);
         }
         if object == GLOBAL_LEXICAL_NAME_REFERENCE {
             return self.store_global_lexical_assignment(p, atom, value);
         }
         if let Some((environment, slot, kind)) = self.binding_reference(object) {
-            return self.store_referenced_binding(p, environment, slot, kind, value, strict);
+            return self.store_referenced_binding::<S>(p, environment, slot, kind, value);
         }
-        if let Some(stored) = self.store_dynamic_scope_name(p, object, atom, value, strict) {
+        if let Some(stored) = self.store_dynamic_scope_name::<S>(p, object, atom, value) {
             return stored;
         }
         let key = self.heap.alloc_string(self.atom_name(atom).into());
@@ -74,40 +73,38 @@ impl Vm {
         // Preserve that reference even if evaluating the RHS removed the
         // binding before PutValue (the specification's captured Reference).
         if object != self.realm.globals {
-            return self.store_object_environment_name(p, object, key, atom, value, strict);
+            return self.store_object_environment_name::<S>(p, object, key, atom, value);
         }
-        self.store_global_name(p, object, key, atom, value, strict)
+        self.store_global_name::<S>(p, object, key, atom, value)
     }
 
     /// A store to a name no scope declares: a ReferenceError in strict code, else a sloppy
     /// property of the global object.
-    fn store_unresolvable_name(
+    fn store_unresolvable_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
-        if strict {
+        if S::STRICT {
             Err(self.name_not_defined(p, atom))
         } else {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, false)
+            self.set_property_with_program_mode::<Sloppy>(p, self.realm.globals, atom, value)
         }
     }
 
     /// A store to the environment binding a binding reference names: its initialization is checked
     /// (`check_named_binding_assignment`) after its current value loads.
-    fn store_referenced_binding(
+    fn store_referenced_binding<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         environment: Value,
         slot: u16,
         kind: crate::bytecode::LexicalBindingKind,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         self.load_environment_binding(p, environment, slot)?;
-        if !self.check_named_binding_assignment(p, kind, strict)? {
+        if !self.check_named_binding_assignment::<S>(p, kind)? {
             return Ok(());
         }
         self.store_environment_binding(
@@ -119,7 +116,23 @@ impl Vm {
         )
     }
 
+    /// A store to environment slot `slot` of `env`, in the strictness of the running function of `activation`.
     pub(super) fn store_environment_binding(
+        &mut self,
+        p: &ResidualProgram,
+        activation: VarOwner,
+        env: Value,
+        slot: u16,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let running = p.function(self.owner_view(activation).function() as usize);
+        match running.strict {
+            true => self.store_environment_binding_as::<Strict>(p, activation, env, slot, value),
+            false => self.store_environment_binding_as::<Sloppy>(p, activation, env, slot, value),
+        }
+    }
+
+    fn store_environment_binding_as<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         activation: VarOwner,
@@ -129,10 +142,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let (function, program, deleted) = self.environment_slot_record(env, slot)?;
         let running = self.owner_view(activation);
-        let (running_program, strict) = (
-            running.program(),
-            p.function(running.function() as usize).strict,
-        );
+        let running_program = running.program();
         let owner_id = program
             .map(super::super::ProgramId::from_raw)
             .unwrap_or(running_program);
@@ -142,30 +152,29 @@ impl Vm {
         if deleted {
             return Err(self.uninitialized_binding_error(p, atom.unwrap_or_default()));
         }
-        if self.check_environment_store(p, owner, function, atom, strict)? {
+        if self.check_environment_store::<S>(p, owner, function, atom)? {
             return Ok(());
         }
         if let Some(atom) = self.root_global_var_atom(owner, owner_id, function, usize::from(slot))
         {
-            return self.store_root_global_var(p, atom, value, strict);
+            return self.store_root_global_var::<S>(p, atom, value);
         }
         let slot_index = usize::from(slot);
         self.write_environment_slot(env, slot_index, value)?;
         self.store_environment_mapped_argument(owner, function, env, slot_index, value);
-        self.mirror_root_binding_store(p, owner, function, atom, value, strict)
+        self.mirror_root_binding_store::<S>(p, owner, function, atom, value)
     }
 
     /// A store to a script's root `var`, which the global object holds: a global variable binding, or
     /// else the global object's property.
-    fn store_root_global_var(
+    fn store_root_global_var<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
-        if !self.store_global_var_binding(p, atom, value, strict)? {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)?;
+        if !self.store_global_var_binding::<S>(p, atom, value)? {
+            self.set_property_with_program_mode::<S>(p, self.realm.globals, atom, value)?;
         }
         Ok(())
     }
@@ -208,17 +217,16 @@ impl Vm {
     /// The checks a store to a binding of `function` runs before it writes: `Ok(true)` for a sloppy
     /// write to the function's own name (which is ignored), an error for a write to that name in
     /// strict code or to a constant, and `Ok(false)` for a store that proceeds.
-    fn check_environment_store(
+    fn check_environment_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: &ResidualProgram,
         function: u32,
         atom: Option<Atom>,
-        strict: bool,
     ) -> Result<bool, JsError> {
         if atom.is_some_and(|atom| self.is_self_binding(atom)) {
-            if strict {
-                return Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding));
+            if S::STRICT {
+                return Err(self.type_error(p, "assignment to function name binding".into()));
             }
             return Ok(true);
         }
@@ -235,21 +243,20 @@ impl Vm {
 
     /// Mirrors a store to a root binding onto the global object, unless the root's global lexical
     /// record or a root local var binding holds the name.
-    fn mirror_root_binding_store(
+    fn mirror_root_binding_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: &ResidualProgram,
         function: u32,
         atom: Option<Atom>,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if function == 0
             && let Some(atom) = atom
             && !owner.function(0).declares_global_lexical(atom)
             && !self.root_local_var_binding(owner, function, atom)
         {
-            self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)?;
+            self.set_property_with_program_mode::<S>(p, self.realm.globals, atom, value)?;
         }
         Ok(())
     }
@@ -263,14 +270,30 @@ impl Vm {
         cache: u16,
         initializing: bool,
     ) -> Result<(), JsError> {
+        match self.owner_is_strict(p, owner) {
+            true => self.store_name_as::<Strict>(p, owner, atom, value, cache, initializing),
+            false => self.store_name_as::<Sloppy>(p, owner, atom, value, cache, initializing),
+        }
+    }
+
+    /// `store_name` in the strictness `S` of the owner's function.
+    fn store_name_as<S: Strictness>(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+        value: Value,
+        cache: u16,
+        initializing: bool,
+    ) -> Result<(), JsError> {
         let name = self.atom_name(atom).to_owned();
-        if !name.starts_with('\0') && self.store_scoped_name(p, owner, atom, value, initializing)? {
+        if !name.starts_with('\0') && self.store_scoped_name::<S>(p, owner, atom, value, initializing)? {
             return Ok(());
         }
-        if self.store_global_var_binding(p, atom, value, self.owner_is_strict(p, owner))? {
+        if self.store_global_var_binding::<S>(p, atom, value)? {
             return Ok(());
         }
-        self.store_global_object_name(
+        self.store_global_object_name::<S>(
             p,
             owner,
             atom,
@@ -283,7 +306,7 @@ impl Vm {
 
     /// A store to a name no scope binds: the global object's property, which a script's root var
     /// declares. `internal` names (`\0`-prefixed) are not checked for a global binding.
-    fn store_global_object_name(
+    fn store_global_object_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
@@ -303,11 +326,10 @@ impl Vm {
         {
             return Ok(());
         }
-        let strict = self.owner_is_strict(p, owner);
-        if strict && !initializing && !internal {
+        if S::STRICT && !initializing && !internal {
             self.require_global_assignment_binding(p, atom)?;
         }
-        let result = self.set_field_cached(p, self.realm.globals, atom, value, cache, strict);
+        let result = self.set_field_cached::<S>(p, self.realm.globals, atom, value, cache);
         if result.is_ok() && root_declared {
             self.define_root_global_attributes(atom);
         }
@@ -325,7 +347,7 @@ impl Vm {
 
     /// A store to a name the running scope binds before the global object: the `with` objects, eval's
     /// bindings, the frame's locals and the outer scopes. `Ok(false)` when none of them binds `atom`.
-    fn store_scoped_name(
+    fn store_scoped_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
@@ -334,7 +356,7 @@ impl Vm {
         initializing: bool,
     ) -> Result<bool, JsError> {
         let function = self.owner_view(owner).function();
-        if self.store_with_binding(p, owner, atom, value, p.function(function as usize).strict)? {
+        if self.store_with_binding::<S>(p, owner, atom, value)? {
             return Ok(true);
         }
         if let Some((caller, binding)) = self.direct_eval_catch_binding(owner, atom) {
@@ -347,18 +369,18 @@ impl Vm {
         if self.store_owner_binding(owner, atom, value) {
             return Ok(true);
         }
-        if self.store_frame_local_name(p, owner, function, atom, value, initializing)? {
+        if self.store_frame_local_name::<S>(p, owner, function, atom, value, initializing)? {
             return Ok(true);
         }
         if self.store_outer_dynamic_binding(owner, atom, value) {
             return Ok(true);
         }
-        self.store_declared_outer_name(p, owner, function, atom, value)
+        self.store_declared_outer_name::<S>(p, owner, function, atom, value)
     }
 
     /// A store to a local of the frame `owner` whose `function` declares `atom` (`false` for any other
     /// name): a constant is refused unless it is initialized, a function's own name is ignored.
-    fn store_frame_local_name(
+    fn store_frame_local_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
@@ -377,8 +399,8 @@ impl Vm {
             }
             let binding = p.function(function as usize).local_atoms[slot];
             if self.is_self_binding(binding) {
-                if p.function(function as usize).strict {
-                    return Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding));
+                if S::STRICT {
+                    return Err(self.type_error(p, "assignment to function name binding".into()));
                 }
                 return Ok(true);
             }
@@ -393,7 +415,7 @@ impl Vm {
 
     /// A store to a name an enclosing scope declares: a name binding, a global lexical declaration,
     /// or a binding of a captured parent environment. `Ok(false)` when none of them holds `atom`.
-    fn store_declared_outer_name(
+    fn store_declared_outer_name<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
@@ -402,8 +424,7 @@ impl Vm {
         value: Value,
     ) -> Result<bool, JsError> {
         if let Some(binding) = self.name_binding(self.owner_view(owner), atom) {
-            let strict = p.function(function as usize).strict;
-            self.store_name_binding(p, owner, binding, value, strict)?;
+            self.store_name_binding::<S>(p, owner, binding, value)?;
             return Ok(true);
         }
         if self.realm.declares(atom) {

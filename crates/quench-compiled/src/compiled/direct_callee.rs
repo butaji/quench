@@ -88,7 +88,7 @@ pub fn frames_window(
     caller_registers: u16,
 ) -> usize {
     frames
-        .map(|(base, registers)| usize::from(base - caller_registers) + usize::from(registers))
+        .map(|(base, registers)| usize::from(base.raw() - caller_registers) + usize::from(registers))
         .max()
         .unwrap_or(0)
 }
@@ -171,7 +171,7 @@ pub fn direct_argc(
     program: &quench_runtime::bytecode::ResidualProgram,
     instruction: WideInstruction,
 ) -> Option<u16> {
-    if instruction.op() as u16 == quench_runtime::staged::METHOD_CALL_ROW {
+    if instruction.op() as u16 == quench_runtime::bytecode::index::CALL_METHOD {
         quench_runtime::staged::DecodeContext::of(program)
             .method_site(instruction.method_site_index())
             .map(|site| site.argument_count)

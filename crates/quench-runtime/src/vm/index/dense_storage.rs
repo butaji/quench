@@ -106,7 +106,7 @@ impl Vm {
         };
         if self
             .heap
-            .record_array_store_mut_unlogged(object, value)
+            .unlogged_array_mutation(object, value)
             .is_none()
         {
             return false;

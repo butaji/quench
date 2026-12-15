@@ -1,11 +1,11 @@
 //! The heap rows of a stencil: `this`, the plain and checked locals, a constant and the entry guards (identity,
 //! declared, prototype, shape, stores, live, realm) over the stencil's places, each run as the row's own step.
 
+use crate::staged::op_kind::KindGroup;
 use super::super::object::Form;
 use super::super::steps::{step_local_of, step_of, step_value_of};
 use super::super::{Constant, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
-use super::super::string_layout::StringBases;
 
 /// Whether a step held its value: the row's proof is its `Value` outcome.
 #[inline(always)]
@@ -15,7 +15,7 @@ fn holds<W, C>(step: Step<W, C>) -> bool {
 
 /// `LoadThis` into `destination` (`step_value_of`): whether the activation holds its receiver.
 #[inline(always)]
-pub(crate) fn step_this_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_this_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -29,7 +29,7 @@ pub(crate) fn step_this_of<const KIND: u16, S: NumericStage + crate::staged::Are
 
 /// `LoadLocalPlain` of local slot `slot` into `destination` (`step_local_of`): whether the slot is read.
 #[inline(always)]
-pub(crate) fn step_load_local_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_load_local_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -44,7 +44,7 @@ pub(crate) fn step_load_local_of<const KIND: u16, S: NumericStage + crate::stage
 
 /// `StoreLocalPlain` of `source` into local slot `slot` (`step_local_of`), with no result register: whether it is stored.
 #[inline(always)]
-pub(crate) fn step_store_local_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_store_local_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -63,7 +63,7 @@ pub(crate) fn step_store_local_of<const KIND: u16, S: NumericStage + crate::stag
 
 /// `LoadLocalChecked` of an initialized, non-numeric local `slot` into `destination` (`step_local_of`): whether it is read.
 #[inline(always)]
-pub(crate) fn step_load_checked_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_load_checked_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -82,7 +82,7 @@ pub(crate) fn step_load_checked_of<const KIND: u16, S: NumericStage + crate::sta
 
 /// `StoreLocalChecked` of `source` into an initialized local `slot` with no result (`step_local_of`): whether it is stored.
 #[inline(always)]
-pub(crate) fn step_store_checked_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_store_checked_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -102,7 +102,7 @@ pub(crate) fn step_store_checked_of<const KIND: u16, S: NumericStage + crate::st
 
 /// The untyped constant `word` defined into `destination` (`LoadConst`), run as its step.
 #[inline(always)]
-pub(crate) fn step_constant_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_constant_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -120,7 +120,7 @@ pub(crate) fn step_constant_of<const KIND: u16, S: NumericStage + crate::staged:
 
 /// `GuardIdentity`: whether the word `source` holds exactly `expected` (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_identity_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_identity_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
@@ -135,7 +135,7 @@ pub(crate) fn step_guard_identity_of<const KIND: u16, S: NumericStage + crate::s
 
 /// `GuardDeclared`: whether the language bits of `source` meet `mask` (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_declared_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_declared_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
@@ -150,7 +150,7 @@ pub(crate) fn step_guard_declared_of<const KIND: u16, S: NumericStage + crate::s
 
 /// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_prototype_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
@@ -170,7 +170,7 @@ pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::
 
 /// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_shape_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
@@ -190,7 +190,7 @@ pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::stag
 
 /// `GuardStores`: whether the run's dispatch word `specialized` says its stores specialized (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_stores_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_stores_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     specialized: S::Word,
@@ -202,9 +202,18 @@ pub(crate) fn step_guard_stores_of<const KIND: u16, S: NumericStage + crate::sta
     ))
 }
 
+/// `GuardLive`: whether the code's invalidation word is zero (`step_of`).
+#[inline(always)]
+pub(crate) fn step_guard_live_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+) -> bool {
+    holds(step_of::<KIND, _, _>(stage, frame, Operation::GuardLive))
+}
+
 /// `GuardRealm`: whether the active realm's global object is `expected` (`step_of`).
 #[inline(always)]
-pub(crate) fn step_guard_realm_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_guard_realm_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     expected: u64,
@@ -248,31 +257,31 @@ pub(crate) fn step_empty_allocation_of<S: super::super::ArenaStage, F: super::su
     super::super::bump::bump_record::<S, F>(stage, cursor, template, miss)
 }
 
-/// `charCodeAt` of the flat string `base` names among the string records at `strings`, at `index` (an int32,
+/// `charCodeAt` of the flat string `base` names among the string records, at `index` (an int32,
 /// sign-extended): its code unit where the index is in range (`code_units::code_unit`); else `miss`.
 #[inline(always)]
 pub(crate) fn step_char_code_at_of<S: super::super::Stage + crate::staged::ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (StringBases<u64>, u64),
+    base: u64,
     index: u64,
     miss: S::Miss,
 ) -> Option<u64> {
-    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, base, miss)?;
     let within = stage.ult(index, string.length);
     stage.guard(within, miss)?;
     let wide = string.wide != 0;
     Some(super::super::code_units::code_unit(stage, wide, string.units, index))
 }
 
-/// `parseInt` in radix 10 of the flat string `base` names among the string records at `strings`: the int32
+/// `parseInt` in radix 10 of the flat string `base` names among the string records: the int32
 /// `parse_int::decimal_int32_row` answers over its code units; any other text leaves at `miss`.
 #[inline(always)]
 pub(crate) fn step_parse_int_of<S: super::super::Stage + crate::staged::ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (StringBases<u64>, u64),
+    base: u64,
     miss: S::Miss,
 ) -> Option<i32> {
-    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, base, miss)?;
     let wide = string.wide != 0;
     let (parsed, value) =
         super::super::parse_int::decimal_int32_row(stage, wide, string.units, string.length);

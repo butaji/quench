@@ -1,4 +1,6 @@
 //! An object's shape id, written apart from the layout change it usually records.
+use quench_rows::ShapeId;
+
 use crate::value_vec::ValueVec;
 
 impl super::Object {
@@ -6,7 +8,7 @@ impl super::Object {
     /// compaction renumbers an unchanged shape and retires every reader of the old ids at once
     /// (`Heap::remap_live_object_shapes`), not one prototype at a time.
     #[inline(always)]
-    pub(crate) fn renumber_shape(&mut self, shape: u32) {
+    pub(crate) fn renumber_shape(&mut self, shape: ShapeId) {
         let mut properties = ValueVec::from_parts(0, self.aux());
         properties.set_auxiliary(shape);
         self.set_aux(properties.into_parts().1);
@@ -16,7 +18,7 @@ impl super::Object {
     /// nothing else changes (`renumber_shape`): an add that writes into storage it already has.
     /// The staged add rows store it (`staged::add`), whose sites record it with the layout they
     /// guard (`staged::add_plan::Transition`).
-    pub(crate) fn layout_with_shape(layout: u32, shape: u32) -> u32 {
+    pub(crate) fn layout_with_shape(layout: u32, shape: ShapeId) -> u32 {
         let word = super::super::layouts::word(layout);
         let mut properties = ValueVec::from_parts(0, word as u32);
         properties.set_auxiliary(shape);
@@ -40,7 +42,7 @@ impl super::Object {
     /// The layouts an add site records from a receiver of layout `layout` moving to shape
     /// `shape` (`staged::add_plan::Transition::layouts`): the layout the staged rows guard and
     /// the one they store.
-    pub(crate) fn add_layouts(layout: u32, shape: u32) -> [u32; 2] {
+    pub(crate) fn add_layouts(layout: u32, shape: ShapeId) -> [u32; 2] {
         [layout, Self::layout_with_shape(layout, shape)]
     }
 }

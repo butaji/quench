@@ -47,7 +47,7 @@ impl Compiler {
             exits.push(
                 self.fn_mut()
                     .code
-                    .jump_if(reg, super::expr::LUA_TRUTH_FLAG, true, 0),
+                    .jump_if(reg, super::expr::LUA_TRUTH_FLAG, true, Pc::UNPATCHED),
             );
         }
         if let Some(plan) = plan {

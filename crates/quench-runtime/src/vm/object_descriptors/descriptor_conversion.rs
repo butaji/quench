@@ -1,5 +1,7 @@
 //! object descriptor builtins: descriptor conversion.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -113,8 +115,8 @@ impl Vm {
     fn descriptor_layout_for(
         &mut self,
         descriptor: Value,
-        shape: u32,
-        prototype_shape: u32,
+        shape: ShapeId,
+        prototype_shape: ShapeId,
     ) -> Option<DescriptorLayout> {
         match self.shape.descriptor_layout {
             Some(layout) if layout.shape == shape && layout.prototype_shape == prototype_shape => {
@@ -133,8 +135,8 @@ impl Vm {
     pub(super) fn descriptor_layout_of(
         &self,
         descriptor: Value,
-        shape: u32,
-        prototype_shape: u32,
+        shape: ShapeId,
+        prototype_shape: ShapeId,
     ) -> Option<DescriptorLayout> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(prototype_shape) {
             return None;

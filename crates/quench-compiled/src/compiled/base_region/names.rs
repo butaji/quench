@@ -21,7 +21,7 @@ pub struct Name {
 
 /// A function register's frame offset travels above `NAME_FUNCTION_AT` in hole 2.
 const _: () = assert!(
-    (Register::MAX as u64) * SLOT < 1 << (u64::BITS - numeric::site_bits::NAME_FUNCTION_AT)
+    (u16::MAX as u64) * SLOT < 1 << (u64::BITS - numeric::site_bits::NAME_FUNCTION_AT)
 );
 
 impl Name {

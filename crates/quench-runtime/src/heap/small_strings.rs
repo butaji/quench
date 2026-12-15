@@ -7,8 +7,7 @@
 //! space is `Relocatable` and a snapshot keeps it as an image. The sweep releases the run when the
 //! record dies. A read is answered by a view of that text (`SmallViews`), a copy held until the
 //! next collection, which no reference outlives.
-use super::records::{ParallelRecordMarks, STRING_RECORD_HOLE};
-use super::string_record::StringRecord;
+use super::records::STRING_RECORD_HOLE;
 use super::*;
 use crate::vm::wtf16::Part;
 use crate::vm::wtf16::Units;
@@ -71,56 +70,6 @@ pub(super) fn small_string_value(local: RecordId) -> Value {
 /// Views made since the last collection past which the next safepoint collects, which drops
 /// them: about 2 MiB of views at most.
 const VIEW_COLLECTION_LIMIT: u32 = 1 << 16;
-/// Marks the string part `part` of a small string where the trace finds it, as `trace_parts`
-/// does; any other part goes to `work`.
-#[inline(always)]
-fn mark_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32, work: &mut Vec<Value>) {
-    if !mark_flat(part) {
-        work.push(Value::direct_string(part));
-    }
-}
-
-/// The parts the just-marked small string `local` holds, marked or pushed onto `work`.
-pub(super) fn trace_small(
-    small: &SmallStringSpace,
-    records: &mut records::StringRecordSpace,
-    local: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller just marked the record, so it is occupied.
-    let parts = unsafe { small.get_live(local) };
-    parts.for_each_text(|part| mark_part(|id| string_parts::mark_flat(records, id), part, work));
-}
-
-/// `trace_small` through a parallel view.
-pub(super) fn trace_small_if_new(
-    small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    local: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller's view just marked the occupied record.
-    let parts = unsafe { small.get(local) };
-    parts.for_each_text(|part| {
-        mark_part(|id| string_parts::mark_flat_if_new(records, id), part, work)
-    });
-}
-
-/// Marks the small string `local` that an object property holds where the trace finds it,
-/// and traces its parts as its visit would (`string_parts::mark_leaf_string_if_new`).
-#[inline(always)]
-pub(super) fn mark_leaf_small_if_new(
-    small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    local: RecordId,
-    work: &mut Vec<Value>,
-) -> bool {
-    if small.mark_if_new(local) {
-        trace_small_if_new(small, records, local, work);
-    }
-    true
-}
-
 /// Templates: pairs of strings that a Number joins (`SHAPE_WIDE_MIDDLE`), so `"a" + x + "b"`
 /// with any Number `x` takes a 12-byte small string. Each pair is interned once; its strings
 /// are rooted for the heap's life, which the bounds on the count and on each part's length

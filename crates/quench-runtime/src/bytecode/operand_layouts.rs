@@ -194,7 +194,7 @@ impl OperandLayout {
 
 impl ResultLayout {
     #[inline(always)]
-    pub const fn allowed_flags(self) -> Register {
+    pub const fn allowed_flags(self) -> u16 {
         match self {
             Self::Register => NO_RESULT_FLAGS,
             Self::RegisterReadWrite => NO_RESULT_FLAGS,
@@ -260,7 +260,7 @@ impl ImmediateLayout {
         direct_eval: bool,
         parameter_eval: bool,
     ) -> u32 {
-        ((base as u32) << Self::CALL_BASE_SHIFT)
+        ((base.raw() as u32) << Self::CALL_BASE_SHIFT)
             | (count as u32)
             | (if direct_eval {
                 Self::DIRECT_EVAL_FLAG
@@ -306,7 +306,7 @@ impl ImmediateLayout {
 
     #[inline]
     pub const fn call_window_base(imm: u32) -> Register {
-        ((imm & Self::CALL_BASE_MASK) >> Self::CALL_BASE_SHIFT) as Register
+        Register::from_raw(((imm & Self::CALL_BASE_MASK) >> Self::CALL_BASE_SHIFT) as u16)
     }
 
     #[inline]
@@ -332,14 +332,14 @@ impl ImmediateLayout {
     #[inline]
     pub const fn register_pair(imm: u32) -> (Register, Register) {
         (
-            (imm & Self::PAIR_FIELD_MASK) as Register,
-            (imm >> Self::PAIR_SECOND_SHIFT) as Register,
+            Register::from_raw((imm & Self::PAIR_FIELD_MASK) as u16),
+            Register::from_raw((imm >> Self::PAIR_SECOND_SHIFT) as u16),
         )
     }
 
     #[inline]
     pub(crate) const fn register_pair_immediate(first: Register, second: Register) -> u32 {
-        ((second as u32) << Self::PAIR_SECOND_SHIFT) | first as u32
+        ((second.raw() as u32) << Self::PAIR_SECOND_SHIFT) | first.raw() as u32
     }
 
     pub(crate) const fn construct_immediate(

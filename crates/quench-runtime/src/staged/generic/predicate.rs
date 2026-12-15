@@ -15,17 +15,16 @@ const NUMBERS_EQUAL: u64 = 2;
 /// and negative zero), or an int32 and a double (the same Number). For `==`, two distinct int32
 /// words are unequal; `null` and `undefined` are equal under `==` only.
 #[inline(always)]
-pub fn decide<S: NumericStage>(
+pub fn decide<S: NumericStage, const STRICT: bool>(
     stage: &mut S,
     [left, right]: [S::Word; 2],
-    strict: bool,
 ) -> (S::Cond, S::Cond) {
     finish_decide(
         stage,
         [left, right],
         #[inline(always)]
         |stage| {
-            if strict {
+            if STRICT {
                 strict_apart_state(stage, [left, right])
             } else {
                 loose_apart_state(stage, [left, right])
@@ -317,23 +316,22 @@ fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S
 }
 
 /// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
-/// words do not decide it.
+/// words do not decide it. The instance of the operator's flags: the row names it once (`equality`).
 #[inline(always)]
-pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     [left, right]: [Operand; 2],
-    (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
     if let Some(step) = crate::staged::compare::stored_equality(
-        stage, frame, destination, [left, right], Comparison::Equality { strict, negated },
+        stage, frame, destination, [left, right], Comparison::Equality { strict: STRICT, negated: NEGATED },
     ) {
         return step;
     }
     let call = GeneralBinary {
-        operator: equality_binary_operator(strict, negated),
+        operator: equality_binary_operator(STRICT, NEGATED),
         left,
         right,
     };
@@ -343,14 +341,31 @@ pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
     ) else {
         return equality_by_vm(stage, frame, destination, call);
     };
-    let (decided, equal) = decide(stage, [left_word, right_word], strict);
-    let result = if negated { stage.not(equal) } else { equal };
+    let (decided, equal) = decide::<S, STRICT>(stage, [left_word, right_word]);
+    let result = if NEGATED { stage.not(equal) } else { equal };
     let (decision, fact) = frame.boolean(stage, result);
     let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {
         return Step::Unresolved;
     };
     frame.write(stage, destination, value, fact);
     Step::Value(value)
+}
+
+/// `equality_instance` of the flags `(strict, negated)` the decode gave the row.
+#[inline(always)]
+pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    operands: [Operand; 2],
+    (strict, negated): (bool, bool),
+) -> Step<S::Word, F::Control> {
+    match (strict, negated) {
+        (false, false) => equality_instance::<S, F, false, false>(stage, frame, destination, operands),
+        (false, true) => equality_instance::<S, F, false, true>(stage, frame, destination, operands),
+        (true, false) => equality_instance::<S, F, true, false>(stage, frame, destination, operands),
+        (true, true) => equality_instance::<S, F, true, true>(stage, frame, destination, operands),
+    }
 }
 
 /// The word of an equality `decided` settles as `decision`; where it does not, the VM's equality, which

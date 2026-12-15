@@ -2,6 +2,7 @@
 //! Keep this separate from environment identity. A direct call from the
 //! entry prefix proves at most one activation, without changing lexical scope.
 
+use crate::bytecode::Atom;
 use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
@@ -94,8 +95,7 @@ impl Abstract {
         });
     }
 
-    /// The edge of the call at `(owner, pc)` when `owner` runs once and the call sits in its allocation prefix.
-    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<Edge> {
+    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<Atom> {
         let bindings = self.bindings();
         if !bindings.once.contains(owner as usize) {
             return None;

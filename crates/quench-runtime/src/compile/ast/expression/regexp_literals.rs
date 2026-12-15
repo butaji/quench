@@ -56,7 +56,7 @@ impl FunctionCompiler<'_, '_> {
             Op::CreateRegExpLiteral,
             destination,
             crate::bytecode::encode_optional_register(callee),
-            0,
+            Register::from_raw(0),
             site,
         );
         destination

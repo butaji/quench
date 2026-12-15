@@ -86,9 +86,9 @@ impl Vm {
         captured_this: Option<Value>,
         this: Value,
     ) -> Result<Value, JsError> {
-        if function.derived_constructor {
+        if function.kind.derived() {
             Ok(Value::DELETED)
-        } else if function.is_arrow {
+        } else if function.kind.is_arrow() {
             Ok(captured_this.unwrap_or(this))
         } else {
             self.call_this_value(this, function.strict)
@@ -140,7 +140,14 @@ impl Vm {
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
+        frame.place(
+            id,
+            self.active.program,
+            parent,
+            this,
+            self.with_stack.len(),
+            self.enter_region(),
+        );
         self.bind_module_environment(id, &mut frame);
         self.push_inherited_with_scopes(parent, function, p.kind);
         if id == super::super::ROOT_FUNCTION_ID {
@@ -171,7 +178,7 @@ impl Vm {
         parent: Value,
         this: Value,
     ) -> Result<(Value, Option<Value>), JsError> {
-        let captured_this = if function.is_arrow {
+        let captured_this = if function.kind.is_arrow() {
             self.captured_lexical_this(parent)
         } else {
             None
@@ -224,7 +231,12 @@ impl Vm {
         let new_target = self
             .take_construction_target(context)
             .unwrap_or(Value::UNDEFINED);
-        self.initialize_activation_bindings(frame, function.is_arrow, new_target, observable);
+        self.initialize_activation_bindings(
+            frame,
+            function.kind.is_arrow(),
+            new_target,
+            observable,
+        );
         // An arrow whose creator's `this` binding is initialized keeps that receiver: the
         // binding never changes once initialized (`Vm::lexical_this`).
         frame.fixed_this |= captured_this.is_some_and(|this| this_is_fixed(false, this));
@@ -254,7 +266,14 @@ impl Vm {
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
+        frame.place(
+            id,
+            self.active.program,
+            parent,
+            this,
+            self.with_stack.len(),
+            self.enter_region(),
+        );
         self.push_inherited_with_scopes(parent, function, p.kind);
         let observable = Self::bindings_observed(p, id, function);
         self.bind_activation_registers(

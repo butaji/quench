@@ -1,4 +1,5 @@
 use super::agent::{AGENT_SLEEP_UNIT_MS, AGENT_SPIN_LIMIT, AGENT_YIELD_TIMEOUT_MS};
+use crate::heap::BufferState;
 use super::promise::PromiseState;
 use super::*;
 use crate::api::DescriptorFields;
@@ -120,14 +121,13 @@ impl Vm {
         let Some(Cell::TypedArray { buffer, object, .. }) = self.heap.get(view) else {
             return None;
         };
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            shared: true,
-            ..
-        }) = self.heap.get(*buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(*buffer)
         else {
             return None;
         };
+        if !state.shared() {
+            return None;
+        }
         Some((bytes.shared_backing()?, object.offset, object.native.kind()))
     }
     fn atomic_shared_native(

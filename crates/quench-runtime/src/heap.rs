@@ -147,6 +147,7 @@ mod maintenance;
 mod reset;
 mod sparse;
 mod sweep;
+mod trace_walk;
 mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
@@ -179,6 +180,8 @@ pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
 };
 mod buffer_bytes;
+mod buffer_state;
+pub use buffer_state::BufferState;
 mod cell_access;
 mod collection_entries;
 mod environment_scopes;

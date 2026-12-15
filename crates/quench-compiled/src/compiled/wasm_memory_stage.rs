@@ -20,6 +20,7 @@ use quench_runtime::wasm::INDEX_GROW_FAILURE;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::memory::WASM_PAGE_BITS;
+use quench_runtime::bytecode::Register;
 
 impl Emitter<'_, '_> {
     /// The length a call passes after the context when the memory is unguarded (`length` is
@@ -162,7 +163,7 @@ impl Emitter<'_, '_> {
     /// Lowers a linear-memory step. An access's address is a 32-bit index plus an offset plus
     /// its width, which stays inside the guarded reservation.
     pub fn memory(&mut self, instruction: WideInstruction, step: Memory) {
-        let (a, c) = (instruction.a(), instruction.c());
+        let (a, c) = (instruction.register_a(), instruction.register_c());
         match step {
             Memory::Load(access) => {
                 let address = self.read(c, Kind::I32);
@@ -197,8 +198,8 @@ impl Emitter<'_, '_> {
     fn memory_fill_step(&mut self, instruction: WideInstruction) {
         let (destination, _) = instruction.register_pair();
         let destination = self.read(destination, Kind::I32);
-        let byte = self.read(instruction.b(), Kind::I32);
-        let length = self.read(instruction.c(), Kind::I32);
+        let byte = self.read(instruction.register_b(), Kind::I32);
+        let length = self.read(instruction.register_c(), Kind::I32);
         infallible(fill(self, destination, byte, length));
     }
 
@@ -207,7 +208,7 @@ impl Emitter<'_, '_> {
         let (destination, source) = instruction.register_pair();
         let destination = self.read(destination, Kind::I32);
         let source = self.read(source, Kind::I32);
-        let length = self.read(instruction.c(), Kind::I32);
+        let length = self.read(instruction.register_c(), Kind::I32);
         infallible(copy(self, destination, source, length));
     }
 }
@@ -222,7 +223,7 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         step: Memory,
-        memory: (Option<u16>, Option<u32>),
+        memory: (Option<Register>, Option<u32>),
     ) -> Option<()> {
         let registers = function.registers;
         let (memory_register, memory_slot) = memory;
@@ -239,15 +240,15 @@ impl Analysis<'_> {
         }
         match step {
             Memory::Load(access) => state.set(
-                instruction.a(),
+                instruction.register_a(),
                 registers,
                 Slot::Value(Kind::of(access.ty)?),
             ),
-            Memory::Store(access) => (value_kind(state.get(instruction.a(), registers)?)?
+            Memory::Store(access) => (value_kind(state.get(instruction.register_a(), registers)?)?
                 == Kind::of(access.ty)?)
             .then_some(()),
             Memory::Size | Memory::Grow => {
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             Memory::Fill | Memory::Copy => Some(()),
         }

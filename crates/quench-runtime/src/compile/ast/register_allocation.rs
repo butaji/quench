@@ -21,9 +21,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let value = self.regs.next_reg;
         if value >= SET_THIS_REGISTER {
             self.reject_packed_domain("register allocation exceeds its encoded domain");
-            return 0;
+            return Register::from_raw(0);
         }
-        self.regs.next_reg += 1;
+        self.regs.next_reg = value.offset(1);
         self.regs.max_reg = self.regs.max_reg.max(self.regs.next_reg);
         value
     }
@@ -78,7 +78,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             .statement_completion
             .register()
             .map_or(self.regs.temporary_floor, |register| {
-                self.regs.temporary_floor.max(register + 1)
+                self.regs.temporary_floor.max(register.offset(1))
             });
     }
 
@@ -90,7 +90,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         body: impl FnOnce(&mut Self) -> T,
     ) -> T {
         debug_assert!(result >= self.regs.temporary_floor && result < self.regs.next_reg);
-        self.regs.next_reg = result + 1;
+        self.regs.next_reg = result.offset(1);
         body(self)
     }
 

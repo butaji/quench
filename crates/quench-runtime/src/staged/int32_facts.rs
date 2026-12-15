@@ -82,7 +82,7 @@ impl Int32Facts {
             }
             Demand::Operands if reads_operator_operands(instruction) => {
                 for operand in [instruction.operand_b(), instruction.operand_c()] {
-                    if let Some(register) = operand.register_index().map(usize::from) {
+                    if let Some(register) = operand.register_index().map(Register::index) {
                         record(register, &frame.slots[register]);
                     }
                 }

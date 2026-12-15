@@ -1,7 +1,9 @@
 //! Holder, string and number hints: operands, hit tests and the steps that hold them.
 
 use super::*;
+use crate::heap::ProtoLink;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
+use crate::vm::{FieldKey, Rests};
 use crate::vm::holder_hints::HolderHint;
 
 impl Vm {
@@ -17,6 +19,21 @@ impl Vm {
     ) -> Option<Value> {
         self.polymorphic_field_entries_hit::<true>(p, object, site, EMPTY_CACHE)
             .map(|(value, _)| value)
+    }
+
+    /// The `Rests` of a prototype-held read of `object` (`hold_holder_hint`, `bake_arm`): the holder is its prototype,
+    /// one link above it, and the fact holds the holder's values and layout.
+    pub fn holder_rests(&mut self, object: Value) -> Option<Rests> {
+        let receiver = self.hinted_receiver(object)?;
+        let prototype = receiver.proto();
+        let shape = self.heap.object(prototype)?.exact_shape();
+        self.rests_of(FieldKey::holder(shape, ProtoLink::of(prototype), 1))
+    }
+
+    /// The `Rests` of a primitive's read held by `holder` (`hold_primitive_hint`): the holder's values, no chain.
+    pub fn primitive_rests(&mut self, holder: Value) -> Option<Rests> {
+        let shape = self.heap.object(holder)?.exact_shape();
+        self.rests_of(FieldKey::holder(shape, ProtoLink::of(holder), 0))
     }
 
     /// The receiver layout (`receiver_layout_hint`) and the exact shape of the immediate prototype of `object`, which a

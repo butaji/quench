@@ -1,5 +1,7 @@
 //! Prototype links: the encoded reference an object keeps to its prototype, and its windows.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// Bits of `Object::meta` holding the prototype's heap reference. The field is partitioned
@@ -94,7 +96,7 @@ impl ProtoLink {
     /// values are a plain arena run: no flag, no storage-form bit (`header_word`). It is the one
     /// representation of the class a construction of more fields than inline storage holds
     /// makes, which an ahead image's guard names as a link-time immediate (`Symbol::GuardLayout`).
-    pub fn arena_layout(self, shape: u32) -> u32 {
+    pub fn arena_layout(self, shape: ShapeId) -> u32 {
         super::super::layouts::intern(header_word(self.0, shape))
     }
 

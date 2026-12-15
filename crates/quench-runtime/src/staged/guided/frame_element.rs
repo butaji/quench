@@ -1,6 +1,9 @@
 //! `PropertyFrame` and `ElementFrame` of the product. The generic hooks that take the row's closures
 //! (`probed`, `entried`, `stored`, `element_probed`) keep the trait's defaults; see `frame.rs`.
 
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::super::{Guided, GuidedCond, GuidedWord};
 use super::GuidedFrame;
 use super::words::{
@@ -57,14 +60,14 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn nested_base(&mut self, stage: &mut Guided<S>, miss: S::Miss) -> Option<GuidedWord<S>> {
         self.inner.nested_base(stage.inner(), miss).map(top::<S>)
     }
-    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<(u32, ShapeFact)> {
+    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<(ShapeId, ShapeFact)> {
         self.inner.proven_shape(stage.inner(), owner)
     }
     fn prove_shape(
         &mut self,
         stage: &mut Guided<S>,
         owner: Owner,
-        proof: (u32, Shaped<GuidedWord<S>>),
+        proof: (ShapeId, Shaped<GuidedWord<S>>),
         direct: bool,
     ) {
         self.inner.prove_shape(
@@ -77,7 +80,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn kept_layout(
         &self,
         owner: Owner,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<Layout<GuidedWord<S>, GuidedCond<S>>> {
         self.inner
             .kept_layout(owner, shape)
@@ -86,7 +89,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn keep_layout(
         &mut self,
         owner: Owner,
-        proof: (u32, ShapeFact),
+        proof: (ShapeId, ShapeFact),
         layout: Layout<GuidedWord<S>, GuidedCond<S>>,
     ) {
         self.inner.keep_layout(
@@ -95,7 +98,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
             map_layout(layout, inner::<S>, inner_cond::<S>),
         )
     }
-    fn hold_prototype(&mut self, stage: &mut Guided<S>, shape: u32, miss: S::Miss) -> Option<()> {
+    fn hold_prototype(&mut self, stage: &mut Guided<S>, shape: ShapeId, miss: S::Miss) -> Option<()> {
         self.inner.hold_prototype(stage.inner(), shape, miss)
     }
     fn local_base(
@@ -122,7 +125,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
@@ -134,7 +137,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner
@@ -167,7 +170,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
@@ -179,7 +182,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner
@@ -190,7 +193,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         miss: S::Miss,
@@ -208,7 +211,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         miss: S::Miss,
@@ -244,7 +247,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: GuidedWord<S>,
         hint: (u32, u16),

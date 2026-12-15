@@ -4,6 +4,7 @@
 use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
 use crate::bitset::BitSet;
+use crate::bytecode::Atom;
 use crate::dense_map::DenseMap;
 use std::collections::BTreeMap;
 
@@ -96,7 +97,7 @@ impl Census {
 
     /// The closures stored under name `atom` (`members`): the closed set a method call of that name may
     /// reach, where it holds at least one and at most `MAX_CANDIDATES`.
-    pub(super) fn method_closures(&self, atom: u32) -> Option<&[u32]> {
+    pub(super) fn method_closures(&self, atom: Atom) -> Option<&[u32]> {
         self.members
             .get(&atom)
             .map(Vec::as_slice)

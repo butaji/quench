@@ -1,5 +1,6 @@
 //! dispatch_fast: recording the read memo a call record's read answers with.
 use super::*;
+use quench_runtime::vm::Rests;
 
 /// The cache entry of the field `hit` names, as the memo's steps read it.
 fn hit_entry(vm: &Vm, hit: FieldHit) -> quench_runtime::vm::FieldCache {
@@ -30,15 +31,11 @@ fn forward_memo_read(
     let inner_read = unsafe { LeafRead::of(&inner) }?;
     let leaf = MemoLeaf::of(vm, code, inner_read)?;
     let (field, method_field) = (hit_entry(vm, forward.field), hit_entry(vm, forward.method));
-    let base = read_base_in_lane(
-        quench_runtime::bytecode::FieldBase(forward.base),
-        arguments,
-        this,
-    );
+    let base = read_base_in_lane(forward.base, arguments, this);
     let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
     let read = method_leaf(vm, target, &inner, receiver, leaf, arguments);
     Some(MemoRead::Forward {
-        base: forward.base,
+        base: crate::dispatch_fast::memo_leaves::memo_base(forward.base),
         field: base.map_or(field, |base| vm.formed_entry(field, base)),
         method_field: receiver.map_or(method_field, |receiver| {
             vm.formed_entry(method_field, receiver)
@@ -96,6 +93,74 @@ fn note_memo_callee(vm: &Vm, site: Ip, target: &ScriptCallTarget) {
     );
 }
 
+/// The lane view of the running function, which holds the call record `site` and whose `retiring_hint` retirement
+/// reaches (`quicken_ordinary_native`); `None` where the running function has none, or its view is not the running base.
+fn site_view_in_lane<'a>(cx: *mut LaneContext) -> Option<&'a quench_runtime::vm::engine_types::LaneView> {
+    // SAFETY: the running lane's context keeps the program's views live for the run.
+    let views = unsafe { &*(*cx).views };
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    // An inlined region's site lies in a view whose records are not the running base: no hint reaches it, so no memo.
+    views
+        .get(function as usize)
+        .and_then(crate::dispatch_fast::program_store::derived_lane_view)
+        .filter(|view| view.records() == unsafe { (*cx).base })
+}
+
+/// Pushes the holder fact `entry` rests on, read off `object`, when it names a prototype holder (`holder_rests`); `None`
+/// where a fact cannot be held.
+fn push_entry_rests(vm: &mut Vm, entry: quench_runtime::vm::FieldCache, object: Value, rests: &mut Vec<Rests>) -> Option<()> {
+    if entry.holder == quench_runtime::vm::NO_FIELD_HOLDER {
+        return Some(());
+    }
+    rests.push(vm.holder_rests(object)?);
+    Some(())
+}
+
+/// The holder facts the leaf `leaf` bakes for a call with `arguments` on `this`: its field's, and a nested read's second.
+fn leaf_rests(vm: &mut Vm, leaf: &MemoLeaf, arguments: ReadArguments, this: Value, rests: &mut Vec<Rests>) -> Option<()> {
+    let (base, field, second) = match *leaf {
+        MemoLeaf::Field { base, field }
+        | MemoLeaf::Element { base, field, .. }
+        | MemoLeaf::Length { base, field } => (base, field, None),
+        MemoLeaf::Nested { base, field, second } => (base, field, Some(second)),
+    };
+    let object = read_base_in_lane(crate::dispatch_fast::memo_leaves::field_base(base), arguments, this)?;
+    push_entry_rests(vm, field, object, rests)?;
+    let Some(second) = second else {
+        return Some(());
+    };
+    let inner = vm.record_field_entry_hit(field, object)?;
+    push_entry_rests(vm, second, inner, rests)
+}
+
+/// The holder facts `read` bakes into its steps for a call with `arguments` on `this`, each read off the object its
+/// step reads: a forwarding read's receiver's method, and its leaf on the receiver. `None` where a fact cannot be held.
+fn baked_rests(vm: &mut Vm, read: &MemoRead, arguments: ReadArguments, this: Value) -> Option<Vec<Rests>> {
+    let mut rests = Vec::new();
+    match read {
+        MemoRead::Leaf(leaf) => leaf_rests(vm, leaf, arguments, this, &mut rests)?,
+        MemoRead::Forward { base, field, method_field, params, read, .. } => {
+            let object = read_base_in_lane(crate::dispatch_fast::memo_leaves::field_base(*base), arguments, this)?;
+            push_entry_rests(vm, *field, object, &mut rests)?;
+            let receiver = vm.record_field_entry_hit(*field, object)?;
+            push_entry_rests(vm, *method_field, receiver, &mut rests)?;
+            leaf_rests(vm, read, arguments.within(*params), receiver, &mut rests)?;
+        }
+    }
+    Some(rests)
+}
+
+/// Holds the record at `pc` of `view` on the holder facts `read` bakes (`baked_rests`): a write that retires one of them
+/// returns the record to its full call row, which takes no memo. `false` where a fact cannot be held.
+fn hold_baked_rests(vm: &mut Vm, read: &MemoRead, arguments: ReadArguments, this: Value, view: &quench_runtime::vm::engine_types::LaneView, pc: u32) -> bool {
+    let Some(rests) = baked_rests(vm, read, arguments, this) else {
+        return false;
+    };
+    let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
+    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> = view.retiring_hint(pc, row);
+    rests.into_iter().all(|rest| vm.hold_rests(rest, &hint))
+}
+
 /// The memo of the read `target` just answered at `site` for `arguments` and `this`, and the
 /// site's memo form (`script_call_memo_miss`); nothing for an arrow's own `this`, which the
 /// memo does not hold, or a read whose records no longer hit.
@@ -115,14 +180,22 @@ pub(super) fn memoize_read_in_lane(
     if target.this_binding == ThisBinding::Lexical || vm.lane_stack.refuses_any() {
         return;
     }
+    let Some(view) = site_view_in_lane(cx) else {
+        return;
+    };
+    // SAFETY: `site` is a record of the running view.
+    let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, site) } as u32;
     let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
         return;
     };
+    if !hold_baked_rests(vm, &read, arguments, this, view, pc) {
+        return;
+    }
     let handler = script_call_memo_handler(read.shape());
     let memo = ReadMemo {
         site,
-        // SAFETY: `cx` is the running lane's context, whose base is the view `site` lies in.
-        view: unsafe { (*cx).base },
+        // The first record of the view the running function's records lie in, which `view` is (`site_view_in_lane`).
+        view: view.records(),
         callee: target.callee,
         this_binding: target.this_binding,
         read,

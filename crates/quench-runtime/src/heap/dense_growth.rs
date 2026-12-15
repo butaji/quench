@@ -44,8 +44,9 @@ impl Heap {
         if let Some(mut mutation) = self.object_mutation(array) {
             mutation.take_sparse();
         }
-        self.grow_array_elements(array, |elements, arena| {
-            elements.resize(arena, length.unwrap_or(0), value)
+        let grown = self.array_mutation(array).map_or(0, |mut edge| {
+            edge.resize_elements(length.unwrap_or(0), value)
         });
+        self.charge_grown_elements(grown);
     }
 }

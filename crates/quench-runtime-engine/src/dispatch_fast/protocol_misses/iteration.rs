@@ -76,15 +76,15 @@ impl IterationFrame<Concrete<Arenas>> for LaneIteration {
         self.r.0.expose_provenance() as u64
     }
 
-    fn register(&mut self, _stage: &mut Concrete<Arenas>, register: u16) -> u64 {
+    fn register(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.r.get(register).to_bits()
     }
 
     fn atoms(&mut self) -> StepAtoms {
         let atoms = &unsafe { vm(self.cx) }.atom.runtime;
         StepAtoms {
-            done: u64::from(atoms.done),
-            value: u64::from(atoms.value),
+            done: u64::from(atoms.done.raw()),
+            value: u64::from(atoms.value.raw()),
         }
     }
 
@@ -117,8 +117,18 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
     let (done, value, flag, exit, past) = step_records(form);
     // SAFETY: the view checked the step's records (`iteration_step_in_lane`).
     let (done_read, value_read) = unsafe { (&*ip.add(done), &*ip.add(value)) };
-    let reads = StepReads { done: done_read.a, value: value_read.a, flag: flag.map(|flag| unsafe { (*ip.add(flag)).a }) };
-    let site = StepSite { method: i.b, iterator: i.c, done_atom: done_read.imm(), value_atom: value_read.imm(), reads };
+    let reads = StepReads {
+        done: Register::from_raw(done_read.a),
+        value: Register::from_raw(value_read.a),
+        flag: flag.map(|flag| Register::from_raw(unsafe { (*ip.add(flag)).a })),
+    };
+    let site = StepSite {
+        method: Register::from_raw(i.b),
+        iterator: Register::from_raw(i.c),
+        done_atom: Atom::from_raw(done_read.imm()),
+        value_atom: Atom::from_raw(value_read.imm()),
+        reads,
+    };
     let frame = &mut LaneIteration { cx, r, ip, exit, past };
     let next = step_iteration_of(&mut read_stage(cx), frame, site, ())?;
     Some(Resumed::At(r, next, Carried::script_in(cx, view)))

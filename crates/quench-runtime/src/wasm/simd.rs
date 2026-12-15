@@ -161,7 +161,7 @@ impl super::Lowering<'_> {
         let right = self.pop()?;
         let left = self.pop()?;
         let depth = self.depth;
-        self.depth = third + 1;
+        self.depth = third.raw() + 1;
         let first = self.push()?;
         self.emit_ternary(composition, [left, right, third, first])?;
         self.depth = depth;

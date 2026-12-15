@@ -18,16 +18,16 @@ pub(super) fn kept_in_lane(
         _ if returning && !site_field_read(instruction) => return None,
         _ if is_exit_or_unreceivered_load(instruction) => WideInstruction::new(
             instruction.op(),
-            register(instruction.a()),
+            register(Register::from_raw(instruction.a())).raw(),
             instruction.b(),
             instruction.c(),
             instruction.imm(),
         ),
         _ if RowFacts::of(instruction).construct => {
             super::super::super::meaning_compiled::construct_record(
-                register(instruction.a()),
-                register(instruction.b()),
-                register(instruction.c()),
+                register(Register::from_raw(instruction.a())),
+                register(Register::from_raw(instruction.b())).raw(),
+                register(Register::from_raw(instruction.c())).raw(),
                 instruction.imm(),
             )
         }
@@ -52,7 +52,7 @@ fn kept_field_read(
     if returning {
         return WideInstruction::new(
             instruction.op(),
-            register(instruction.result_register()),
+            register(instruction.result_register()).raw(),
             instruction.b(),
             instruction.c(),
             instruction.imm(),
@@ -60,7 +60,7 @@ fn kept_field_read(
     }
     let flags = instruction.result_flags();
     super::super::super::meaning_compiled::field_read_record(
-        flags | register(instruction.result_register()),
+        Register::from_raw(flags | register(instruction.result_register()).raw()),
         instruction.b(),
         instruction.c(),
         instruction.imm(),

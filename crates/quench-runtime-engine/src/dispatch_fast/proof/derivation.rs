@@ -69,7 +69,7 @@ pub(crate) fn one_argument_field(
 ) -> Option<Proven<OneArgumentField>> {
     // SAFETY: both records are of the view at `base`, as the caller checked.
     let (copy, field) = unsafe { (&*copy_ip, &*field_ip) };
-    let move_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD, false).kind();
+    let move_kind = lane_row!(generated_row; quench_runtime::bytecode::index::MOVE, ACC_NONE, FLAG_UNREAD, false).kind();
     edge::prove_one_argument_field(ArgumentShape {
         one_argument: ImmediateLayout::argument_count(call.imm()) == 1
             && ImmediateLayout::call_window_base(call.imm()) == copy.a,
@@ -100,9 +100,9 @@ pub(crate) fn two_argument_field(
     // SAFETY: the records precede the call in the same view, as the caller checked.
     let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
     let window = ImmediateLayout::call_window_base(call.imm());
-    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD, false).kind();
+    let copy_kind = lane_row!(generated_row; quench_runtime::bytecode::index::MOVE, ACC_NONE, FLAG_UNREAD, false).kind();
     let load_kind =
-        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD, false).kind();
+        lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_CONST, ACC_NONE, FLAG_UNREAD, false).kind();
     let (first_kind, second_kind) = (kind_in(base, first_ip), kind_in(base, second_ip));
     let constant_second = second_kind == load_kind;
     let shaped = first_kind == copy_kind

@@ -82,7 +82,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
         let Some(register) = row.defined_register() else {
             continue;
         };
-        let at = usize::from(register);
+        let at = register.index();
         let op = instruction.op();
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
@@ -94,7 +94,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     };
     let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
     for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
-        let at = usize::from(register);
+        let at = register.index();
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
     if !module.is_root(index) {
@@ -107,8 +107,8 @@ fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<()
     let function = module.set.record(source_of(module, index)?);
     if proven(module, |proofs| proofs.reached(index, 0)) {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
-            let at = usize::from(home);
-            let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, 0, home)))
+            let at = home.index();
+            let rep = homes::rep_of(&module.stage(), entry.slots[at])
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             reps[at] = reps[at].with(rep)?;
         }
@@ -131,10 +131,12 @@ fn definition_reps(
         return reps.with(homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))?);
     }
     for next in instruction_successors(pc, instruction) {
-        // An unreached successor defines nothing: its proof is `None`.
-        let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, next, register))).or_else(|why| {
-            let (program, local) = module.set.function(source);
-            let masks = program.register_root_masks(local);
+        let Some(Some(after)) = solved.before.get(next) else {
+            continue;
+        };
+        let slot = after.slots[register.index()];
+        let rep = homes::rep_of(&stage, slot).or_else(|why| {
+            let masks = module.program.register_root_masks(solved.source);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
                 Ok(Some(Rep::Static))
             } else {
@@ -148,9 +150,14 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Unit<'_>, index: u32, code: &[WideInstruction], reps: &[Reps]) -> Wraps {
-    let Some(source) = proven(module, |proofs| proofs.source_of(index)) else {
-        return Wraps::default();
+fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
+    let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
+        (Some(register), Some(Some(before))) => {
+            let slot = before.slots[register.index()];
+            homes::int32_slot(slot) && reps[register.index()].at(slot) == Some(Rep::Int32)
+        }
+        (Some(_), _) => false,
+        (None, _) => homes::constant_is_int32(module.program, operand),
     };
     let (program, _) = module.set.function(source);
     let int32 = |pc: usize, operand: Operand| match operand.register_index() {
@@ -200,10 +207,9 @@ impl Signature {
             self.params.push(types::I64);
         }
         for (position, home) in homes {
-            let at = usize::from(home);
-            // The entry holds every parameter; an entry no path reaches holds `Slot::UNSET`, which keeps a word.
-            let class = proven(module, |proofs| proofs.held_class(index, 0, home)).unwrap_or(HeldClass::Word);
-            let Some(rep) = self.reps[at].at(class) else { continue };
+            let at = home.index();
+            let slot = entry.map_or(quench_runtime::staged::abstract_frame::Slot::UNSET, |row| row.slots[at]);
+            let Some(rep) = self.reps[at].at(slot) else { continue };
             let Some(ty) = homes::machine(rep) else { continue };
             self.homes.push((position, home));
             self.passed.push(rep);
@@ -303,7 +309,7 @@ impl<'f> Definer<'_, '_, 'f> {
         }
         for ((&(_, home), &rep), value) in self.signature.homes.iter().zip(&self.signature.passed).zip(params) {
             // A passed value is of its home's class, so no other class's home refuses it.
-            let _ = homes::define(self.builder, &self.vars[usize::from(home)], value, rep);
+            let _ = homes::define(self.builder, &self.vars[home.index()], value, rep);
         }
         if let Some(first) = self.blocks[0] {
             code::jump(self.builder, first, &[]);

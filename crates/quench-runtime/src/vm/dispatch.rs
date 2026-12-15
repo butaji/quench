@@ -161,7 +161,8 @@ impl Vm {
         let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, values);
         let object = Self::empty_object(self.proto.array);
         let holder = self.heap.alloc_new_array(object, elements);
-        self.programs.cache_const_array(program, start, count, holder);
+        self.programs
+            .cache_const_array(program, start, count, holder);
         self.heap.retained_array_elements(holder)
     }
 }
@@ -172,9 +173,9 @@ impl Vm {
 /// `call_user_maybe_async` does for a call it runs apart. The lane keeps activating only the
 /// bodies that never suspend.
 fn suspends_in_loop(body: &crate::bytecode::Function) -> bool {
-    body.is_async
-        && !body.is_generator
-        && !body.is_class_constructor
-        && !body.derived_constructor
+    body.kind.is_async()
+        && !body.kind.is_generator()
+        && !body.kind.is_class_constructor()
+        && !body.kind.derived()
         && body.suspends()
 }

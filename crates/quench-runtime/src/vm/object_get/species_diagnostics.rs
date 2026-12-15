@@ -1,5 +1,7 @@
 //! Vm object get: species diagnostics.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -33,7 +35,7 @@ impl Vm {
         // slot: no prototype is read, so no prototype's change can stale it.
         let shape = data.shape();
         let getter = match self.proof.species_slot.get() {
-            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot),
+            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot.index()),
             _ => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {
@@ -49,7 +51,7 @@ impl Vm {
     /// getter (`ShapeAttributes::slot_getter` on a non-dictionary shape).
     #[cold]
     #[inline(never)]
-    pub(super) fn prove_species_slot(&self, constructor: Value, shape: u32) -> Option<Value> {
+    pub(super) fn prove_species_slot(&self, constructor: Value, shape: ShapeId) -> Option<Value> {
         let key = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?);
         if let Some(slot) = self.property_shape_slot(shape, key)
             && !self.shape_is_dictionary(shape)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::heap::BufferState;
 use crate::units::HEXADECIMAL_RADIX;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -222,7 +223,7 @@ impl Vm {
         if matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {

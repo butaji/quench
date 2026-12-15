@@ -1,5 +1,7 @@
 //! Changing the attributes of an existing own property: redescribing slots, accessor slot storage, and removal.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 
 impl Vm {
@@ -19,7 +21,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot as u32,
+                    slot: slot.word(),
                     attributes: recorded,
                 },
             );
@@ -38,7 +40,7 @@ impl Vm {
         object: Value,
         original: u32,
         keys: &[PropertyKey],
-    ) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
+    ) -> Vec<(PropertyKey, Option<SlotIndex>, PropertyAttributes)> {
         keys.iter()
             .map(|&key| {
                 let slot = self.property_shape_slot(original, key);
@@ -56,16 +58,16 @@ impl Vm {
     pub(super) fn redescribe_slot(
         &mut self,
         object: Value,
-        shape: u32,
-        slot: usize,
+        shape: ShapeId,
+        slot: SlotIndex,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
-    ) -> u32 {
+    ) -> ShapeId {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Descriptor {
-                slot: slot as u32,
+                slot: slot.word(),
                 attributes: recorded,
             },
         );
@@ -126,7 +128,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot as u32,
+                    slot: slot.word(),
                     attributes: DEFAULT_SHAPE_ATTRIBUTES,
                 },
             );
@@ -145,7 +147,7 @@ impl Vm {
     pub(super) fn store_accessor_slot(
         &mut self,
         object: Value,
-        slot: usize,
+        slot: SlotIndex,
         current: Option<PropertyAttributes>,
         attributes: PropertyAttributes,
         recorded: ShapeAttributes,
@@ -158,6 +160,6 @@ impl Vm {
         } else {
             return;
         };
-        self.heap.property_set(object, slot, value);
+        self.heap.property_set(object, slot.index(), value);
     }
 }

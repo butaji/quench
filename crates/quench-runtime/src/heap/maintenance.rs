@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Heap {
@@ -24,19 +26,20 @@ impl Heap {
     /// Registers a whole shape table, each shape's length and parent (a parent precedes its
     /// children), and, where representations are kept, their slot owners and their
     /// representations joined anew from the values live objects hold.
-    pub(super) fn register_shape_layouts(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
+    pub(super) fn register_shape_layouts(&mut self, layouts: &[(usize, Option<(ShapeId, usize)>)]) {
         let tracking = self.properties.tracks();
         self.properties.reset_shapes();
         if tracking {
             self.properties.track();
         }
         for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
+            let shape = ShapeId::from_word(shape as u32);
             debug_assert!(
-                parent.is_none_or(|(parent, _)| (parent as usize) < shape),
+                parent.is_none_or(|(parent, _)| parent.index() < shape.index()),
                 "a parent precedes its children"
             );
             self.properties
-                .register_derived_shape(shape as u32, length, parent);
+                .register_derived_shape(shape, length, parent);
         }
         self.join_live_slot_values();
     }

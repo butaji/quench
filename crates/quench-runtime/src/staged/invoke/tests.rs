@@ -1,4 +1,4 @@
-use crate::staged::tests::ArenaInterpreter as Concrete;
+use crate::bytecode::Atom;
 use super::*;
 use crate::Value;
 use crate::bytecode::FieldLookup;
@@ -62,10 +62,10 @@ impl Frame<Concrete> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.file[usize::from(register)]
+        self.file[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.file[usize::from(register)] = value;
+        self.file[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         self.this
@@ -148,7 +148,7 @@ impl CallFrame<Concrete> for Probe {
         &mut self,
         _stage: &mut Concrete,
         receiver: u64,
-        atom: u32,
+        atom: Atom,
         site: u32,
         _miss: (),
     ) -> Option<u64> {
@@ -246,7 +246,7 @@ fn folded(sloppy: Option<u64>) -> CallEntry {
 
 pub fn listed(receiver: Receiver) -> Invocation {
     Invocation {
-        callee: Callee::Method { atom: 8, site: 2 },
+        callee: Callee::Method { atom: Atom::from_raw(8), site: 2 },
         receiver,
         arguments: Arguments::List(RegisterList { start: 1, count: 2 }),
         ..site(receiver)

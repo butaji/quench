@@ -325,7 +325,7 @@ impl Vm {
                     {
                         self.global_value(program, load)
                     }
-                    Origin::Entry => parameters.get(usize::from(register)).copied(),
+                    Origin::Entry => parameters.get(register.index()).copied(),
                     Origin::Written(_) | Origin::Merged => None,
                 };
                 named.filter(|constructor| self.function_record(*constructor).is_some())

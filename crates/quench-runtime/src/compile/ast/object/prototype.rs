@@ -19,7 +19,7 @@ impl FunctionCompiler<'_, '_> {
         let this = self.literal(Constant::Undefined);
         let start = self.regs.next_reg;
         let slot = self.reg();
-        self.emit(Op::Move, slot, prototype, 0, 0);
+        self.emit(Op::Move, slot, prototype, Register::from_raw(0), 0);
         self.emit(
             Op::Call,
             object,
@@ -35,7 +35,7 @@ impl FunctionCompiler<'_, '_> {
         let start = self.regs.next_reg;
         for argument in [object, prototype] {
             let slot = self.reg();
-            self.emit(Op::Move, slot, argument, 0, 0);
+            self.emit(Op::Move, slot, argument, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(

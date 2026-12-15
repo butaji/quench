@@ -10,6 +10,8 @@
 //!   specializer fixed (`of_representation`). No test runs, and none is needed: the fact is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
+use quench_rows::ShapeId;
+
 use super::machine::{Machine, Staged};
 use quench_facts::fact_edge::FactEdge;
 use super::{NumericStage, Stage};
@@ -271,8 +273,13 @@ pub type HeldShapes = Held<crate::bitset::BitSet, tag::Shaped>;
 impl Held<crate::bitset::BitSet, tag::Shaped> {
     /// Holds `shape`: the code depends on it from now on, and the fact is the proof.
     #[inline]
-    pub fn hold(&mut self, shape: u32) -> ShapeFact {
-        self.record(shape)
+    pub fn hold(&mut self, shape: ShapeId) -> ShapeFact {
+        self.0.insert_growing(shape.index());
+        ShapeFact(())
+    }
+    /// The held shapes, leaving none.
+    pub fn take(&mut self) -> crate::bitset::BitSet {
+        std::mem::take(&mut self.0)
     }
 }
 

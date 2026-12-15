@@ -1,5 +1,7 @@
 //! Field add fills: defining a field through a cached add and recording its prototype proof.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 
 impl Vm {
@@ -29,7 +31,7 @@ impl Vm {
         }
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
-            let (target_shape, slot) = (cache.target_shape, cache.slot);
+            let (target_shape, slot) = (cache.target_shape, SlotIndex::from_word(u32::from(cache.slot)));
             debug_assert!(self.class_field_is_plain_add(object, key));
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
@@ -47,7 +49,7 @@ impl Vm {
         atom: Atom,
         value: Value,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         function: u32,
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
@@ -75,15 +77,15 @@ impl Vm {
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: u32, target_shape: u32, atom: Atom) -> Option<u16> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape as usize].storage_len() {
+        if slot.index() != self.shapes[shape.index()].storage_len() {
             return None;
         }
-        u16::try_from(slot).ok()
+        (slot.index() <= usize::from(u16::MAX)).then_some(slot)
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry
@@ -94,7 +96,7 @@ impl Vm {
     pub(super) fn prove_field_add_chain(
         &mut self,
         set: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
     ) -> bool {
@@ -185,7 +187,7 @@ impl Vm {
     pub(super) fn try_cached_field_store(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         value: Value,
         site: usize,
     ) -> bool {
@@ -200,7 +202,7 @@ impl Vm {
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
             self.heap
-                .property_set_unchecked(object, cache.slot as usize, value);
+                .property_set_unchecked(object, cache.slot.index(), value);
         }
         true
     }

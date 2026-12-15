@@ -59,8 +59,8 @@ impl Vm {
         };
         let flag = REGEXP_FLAG_ACCESSORS
             .iter()
-            .position(|(_, accessor, _)| *accessor == native)
-            .map(RegExpFlags::at)
+            .find(|(_, accessor, _)| *accessor == native)
+            .map(|(_, _, flag)| *flag)
             .ok_or_else(|| JsError("invalid RegExp flag accessor".into()))?;
         Ok(if flags.contains(flag) {
             Value::TRUE
@@ -76,16 +76,18 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
-            vm.require_object(p, receiver, Expected::RegExpPrototypeFlagsCalledOnNonObject)?;
-            let mut flags = String::new();
+            if !vm.is_object_like(receiver) {
+                return Err(vm.type_error(p, "RegExp.prototype.flags called on non-object".into()));
+            }
+            let mut flags = RegExpFlags::default();
             for (property, _, flag) in REGEXP_FLAG_ACCESSORS {
                 let atom = vm.intern_atom(property);
                 let value = vm.get_property(p, receiver, atom)?;
                 if vm.truthy(value) {
-                    flags.push(*flag);
+                    flags = flags | *flag;
                 }
             }
-            Ok(vm.heap.alloc_string(flags.into()))
+            Ok(vm.heap.alloc_string(flags.to_source_string().into()))
         })
     }
 

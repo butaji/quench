@@ -315,7 +315,7 @@ fn enter_inlined_frame(
     let callee = call
         .target
         .identity()
-        .unwrap_or_else(|| registers.get(call.callee_register - parent));
+        .unwrap_or_else(|| registers.get(rebased(call.callee_register, parent)));
     let target = resolve_inlined_target(vm, code, callee, index, parent, call, frames);
     // SAFETY: the record is the call's in its parent's view.
     let record = unsafe { records.add(call.call as usize) };
@@ -344,7 +344,7 @@ fn push_inlined_callee(
     call: crate::compiled::InlinedCall,
     parent: u16,
 ) -> Registers {
-    let this = call_this_in_lane(vm, target, registers.get(call.receiver - parent))
+    let this = call_this_in_lane(vm, target, registers.get(rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
     // The frame's own window and count: a call through `call` passes past its receiver
     // (`lane_unit::InlinedCall::function_call`).
@@ -352,7 +352,7 @@ fn push_inlined_callee(
     let passed = unsafe {
         registers
             .0
-            .add(usize::from(call.window - parent))
+            .add(rebased(call.window, parent).index())
             .cast_const()
     };
     let (callee, _) = LanePlainEntry::<false, false>::new(cx, (registers, record), target, passed, (this, false))
@@ -389,7 +389,7 @@ fn restore_frame_registers(
     callee: Registers,
 ) {
     let map = inlined_frame_map(code, call, at, caller_registers);
-    let start = call.base - caller_registers;
+    let start = call.base.raw() - caller_registers;
     let mut window = Vec::with_capacity(usize::from(call.registers));
     Vm::scratch_in_lane(usize::from(start), usize::from(call.registers), |_, value| {
         window.push(value);
@@ -417,16 +417,21 @@ fn inlined_frame_map(
     caller_registers: u16,
 ) -> FrameMap {
     let live = code.register_root_masks(call.target.function);
-    let start = call.base - caller_registers;
+    let start = call.base.raw() - caller_registers;
     let live = (0..call.registers)
-        .filter(|&register| live.is_none_or(|live| live.is_live(at as usize, register)))
-        .map(|register| (register, Home::Scratch(start + register)))
+        .filter(|&register| live.is_none_or(|live| live.is_live(at as usize, Register::from_raw(register))))
+        .map(|register| (Register::from_raw(register), Home::Scratch(start + register)))
         .collect();
     FrameMap { live }
 }
 
 /// What an activation carries into the record at `pc` of its function's `view`: the script
 /// state, and the accumulator where the record reads one.
+/// The register `register` of a window whose first register is `base` (a callee's register of its parent's file).
+pub(super) fn rebased(register: Register, base: u16) -> Register {
+    Register::from_raw(register.raw() - base)
+}
+
 pub(super) fn carried_at_in_lane(
     cx: *mut LaneContext,
     view: *const LaneView,

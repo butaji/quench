@@ -1,5 +1,6 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
+use quench_rows::{ShapeId, SlotIndex};
 use super::*;
 
 impl Vm {
@@ -233,7 +234,7 @@ impl Vm {
     }
     /// The shape an empty object reaches by adding `atoms` as data properties in order: the
     /// transitions an object literal with those keys walks.
-    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> u32 {
+    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> ShapeId {
         atoms.iter().fold(EMPTY_SHAPE, |shape, atom| {
             self.transition_shape(shape, *atom)
         })
@@ -251,13 +252,13 @@ impl Vm {
         }
         let object = self.object_data(value)?;
         if object.has_side_descriptors(&self.heap.extras_arena)
-            || self.shapes[object.shape() as usize].facts.slot_getters()
+            || self.shapes[object.shape().index()].facts.slot_getters()
         {
             return None;
         }
         let slot = self.shape_slot(object.shape(), self.atom.length)?;
         self.heap
-            .property_get(object, slot)
+            .property_get(object, slot.index())
             .filter(|value| !self.is_accessor_pair(object.shape(), *value))
     }
 
@@ -279,7 +280,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
     ) -> Option<Value> {
         if atom == self.atom.length
             && let Some(length) = self.own_array_length(object)

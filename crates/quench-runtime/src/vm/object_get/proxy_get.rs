@@ -3,6 +3,8 @@
 //! target's shape settles without a descriptor wherever it holds the key configurable or not
 //! at all.
 
+use quench_rows::SlotIndex;
+
 use super::super::object::AtomClass;
 use super::super::*;
 use super::PropertyKey;
@@ -265,7 +267,7 @@ impl Vm {
         let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
-                self.shape_slot_attributes(data.shape(), word.slot())
+                self.shape_slot_attributes(data.shape(), SlotIndex::from_word(word.slot()))
                     .is_some_and(|attributes| attributes.configurable),
             ),
             KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),

@@ -6,9 +6,9 @@ impl Regex {
         self.capture_names.len()
     }
 
-    pub fn with_flags(source: &str, flags: Flags) -> Result<Self, String> {
+    pub fn with_flags(source: &str, flags: RegExpFlags) -> Result<Self, RegExpError> {
         let allocator = oxc::allocator::Allocator::default();
-        let flags_text = flag_text(flags);
+        let flags_text = flags.to_source_string();
         let control_source = normalize_control_letter_escapes(source);
         let backslash_quantifier_source = normalize_escaped_backslash_quantifiers(&control_source);
         let normalized_source = normalize_new_unicode_scripts(&backslash_quantifier_source);
@@ -22,7 +22,7 @@ impl Regex {
         .map_err(|error| error.to_string())?;
         stack::validate(&parsed)?;
         if contains_invalid_string_property(&parsed.body, flags) {
-            return Err("invalid regular expression property of strings".into());
+            return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
         }
         let mut names = Vec::new();
         collect_names(&parsed.body, &mut names);
@@ -52,7 +52,7 @@ impl Regex {
     /// where it has one; a program whose code would name a live address has none (`Program::ahead_plan`).
     pub fn ahead_plans(&self) -> Vec<(backtrack::native::AheadKey, backtrack::native::NativePlan)> {
         let complete = self.complete();
-        let key = |bounds| (self.source.clone(), self.flags.bits(), bounds);
+        let key = |bounds| (self.source.clone(), self.flags.0, bounds);
         std::iter::once((false, &complete.backtracking))
             .chain(complete.bounds.as_ref().map(|bounds| (true, bounds)))
             .filter_map(|(bounds, program)| program.ahead_plan().map(|plan| (key(bounds), plan)))
@@ -82,7 +82,7 @@ impl Regex {
         }
         let program = &complete.backtracking;
         let first = first().map(u32::from);
-        (!(self.flags.unicode || self.flags.unicode_sets) && program.anchor_excludes(start, first))
+        (!(self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS)) && program.anchor_excludes(start, first))
             || (sticky && program.start_excludes(start, length, first))
     }
 
@@ -91,7 +91,7 @@ impl Regex {
     /// the backtracking program runs over ASCII bytes, and outside Unicode mode over code
     /// units too. A caller can then prepare such a subject for one search alone.
     pub fn searches_undecoded(&self, ascii: bool) -> bool {
-        ascii || !(self.flags.unicode || self.flags.unicode_sets)
+        ascii || !(self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS))
     }
 
     #[inline]
@@ -105,7 +105,7 @@ impl Regex {
 
     pub(super) fn with_parsed_source<R>(&self, lower: impl FnOnce(&ast::Pattern<'_>) -> R) -> R {
         let allocator = oxc::allocator::Allocator::default();
-        let flags_text = flag_text(self.flags);
+        let flags_text = self.flags.to_source_string();
         let parsed = LiteralParser::new(
             &allocator,
             &self.source,
@@ -130,7 +130,7 @@ impl Regex {
         if start > text.len() {
             return Matches { item: None };
         }
-        let units = units_from_str(text, self.flags.unicode || self.flags.unicode_sets);
+        let units = units_from_str(text, self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS));
         Matches {
             item: self.find_units(&units, first_unit_at(&units, start), false),
         }
@@ -181,7 +181,7 @@ impl Regex {
         if let Some(bytes) = subject.ascii() {
             return self.find_ascii(bytes, start, sticky, captures).flatten();
         }
-        let unicode = self.flags.unicode || self.flags.unicode_sets;
+        let unicode = self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS);
         let complete = self.complete();
         if subject.len().saturating_sub(start) < complete.min_length {
             return None;
@@ -224,7 +224,7 @@ impl Regex {
         if start > input.len() {
             return Matches { item: None };
         }
-        let units = units_from_utf16(input, self.flags.unicode || self.flags.unicode_sets);
+        let units = units_from_utf16(input, self.flags.contains(RegExpFlags::UNICODE) || self.flags.contains(RegExpFlags::UNICODE_SETS));
         Matches {
             item: self.find_units(&units, first_unit_at(&units, start), false),
         }

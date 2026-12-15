@@ -98,7 +98,7 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
 ) -> Resumed {
     // SAFETY: the function's contract; the context's program outlives the lane run.
     let (vm, i, code) = unsafe { (vm(cx), &*record, &*(*cx).code) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     // SAFETY: the context outlives the lane run.
     if unsafe { hosts_script_calls_in_lane(cx) }
         && let Some(target) = vm.in_loop_call_target(code, callee)
@@ -218,7 +218,7 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
         call.callee,
         call.this,
         unsafe { &*arguments },
-        call.i.a & quench_runtime::bytecode::REGISTER_MASK,
+        quench_runtime::bytecode::Register::from_raw(call.i.a & quench_runtime::bytecode::REGISTER_MASK),
     );
     pushed_frame_in_lane(
         call.cx,
@@ -260,14 +260,14 @@ fn pushed_frame_in_lane(
     match pushed {
         Some(Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion,
-            ..
         })) => {
             let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
             unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-                callee: vm.live_frame(frame + 1),
+                callee,
                 record: CallRecord {
                     caller: frame,
                     caller_cursor: None,

@@ -3,10 +3,13 @@
 //! representation stays the runtime's own; every write a tier makes is one of the named mutations
 //! below, each the heap's own tracked write (its barrier, its shape and store-watch invalidation).
 
+use quench_rows::ShapeId;
+
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::mutation::WideView;
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -127,7 +130,7 @@ impl Vm {
     /// The slots a literal of `shape` and `len` values reserves: the size its shape tree predicts
     /// objects of that shape grow to (`predicted_run_capacity`), as a moved run reserves it.
     #[inline]
-    pub(in crate::vm) fn literal_slots(&self, shape: u32, len: usize) -> usize {
+    pub(in crate::vm) fn literal_slots(&self, shape: ShapeId, len: usize) -> usize {
         self.predicted_run_capacity(shape, len)
     }
 
@@ -214,7 +217,7 @@ impl Vm {
 
     /// Adds `value` as the next property of `object`, which moves to `shape` (`Heap::property_add`).
     #[inline(always)]
-    pub fn add_property(&mut self, object: Value, value: Value, shape: u32) {
+    pub fn add_property(&mut self, object: Value, value: Value, shape: ShapeId) {
         self.heap.property_add(object, value, shape)
     }
 
@@ -230,79 +233,52 @@ impl Vm {
     #[inline(always)]
     pub fn admit_slot_writes(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         writes: crate::typed_ir::Type,
     ) -> bool {
         self.heap.admit_slot_writes(shape, slot, writes)
     }
 
-    /// The indexed store of the record object `value` (no array) as a loop region's view holds
-    /// it, its first value and length: read in place where `!written` (an encoded backing that is
-    /// not double widens first); where `written`, only a store whose replacements below its length
-    /// replace an own data element and nothing else: its elements ordinary
-    /// (`Object::holds_ordinary_elements`), no prototype's dependents, its backing owned alone and
-    /// no prototype claiming an index. `None` for any other value or an empty store.
-    pub fn object_elements_view(
+    /// The indexed store of the record object `value` (no array) as a loop region reads it in
+    /// place: its first value and length. An encoded backing widens first; a double or empty store,
+    /// or a non-object, has no such view.
+    pub fn object_elements_view(&mut self, value: Value) -> Option<(*mut Value, usize)> {
+        self.object_elements_admitted(value, false)?;
+        self.heap.widen_array_elements(value);
+        let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
+        let wide = elements.wide_values(self.heap.element_arena())?;
+        Some((wide.as_ptr().cast_mut(), wide.len()))
+    }
+
+    /// The indexed store of the record object `value` as a loop region writes it, through the
+    /// `WideView` of its edge (`visit` receives it, and it cannot outlive the call). Writes are
+    /// admitted only where the replacements below its length replace an own data element and
+    /// nothing else: its elements ordinary (`Object::holds_ordinary_elements`), no prototype's
+    /// dependents, its backing owned alone and no prototype claiming an index.
+    pub fn object_elements_store_view<R>(
         &mut self,
         value: Value,
-        written: bool,
-    ) -> Option<(*mut Value, usize)> {
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        self.object_elements_admitted(value, true)?;
+        self.heap.widen_array_elements(value);
+        // A Number store logs nothing.
+        let mut edge = self.heap.object_store_mutation(value, Value::integer(0))?;
+        let view = edge.ordinary_wide_view()?;
+        Some(visit(view))
+    }
+
+    /// Whether the record object `value` has a non-empty, non-double indexed store that a read
+    /// (or, when `written`, a store) may view in place.
+    fn object_elements_admitted(&mut self, value: Value, written: bool) -> Option<()> {
         value.direct_object_index()?;
         if written && !self.prototypes_hold_no_index(value) {
             return None;
         }
         let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
-        if elements.is_empty(self.heap.element_arena()) || elements.is_double(self.heap.element_arena()) {
-            return None;
-        }
-        self.heap.widen_array_elements(value);
-        if !written {
-            let wide = self.heap.object(value)?.elements(self.heap.extras_arena()).wide_values(self.heap.element_arena())?;
-            return Some((wide.as_ptr().cast_mut(), wide.len()));
-        }
-        // A Number store logs nothing.
-        let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let (elements, arena) = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        Some((elements.as_mut_ptr(arena), elements.len(arena)))
-    }
-
-    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
-    /// (`Heap::record_array_store_mut_unlogged`).
-    #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
-    }
-
-    /// Stores `value` at element `index` of the array `array` in place where its backing is its
-    /// alone (`Heap::unlogged_array_store_unique`).
-    #[inline(always)]
-    pub fn unlogged_array_store_unique(
-        &mut self,
-        array: Value,
-        index: usize,
-        value: Value,
-    ) -> Option<()> {
-        self.heap.unlogged_array_store_unique(array, index, value)
-    }
-
-    /// The first element, length and capacity of the backing of `array` for an in-place loop
-    /// store, where the backing is its alone (`Heap::unlogged_array_storage`).
-    #[inline(always)]
-    pub fn unlogged_array_storage(&mut self, array: Value) -> Option<(*mut Value, usize, usize)> {
-        self.heap.unlogged_array_storage(array)
-    }
-
-    /// Makes room for one more element of `array` in its backing where the backing is its alone,
-    /// returning the room (`Heap::unlogged_array_reserve_append`).
-    #[inline(always)]
-    pub fn unlogged_array_reserve_append(&mut self, array: Value) -> Option<usize> {
-        self.heap.unlogged_array_reserve_append(array)
+        let arena = self.heap.element_arena();
+        (!elements.is_empty(arena) && !elements.is_double(arena)).then_some(())
     }
 
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
@@ -394,7 +370,7 @@ impl Vm {
 impl<'a> FactWatch<'a> {
     /// Retires `code` when a shape departs (`Heap::subscribe_shape`); `false` where the table is full.
     #[inline(always)]
-    pub fn subscribe_shape(&mut self, shape: u32, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
         self.heap.subscribe_shape(shape, code)
     }
     /// Retires `code` when a slot's observation changes (`Heap::subscribe_slot_observation`).

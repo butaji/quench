@@ -5,6 +5,8 @@
 //! one entry per receiver shape and key, direct-mapped, derived from shapes, so shape compaction clears it. An entry
 //! holds a dependent on its chain's layouts, which clears the entry at the layout change that breaks it.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::Object;
 use crate::vm::cache_dependents::ClearOnRetire;
@@ -20,7 +22,7 @@ pub(crate) type InPresenceTable = [Option<(InPresence, Rc<ClearOnRetire>)>; IN_P
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InPresence {
     pub(crate) atom: Atom,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: u32,
     pub present: bool,
     /// The exact shape of the receiver's prototype (its own where it has none): the holder whose values a code holding
@@ -32,8 +34,8 @@ pub struct InPresence {
 }
 
 /// The `Vm::in_presences` entry a receiver of `shape` asked about `atom` takes.
-fn presence_index(shape: u32, atom: Atom) -> usize {
-    (shape ^ atom) as usize % IN_PRESENCES
+fn presence_index(shape: ShapeId, atom: Atom) -> usize {
+    (shape ^ atom.raw()) as usize % IN_PRESENCES
 }
 
 impl Vm {
@@ -86,7 +88,7 @@ impl Vm {
 
     /// The holder and depth of an answer about a receiver of `shape` whose prototype is `proto`. Every link to the
     /// chain's end is a record a shape names exactly, so the chain's layouts cover all the answer read.
-    fn presence_chain(&self, proto: Value, shape: u32) -> Option<(u32, u8)> {
+    fn presence_chain(&self, proto: Value, shape: ShapeId) -> Option<(u32, u8)> {
         let holder = self
             .heap
             .object_record(proto)

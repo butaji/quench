@@ -2,8 +2,8 @@
 //! and its length, the proofs that make it writable, and the element reads through it.
 
 use super::*;
-use crate::heap::{CollectionLayout, ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
-use super::super::stage::{Family, family_base, id_of_bits};
+use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
+use super::super::stage::{Family, id_of_bits};
 use super::super::{ArenaStage, Table};
 
 #[path = "backing/writes.rs"]
@@ -18,15 +18,6 @@ pub(crate) struct ArrayRecords;
 impl Family for ArrayRecords {
     const TABLE: Table = Table::ArrayRecords;
     const STRIDE: u64 = crate::heap::NATIVE_ARRAY_LAYOUT.record_size as u64;
-}
-
-/// The Map and Set arena's records: a collection's id names one by its index.
-#[derive(Clone, Copy)]
-pub(crate) struct CollectionRecords;
-
-impl Family for CollectionRecords {
-    const TABLE: Table = Table::CollectionRecords;
-    const STRIDE: u64 = crate::heap::NATIVE_COLLECTION_LAYOUT.record_size as u64;
 }
 
 /// A dense array's backing as an access reaches it from the array value: the record, the
@@ -249,30 +240,11 @@ pub fn plain_array_of<S: ArenaStage>(
     stage.guard(linked, miss)
 }
 
-/// Proves `base` a Map or Set (a direct collection), of exact shape `shape` and prototype link
-/// `link`, else leaves at `miss`: a member read by name of it is then that prototype's, where the
-/// shape holds no member of the name. `layout` is the record's (`heap::NATIVE_COLLECTION_LAYOUT`).
-#[inline(always)]
-pub fn collection_of<S: ArenaStage>(
-    stage: &mut S,
-    base: S::Word,
-    layout: CollectionLayout,
-    (shape, link): (u32, u32),
-    miss: S::Miss,
-) -> Option<()> {
-    let is_collection = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectCollection);
-    stage.guard(is_collection, miss)?;
-    let present = family_base::<S, CollectionRecords>(stage);
-    let present = stage.ne_imm(present, 0u32);
-    stage.guard(present, miss)?;
-    let record = id_of_bits::<S, CollectionRecords>(stage, base).resolve(stage);
-    let object = stage.add_imm(record, layout.object_offset as u64);
-    let exact = super::super::object::exact_shape(stage, object);
-    let shaped = stage.eq_imm(exact, u64::from(shape));
-    stage.guard(shaped, miss)?;
-    let prototype = super::super::object::proto_link(stage, object);
-    let linked = stage.eq_imm(prototype, u64::from(link));
-    stage.guard(linked, miss)
+/// A Map or Set record's size and where its object part starts.
+#[derive(Clone, Copy)]
+pub struct CollectionLayout {
+    pub record_size: usize,
+    pub object_offset: usize,
 }
 
 /// The record of the direct array `base`, which the caller proved one, among the array records: the

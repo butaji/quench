@@ -64,7 +64,7 @@ impl quench_runtime::staged::property::LocalFieldMiss for LaneLocalFieldMiss<'_>
     #[inline]
     fn plain(&mut self, object: Value) -> Option<Value> {
         // SAFETY: `self.cx` is the running lane's context.
-        plain_field_in_lane(unsafe { vm(self.cx) }, object, self.i.imm())
+        plain_field_in_lane(unsafe { vm(self.cx) }, object, Atom::from_raw(self.i.imm()))
     }
 }
 
@@ -76,7 +76,7 @@ fn local_field_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
     let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
     let value = quench_runtime::staged::property::step_local_field_miss_of(&mut stage)?;
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Some(Resumed::At(r, following(ip), Carried::script(cx)))
 }
 
@@ -95,7 +95,7 @@ fn get_field_nested_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIns
     requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE, false), crate::dispatch_fast::rewrite::Why::RETIRE);
     let value = unsafe { nested_hit_in_lane(cx, r, ip, i) }?;
     unsafe { requicken_nested(cx, r, ip, i) };
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
 }
 
@@ -114,7 +114,7 @@ fn getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, 
     // to call with no second lookup (`getters::lane_getter_step`).
     let read = match getters::lane_getter_step(cx, r, ip, i) {
         getters::GetterStep::Answer(value) => {
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             return Resumed::At(r, following(ip), Carried::script_in(cx, view));
         }
         getters::GetterStep::Read(read) => read,
@@ -163,7 +163,7 @@ fn sink_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, vi
     }
     // Adding a property can allocate.
     note_allocation(vm);
-    r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
+    r.set(quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), value);
     Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
 }
 
@@ -186,7 +186,7 @@ pub(super) enum PrivateRead {
 
 /// A named read of `object` that runs no guest code: an array's or a string's `length`, else the data property the
 /// plain chain holds (`Vm::plain_named_get`); `None` leaves it to the general read.
-fn plain_field_in_lane(vm: &Vm, object: Value, atom: u32) -> Option<Value> {
+fn plain_field_in_lane(vm: &Vm, object: Value, atom: Atom) -> Option<Value> {
     if atom == vm.atom.length {
         return vm
             .array_length_value(object)

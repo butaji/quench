@@ -2,6 +2,8 @@
 //! pair, derived on its first object and kept while its prototype chain holds
 //! (`Vm::json_plain_members`).
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::vm::cache_dependents::HeldCache;
 
@@ -43,7 +45,7 @@ impl Vm {
     fn json_member_plan(
         &mut self,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         w: &mut JsonWriter,
     ) -> Option<std::rc::Rc<[JsonMember]>> {
         // `json_plain_plan` decided that `value` is not a boxed primitive.

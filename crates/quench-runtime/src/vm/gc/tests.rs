@@ -1,3 +1,4 @@
+use quench_rows::ShapeId;
 use super::shape_reclaim_threshold_met;
 use crate::value::Value;
 use crate::vm::{
@@ -16,7 +17,7 @@ fn shape_compaction_preserves_creation_metadata_without_property_slots() {
     assert!(provenance::shape_function_length_reconfigured(
         &rebuilt, shape
     ));
-    assert_eq!(rebuilt[shape as usize].storage_len(), 1);
+    assert_eq!(rebuilt[shape.index()].storage_len(), 1);
     assert_eq!(super::active_shape_attributes(&rebuilt, shape).len(), 1);
 }
 
@@ -47,14 +48,14 @@ fn creation_metadata_transitions() -> [(ShapeTransition, usize); 5] {
 
 /// The creation metadata chain appended and then rebuilt by compaction: the rebuilt table and
 /// the chain's last shape.
-fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, u32) {
+fn rebuilt_creation_metadata_chain() -> (Vec<Shape>, ShapeId) {
     use super::shape_compaction::{append_compacted_shape, rebuild_shape};
     let mut shapes = vec![Shape::root()];
     let mut transitions = crate::vm::shape_transitions::ShapeTransitionIndex::default();
     let with_field =
         creation_metadata_transitions()
             .into_iter()
-            .fold(0, |parent, (transition, storage_len)| {
+            .fold(ShapeId::from_word(0), |parent, (transition, storage_len)| {
                 append_compacted_shape(
                     &mut shapes,
                     &mut transitions,

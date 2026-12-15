@@ -90,7 +90,7 @@ impl<'a> Compiler<'a> {
         let mut visible = crate::bitset::BitSet::default();
         let mut bindings = self.lexical_capture_bindings(scope, &mut visible);
         for (atom, slot) in scope.iter() {
-            if self.atoms[atom as usize].contains('\0') || !visible.insert_growing(atom as usize) {
+            if self.atoms[atom.index()].contains('\0') || !visible.insert_growing(atom.index()) {
                 continue;
             }
             bindings.push(crate::bytecode::EvalBinding {
@@ -115,14 +115,14 @@ impl<'a> Compiler<'a> {
         for (marker, slot) in scope.iter() {
             // Only a capture-prefixed name is copied: most scope entries are not captures.
             let Some((kind, name)) = LexicalBindingKind::ALL.into_iter().find_map(|kind| {
-                self.atoms[marker as usize]
+                self.atoms[marker.index()]
                     .strip_prefix(kind.capture_prefix())
                     .map(|name| (kind, name.to_owned()))
             }) else {
                 continue;
             };
             let atom = self.atom(&name);
-            if !visible.insert_growing(atom as usize) {
+            if !visible.insert_growing(atom.index()) {
                 continue;
             }
             let catch_marker = format!("{CATCH_CAPTURE_PREFIX}{name}");

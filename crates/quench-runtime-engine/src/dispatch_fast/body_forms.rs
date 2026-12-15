@@ -146,7 +146,7 @@ impl<'a> BodyCall<'a> {
         #[inline(always)]
         move |parameter| match self.site.arguments {
             Arguments::Window { first, count } if parameter < count => {
-                self.registers.get(first + parameter)
+                self.registers.get(first.offset(parameter))
             }
             Arguments::Window { .. } => Value::UNDEFINED,
             Arguments::List(_) => self
@@ -165,7 +165,7 @@ impl<'a> BodyCall<'a> {
             // SAFETY: the window is registers of the running function.
             Arguments::Window { first, count } => Values::Window(unsafe {
                 std::slice::from_raw_parts(
-                    self.registers.0.add(usize::from(first)),
+                    self.registers.0.add(first.index()),
                     usize::from(count),
                 )
             }),
@@ -206,7 +206,7 @@ impl<'a> BodyCall<'a> {
         match self.site.arguments {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
-                let passed = unsafe { self.registers.0.add(usize::from(first)).cast_const() };
+                let passed = unsafe { self.registers.0.add(first.index()).cast_const() };
                 LanePlainEntry::<false, false>::new(cx, (self.registers, self.ip), target, passed, (this, constructs))
                     .enter(count)
             }

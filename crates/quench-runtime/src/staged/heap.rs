@@ -1,7 +1,9 @@
 //! The staged heap operations: literal allocation, the host helpers and the dense element
 //! write, each over the frame's proof.
 
+use crate::staged::op_kind::KindGroup;
 use super::*;
+use op_kind::{admitted, kind_types::*};
 
 #[path = "heap/arrays.rs"]
 mod arrays;
@@ -14,7 +16,7 @@ use sites::site_step_of;
 /// The heap operations: literal allocation, the host helpers and element access. A frame with
 /// no heap for the operation leaves it `Unresolved` for its host path.
 #[inline(always)]
-pub(super) fn heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -24,11 +26,7 @@ pub(super) fn heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
             allocation_step_of::<KIND, _, _>(stage, frame, allocate)
         }
         define @ Operation::DefineElement { .. } => {
-            if const { op_kind::admits(KIND, &[op_kind::DEFINE_ELEMENT]) } {
-                element_define_step_of::<KIND, _, _>(stage, frame, define)
-            } else {
-                unreachable!()
-            }
+            element_define_step_of::<KIND, _, _>(stage, frame, define)
         }
         helper @ (Operation::IndexSetHelper { .. } | Operation::FieldStoreMiss { .. }) => {
             helper_step_of::<KIND, _, _>(stage, frame, helper)
@@ -40,7 +38,7 @@ pub(super) fn heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: Num
         | Operation::ArrayLength { .. }
         | Operation::TypedLength { .. }
         | Operation::ArrayAppend { .. }) => array_step_of::<KIND, _, _>(stage, frame, array),
-        index => index_routed_step_of::<KIND, _, _>(stage, frame, index),
+        index => index_step_of::<KIND, _, _>(stage, frame, index),
     }
 }
 
@@ -51,7 +49,7 @@ pub(super) fn heap_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    heap_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
+    heap_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// The step of an operation whose frame answer defined `word`; a declined answer leaves the row.
@@ -63,63 +61,20 @@ fn defined_step<W, C>(word: W, done: Option<()>) -> Step<W, C> {
     }
 }
 
-/// The dense element write's route: the operations no other family takes.
-#[inline(always)]
-fn index_routed_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    if const {
-        op_kind::outside(
-            KIND,
-            &[
-                op_kind::ALLOCATE,
-                op_kind::DEFINE_ELEMENT,
-                op_kind::INDEX_SET_HELPER,
-                op_kind::FIELD_STORE_MISS,
-                op_kind::ADD_SITE,
-                op_kind::NAMING_SITE,
-                op_kind::INSTANCE_OF,
-                op_kind::DIRECT_ARRAY,
-                op_kind::ARRAY_LENGTH,
-                op_kind::TYPED_LENGTH,
-                op_kind::ARRAY_APPEND,
-            ],
-        )
-    } {
-        index_step_of::<KIND, _, _>(stage, frame, operation)
-    } else {
-        unreachable!()
-    }
-}
-
 /// An allocation row over a frame's heap.
 #[inline(always)]
-fn allocation_step_of<const KIND: u16, S: Stage, F: AllocationFrame<S>>(
+fn allocation_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let value = match operation {
-        Operation::Allocate {
+    let value = match admitted::<KIND, Allocate_, _, _>(operation) {
+        Some(AllocateFields {
             destination,
             allocation,
             proof,
-        } => {
-            if const { op_kind::admits(KIND, &[op_kind::ALLOCATE]) } {
-                frame.allocate_value(stage, destination, allocation, proof)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { op_kind::outside(KIND, &[op_kind::ALLOCATE]) } {
-                None
-            } else {
-                unreachable!()
-            }
-        }
+        }) => frame.allocate_value(stage, destination, allocation, proof),
+        None => None,
     };
     match value {
         Some(value) => Step::Value(value),
@@ -134,21 +89,21 @@ pub(super) fn allocation_step<S: Stage, F: AllocationFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    allocation_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
+    allocation_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// An array literal's element definition over a frame's definer (`AllocationFrame::define_element`).
 #[inline(always)]
-fn element_define_step_of<const KIND: u16, S: Stage, F: AllocationFrame<S>>(
+fn element_define_step_of<KIND: KindGroup, S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::DefineElement {
+    let Some(DefineElementFields {
         array,
         index,
         value,
-    } = operation
+    }) = admitted::<KIND, DefineElement_, _, _>(operation)
     else {
         return Step::Unresolved;
     };
@@ -164,105 +119,77 @@ pub(super) fn element_define_step<S: ArenaStage, F: AllocationFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    element_define_step_of::<{ op_kind::ANY }, S, F>(stage, frame, operation)
+    element_define_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// A host helper callout (the element store's helper) over the frame's proof.
 #[inline(always)]
-fn helper_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn helper_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        store @ Operation::IndexSetHelper { .. } => {
-            index_set_helper_step_of::<KIND, _, _>(stage, frame, store)
-        }
-        store @ Operation::FieldStoreMiss { .. } => {
-            field_store_miss_step_of::<KIND, _, _>(stage, frame, store)
-        }
-        _ => unreachable!(),
+    if let Some(fields) = admitted::<KIND, IndexSetHelper_, _, _>(operation) {
+        return index_set_helper_step(stage, frame, fields);
+    }
+    match admitted::<KIND, FieldStoreMiss_, _, _>(operation) {
+        Some(fields) => field_store_miss_step(stage, frame, fields),
+        None => Step::Unresolved,
     }
 }
 
 /// The element store's index-set helper: the stored value is the word it defines.
 #[inline(always)]
-fn index_set_helper_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn index_set_helper_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: IndexSetHelperFields<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::IndexSetHelper {
+    let IndexSetHelperFields {
         base,
         key,
         value,
         proof,
-    } = operation
-    else {
-        unreachable!()
-    };
-    if const { op_kind::admits(KIND, &[op_kind::INDEX_SET_HELPER]) } {
-        defined_step(
-            value,
-            frame.index_set_helper(stage, base, key, value, proof),
-        )
-    } else {
-        unreachable!()
-    }
+    } = fields;
+    defined_step(
+        value,
+        frame.index_set_helper(stage, base, key, value, proof),
+    )
 }
 
 /// A field store that missed its shape: the stored value is the word it defines.
 #[inline(always)]
-fn field_store_miss_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn field_store_miss_step<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    fields: FieldStoreMissFields<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::FieldStoreMiss {
+    let FieldStoreMissFields {
         object,
         atom,
         site,
         value,
         proof,
-    } = operation
-    else {
-        unreachable!()
-    };
-    if const { op_kind::admits(KIND, &[op_kind::FIELD_STORE_MISS]) } {
-        defined_step(
-            value,
-            frame.field_store_miss(stage, object, atom, site, value, proof),
-        )
-    } else {
-        unreachable!()
-    }
+    } = fields;
+    defined_step(
+        value,
+        frame.field_store_miss(stage, object, atom, site, value, proof),
+    )
 }
 
 /// A dense element write over a frame's view proof.
 #[inline(always)]
-fn index_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn index_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::IndexWrite {
+    match admitted::<KIND, IndexWrite_, _, _>(operation) {
+        Some(IndexWriteFields {
             index,
             value,
             proof,
-        } => {
-            if const { op_kind::admits(KIND, &[op_kind::INDEX_WRITE]) } {
-                defined_step(value, frame.index_write(stage, index, value, proof))
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { op_kind::outside(KIND, &[op_kind::INDEX_WRITE]) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        }) => defined_step(value, frame.index_write(stage, index, value, proof)),
+        None => Step::Unresolved,
     }
 }

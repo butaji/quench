@@ -4,7 +4,9 @@
 //! (`code_dependencies::readers`), so the cache that owns the dependent holds it strongly, and the dependent holds
 //! what it clears weakly or by value, so no cycle forms.
 
-use super::{FieldKey, FieldRest, Value, Vm};
+use quench_rows::ShapeId;
+
+use super::{FieldKey, FieldRest, NO_FIELD_RECEIVER, Value, Vm};
 use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
 use crate::heap::ProtoLink;
 use std::cell::{Cell, RefCell};
@@ -58,7 +60,7 @@ impl DependentCode for ClearOnRetire {
 
 /// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a
 /// value (`heap::subscribe_prototype_values`). `false` where the reader table is full.
-pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: u32) -> bool {
+pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: ShapeId) -> bool {
     let code: Rc<dyn DependentCode> = dependent.clone();
     crate::heap::subscribe_prototype_values(shape, &code)
 }
@@ -119,6 +121,12 @@ impl<T: 'static> HeldCache<T> {
     }
 }
 
+/// The fact a cache entry rests on, as its fill proved it held by a live dependent (`Vm::rests_of`). A record that bakes
+/// the entry's answer holds the same subjects (`Vm::hold_rests`), so a bake cannot carry a narrower dependency than its
+/// entry: the key is the only way to make one.
+#[derive(Clone, Copy)]
+pub struct Rests(FieldKey);
+
 impl Vm {
     /// Holds `dependent` on the layouts of the `depth` prototypes from `prototype` (`Heap::subscribe_prototype_chain`),
     /// which marks each a prototype first. `false` where the reader table is full.
@@ -129,18 +137,45 @@ impl Vm {
         dependent: &Rc<ClearOnRetire>,
     ) -> bool {
         let code: Rc<dyn DependentCode> = dependent.clone();
+        self.hold_chain_code(prototype, depth, &code)
+    }
+
+    /// `hold_chain` for any dependent code, such as a record's hint.
+    fn hold_chain_code(&mut self, prototype: Value, depth: u8, code: &Rc<dyn DependentCode>) -> bool {
         let chain = PrototypeChain {
             link: ProtoLink::of(prototype).bits(),
             depth,
         };
-        self.heap.subscribe_prototype_chain(chain, &code)
+        self.heap.subscribe_prototype_chain(chain, code)
+    }
+
+    /// Holds `code` on the subjects `rests` names: the values of its holder shape, for a data answer
+    /// (`subscribe_prototype_values`), and the chain of its depth from its link. `false` where a reader table is full.
+    pub fn hold_rests(&mut self, rests: Rests, code: &Rc<dyn DependentCode>) -> bool {
+        let key = rests.0;
+        if let Some(shape) = key.holder_shape() && !crate::heap::subscribe_prototype_values(shape, code) {
+            return false;
+        }
+        key.depth() == 0 || self.hold_chain_code(key.link().prototype(), key.depth(), code)
+    }
+
+    /// The `Rests` of `key`, once its live dependent holds it (`field_fact_dependent`). `None` where the reader table is full.
+    pub(in crate::vm) fn rests_of(&mut self, key: FieldKey) -> Option<Rests> {
+        self.field_fact_dependent(key)?;
+        Some(Rests(key))
+    }
+
+    /// The `Rests` of the fact live inherited entry `index` rests on. `None` where the entry answers nothing.
+    pub fn inherited_rests(&mut self, index: u32) -> Option<Rests> {
+        let cache = self.inherited_cache(index).filter(|cache| cache.receiver != NO_FIELD_RECEIVER)?;
+        self.rests_of(cache.fact())
     }
 }
 
 impl Vm {
     /// The live dependent of `key` (`FieldKey`), subscribed at its first fill and again after a write retired it. It
-    /// retires with the values of the key's holder shape (`hold_values`) and with the chain of the key's depth from its
-    /// link (`hold_chain`); its clear empties the entries resting on the key (`FieldFactTables::forget_resting_on`).
+    /// retires with the values of the key's holder shape and with the chain of the key's depth from its link
+    /// (`hold_rests`); its clear empties the entries resting on the key (`FieldFactTables::forget_resting_on`).
     /// `None` where the reader table is full.
     pub(in crate::vm) fn field_fact_dependent(&mut self, key: FieldKey) -> Option<Rc<ClearOnRetire>> {
         if let Some(dependent) = self.field.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
@@ -149,10 +184,8 @@ impl Vm {
         let dependent = ClearOnRetire::clearing(&self.field.tables, move |tables| {
             tables.borrow_mut().forget_resting_on(key);
         });
-        if let Some(shape) = key.holder_shape() && !hold_values(&dependent, shape) {
-            return None;
-        }
-        if key.depth() > 0 && !self.hold_chain(key.link().prototype(), key.depth(), &dependent) {
+        let code: Rc<dyn DependentCode> = dependent.clone();
+        if !self.hold_rests(Rests(key), &code) {
             return None;
         }
         self.field.owners.borrow_mut().insert(key, Rc::clone(&dependent));

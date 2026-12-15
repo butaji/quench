@@ -24,7 +24,7 @@ pub(super) fn specialize_returning_binaries(
     records: &mut [RecordDraft],
 ) {
     let returning_binary =
-        returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF).kind();
+        returning_row_of!(quench_runtime::bytecode::index::BINARY, RETURNING_BINARY, NOT_LEAF).kind();
     for (pc, &instruction) in decoded.iter().enumerate() {
         if records[pc].kind() == returning_binary {
             specialize_returning_operator(instruction, constants, &mut records[pc]);
@@ -41,7 +41,7 @@ macro_rules! one_operator {
 /// The generated binary row proves which operand layout we can decode. Fusion and
 /// quickening agree on which result forms can keep an operator in the lane.
 fn plain_binary(kind: RowKind, instruction: WideInstruction) -> Option<(usize, u32)> {
-    let acc = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(kind)?;
+    let acc = plain_row_accumulator::<{ quench_runtime::bytecode::index::BINARY }>(kind)?;
     (instruction.result_flags() == 0 && instruction.numeric_local_target().is_none())
         .then(|| (acc, instruction.binary_operator()))
 }
@@ -54,7 +54,7 @@ pub(super) fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRo
         UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT, UNARY_OP_SEQUENCE_LENGTH,
         UNARY_TO_STRING_PRIMITIVE,
     };
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::UNARY;
     const NEGATION: u32 = UnaryNegation as u32;
     const PLUS: u32 = UnaryPlus as u32;
     // The row of one fixed operator: its operator is both the row's parameter and its field.
@@ -86,7 +86,7 @@ pub(crate) fn uses_plain_operator_row(kind: RowKind, instruction: WideInstructio
             && (arithmetic_operators!(operator, one_operator).is_some()
                 || quench_runtime::vm::operations::equality_operator(operator).is_some());
     }
-    plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(kind) == Some(0)
+    plain_row_accumulator::<{ quench_runtime::bytecode::index::UNARY }>(kind) == Some(0)
         && fixed_unary_handler(instruction).is_some()
 }
 
@@ -118,7 +118,7 @@ pub(super) fn specialize_plain_operators(
 /// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
 /// dispatches on it.
 fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::UNARY;
     if plain_row_accumulator::<OP>(record.kind()) != Some(0) {
         return;
     }
@@ -218,12 +218,12 @@ fn is_int32_constant(constants: &[Value], operand: quench_runtime::bytecode::Ope
 /// The accumulators an operator row takes, by the record's accumulator index.
 const OPERATOR_ACCS: [u8; 3] = [ACC_NONE, ACC_B, ACC_C];
 
-/// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
+/// The instance of the `quench_runtime::bytecode::index::BINARY` operator row for accumulator `ACC`, operator `OPERATOR` and
 /// operand form `FORM` (`OPERANDS_*`).
 const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
     lane_row!(
-        operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM>;
-        quench_runtime::bytecode::BINARY_ROW as u16,
+        operator_row::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC, OPERATOR, FORM>;
+        quench_runtime::bytecode::index::BINARY as u16,
         ACC,
         OPERATOR,
         FORM
@@ -279,7 +279,7 @@ pub(super) fn project_operator(
     let class = quench_runtime::vm::engine_types::operand_class(form);
     let specialization =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
-    let op = quench_runtime::bytecode::BINARY_ROW as u16;
+    let op = quench_runtime::bytecode::index::BINARY as u16;
     let candidate = operator_candidate(site.operator, acc, form)?;
     let acc = OPERATOR_ACCS[acc];
     edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
@@ -386,7 +386,7 @@ fn specialize_guarded_operator(
 pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
     let load = lane_row!(
         generated_row;
-        quench_runtime::staged::LOAD_CONST_ROW,
+        quench_runtime::bytecode::index::LOAD_CONST,
         ACC_NONE,
         FLAG_UNREAD, false
     )

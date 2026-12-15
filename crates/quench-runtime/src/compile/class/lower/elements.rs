@@ -78,9 +78,21 @@ impl FunctionCompiler<'_, '_> {
         (function_id, kind, prefix): (u32, &str, u32),
     ) {
         let function = self.reg();
-        self.emit(CLOSURE_MAKER, function, 0, 0, function_id);
+        self.emit(
+            CLOSURE_MAKER,
+            function,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function_id,
+        );
         if let Some(key) = computed_key {
-            self.emit(FUNCTION_NAME_KEY_SET, function, key, 0, prefix);
+            self.emit(
+                FUNCTION_NAME_KEY_SET,
+                function,
+                key,
+                Register::from_raw(0),
+                prefix,
+            );
         } else if let Some(name) = name_text {
             let visible_name = accessor_visible_name(&accessor.key, name);
             let atom = self.owner.atom(&format!("{kind} {visible_name}"));
@@ -163,7 +175,7 @@ impl FunctionCompiler<'_, '_> {
                 FUNCTION_NAME_KEY_SET,
                 function,
                 key,
-                0,
+                Register::from_raw(0),
                 accessor_name_prefix(accessor),
             );
         }
@@ -189,7 +201,13 @@ impl FunctionCompiler<'_, '_> {
             },
         );
         let function = self.reg();
-        self.emit(CLOSURE_MAKER, function, 0, 0, function_id);
+        self.emit(
+            CLOSURE_MAKER,
+            function,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function_id,
+        );
         function
     }
 
@@ -342,7 +360,13 @@ impl FunctionCompiler<'_, '_> {
             self.with_depth,
         );
         let function = self.reg();
-        self.emit(CLOSURE_MAKER, function, 0, 0, function_id);
+        self.emit(
+            CLOSURE_MAKER,
+            function,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function_id,
+        );
         let result = self.reg();
         self.emit(CALL_INVOKE, result, function, class_value, 0);
     }

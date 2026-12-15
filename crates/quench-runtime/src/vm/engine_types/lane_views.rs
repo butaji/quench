@@ -147,10 +147,10 @@ impl LaneView {
         }).clone()
     }
 
-    /// The dependent of the record at `pc` that rests on the ordinary-elements fact of its array (`space::INTEGRITY`):
-    /// an element store row or a builtin call row on such an array. Retiring the fact returns the record to `retired`,
-    /// its protocol row or its builtin call row.
-    pub fn ordinary_elements_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
+    /// The dependent of the record at `pc` that rests on the facts its row bakes (an ordinary-elements fact of its array,
+    /// `space::INTEGRITY`, or the prototype facts a read memo rests on): retiring one returns the record to `retired`,
+    /// the row it had before the fact, such as its protocol row, its builtin call row or its full call row.
+    pub fn retiring_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
             std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
         }).clone()

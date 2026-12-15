@@ -82,7 +82,7 @@ pub(crate) mod value {
     };
     pub(crate) use super::operations::WORD32_SHIFT_MASK;
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, Kind, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
+        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
         TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
     /// The process's upper-word table, which the one row that decodes a narrow value (the
@@ -183,10 +183,13 @@ mod operands;
 #[allow(dead_code)]
 mod register_list;
 
+/// The interned id newtypes (`bytecode/ids.rs`): a register and an atom are distinct types here too.
+#[path = "../../quench-runtime/src/bytecode/ids.rs"]
+mod ids;
+
 /// The register, atom and operand names the staged rows take.
 pub(crate) mod bytecode {
-    pub(crate) type Register = u16;
-    pub(crate) type Atom = u32;
+    pub(crate) use super::ids::{Atom, Register};
     pub(crate) use super::operands::{
         ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,

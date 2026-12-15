@@ -148,7 +148,7 @@ fn anonymous_function_definitions_are_named_by_their_plan() {
             program.functions.iter().any(|function| {
                 function
                     .inferred_name
-                    .is_some_and(|atom| program.atoms[atom as usize] == *name)
+                    .is_some_and(|atom| program.atoms[atom.index()] == *name)
             }),
             "{name} is named at closure creation"
         );

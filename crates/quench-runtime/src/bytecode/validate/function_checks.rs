@@ -23,7 +23,9 @@ impl ResidualProgram {
             ));
         }
         self.validate_self_binding(index, function)?;
-        if function.is_arrow && (function.constructible || function.is_class_constructor) {
+        if function.kind.is_arrow()
+            && (function.kind.constructible() || function.kind.is_class_constructor())
+        {
             return Err(format!("function {index} has invalid arrow-function facts"));
         }
         Ok(())
@@ -119,11 +121,10 @@ impl ResidualProgram {
                 .functions
                 .get(initializer as usize)
                 .is_some_and(|plan| {
-                    function.derived_constructor
+                    function.kind.derived()
                         && initializer as usize != index
                         && plan.parent == function.parent
-                        && plan.class_initializer
-                        && !plan.constructible
+                        && plan.kind.class_initializer()
                         && plan.instance_initializer().is_none()
                 });
             if !valid {
@@ -210,7 +211,7 @@ impl ResidualProgram {
             return Err(format!("function {index} has invalid argument metadata"));
         }
         if function.parameter_end_pc > code_len
-            || function.parameter_end_pc != 0 && !function.is_generator
+            || function.parameter_end_pc != 0 && !function.kind.is_generator()
         {
             return Err(format!(
                 "function {index} has an invalid parameter boundary"
@@ -218,7 +219,7 @@ impl ResidualProgram {
         }
         if function
             .undefined_register
-            .is_some_and(|register| register >= function.registers)
+            .is_some_and(|register| register.raw() >= function.registers)
         {
             return Err(format!(
                 "function {index} undefined register is out of bounds"
@@ -246,7 +247,9 @@ impl ResidualProgram {
             }
             if handler.slot.is_some_and(|slot| match slot {
                 super::super::ThrownValueSlot::Local(slot) => slot >= function.locals,
-                super::super::ThrownValueSlot::Register(register) => register >= function.registers,
+                super::super::ThrownValueSlot::Register(register) => {
+                    register.raw() >= function.registers
+                }
             }) {
                 return Err(format!("function {index} handler slot is out of bounds"));
             }

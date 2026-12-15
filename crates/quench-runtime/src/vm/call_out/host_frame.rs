@@ -1,7 +1,7 @@
 //! The host frame of staged rows: the VM answers a row's call-out in place, with no suspension.
 
 use super::*;
-use crate::staged::Arenas;
+use crate::staged::{Arenas, Sloppy, Strict, Strictness};
 
 /// Where a host frame's row reads and writes its registers and call-out operands: the site owner's
 /// (`OwnerRegisters`, a VM frame or window), or a register file its runner keeps, such as a lane
@@ -173,7 +173,11 @@ impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
     ) -> Option<()> {
         let result =
             self.vm
-                .set_function_name(self.program, Value::from_bits(function), (name, site));
+                .set_function_name(
+                    self.program,
+                    Value::from_bits(function),
+                    (Atom::from_raw(name), site),
+                );
         stash_raise(&mut self.raised, result)
     }
 }
@@ -254,21 +258,21 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFr
 
     /// The VM's deletion of a reference, strict where the row or the running function is. A raise is
     /// stashed for the runner.
-    fn delete_reference(
+    fn delete_reference<T: Strictness>(
         &mut self,
         stage: &mut Concrete<Arenas>,
         base: Register,
         key: Register,
-        strict: bool,
     ) -> Option<(u64, ())> {
         let (base, key) = (
             self.register_value(stage, base),
             self.register_value(stage, key),
         );
-        let strict = strict || self.program.function(self.site.function as usize).strict;
-        let value = self
-            .vm
-            .delete_reference_property_mode(self.program, base, key, strict);
+        let strict = T::STRICT || self.program.function(self.site.function as usize).strict;
+        let value = match strict {
+            true => self.vm.delete_reference_property_mode::<Strict>(self.program, base, key),
+            false => self.vm.delete_reference_property_mode::<Sloppy>(self.program, base, key),
+        };
         self.answer(value.map(Some))
     }
 

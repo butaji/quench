@@ -1,6 +1,8 @@
 //! The heap side of JSON.parse: values built as the parse goes, objects taking the layout
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
+use quench_rows::ShapeId;
+
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
 
@@ -16,7 +18,7 @@ use super::*;
 /// object went on along, which the next object of the layout is expected to take (V8's
 /// expected transition, `JsonParser::ScanJsonPropertyKey`).
 struct JsonLayout {
-    shape: u32,
+    shape: ShapeId,
     expected: u32,
 }
 
@@ -200,7 +202,7 @@ impl<'v> JsonHeapBuilder<'v> {
     }
 
     /// The layout an add leads to in `shape`: a new one, or `JSON_UNPLANNED` for a dictionary.
-    fn layout_after_add(&mut self, shape: u32) -> u32 {
+    fn layout_after_add(&mut self, shape: ShapeId) -> u32 {
         if self.vm.shape_is_dictionary(shape) {
             return JSON_UNPLANNED;
         }

@@ -275,7 +275,7 @@ pub(super) fn call_awaited_marked_in_lane<'live>(
             || live()
                 .and_then(|masks| masks.get(pc + MASK_AHEAD))
                 .is_some_and(|live| {
-                    quench_runtime::compile::liveness::register_dead(live, usize::from(result))
+                    quench_runtime::compile::liveness::register_dead(live, result.index())
                 }));
     if !feeds {
         return operand;

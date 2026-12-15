@@ -6,7 +6,7 @@
 
 use super::{AnalysisState, CallContext, Emitter, JsError, Kind, RAISED_STATUS, Raised, Slot, Vm};
 use cranelift_codegen::ir::{self, MemFlagsData};
-use quench_runtime::bytecode::{Function, Handler, ThrownValueSlot};
+use quench_runtime::bytecode::{Function, Handler, Register, ThrownValueSlot};
 use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::local_register;
@@ -15,7 +15,7 @@ use quench_runtime::staged::wasm_instance::local_register;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Catch {
     pub target: usize,
-    pub local: u16,
+    pub local: Register,
 }
 
 impl Catch {
@@ -51,7 +51,7 @@ fn catch_of(function: &Function, handler: Handler) -> Option<Catch> {
     (handler.return_target.is_none() && handler.with_depth == 0).then_some(())?;
     Some(Catch {
         target,
-        local: local_register(function.registers, u32::from(slot)),
+        local: Register::from_raw(local_register(function.registers, u32::from(slot))),
     })
 }
 

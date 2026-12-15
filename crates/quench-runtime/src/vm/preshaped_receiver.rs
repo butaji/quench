@@ -65,6 +65,8 @@
 //! whichever `new.target` a `super()` passes, every object is exactly the one the unlearned
 //! construction makes. A wrong count costs only memory (unused reserved words) or the moves it
 //! would have saved.
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -89,7 +91,7 @@ pub(super) const PRESHAPED_FIELDS: usize = crate::bytecode::PRESHAPED_FIELDS;
 pub(super) struct PreshapedReceiver {
     constructor: Value,
     start: u32,
-    shape: u32,
+    shape: ShapeId,
     len: u8,
     atoms: [Atom; PRESHAPED_FIELDS],
     shapes: [u32; PRESHAPED_FIELDS],
@@ -101,7 +103,7 @@ impl PreshapedReceiver {
     pub(super) const EMPTY: Self = Self {
         constructor: Value::UNDEFINED,
         start: u32::MAX,
-        shape: u32::MAX,
+        shape: ShapeId::MAX,
         len: 0,
         atoms: [0; PRESHAPED_FIELDS],
         shapes: [u32::MAX; PRESHAPED_FIELDS],
@@ -359,7 +361,7 @@ impl Vm {
             return None;
         }
         let shape = data.shape();
-        (!self.shape_is_dictionary(shape)).then(|| self.shapes[shape as usize].storage_len())
+        (!self.shape_is_dictionary(shape)).then(|| self.shapes[shape.index()].storage_len())
     }
 
     /// The count `new_target`'s receivers were learned to reach, while its entry holds.

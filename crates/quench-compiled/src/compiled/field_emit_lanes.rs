@@ -45,6 +45,8 @@ pub(super) fn emit_js_arena_base(builder: &mut Builder<'_>, payload: ir::Value, 
         Table::StringRecords => std::mem::offset_of!(JsStepDispatch, head.string_record_base),
         Table::IteratorRecords => std::mem::offset_of!(JsStepDispatch, head.iterator_record_base),
         Table::CollectionRecords => std::mem::offset_of!(JsStepDispatch, head.collection_record_base),
+        Table::LatinUnits => std::mem::offset_of!(JsStepDispatch, head.string_latin1_base),
+        Table::WideUnits => std::mem::offset_of!(JsStepDispatch, head.string_wide_base),
         _ => unreachable!("only heap arena bases live in the dispatch head"),
     };
     use quench_runtime::staged::{emitted_words, machine::Lane};

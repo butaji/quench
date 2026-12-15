@@ -26,7 +26,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word,
 fn field_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::LoopEntry),
         FieldBase::register(LEFT),
@@ -46,7 +46,7 @@ fn field_row<const D: u8>(s: S, payload: usize) -> Out {
 fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -> Out {
     let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let step = step_host_read_of::<{ op_kind::FIELD_GET_HOST }, _, _>(
+    let step = step_host_read_of::<op_kind::kind_types::FieldGetHost_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteRead { chained: CHAIN }),
         object,
@@ -100,7 +100,7 @@ fn store_through_site<const A: u8, const GATED: bool>(
 ) -> Out {
     let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut places = Places::new::<MEM, A, MEM>(s);
-    let step = step_host_store_of::<{ op_kind::STORE_FIELD }, _, _>(
+    let step = step_host_store_of::<op_kind::kind_types::StoreField_, _, _>(
         &mut stage,
         &mut planned_frame(&mut places, [], Callout::SiteStore { gated: GATED }),
         base,
@@ -122,9 +122,15 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
     let (object, held) = HeldRead::of::<ENTRY>(&s);
     let mut stage = bound_stage(&s, HOLE_B);
     let mut places = Places::new::<D, MEM, MEM>(s);
-    let mut frame = planned_frame(&mut places, held, Callout::Plan);
-    frame.receiver = Some(object);
-    let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let mut frame = PlannedPlaces {
+        places: &mut places,
+        ops: [],
+        callout: Callout::Plan,
+        lexical: None,
+        held: Some(held),
+        receiver: None,
+    };
+    let word = match step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut frame,
         FieldBase::THIS,
@@ -136,13 +142,25 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
     deliver::<D>(places.s, need!(places.s, word))
 }
 
+/// Continues while the invalidation word is zero: a Stable fact the code holds changed where it is set
+/// (`guard::live`, whose frame reads the word at the address in hole 1).
+#[inline(always)]
+fn live_row(s: S) -> Out {
+    let mut frame = Places::new::<MEM, MEM, MEM>(s);
+    let held = step_guard_live_of::<op_kind::kind_types::GuardLive_, _, _>(
+        &mut bound_stage(&s, 0),
+        &mut frame,
+    );
+    finish(frame, held)
+}
+
 /// Continues while the active realm's global object (the word at hole 1's byte offset in the VM the
 /// payload names) is the one in hole 2, which the code folded facts of (`guard::realm`); else the taken
 /// successor, the entry's failure.
 #[inline(always)]
 fn realm_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_realm_of::<{ op_kind::GUARD_REALM }, _, _>(
+    let held = step_guard_realm_of::<op_kind::kind_types::GuardRealm_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         hole64::<HOLE_B>(),
@@ -159,7 +177,7 @@ fn realm_row(s: S) -> Out {
 fn constant_row<const D: u8>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_A);
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let stepped = step_constant_of::<{ op_kind::LOAD_CONST }, _, _>(
+    let stepped = step_constant_of::<op_kind::kind_types::LoadConst_, _, _>(
         &mut stage,
         &mut frame,
         DEST,

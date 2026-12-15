@@ -19,7 +19,7 @@ impl Vm {
             Ok(value)
                 if p.functions
                     .first()
-                    .is_some_and(|function| function.is_async) =>
+                    .is_some_and(|function| function.kind.is_async()) =>
             {
                 self.finish_async_main_module(p, &key, *value)
             }
@@ -92,7 +92,12 @@ impl Vm {
         });
         let environment = self
             .heap
-            .alloc_environment_values(Value::NULL, super::ROOT_FUNCTION_ID, slots.into_iter(), scope)
+            .alloc_environment_values(
+                Value::NULL,
+                super::ROOT_FUNCTION_ID,
+                slots.into_iter(),
+                scope,
+            )
             .0;
         self.programs.set_module_environment(program, environment);
         environment

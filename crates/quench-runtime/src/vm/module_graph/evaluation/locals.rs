@@ -127,10 +127,7 @@ impl Vm {
         match state {
             PromiseState::Fulfilled => {}
             PromiseState::Rejected => {
-                return Err(JsError::thrown(
-                    result,
-                    "module evaluation rejected".into(),
-                ));
+                return Err(JsError::thrown(result, "module evaluation rejected".into()));
             }
             PromiseState::Pending if self.module.deferred_dependency_batch => {}
             PromiseState::Pending => {
@@ -215,7 +212,7 @@ impl Vm {
                 header.parent == Some(0)
                     && header
                         .name
-                        .is_some_and(|name| residual.atoms[name as usize] == *local)
+                        .is_some_and(|name| residual.atoms[name.index()] == *local)
             })
             .and_then(|(id, _)| self.module_function(program_id, id as u32))
     }
@@ -294,7 +291,7 @@ impl Vm {
         if residual
             .functions
             .first()
-            .is_some_and(|function| function.is_async)
+            .is_some_and(|function| function.kind.is_async())
         {
             self.settle_async_module_evaluation(p, module, residual, evaluation)?;
         }

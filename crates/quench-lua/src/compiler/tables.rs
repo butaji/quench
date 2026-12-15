@@ -107,7 +107,7 @@ impl Compiler {
             let TableField::Named(_, expr) = field else {
                 unreachable!("verified pure named table");
             };
-            self.compile_expr_single(expr, vals + i as u16);
+            self.compile_expr_single(expr, vals.offset(i as u16));
         }
         let site = self.prog.add_object_site(atoms);
         self.fn_mut()
@@ -136,13 +136,13 @@ impl Compiler {
             let TableField::Positional(expr) = field else {
                 unreachable!("verified positional field");
             };
-            self.compile_expr_single(expr, vals + i as u16);
+            self.compile_expr_single(expr, vals.offset(i as u16));
         }
         self.emit_table_storage(dst, len as u32);
         for i in 0..len {
             self.fn_mut()
                 .code
-                .emit_define_array_element(vals + i as u16, dst, i as u32);
+                .emit_define_array_element(vals.offset(i as u16), dst, i as u32);
         }
         self.fn_mut().next_reg = base;
     }
@@ -184,7 +184,7 @@ impl Compiler {
         let kc = self.prog.const_exact_int(idx);
         self.fn_mut().code.emit_load_const(key_reg, kc);
         self.compile_expr_single(expr, val_reg);
-        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, 0);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg);
         self.fn_mut().next_reg = saved;
     }
 
@@ -194,7 +194,7 @@ impl Compiler {
         let val_reg = self.fn_mut().alloc_reg();
         self.compile_expr_single(key_expr, key_reg);
         self.compile_expr_single(val_expr, val_reg);
-        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, 0);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg);
         self.fn_mut().next_reg = saved;
     }
 

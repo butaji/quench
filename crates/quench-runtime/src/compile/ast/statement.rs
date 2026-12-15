@@ -58,7 +58,13 @@ impl FunctionCompiler<'_, '_> {
             Statement::IfStatement(item) => self.if_statement(item),
             Statement::ThrowStatement(item) => {
                 let value = self.expression(&item.argument);
-                self.emit(Op::Throw, value, 0, 0, 0);
+                self.emit(
+                    Op::Throw,
+                    value,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
             }
             Statement::DebuggerStatement(_) => {}
             Statement::TryStatement(item) => self.try_statement(item),
@@ -228,7 +234,7 @@ impl FunctionCompiler<'_, '_> {
     /// and bound to its pattern.
     fn using_variables(&mut self, declaration: &VariableDeclaration<'_>) {
         let asynchronous = declaration.kind == VariableDeclarationKind::AwaitUsing;
-        if asynchronous && !self.async_function {
+        if asynchronous && !self.kind.is_async() {
             self.owner
                 .reject(declaration.span, "await using requires an async function");
             return;
@@ -325,7 +331,13 @@ impl FunctionCompiler<'_, '_> {
     fn make_number_array(&mut self) -> Register {
         // `MakeArray`'s flag: the array starts with a double backing (`Vm::make_array`).
         let dst = self.reg();
-        self.emit(Op::MakeArray, dst, 1, 0, 0);
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(1),
+            Register::from_raw(0),
+            0,
+        );
         dst
     }
 
@@ -349,7 +361,13 @@ impl FunctionCompiler<'_, '_> {
         let alternate = self.condition(&item.test);
         self.annex_b_statement(&item.consequent);
         if let Some(other) = &item.alternate {
-            let end = self.emit(Op::Jump, 0, 0, 0, 0);
+            let end = self.emit(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             self.patch_exits(&alternate);
             self.annex_b_statement(other);
             self.patch(end);

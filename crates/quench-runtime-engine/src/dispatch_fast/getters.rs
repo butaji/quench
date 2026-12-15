@@ -165,7 +165,7 @@ impl<'a> GetterCall<Concrete<Arenas>> for LaneGetter<'a> {
     #[inline(always)]
     fn answer(&mut self, _: &mut Concrete<Arenas>, value: Value) -> Self::Out {
         let r = unsafe { (*self.answer.cx).registers };
-        r.set(self.i.a, value);
+        r.set(Register::from_raw(self.i.a), value);
         Ok((r, following(self.ip)))
     }
 
@@ -455,7 +455,7 @@ fn getter_refresh_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
         requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
         return None;
     };
-    r.set(i.a, value);
+    r.set(Register::from_raw(i.a), value);
     Some(Resumed::At(r, following(ip), Carried::script(cx)))
 }
 
@@ -472,13 +472,16 @@ miss_projection! { @script
 
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
-pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {
+pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: usize, atom: Atom, base: Value, slot: u16) -> bool {
     if holds_loop_site(ip) {
         return false;
     }
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
     let owned = (unsafe { i.operand.field.shape } == GETTER_HINT).then(|| i.call_link.get());
+    let Some(rests) = vm.accessor_rests(base, atom, site) else {
+        return false;
+    };
     let Some(index) = vm.hold_getter_hint(owned, atom, base, slot, NO_CALL_LINK) else {
         return false;
     };
@@ -487,6 +490,6 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: A
     };
     set_target_hint(cx, ip, GETTER_HINT, index, dependency);
     let refresh = lane_row!(row_get_field_getter_refresh);
-    bake_hint_answer(cx, ip, GETTER_HINT, index, vm.receiver_layout_hint(base), u64::from(slot), refresh);
+    bake_hint_answer(cx, ip, GETTER_HINT, index, vm.receiver_layout_hint(base), rests, u64::from(slot), refresh);
     true
 }

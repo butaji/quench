@@ -86,7 +86,7 @@ fn parenthesized_function_expressions_keep_their_records() {
             .find(|slot| {
                 slot.header()
                     .name
-                    .is_some_and(|atom| program.atoms[atom as usize] == *name)
+                    .is_some_and(|atom| program.atoms[atom.index()] == *name)
             })
             .unwrap_or_else(|| panic!("{name} is compiled"))
             .is_released()
@@ -185,7 +185,7 @@ fn global_declarations_include_bindings_whose_initializers_never_execute() {
             assert!(
                 names
                     .iter()
-                    .any(|atom| &program.atoms[*atom as usize] == *name),
+                    .any(|atom| &program.atoms[atom.index()] == *name),
                 "missing {name}"
             );
         }

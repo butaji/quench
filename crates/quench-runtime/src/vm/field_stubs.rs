@@ -10,6 +10,8 @@
 //! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
 //! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
 //! on it; any other retirement, and a program reset, clears the whole table.
+use quench_rows::ShapeId;
+
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
@@ -34,7 +36,7 @@ struct FieldStub {
 impl FieldStub {
     /// No object's exact shape is `NO_FIELD_RECEIVER` (`EMPTY_CACHE`), so no read matches it.
     const EMPTY: Self = Self {
-        atom: 0,
+        atom: Atom::from_raw(0),
         entry: EMPTY_CACHE,
     };
 }
@@ -46,7 +48,7 @@ const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 #[derive(Clone, Copy)]
 struct Resident {
     slot: u32,
-    shape: u32,
+    shape: ShapeId,
 }
 
 /// The table (`Specializations::stubs`): empty until its first entry, and `written` while any
@@ -62,11 +64,11 @@ pub(super) struct FieldStubs {
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
+    pub(super) fn get(&self, shape: ShapeId, atom: Atom) -> Option<FieldCache> {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -78,11 +80,12 @@ impl FieldStubs {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        let slot = shape_key_index(entry.receiver, atom, FIELD_STUB_BITS) as u32;
+        let receiver = ShapeId::from_word(entry.receiver);
+        let slot = shape_key_index(receiver, atom.raw(), FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
-        let dependency = Dep::shape(entry.receiver);
+        let dependency = Dep::shape(receiver);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
-        let residue = Resident { slot, shape: entry.receiver };
+        let residue = Resident { slot, shape: receiver };
         let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
             return;
         };
@@ -200,7 +203,7 @@ impl Vm {
             // holds, as for `cached_field_hit`.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(entry.slot))
+                    .property_get_flat(receiver, entry.slot.index())
             };
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
@@ -213,7 +216,7 @@ impl Vm {
         // property at the slot.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(entry.slot))
+                .holder_property_get_flat(holder, entry.slot.index())
         };
         Some((value, PolymorphicHit::Holder(entry)))
     }

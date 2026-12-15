@@ -2,6 +2,8 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
+use quench_rows::ShapeId;
+
 use super::super::Shaped;
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::Form;
@@ -18,7 +20,7 @@ pub(in crate::staged) fn guard_receiver_shape<S: ArenaStage, F: PropertyFrame<S>
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     if let Some((proven, fact)) = frame.proven_shape(stage, owner)
@@ -136,7 +138,7 @@ fn layout_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, direct, shape): (Owner, bool, u32),
+    (owner, direct, shape): (Owner, bool, ShapeId),
     rest: &[IcOp<'_>],
 ) -> Option<(u16, Representation, usize)> {
     let [
@@ -165,7 +167,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: Reached<S::Word, S::Cond>,
-    (shape, rest): (u32, &[IcOp<'_>]),
+    (shape, rest): (ShapeId, &[IcOp<'_>]),
     miss: S::Miss,
 ) -> Option<S::Word> {
     if let Some((slot, rep, storage_len)) =
@@ -194,7 +196,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
 fn kept_run<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, shape): (Owner, u32),
+    (owner, shape): (Owner, ShapeId),
     at: Reached<S::Word, S::Cond>,
     rest: &[IcOp<'_>],
     miss: S::Miss,

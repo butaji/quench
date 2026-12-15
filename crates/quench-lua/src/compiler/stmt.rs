@@ -13,7 +13,7 @@ pub(super) enum Flow {
     Ends,
 }
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _};
-use quench_runtime::bytecode::Register;
+use quench_runtime::bytecode::{Pc, Register};
 
 impl Compiler {
     /// Compiles a block's statements and returns how its flow ends.
@@ -120,10 +120,10 @@ impl Compiler {
         let mut all_ends = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
             let j_false = self.condition_exits(cond, false);
-            let branch = self.compile_scoped_block(body)?;
-            all_ends &= branch == Flow::Ends;
-            if branch == Flow::Falls && (else_block.is_some() || i + 1 < branches.len()) {
-                exit_jumps.push(self.fn_mut().code.jump(0));
+            let branch_term = self.compile_scoped_block(body)?;
+            all_terminated &= branch_term;
+            if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
+                exit_jumps.push(self.fn_mut().code.jump(Pc::UNPATCHED));
             }
             self.patch_exits(&j_false);
         }
@@ -161,7 +161,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(regs[idx], 0, 0, u32::from(slot));
+                    .emit_store_local(regs[idx], Register::from_raw(0), 0, u32::from(slot));
                 if is_close {
                     self.fn_mut().mark_close_slot(slot);
                 }
@@ -192,7 +192,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(reg, 0, 0, u32::from(slot));
+                    .emit_store_local(reg, Register::from_raw(0), 0, u32::from(slot));
             }
         }
         self.fn_mut().next_reg = saved;
@@ -212,7 +212,7 @@ impl Compiler {
                 self.fn_mut().code.emit_make_closure(tmp, fid);
                 self.fn_mut()
                     .code
-                    .emit_store_local(tmp, 0, 0, u32::from(slot));
+                    .emit_store_local(tmp, Register::from_raw(0), 0, u32::from(slot));
                 self.fn_mut().next_reg = tmp;
             }
         }

@@ -1,9 +1,11 @@
 //! The `Operation` enum: one variant per staged operation, with the operands a tier decodes for it.
 
+use crate::bytecode::Atom;
 use super::*;
 
 /// An instruction `step` runs, with the operands a tier decoded.
 #[derive(Clone, Copy)]
+#[quench_macros::operation_kinds]
 pub enum Operation<W, P> {
     /// Copy register `source` into `destination` with its facts.
     Move {
@@ -185,7 +187,7 @@ pub enum Operation<W, P> {
     /// A call's receiver is the VM's where a `with` scope may bind the name, so an unresolved read leaves.
     LoadName {
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         receiver: Option<Register>,
         proof: P,
@@ -248,21 +250,21 @@ pub enum Operation<W, P> {
     /// (the lane's own read); an unresolvable name is `undefined`, not an error.
     GlobalTypeof {
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// SetFunctionName of the function in register `function` to the program atom `name` through cache `site`: the frame's
     /// own naming (`Frame::set_function_name`); a frame that holds none leaves at the miss edge. Defines no register.
     SetFunctionName {
         function: Register,
-        name: u32,
+        name: Atom,
         site: u16,
     },
     /// The global-name store of `source` to `atom` through cache `site`, an initialization
     /// where `initialize`; a binding the lane's store does not take leaves at the miss edge.
     GlobalWrite {
         source: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         initialize: bool,
     },
@@ -305,7 +307,7 @@ pub enum Operation<W, P> {
     /// The VM field-store helper for `object.atom = value` through cache `site`.
     FieldStoreMiss {
         object: W,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: W,
         proof: P,
@@ -343,7 +345,7 @@ pub enum Operation<W, P> {
     SetField {
         value: Register,
         base: Option<Register>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         strict: bool,
     },
@@ -353,15 +355,15 @@ pub enum Operation<W, P> {
         base: Option<Register>,
         value: W,
         fact: Type,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// The VM's read of `atom` of `object`, a value no register names, through `site` (`PropertyFrame::field_probe`).
-    FieldGetHost { object: W, atom: u32, site: u16 },
+    FieldGetHost { object: W, atom: Atom, site: u16 },
     /// The VM's adding store of `value` to `atom` of `object` (`PropertyFrame::field_add`).
     FieldAdd {
         object: W,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: W,
     },

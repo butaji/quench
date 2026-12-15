@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(super) fn static_member(&mut self, value: &StaticMemberExpression<'_>) -> Register {
@@ -8,7 +9,13 @@ impl FunctionCompiler<'_, '_> {
             let base = self.expression(&value.object);
             let key = self.literal(Constant::String(value.property.name.as_str().into()));
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             self.super_get(base, key, receiver)
         } else {
             self.static_get(&value.object, value.property.name.as_str())
@@ -20,7 +27,13 @@ impl FunctionCompiler<'_, '_> {
             self.optional_computed_get(&value.object, &value.expression)
         } else if matches!(&value.object, Expression::Super(_)) {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             let key = self.expression(&value.expression);
             let base = self.expression(&value.object);
             self.super_get(base, key, receiver)
@@ -35,7 +48,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.atom(key);
         let cache = self.owner.cache_site();
         self.patch_instruction(jump_property, self.code.len() as u32);
-        self.emit(Op::GetField, dst, FieldBase::register(base).0, cache, atom);
+        self.get_field(dst, base, cache, atom);
         if let Some(end) = end {
             self.patch(end);
         }
@@ -101,8 +114,14 @@ impl FunctionCompiler<'_, '_> {
         let jump_not_undefined = self.jump_strictly(value, Constant::Undefined, false);
         self.patch(jump_null);
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, dst, undefined, 0, 0);
-        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.emit(Op::Move, dst, undefined, Register::from_raw(0), 0);
+        let end = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let end = if let Some(edges) = &mut self.pending.optional_chain_end_edges {
             edges.push(end);
             None
@@ -116,10 +135,10 @@ impl FunctionCompiler<'_, '_> {
         let parent_chain = self.pending.optional_chain_end_edges.take();
         let result = self.reg();
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, result, undefined, 0, 0);
+        self.emit(Op::Move, result, undefined, Register::from_raw(0), 0);
         self.pending.optional_chain_end_edges = Some(Vec::new());
         let value = self.chain_element_expression(value);
-        self.emit(Op::Move, result, value, 0, 0);
+        self.emit(Op::Move, result, value, Register::from_raw(0), 0);
         self.close_optional_chain(parent_chain);
         result
     }
@@ -139,8 +158,8 @@ impl FunctionCompiler<'_, '_> {
                 (value, this)
             }
         };
-        self.emit(Op::Move, callee, value, 0, 0);
-        self.emit(Op::Move, receiver, this, 0, 0);
+        self.emit(Op::Move, callee, value, Register::from_raw(0), 0);
+        self.emit(Op::Move, receiver, this, Register::from_raw(0), 0);
         self.close_optional_chain(parent_chain);
         (callee, receiver)
     }
@@ -227,7 +246,8 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         if let Some((receiver, key)) = reference {
-            self.emit(Op::Delete, result, receiver, key, u32::from(self.strict));
+            let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
+            self.emit(delete, result, receiver, key, 0);
         }
         self.close_optional_chain(parent_chain);
         result
@@ -258,7 +278,7 @@ impl FunctionCompiler<'_, '_> {
             let chain = self.pending.optional_chain_end_edges.take();
             let result = self.spread_call(callee, this, &value.arguments);
             self.pending.optional_chain_end_edges = chain;
-            self.emit(Op::Move, dst, result, 0, 0);
+            self.emit(Op::Move, dst, result, Register::from_raw(0), 0);
             if let Some(end) = end {
                 self.patch(end);
             }

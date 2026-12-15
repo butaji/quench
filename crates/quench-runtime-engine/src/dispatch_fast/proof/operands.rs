@@ -22,7 +22,7 @@ pub(crate) fn prove_fixed_unary(
     kind: RowKind,
     instruction: WideInstruction,
 ) -> Option<(LaneRow, Proven<Found<FixedUnaryTable>>)> {
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::UNARY;
     let row = (plain_row_accumulator::<OP>(kind) == Some(0))
         .then(|| fixed_unary_handler(instruction))
         .flatten();
@@ -37,7 +37,7 @@ pub(crate) fn prove_equality_row(acc: usize, operator: u32) -> Option<(LaneRow, 
 
 /// The equality row of accumulator `acc`, the row the edge's table answers with.
 fn equality_row_at(acc: usize) -> LaneRow {
-    const OP: u16 = quench_runtime::bytecode::BINARY_ROW as u16;
+    const OP: u16 = quench_runtime::bytecode::index::BINARY as u16;
     match acc {
         0 => lane_row!(crate::dispatch_fast::lane_frame::equality_row::<OP, ACC_NONE>; OP, ACC_NONE),
         1 => lane_row!(crate::dispatch_fast::lane_frame::equality_row::<OP, ACC_B>; OP, ACC_B),

@@ -159,7 +159,7 @@ fn chain_stores(
     classes: usize,
 ) -> Option<Value> {
     let (program, code, body) = running_class(vm, class, classes)?;
-    if !body.derived_constructor {
+    if !body.kind.derived() {
         let own = body
             .initializer_stores(&code.constants)
             .or_else(|| body.only_returns_undefined(&code.constants).then_some(&[]));

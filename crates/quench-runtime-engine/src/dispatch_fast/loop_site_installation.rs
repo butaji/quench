@@ -11,9 +11,9 @@ const MOVE_PAIR_SPAN: usize = 2;
 /// The links of a move pair followed by a jump, the `FUSED_CHAINS` entry (`fuse_chains`) whose head record
 /// `fused_into` tests.
 const MOVE_PAIR_JUMP: [u16; quench_rows::image::CHAIN_LINKS] = [
-    quench_runtime::staged::MOVE_ROW,
-    quench_runtime::staged::MOVE_ROW,
-    quench_runtime::staged::JUMP_ROW,
+    quench_runtime::bytecode::index::MOVE,
+    quench_runtime::bytecode::index::MOVE,
+    quench_runtime::bytecode::index::JUMP,
     quench_rows::image::NO_OP,
 ];
 

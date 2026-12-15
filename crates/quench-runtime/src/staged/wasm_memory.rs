@@ -6,6 +6,7 @@
 //! machine: the memory's length, the words an access moves and the bulk movers.
 
 use super::machine::MachineStage;
+use super::wasm_access_check::{ReservationProof, check_access};
 use super::wasm::{WasmStage, Width};
 use super::wasm_concrete::ConcreteWasm;
 #[cfg(not(stencil_build))]
@@ -217,6 +218,12 @@ pub trait WasmMemory: WasmStage {
     /// beyond the reservation, so an access whose index plus extent stays inside the
     /// reservation needs no check.
     fn guarded(&self) -> bool;
+    /// The proof that an access inside the reservation needs no check: minted only where the
+    /// memory is guarded. The edge that has shown an access's index in range asks for it; the
+    /// checks take the token, never the flag.
+    fn reservation(&self) -> Option<ReservationProof> {
+        self.guarded().then_some(ReservationProof(()))
+    }
     /// The memory's length in bytes: an `I64` word.
     fn memory_length(&mut self) -> Self::Word;
     /// The `I64` index a 32-bit address word names.
@@ -260,30 +267,13 @@ pub trait WasmMemoryGrow: WasmStage {
 
 /// A trap where the `extent` bytes from `index` pass the end of the memory.
 #[inline(always)]
-fn check_range<S: WasmMemory>(
+pub(crate) fn check_range<S: WasmMemory>(
     stage: &mut S,
     index: S::Word,
     extent: S::Word,
 ) -> Result<(), S::Exit> {
     let past = stage.range_exceeds(index, extent);
     stage.trap_when(past, WasmTrap::OutOfBoundsMemory)
-}
-
-/// The check of an access of `access` at `index + offset`. `proven` says the caller has shown
-/// the index plus extent inside a guarded reservation, so the machine faults where it must.
-#[inline(always)]
-pub(crate) fn check_access<S: WasmMemory>(
-    stage: &mut S,
-    access: Access,
-    index: S::Word,
-    offset: u32,
-    proven: bool,
-) -> Result<(), S::Exit> {
-    if proven && stage.guarded() {
-        return Ok(());
-    }
-    let extent = stage.constant(Width::I64, i64::from(offset) + access.bytes as i64);
-    check_range(stage, index, extent)
 }
 
 /// The `access` at `index + offset`, `index` being the `I64` index of the address
@@ -295,9 +285,9 @@ pub fn load<S: WasmMemory>(
     access: Access,
     index: S::Word,
     offset: u32,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<S::Word, S::Exit> {
-    check_access(stage, access, index, offset, proven)?;
+    check_access(stage, access, index, offset, proof)?;
     Ok(stage.memory_load(access, index, offset))
 }
 
@@ -308,9 +298,9 @@ pub fn store<S: WasmMemoryWrite>(
     index: S::Word,
     offset: u32,
     value: S::Word,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<(), S::Exit> {
-    check_access(stage, access, index, offset, proven)?;
+    check_access(stage, access, index, offset, proof)?;
     stage.memory_store(access, index, offset, value);
     Ok(())
 }

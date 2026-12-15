@@ -15,7 +15,7 @@ pub(crate) fn resolve_script_construct_miss(
     view: Carried,
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     // Under a pending construction no cached target admits the construction (`LaneStack::set_refused`).
     let admits = quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { hosts_script_calls_in_lane(cx) },
@@ -193,11 +193,11 @@ fn construct_activation(
 ) -> RowOutcome {
     let activated = if target.constructs_in_environment() {
         // SAFETY: the construction's arguments are a window of the running function's registers.
-        let passed = unsafe { window_in_lane(r, i.c, i) };
+        let passed = unsafe { window_in_lane(r, Register::from_raw(i.c), i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: true };
         step_activation_of(&mut read_stage(cx), &mut call, ())
     } else {
-        let mut call = LanePlainActivation::new(cx, r, ip, target, i.c, (this, true));
+        let mut call = LanePlainActivation::new(cx, r, ip, target, Register::from_raw(i.c), (this, true));
         step_activation_of(&mut read_stage(cx), &mut call, ())
     };
     RowOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))

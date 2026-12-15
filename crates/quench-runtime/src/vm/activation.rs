@@ -1,5 +1,6 @@
 use super::program_store::ProgramId;
 use crate::Value;
+use crate::bytecode::Register;
 
 mod frame_cold;
 pub mod frame_record;
@@ -280,7 +281,7 @@ impl CallContext {
 pub struct Continuation {
     pub frame: Box<FrameRecord>,
     pub completion: Completion,
-    pub resume_register: Option<u16>,
+    pub resume_register: Option<Register>,
     pub promise: Value,
 }
 
@@ -317,7 +318,7 @@ impl Continuation {
     pub(super) fn suspend(
         frame: Box<super::Frame>,
         completion: Completion,
-        resume_register: Option<u16>,
+        resume_register: Option<Register>,
         promise: Value,
     ) -> Self {
         Self {
@@ -333,7 +334,7 @@ impl Continuation {
     /// and the register that takes the value the run resumes with. Every register is live
     /// while it runs: the caller settles them (`FrameRecord::settle_registers`).
     #[inline(always)]
-    pub(crate) fn begin_window(&mut self) -> (*mut FrameRecord, Option<u16>) {
+    pub(crate) fn begin_window(&mut self) -> (*mut FrameRecord, Option<Register>) {
         (&raw mut *self.frame, self.resume_register)
     }
 

@@ -19,10 +19,10 @@ pub struct Plan {
     /// Per instruction, the registers its state holds as references: the ones a call there holds
     /// in the native roots (`wasm_roots`). Only a register that is a reference on every path is
     /// listed, so a number's bits never are.
-    pub(super) references: Vec<Vec<u16>>,
+    pub(super) references: Vec<Vec<Register>>,
     /// Per instruction, the operand registers of an allocating GC step (`allocating_reads`) with
     /// their kinds, which the allocation callout converts; empty elsewhere.
-    pub(super) gc_reads: Vec<Vec<(u16, Kind)>>,
+    pub(super) gc_reads: Vec<Vec<(Register, Kind)>>,
     /// The frame's registers: a local is the register past them (`local_register`).
     pub(super) registers: u16,
     /// Per instruction, the catch a raise there enters (`wasm_catch::catch_frame`).
@@ -129,7 +129,7 @@ pub(super) fn admitted(
     function: &Function,
     instruction: WideInstruction,
     step: Step,
-    memory_register: Option<u16>,
+    memory_register: Option<Register>,
 ) -> Option<()> {
     let fits = crate::compiled::lane_words::fields_fit_in_lane(instruction, function);
     let leaves = instruction.returns_from_frame() && !step.returns();
@@ -140,13 +140,13 @@ pub(super) fn admitted(
 }
 
 /// Whether `instruction` reads `register` through a field `step` does not leave unread.
-fn reads_register(instruction: WideInstruction, register: u16, step: Step) -> bool {
+fn reads_register(instruction: WideInstruction, register: Register, step: Step) -> bool {
     let op = instruction.op();
     quench_runtime::bytecode::InstructionField::ALL
         .iter()
         .any(|field| {
             op.field_layout(*field).reads_register()
-                && instruction.field_value(*field) == register
+                && Register::from_raw(instruction.field_value(*field)) == register
                 && !step.leaves_unread(*field)
         })
 }

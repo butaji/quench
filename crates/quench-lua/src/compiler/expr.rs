@@ -5,7 +5,7 @@ use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    Atom, ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::{ArithmeticMode, TruthRule};
@@ -126,7 +126,7 @@ impl Compiler {
             VarStorage::Slot(slot) => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(src, 0, 0, u32::from(slot));
+                    .emit_store_local(src, Register::from_raw(0), 0, u32::from(slot));
             }
         }
     }
@@ -243,7 +243,7 @@ impl Compiler {
         }
     }
 
-    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: u32) {
+    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: Atom) {
         let saved = self.fn_mut().next_reg;
         let env_reg = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
@@ -321,7 +321,7 @@ impl Compiler {
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
         self.compile_expr_single(left, dst);
-        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, 0);
+        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, Pc::UNPATCHED);
         self.compile_expr_single(right, dst);
         let end_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(jump_pc, end_pc);
@@ -434,14 +434,14 @@ impl ConditionCompiler<Expr> for Compiler {
     }
 
     fn unconditional_jump(&mut self) -> Pc {
-        self.fn_mut().code.jump(0)
+        self.fn_mut().code.jump(Pc::UNPATCHED)
     }
 
     fn truth_jump(&mut self, value: &Expr, when: bool) -> Pc {
         let saved = self.fn_mut().next_reg;
         let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, 0)
+        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
     }
 
     fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
@@ -456,7 +456,7 @@ impl ConditionCompiler<Expr> for Compiler {
         let left = self.compile_operand(left);
         let right = self.compile_operand(right);
         self.fn_mut().next_reg = saved;
-        Some(self.fn_mut().code.jump_unless(operator, left, right, 0))
+        Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
     }
 }
 

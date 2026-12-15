@@ -260,7 +260,7 @@ pub(super) fn object_literal_value_in_lane(
     // SAFETY: `fields_fit_in_lane` admitted the window inside the register file, and no
     // other reference into it is live while the object is allocated.
     let properties = unsafe {
-        std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
+        std::slice::from_raw_parts(r.0.add(window.base.index()), usize::from(window.count))
     };
     let value = vm.allocate_literal_object(header, properties);
     note_allocation(vm);

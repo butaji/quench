@@ -21,6 +21,91 @@ impl Function {
     }
 }
 
+/// One pass over a function's instructions, plugged into `fold`. The fold owns decoding and visit
+/// order; a pass supplies only its per-instruction step and its result.
+pub trait Algebra {
+    type Out;
+    /// Called once per decoded code slot, in pc order.
+    fn instr(&mut self, pc: usize, instruction: WideInstruction);
+    /// Called for a code slot whose wide index is past the wide table.
+    fn undecodable(&mut self, _pc: usize) {}
+    /// Called once per wide-table entry, after every code slot.
+    fn wide(&mut self, _instruction: WideInstruction) {}
+    fn finish(self) -> Self::Out;
+}
+
+/// Folds `alg` over `function`: its code slots in pc order, then its wide table. The one decoder
+/// of the instruction sequence; passes that walk it hand-written call this instead.
+pub fn fold<A: Algebra>(function: &Function, mut alg: A) -> A::Out {
+    for (pc, packed) in function.code.iter().enumerate() {
+        match instruction_at(function, *packed) {
+            Some(instruction) => alg.instr(pc, instruction),
+            None => alg.undecodable(pc),
+        }
+    }
+    for instruction in function.wide.iter().copied() {
+        alg.wide(instruction);
+    }
+    alg.finish()
+}
+
+/// Folds `alg` over a body's instructions in pc order, for code that is not a `Function`: every
+/// slot is already fixed-width, so there is no wide table and no undecodable slot.
+pub fn fold_code<A: Algebra>(code: &[WideInstruction], mut alg: A) -> A::Out {
+    for (pc, instruction) in code.iter().copied().enumerate() {
+        alg.instr(pc, instruction);
+    }
+    alg.finish()
+}
+
+/// A forward dataflow problem over instructions, run by `solve`. A fact holds on entry to a pc;
+/// `transfer` carries it across an instruction and `join` merges the facts of two paths into a pc.
+pub trait Dataflow {
+    type Fact: Clone + PartialEq;
+    /// The fact on entry to pc 0.
+    fn entry(&self) -> Self::Fact;
+    /// The fact after `instruction` at `pc`, given the fact before it.
+    fn transfer(&mut self, pc: usize, instruction: &WideInstruction, before: &Self::Fact)
+    -> Self::Fact;
+    /// The merge of two facts that reach the same pc.
+    fn join(&self, a: &Self::Fact, b: &Self::Fact) -> Self::Fact;
+}
+
+/// Solves `problem` over `code` and its `successors` by a worklist, returning the fact on entry
+/// to each pc: `None` for a pc no path reaches.
+pub fn solve<D: Dataflow>(
+    code: &[WideInstruction],
+    successors: &Successors,
+    mut problem: D,
+) -> Vec<Option<D::Fact>> {
+    let mut facts: Vec<Option<D::Fact>> = vec![None; code.len()];
+    let mut work = Vec::new();
+    if let Some(first) = facts.first_mut() {
+        *first = Some(problem.entry());
+        work.push(0);
+    }
+    while let Some(pc) = work.pop() {
+        let Some(before) = facts[pc].clone() else {
+            continue;
+        };
+        let after = problem.transfer(pc, &code[pc], &before);
+        for (next, _) in successors.at(pc) {
+            let Some(slot) = facts.get_mut(next) else {
+                continue;
+            };
+            let joined = match slot.as_ref() {
+                Some(old) => problem.join(old, &after),
+                None => after.clone(),
+            };
+            if slot.as_ref() != Some(&joined) {
+                *slot = Some(joined);
+                work.push(next);
+            }
+        }
+    }
+    facts
+}
+
 /// Whether every edge into `pc` is the fall-through of the instruction at `pc - 1`: no jump,
 /// branch table entry or exception handler targets it, so a record pair fused from `pc - 1`
 /// and `pc` leaves nothing else arriving at the second expecting the first's result.
@@ -251,6 +336,20 @@ impl Successors {
     pub(crate) fn of(function: &Function, instructions: &[WideInstruction]) -> Self {
         let mut table = Self::default();
         table.fill(function, instructions.len(), |pc| instructions[pc]);
+        table
+    }
+
+    /// The successors of a body with no handlers: its ordinary edges only.
+    pub(crate) fn plain(instructions: &[WideInstruction]) -> Self {
+        let mut table = Self::default();
+        for (pc, instruction) in instructions.iter().enumerate() {
+            table.starts.push(pc_index(table.targets.len()));
+            for_each_instruction_successor(pc, *instruction, |target| {
+                table.targets.push(pc_index(target));
+                table.edges.push(ControlEdge::Normal);
+            });
+        }
+        table.starts.push(pc_index(table.targets.len()));
         table
     }
 

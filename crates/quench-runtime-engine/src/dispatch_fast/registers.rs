@@ -113,11 +113,11 @@ impl Registers {
     #[inline(always)]
     fn int(
         self,
-        register: u16,
-        edge: &quench_facts::fact_edge::FactEdge<'_>,
+        register: Register,
+        edge: &quench_runtime::staged::FactEdge<'_>,
     ) -> Option<quench_runtime::staged::Int32<u64>> {
         // SAFETY: as for `get`; a Value is two dwords, the tag in the high one (little endian).
-        let halves = unsafe { self.0.add(usize::from(register)) }.cast::<u32>();
+        let halves = unsafe { self.0.add(register.index()) }.cast::<u32>();
         quench_runtime::staged::Int32::guard_halves(
             unsafe { halves.add(1).read() },
             || unsafe { halves.read() },
@@ -126,7 +126,7 @@ impl Registers {
     }
 
     #[inline(always)]
-    fn i32(self, register: u16) -> i32 {
+    fn i32(self, register: Register) -> i32 {
         self.get(register).wasm_bits32() as i32
     }
 }

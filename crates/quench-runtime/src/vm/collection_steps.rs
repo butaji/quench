@@ -159,9 +159,7 @@ impl Vm {
         }
         for (index, element) in [key, value].into_iter().enumerate() {
             // The store passes the write barrier for each value it writes.
-            self.heap.array_store_mut(pair, element)?;
-            let (elements, arena) = self.heap.array_elements_and_arena(pair)?;
-            elements.make_mut(arena).set(arena, index, element);
+            self.heap.array_store_mutation(pair, element)?.write_element(index, element);
         }
         Some(pair)
     }

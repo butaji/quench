@@ -1,9 +1,11 @@
 //! Garbage collection: shape compaction.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
-    pub(super) fn should_compact_live_shapes(&self, live_shapes: &[u32]) -> bool {
+    pub(super) fn should_compact_live_shapes(&self, live_shapes: &[ShapeId]) -> bool {
         // Active symbol keys are marked by `append_shape_roots`. A dead symbol
         // can remain in transition history only below its latest Delete;
         // newest-first shape lookup treats that tombstone as absence even if
@@ -13,7 +15,7 @@ impl Vm {
         for &object_shape in live_shapes {
             let mut current = Some(object_shape);
             while let Some(id) = current {
-                let index = id as usize;
+                let index = id.index();
                 if !reachable.insert(index) {
                     break;
                 }
@@ -24,7 +26,7 @@ impl Vm {
         shape_reclaim_threshold_met(self.shapes.len(), unreachable)
     }
 
-    pub(super) fn compact_live_shapes(&mut self, live_shapes: Vec<u32>) {
+    pub(super) fn compact_live_shapes(&mut self, live_shapes: Vec<ShapeId>) {
         // Compiled code and proofs name shapes by id, which compaction renumbers.
         crate::heap::advance_prototype_layout_epoch();
         self.heap.dependencies_mut().retire_layouts();
@@ -69,7 +71,7 @@ impl Vm {
 fn rebuild_live_shapes(
     old_shapes: &[Shape],
     old_accessors: &[ShapeAccessors],
-    live_shapes: Vec<u32>,
+    live_shapes: Vec<ShapeId>,
 ) -> (
     Vec<u32>,
     Vec<Shape>,
@@ -81,7 +83,7 @@ fn rebuild_live_shapes(
     let mut transitions = super::super::shape_transitions::ShapeTransitionIndex::default();
     let mut accessors = Vec::new();
     for old_shape in live_shapes {
-        let mapping_entry = &mut mapping[old_shape as usize];
+        let mapping_entry = &mut mapping[old_shape.index()];
         if *mapping_entry == u32::MAX {
             *mapping_entry = rebuild_shape(
                 old_shapes,
@@ -90,7 +92,8 @@ fn rebuild_live_shapes(
                 &mut shapes,
                 &mut accessors,
                 &mut transitions,
-            );
+            )
+            .word();
         }
     }
     (mapping, shapes, transitions, accessors)
@@ -99,22 +102,24 @@ fn rebuild_live_shapes(
 pub(super) fn append_compacted_shape(
     shapes: &mut Vec<Shape>,
     transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
-    parent: u32,
+    parent: ShapeId,
     transition: ShapeTransition,
     storage_len: usize,
-) -> u32 {
+) -> ShapeId {
     let cache_key = transition.cache_key();
     if let Some(key) = cache_key
         && let Some(shape) = transitions.get(shapes, parent, key)
     {
         return shape;
     }
-    let shape = u32::try_from(shapes.len()).expect("object shape table exhausted");
+    let shape = ShapeId::from_word(
+        u32::try_from(shapes.len()).expect("object shape table exhausted"),
+    );
     let dictionary_trigger = match transition {
         ShapeTransition::Dictionary { trigger } => Some(trigger),
-        _ => shapes[parent as usize].dictionary_trigger(),
+        _ => shapes[parent.index()].dictionary_trigger(),
     };
-    let parent_facts = shapes[parent as usize].facts;
+    let parent_facts = shapes[parent.index()].facts;
     shapes.push(Shape::child(
         Some(parent),
         transition,
@@ -133,12 +138,12 @@ pub(super) fn append_compacted_shape(
 pub(super) fn rebuild_shape(
     old_shapes: &[Shape],
     old_accessors: &[ShapeAccessors],
-    old_shape: u32,
+    old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
     accessors: &mut Vec<ShapeAccessors>,
     transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
-) -> u32 {
-    let mut parent = 0;
+) -> ShapeId {
+    let mut parent = ShapeId::from_word(0);
     for transition in provenance::metadata_transitions(old_shapes, old_shape) {
         parent = append_compacted_shape(shapes, transitions, parent, transition, 0);
     }
@@ -156,13 +161,13 @@ pub(super) fn rebuild_shape(
     for slot in old_slots.into_iter().enumerate() {
         parent = append_compacted_slot(shapes, transitions, parent, old_accessors, accessors, slot);
     }
-    if let Some(trigger) = old_shapes[old_shape as usize].dictionary_trigger() {
+    if let Some(trigger) = old_shapes[old_shape.index()].dictionary_trigger() {
         parent = append_compacted_shape(
             shapes,
             transitions,
             parent,
             ShapeTransition::Dictionary { trigger },
-            old_shapes[old_shape as usize].storage_len(),
+            old_shapes[old_shape.index()].storage_len(),
         );
     }
     parent
@@ -173,11 +178,11 @@ pub(super) fn rebuild_shape(
 fn append_compacted_slot(
     shapes: &mut Vec<Shape>,
     transitions: &mut super::super::shape_transitions::ShapeTransitionIndex,
-    parent: u32,
+    parent: ShapeId,
     old_accessors: &[ShapeAccessors],
     accessors: &mut Vec<ShapeAccessors>,
     (slot, entry): (usize, Option<(property_key::PropertyKey, ShapeAttributes)>),
-) -> u32 {
+) -> ShapeId {
     let slot = u32::try_from(slot).expect("object property index exceeds u32");
     let storage_len = slot as usize + 1;
     let data = entry.and_then(|(_, attributes)| attributes.data());

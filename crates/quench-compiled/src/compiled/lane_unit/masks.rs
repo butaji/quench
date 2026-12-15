@@ -39,7 +39,7 @@ impl Unit {
         for (frame, pc) in self.frames.iter().zip(&self.markers) {
             transfers[*pc].1 = (0..frame.registers)
                 .fold(RegisterSet::default(), |mask, register| {
-                    mask | register_bit(frame.base + register)
+                    mask | register_bit(frame.base.offset(register).raw())
                 });
         }
         let (starts, successors, returning) = self.successor_graph(terminal);
@@ -76,9 +76,9 @@ impl Unit {
             let around = parent.get(call)?
                 | (parent.get(call + 1).unwrap_or_default()
                     & !frame.result.map_or_else(RegisterSet::default, |result| {
-                        register_bit(result - frame.parent_base(&self.frames))
+                        register_bit(result.raw() - frame.parent_base(&self.frames).raw())
                     }));
-            suspended.push(outer | around.checked_shl(u32::from(frame.parent_base(&self.frames)))?);
+            suspended.push(outer | around.checked_shl(u32::from(frame.parent_base(&self.frames).raw()))?);
             callees.push(
                 program
                     .register_root_masks(frame.target.function)
@@ -103,7 +103,7 @@ impl Unit {
                     suspended[frame]
                         | callees[frame]
                             .get(pc as usize)?
-                            .checked_shl(u32::from(self.frames[frame].base))?,
+                            .checked_shl(u32::from(self.frames[frame].base.raw()))?,
                 ),
             })
             .collect::<Option<Vec<_>>>()

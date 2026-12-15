@@ -88,7 +88,7 @@ impl Vm {
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
             self.heap
-                .own_field_hit(receiver, cache.receiver, cache.slot)
+                .own_field_hit(receiver, cache.receiver, cache.staged_slot())
         }
     }
 
@@ -103,7 +103,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint's shape is an own entry's.
         unsafe {
             self.heap
-                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.slot)
+                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.staged_slot())
         }
     }
 
@@ -193,7 +193,7 @@ impl Vm {
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.
         Some(unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(cache.slot))
+                .holder_property_get_flat(holder, cache.slot.index())
         })
     }
 
@@ -221,7 +221,7 @@ impl Vm {
         if attributes.accessor || (STORES && !attributes.writable) {
             return None;
         }
-        Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
+        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The field cache entry of the active program's `site`.

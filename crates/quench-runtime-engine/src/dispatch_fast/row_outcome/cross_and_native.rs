@@ -17,7 +17,7 @@ pub(crate) fn resolve_script_call_cross_miss(
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     if constructing_in_lane(vm, callee) {
         return RowOutcome::Sibling(lane_row!(native_call_miss));
     }
@@ -31,7 +31,7 @@ pub(crate) fn resolve_script_call_cross_miss(
     if let Some(outcome) = frame_or_leaf_cross(cx, r, ip, i, target) {
         return outcome;
     }
-    let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
+    let Some(this) = call_this_in_lane(vm, target, r.get(Register::from_raw(i.c))) else {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     let argc = ImmediateLayout::argument_count(i.imm());
@@ -81,7 +81,7 @@ fn cross_plain_activation(
     requicken(cx, ip, cross_plain_handler(argc), Why::INSTALL);
     let arguments = ImmediateLayout::call_window_base(i.imm());
     // SAFETY: the record's window of `r` holds its values.
-    let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+    let passed = unsafe { r.0.add(arguments.index()).cast_const() };
     let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false))
         .enter(argc);
     RowOutcome::Resume(Resumed::At(registers, base, Carried::script(cx)))
@@ -117,7 +117,7 @@ fn cross_general_activation(
 /// script callee the frame call row takes.
 pub(crate) fn resolve_native_call_miss(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    let native = match vm.function_record(r.get(i.b)).map(FunctionRecord::kind) {
+    let native = match vm.function_record(r.get(Register::from_raw(i.b))).map(FunctionRecord::kind) {
         Some(FunctionKind::Native(native)) => native,
         _ => {
             return match frame_call_row(cx, i) {

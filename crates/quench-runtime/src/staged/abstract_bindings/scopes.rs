@@ -84,7 +84,7 @@ fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
 /// The program's scope structure, as the solve resolves accesses by it.
 #[derive(Default)]
 pub struct Scopes {
-    parents: Vec<Option<u32>>,
+    parents: Vec<Option<Atom>>,
     prepared: Vec<Option<Scope>>,
     /// Per function, each of its slots where it is parentless (a root), `RootSlot`.
     root_slots: Vec<Vec<RootSlot>>,
@@ -105,6 +105,20 @@ impl Scopes {
         let count = set.function_count();
         if count == 0 {
             return Self::default();
+        };
+        let root_rules = (0..root.local_atoms.len())
+            .map(|slot| program.root_slot_rule(slot))
+            .collect();
+        let mut initial = vec![Initial::Host; program.atoms.len()];
+        let declared = [
+            (root.global_var_atoms(), Initial::Undefined),
+            (root.global_lexical_atoms(), Initial::Nothing),
+            (root.global_function_atoms(), Initial::Nothing),
+        ];
+        for (atoms, start) in declared {
+            for &atom in atoms {
+                initial[atom.index()] = start;
+            }
         }
         let parents: Vec<Option<u32>> = (0..count as u32)
             .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
@@ -177,7 +191,7 @@ impl Scopes {
     }
 
     /// The binding a capture of `slot`, `depth` scopes out of `function`, reads.
-    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<u32> {
+    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<Atom> {
         (0..=depth).try_fold(function, |at, _| {
             self.parents.get(at as usize).copied().flatten()
         })
@@ -206,7 +220,7 @@ impl Scopes {
             }
             Binding::Name(atom) => self
                 .initial
-                .get(atom as usize)
+                .get(atom.index())
                 .copied()
                 .unwrap_or(Initial::Host),
         }

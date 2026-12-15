@@ -63,7 +63,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let (block_index, record_index) = Self::split_id(id);
         // SAFETY: a live id belongs to an initialized block.
         let block = unsafe { self.blocks.get_unchecked_mut(block_index) };
-        block.marked[record_index / OCCUPANCY_WORD_BITS] &=
+        *block.marked[record_index / OCCUPANCY_WORD_BITS].get_mut() &=
             !(1_u64 << (record_index % OCCUPANCY_WORD_BITS));
         self.log_remembered(id);
     }
@@ -91,7 +91,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         debug_assert!(self.is_occupied(id), "sweep removes an initialized record");
         let (block_index, record_index) = Self::split_id(id);
         self.blocks[block_index].release(record_index);
-        self.blocks[block_index].marked[record_index / OCCUPANCY_WORD_BITS] &=
+        *self.blocks[block_index].marked[record_index / OCCUPANCY_WORD_BITS].get_mut() &=
             !(1_u64 << (record_index % OCCUPANCY_WORD_BITS));
         self.free_cursor = self.next_id;
         self.free_word = 0;

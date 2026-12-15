@@ -21,7 +21,7 @@ impl Vm {
         self.programs
             .residual(program)
             .and_then(|code| code.function_get(function as usize))
-            .is_some_and(|code| !(code.is_async || code.is_generator))
+            .is_some_and(|code| !(code.kind.is_async() || code.kind.is_generator()))
     }
 
     /// Applies the proof `placed` gives to `value`, the object a site just allocated. `None` and `Placed::Heap` are the

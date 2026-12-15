@@ -9,6 +9,8 @@
 //! attributes, so the snapshot costs one value per property, and a holder still in that shape
 //! with those values compares without lookups.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use crate::heap::mutation::Integrity;
 use super::*;
 use crate::api::DescriptorFields;
@@ -36,7 +38,7 @@ impl SlotProperty {
 /// key, slot and attributes, and its slot values. Shape compaction keeps the shape alive.
 struct SealedHolder {
     holder: Value,
-    shape: u32,
+    shape: ShapeId,
     values: Box<[Value]>,
     /// The sealed shape's symbol keys and accessor functions (`Vm::shape_roots`): fixed once
     /// sealed, so derived then rather than walked at every collection, and per holder, so
@@ -71,14 +73,14 @@ pub(super) struct StartupIntrinsics {
 
 impl StartupIntrinsics {
     /// The sealed shapes, which compaction must keep.
-    pub(super) fn sealed_shapes(&self) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn sealed_shapes(&self) -> impl Iterator<Item = ShapeId> + '_ {
         self.holders.iter().map(|holder| holder.shape)
     }
 
     /// Follows shape compaction (`mapping` from old to new shape ids).
     pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
         for holder in &mut self.holders {
-            holder.shape = mapping[holder.shape as usize];
+            holder.shape = ShapeId::from_word(mapping[holder.shape.index()]);
         }
     }
 }
@@ -95,7 +97,7 @@ impl Vm {
             .find(|sealed| sealed.holder == holder)?;
         let slot = self.property_shape_slot(sealed.shape, key)?;
         let attributes = self.shape_slot_attributes(sealed.shape, slot)?;
-        (!attributes.accessor).then(|| sealed.values.get(slot).copied().unwrap_or(Value::UNDEFINED))
+        (!attributes.accessor).then(|| sealed.values.get(slot.index()).copied().unwrap_or(Value::UNDEFINED))
     }
 
     pub(crate) fn has_startup_global_name(&self, name: &str) -> bool {
@@ -134,7 +136,7 @@ impl Vm {
             )
     }
 
-    fn shape_roots(&self, shape: u32) -> Box<[Value]> {
+    fn shape_roots(&self, shape: ShapeId) -> Box<[Value]> {
         let mut roots = Vec::new();
         for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape)
             .into_iter()
@@ -198,7 +200,7 @@ impl Vm {
     fn sealed_holder(&self, holder: Value) -> Option<SealedHolder> {
         let object = self.object_data(holder)?;
         let shape = object.shape();
-        let values = (0..self.shapes[shape as usize].storage_len())
+        let values = (0..self.shapes[shape.index()].storage_len())
             .map(|slot| {
                 self.heap
                     .property_get(object, slot)

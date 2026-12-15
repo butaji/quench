@@ -1,6 +1,7 @@
 //! TypedArray builtins: bulk operations.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn typed_array_fill_native(
@@ -78,7 +79,7 @@ impl Vm {
         if matches!(
             self.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {
@@ -231,7 +232,7 @@ impl Vm {
             || matches!(
                 self.heap.get(buffer),
                 Some(Cell::ArrayBuffer {
-                    immutable: true,
+                    state: BufferState::Immutable,
                     ..
                 })
             )

@@ -1,5 +1,6 @@
 //! Decoding of the name, environment and iteration opcodes into staged operations, and the global
 //! lexical access a record names. Each decoder is a route: an opcode it does not name goes to the next.
+use crate::bytecode::Atom;
 use super::super::{
     protocol_classes, protocol_literals, protocol_owned, protocol_values, protocol_wasm, spread,
 };
@@ -127,11 +128,12 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         Op::RestGet => rest_get_parts(instruction),
         _ => return decode_host_protocol(instruction),
     };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
 }
 
 /// `IteratorCall`: the next, state and control of the window from register A, its results written from A+4.
@@ -217,11 +219,12 @@ fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<
         } else {
             return spread::decode(instruction);
         };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
 }
 
 impl<W, P> Operation<W, P> {

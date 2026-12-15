@@ -169,12 +169,12 @@ macro_rules! returning_operator_row_of {
     ($op:expr, $leaf:expr, $int32:expr) => {
         lane_row!(
             returning_operator_row::<
-                { quench_runtime::bytecode::BINARY_ROW as u16 },
+                { quench_runtime::bytecode::index::BINARY as u16 },
                 { $op as u8 },
                 { operator_leaf_key($leaf) },
                 { operator_int32_key($op as u8, $int32) },
             >;
-            quench_runtime::bytecode::BINARY_ROW as u16,
+            quench_runtime::bytecode::index::BINARY as u16,
             $op as u8,
             operator_leaf_key($leaf),
             operator_int32_key($op as u8, $int32)
@@ -250,8 +250,8 @@ macro_rules! leaf_return_rows {
         [
             return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)),
             return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)),
-            returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf),
-            returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf),
+            returning_row_of!(quench_runtime::bytecode::index::UNARY, RETURNING_UNARY, $leaf),
+            returning_row_of!(quench_runtime::bytecode::index::BINARY, RETURNING_BINARY, $leaf),
             lane_row!(row_returning_field_first::<{ $leaf }>; $leaf),
             lane_row!(row_returning_field_miss::<{ $leaf }>; $leaf),
             lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }), false),

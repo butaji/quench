@@ -13,7 +13,7 @@ struct DelegateStep {
     receiver: Value,
     atom: Atom,
     argument: Value,
-    destination: u16,
+    destination: Register,
     throwing: bool,
     adapter: bool,
     async_from_sync: bool,
@@ -25,7 +25,7 @@ impl Vm {
         p: &ResidualProgram,
         generator: Value,
         iterator: Value,
-        destination: u16,
+        destination: Register,
         argument: Value,
         throwing: bool,
     ) -> Result<Value, JsError> {
@@ -207,14 +207,14 @@ impl Vm {
     fn alloc_delegate_state(
         &mut self,
         generator: Value,
-        destination: u16,
+        destination: Register,
         throwing: bool,
         adapter: bool,
         async_from_sync: bool,
     ) -> Value {
         self.heap.alloc_array_of(self.proto.array, &[
                 generator,
-                Value::number(f64::from(destination)),
+                Value::number(f64::from(destination.raw())),
                 Value::number(if throwing { 1.0 } else { 0.0 }),
                 Value::number(if adapter { 1.0 } else { 0.0 }),
                 if async_from_sync {

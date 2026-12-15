@@ -78,7 +78,7 @@ impl Vm {
             return None;
         }
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
-        let value = unsafe { self.heap.property_get_flat(receiver, cache.slot as usize) };
+        let value = unsafe { self.heap.property_get_flat(receiver, cache.slot.index()) };
         Some(value)
     }
 
@@ -94,7 +94,7 @@ impl Vm {
         {
             return None;
         }
-        Some((self.receiver_layout_hint(object)?, cache.slot))
+        Some((self.receiver_layout_hint(object)?, cache.staged_slot()))
     }
 
     /// `primary_holder_field_hit` for a receiver any heap cell holds, such as a function whose

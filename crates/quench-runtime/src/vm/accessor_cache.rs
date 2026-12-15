@@ -1,6 +1,7 @@
 //! The accessor a site's recorded entry answers (`Vm::record_accessor_field_cache`).
 use super::object::OWN_ACCESSOR;
 use super::property_key::PropertyKey;
+use super::Rests;
 use super::*;
 
 impl Vm {
@@ -42,6 +43,14 @@ impl Vm {
             .flatten()
     }
 
+    /// The `Rests` of the prototype-held accessor entry `site` answers `object`'s `atom` with (`cached_accessor_on_prototype`),
+    /// the fact that entry rests on. `None` where no such live entry rests on a fact.
+    pub fn accessor_rests(&mut self, object: Value, atom: Atom, site: usize) -> Option<Rests> {
+        let (_, cache) = self.receiver_entry(object, atom, site)?;
+        let key = cache.fact?;
+        self.rests_of(key)
+    }
+
     /// Whether the accessor the site's recorded entry answers for `object` lives on its
     /// immediate prototype, whose values a hint's hold covers (`hold_getter_hint`).
     pub fn cached_accessor_on_prototype(&self, object: Value, atom: Atom, site: usize) -> bool {
@@ -79,7 +88,7 @@ impl Vm {
         } else {
             self.heap.ordinary_object(cache.holder)?
         };
-        let held = self.heap.property_get(holder, usize::from(cache.slot));
+        let held = self.heap.property_get(holder, cache.slot.index());
         match cache.slot_accessor {
             SlotAccessor::Getter => held.map(|getter| (Some(getter), None)),
             SlotAccessor::Pair => match self.heap.get(held?) {
@@ -87,7 +96,7 @@ impl Vm {
                 _ => None,
             },
             SlotAccessor::Attributes => self
-                .slot_attributes(holder, usize::from(cache.slot))
+                .slot_attributes(holder, cache.slot)
                 .map(|attributes| (attributes.getter, attributes.setter)),
         }
     }

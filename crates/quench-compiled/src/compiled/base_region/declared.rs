@@ -101,7 +101,7 @@ fn written(function: &Function) -> Bits {
     let mut written = Bits::default();
     for instruction in function.instructions() {
         for register in instruction.written_registers() {
-            written.insert(usize::from(register));
+            written.insert(register.index());
         }
     }
     written
@@ -117,8 +117,8 @@ pub fn seen(function: &Function, ending: Ending, seen: &[Type]) -> Vec<Type> {
     for (_, register, _) in declared(function).filter(|(_, _, fact)| *fact == DeclaredFact::Number) {
         let kept = written
             .as_ref()
-            .is_none_or(|written| !written.contains(usize::from(register)));
-        let slot = usize::from(register);
+            .is_none_or(|written| !written.contains(register.index()));
+        let slot = register.index();
         if kept && types.get(slot).copied().unwrap_or(Type::ANY) == Type::ANY {
             if types.len() <= slot {
                 types.resize(slot + 1, Type::ANY);
@@ -150,7 +150,7 @@ pub struct EntryGuard {
 pub fn entry_guards(function: &Function, key: &ArgFacts) -> Vec<EntryGuard> {
     let written = written(function);
     declared(function)
-        .filter(|(_, register, _)| !written.contains(usize::from(*register)))
+        .filter(|(_, register, _)| !written.contains(register.index()))
         .filter_map(|(param, register, fact)| match fact {
             DeclaredFact::Number => None,
             DeclaredFact::Languages(languages) => Some(EntryGuard {
@@ -169,7 +169,7 @@ pub fn entry_numbers(function: &Function) -> Vec<Register> {
     let written = written(function);
     declared(function)
         .filter(|(_, register, fact)| {
-            *fact == DeclaredFact::Number && !written.contains(usize::from(*register))
+            *fact == DeclaredFact::Number && !written.contains(register.index())
         })
         .map(|(_, register, _)| register)
         .collect()

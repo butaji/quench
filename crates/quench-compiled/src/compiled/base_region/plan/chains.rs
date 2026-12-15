@@ -61,8 +61,8 @@ fn chain_read(
         holder,
         depth: chain.depth,
     };
-    let object = (u64::from(scratch) * SLOT)
-        | ((u64::from(receiver) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
+    let object = (u64::from(scratch.raw()) * SLOT)
+        | ((u64::from(receiver.raw()) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
     let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
     Ok(Some(ChainRead {
         callee: value.to_bits(),
@@ -87,7 +87,7 @@ pub fn method_read(
         b: Place::Mem,
         entry: false,
     };
-    let (dst_hole, a_hole) = (u64::from(scratch) * SLOT, u64::from(receiver) * SLOT);
+    let (dst_hole, a_hole) = (u64::from(scratch.raw()) * SLOT, u64::from(receiver.raw()) * SLOT);
     let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
     let upper = quench_runtime::value::narrow_upper_words() as u64;
     let entry = super::decode::site_read_row(receiver, cache, scratch).hole;

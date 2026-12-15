@@ -125,8 +125,9 @@ impl Vm {
         if let (Ok(pattern), Ok(flags)) = (
             String::from_utf16(pattern_units),
             String::from_utf16(&flag_units),
-        ) && quench_regexp::validate_property_escapes(&pattern, &flags)
-            .is_err_and(|error| quench_regexp::is_stack_exhaustion_message(&error))
+        ) && let Ok(flags) = quench_regexp::RegExpFlags::parse(&flags)
+            && quench_regexp::validate_property_escapes(&pattern, flags)
+                .is_err_and(|error| error == quench_regexp::RegExpError::StackExhausted)
         {
             return Some(Err(self.stack_exhaustion_error()));
         }

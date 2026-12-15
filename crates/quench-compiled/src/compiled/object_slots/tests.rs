@@ -134,13 +134,14 @@ use crate::compiled::js_tier_methods::*;
 use crate::compiled::tier_entry_api::*;
 
 use crate::compiled::object_slots::*;
-use quench_rows::Dep;
+use quench_rows::{Dep, ShapeId};
 use quench_rows::specialization::{Observed, Site, SiteFact};
 use quench_runtime::vm::specializations::Specializations;
 
 /// A holderless load of `shape` at slot 0, minted as its cache site's shape specialization; `None` where the
 /// specialization is refused (a shape id past the fact's payload, such as a dictionary or missing receiver).
-fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
+fn shape_field_load(word: u32) -> Option<NativeFieldLoad> {
+    let shape = ShapeId::from_word(word);
     let specialization = Specializations::default().observe(
         Site::cache(0, 0),
         Dep::shape(shape),
@@ -179,7 +180,7 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
     let target = Specializations::default()
         .observe(
             Site::cache(0, 0),
-            Dep::shape(0),
+            Dep::shape(ShapeId::from_word(0)),
             (SiteFact::Target(0), Observed::Target(0)),
         )
         .expect("a target fact is provable");

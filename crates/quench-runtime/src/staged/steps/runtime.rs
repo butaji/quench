@@ -1,4 +1,5 @@
 //! Opcode selection and the runtime entry points for a whole operation family.
+use crate::staged::op_kind::KindGroup;
 use super::*;
 use crate::staged::Arenas;
 
@@ -53,7 +54,7 @@ pub const fn row_step(op: Op) -> RowStep {
         Some(Decoder::Local) => RowStep::Local,
         Some(Decoder::Names) | Some(Decoder::Proved) => RowStep::Names,
         Some(Decoder::Property) => match op {
-            Op::Delete => RowStep::Keyed,
+            Op::Delete | Op::DeleteStrict => RowStep::Keyed,
             _ => RowStep::Property,
         },
         Some(Decoder::Element) => RowStep::Keyed,
@@ -156,12 +157,14 @@ pub fn step_element<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    super::element_rows::step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    super::element_rows::step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
 }
+
+kind_group!(WasmJumps_ = super::op_kind::kind_types::WasmJump_, super::op_kind::kind_types::BranchTable_);
 
 /// `step` of a Wasm i32 jump row (`RowStep::WasmJump`).
 #[inline(always)]
-fn step_wasm_jump_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -169,19 +172,15 @@ fn step_wasm_jump_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFr
     match operation {
         Operation::WasmJump(jump) => admitted_arm!(
             KIND,
-            &[super::op_kind::WASM_JUMP],
+            super::op_kind::kind_types::WasmJump_,
             super::wasm_jump::step(stage, frame, jump)
         ),
         Operation::BranchTable(table) => admitted_arm!(
             KIND,
-            &[super::op_kind::BRANCH_TABLE],
+            super::op_kind::kind_types::BranchTable_,
             super::wasm_jump::branch_table(stage, frame, table)
         ),
-        _ => excluded_arm!(
-            KIND,
-            &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
-            Step::Unresolved
-        ),
+        _ => excluded_arm!(KIND, WasmJumps_, Step::Unresolved),
     }
 }
 
@@ -197,7 +196,7 @@ macro_rules! family_steps {
             frame: &mut F,
             operation: Operation<S::Word, S::Proof>,
         ) -> Step<S::Word, F::Control> {
-            $step::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+            $step::<super::op_kind::Any_, S, F>(stage, frame, operation)
         }
     )+};
 }

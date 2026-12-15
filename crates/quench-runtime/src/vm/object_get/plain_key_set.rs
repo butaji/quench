@@ -2,12 +2,14 @@
 //! where the write lands, and that proof is the write's only lookup. The plain `[[Delete]]`
 //! of a string key on one such object, decided by its shape alone.
 
+use quench_rows::SlotIndex;
+
 use super::super::{Atom, Object, PropertyKey, Value, Vm};
 
 /// Where a plain `[[Set]]` lands, as the chain walk proved it.
 enum PlainWriteTarget {
     /// The receiver's own writable data property at `slot`.
-    Own { slot: usize },
+    Own { slot: SlotIndex },
     /// An add to the receiver: no data property on the chain, or a writable inherited one.
     Add,
 }
@@ -35,7 +37,7 @@ impl Vm {
                 return Some(
                     match self
                         .heap
-                        .property_get(data, slot)
+                        .property_get(data, slot.index())
                         .filter(|_| current == object)
                     {
                         Some(_) => PlainWriteTarget::Own { slot },
@@ -65,10 +67,10 @@ impl Vm {
         &mut self,
         object: Value,
         key: PropertyKey,
-        slot: usize,
+        slot: SlotIndex,
         value: Value,
     ) {
-        self.heap.property_set(object, slot, value);
+        self.heap.property_set(object, slot.index(), value);
         self.note_meta_descriptor_write(object, key);
     }
 
@@ -139,7 +141,7 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let Some(slot) = self
             .property_shape_slot(data.shape(), key)
-            .filter(|&slot| self.heap.property_get(data, slot).is_some())
+            .filter(|slot| self.heap.property_get(data, slot.index()).is_some())
         else {
             return Some(Value::TRUE);
         };
@@ -180,10 +182,10 @@ impl Vm {
     pub(in crate::vm) fn delete_shape_slot(
         &mut self,
         object: Value,
-        slot: usize,
+        slot: SlotIndex,
         key: PropertyKey,
     ) {
-        self.heap.property_set(object, slot, Value::DELETED);
+        self.heap.property_set(object, slot.index(), Value::DELETED);
         self.delete_shape_property(object, key);
         self.note_meta_descriptor_write(object, key);
     }

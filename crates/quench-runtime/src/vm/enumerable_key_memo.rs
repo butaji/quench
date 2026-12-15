@@ -6,6 +6,8 @@
 //! atoms, which outlive every collection. Key strings live in the per-shape key table
 //! (`object_keys::ShapeKeyTable`, read by `Vm::own_enumerable_key_values_cached`).
 
+use quench_rows::ShapeId;
+
 use super::Atom;
 use std::cell::RefCell;
 use std::ops::Deref;
@@ -62,7 +64,7 @@ impl Deref for EnumerableSlots {
 
 /// One shape's memoized keys: their atoms and slots.
 struct MemoEntry {
-    shape: u32,
+    shape: ShapeId,
     slots: EnumerableSlots,
 }
 
@@ -82,12 +84,12 @@ impl Default for EnumerableKeyMemo {
 
 impl EnumerableKeyMemo {
     /// The entries of `shape`'s set.
-    fn set(shape: u32) -> std::ops::Range<usize> {
-        let first = (shape as usize & (ENUMERABLE_KEY_MEMO_SETS - 1)) * ENUMERABLE_KEY_MEMO_WAYS;
+    fn set(shape: ShapeId) -> std::ops::Range<usize> {
+        let first = (shape.index() & (ENUMERABLE_KEY_MEMO_SETS - 1)) * ENUMERABLE_KEY_MEMO_WAYS;
         first..first + ENUMERABLE_KEY_MEMO_WAYS
     }
 
-    pub(super) fn get(&self, shape: u32) -> Option<EnumerableSlots> {
+    pub(super) fn get(&self, shape: ShapeId) -> Option<EnumerableSlots> {
         let entries = self.entries.borrow();
         entries
             .get(Self::set(shape))?
@@ -99,7 +101,7 @@ impl EnumerableKeyMemo {
 
     /// Records `shape` first in its set; the entries before it move one way along and the
     /// last leaves.
-    pub(super) fn record(&self, shape: u32, slots: EnumerableSlots) {
+    pub(super) fn record(&self, shape: ShapeId, slots: EnumerableSlots) {
         let mut entries = self.entries.borrow_mut();
         if entries.is_empty() {
             *entries = (0..ENUMERABLE_KEY_MEMO_SETS * ENUMERABLE_KEY_MEMO_WAYS)

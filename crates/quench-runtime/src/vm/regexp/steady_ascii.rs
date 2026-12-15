@@ -1,6 +1,8 @@
 //! The steady RegExp call of a flat ASCII subject (`Vm::steady_ascii_direct`): the C-shaped
 //! minimum around the matcher, decided in one look at the regexp, its realm's RegExp record
 //! and the subject, with `lastIndex` stored only where the store changes it.
+use quench_rows::ShapeId;
+
 use super::steady::{ExecStart, exec_finish, exec_start_int};
 use super::*;
 use crate::code_dependencies::IntactFuse;
@@ -141,7 +143,7 @@ impl Vm {
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
     #[inline(always)]
-    fn steady_exec_holds(&self, proto: Value, shape: u32) -> bool {
+    fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
         let Some(intrinsics) = self
             .realm
             .intrinsics
@@ -162,7 +164,7 @@ impl Vm {
     fn steady_index_store(
         &self,
         object: &crate::heap::Object,
-        shape: u32,
+        shape: ShapeId,
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
         let slot = self

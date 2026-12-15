@@ -1,13 +1,15 @@
 //! Word addressing and the words loop runner: the byte arithmetic of a stage's words, the record
 //! spaces its store barrier reads, and the loop an interpreter-style stage runs (`run_words_loop`).
 
+use crate::bytecode::Register;
+
 /// Bytes in one word of memory a stage addresses (a register of a window is one).
 const WORD_BYTES: u32 = std::mem::size_of::<u64>() as u32;
 
 /// The byte offset of word `index` from a base.
 #[inline(always)]
-pub fn word_offset(index: u16) -> i32 {
-    (u32::from(index) * WORD_BYTES) as i32
+pub fn word_offset(index: Register) -> i32 {
+    (u32::from(index.raw()) * WORD_BYTES) as i32
 }
 
 /// The byte count of `index` words.

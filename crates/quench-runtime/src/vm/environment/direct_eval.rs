@@ -1,6 +1,7 @@
 //! Vm environment: direct eval.
 
 use super::*;
+use crate::staged::Sloppy;
 
 impl Vm {
     pub(in crate::vm) fn initialize_handler_binding(
@@ -73,7 +74,7 @@ impl Vm {
                     .programs
                     .get(self.owner_view(owner).program())
                     .ok_or_else(invalid)?;
-                self.store_name_binding(&program, owner, binding, value, false)
+                self.store_name_binding::<Sloppy>(&program, owner, binding, value)
             }
             (
                 VarOwner::Record(_) | VarOwner::Window,

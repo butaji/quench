@@ -36,7 +36,7 @@ fn continuation_roots_include_frame_and_completion_values() {
     let continuation = Continuation::suspend(
         frame,
         Completion::Await(Value::heap(6)),
-        Some(1),
+        Some(crate::bytecode::Register::from_raw(1)),
         Value::heap(7),
     );
     let mut roots = Vec::new();

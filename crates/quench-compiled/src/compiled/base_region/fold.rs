@@ -314,7 +314,7 @@ pub fn math_row(
     let kind = math_kind(native)?;
     let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
     (u16::from(binary) + 1 == shape.argc).then_some(())?;
-    let second = binary.then(|| Source::Register(shape.window + 1));
+    let second = binary.then(|| Source::Register(shape.window.offset(1)));
     Some(Decoded::number(
         kind,
         Some(shape.result),

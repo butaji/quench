@@ -4,7 +4,7 @@
 //! object's to `Object.prototype`, a function's to `Function.prototype`, an array's to the realm's
 //! own.
 
-use quench_edge::Lattice;
+use crate::bytecode::Atom;
 use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
@@ -87,7 +87,7 @@ impl Abstract {
         &mut self,
         site: Site,
         (position, allocation): (Position, Allocation),
-        atom: u32,
+        atom: Atom,
         seen: &mut Vec<Site>,
         stored: &[super::abstract_bindings::Stored],
     ) -> Slot {
@@ -97,7 +97,7 @@ impl Abstract {
         let name = self
             .objects
             .names
-            .get(atom as usize)
+            .get(atom.index())
             .cloned()
             .unwrap_or_default();
         if let Position::View(_, _, native, _) = position {
@@ -125,7 +125,7 @@ impl Abstract {
         &mut self,
         site: Site,
         (position, allocation): (Position, Allocation),
-        (atom, name): (u32, &str),
+        (atom, name): (Atom, &str),
     ) -> Option<Slot> {
         if let Position::Host(object) = position
             && let Some(own) = self.host_own(object, atom, name)
@@ -238,8 +238,8 @@ impl Abstract {
     /// The realm object global `atom` names, if the realm binds a holder there, else the host
     /// object it names (`abstract_host`).
     #[cold]
-    pub(super) fn realm_global(&mut self, atom: u32) -> Option<Slot> {
-        let name = self.objects.names.get(atom as usize)?.clone();
+    pub(super) fn realm_global(&mut self, atom: Atom) -> Option<Slot> {
+        let name = self.objects.names.get(atom.index())?.clone();
         if self.bare.is_some() {
             return self.host_global(&name);
         }
@@ -267,13 +267,13 @@ impl Abstract {
     /// Class methods target either the constructor itself or its prototype.
     /// Keep the actual receiver as the cell key. Both must have one local
     /// allocation owner. Function metadata has separate VM semantics.
-    fn method_owner(&self, target: Slot, atom: u32) -> Option<Site> {
+    fn method_owner(&self, target: Slot, atom: Atom) -> Option<Site> {
         if let Some((_, owner)) = self.prototype_and_owner(target) {
             return Some(owner);
         }
         let &[site] = self.sites(target.value) else { return None };
         super::abstract_program::closure(self, target)?;
-        match &**self.objects.names.get(atom as usize)? {
+        match &**self.objects.names.get(atom.index())? {
             "prototype" | "length" | "name" | "arguments" | "caller" => None,
             _ => Some(site),
         }

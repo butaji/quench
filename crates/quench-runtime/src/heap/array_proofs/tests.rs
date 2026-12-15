@@ -109,10 +109,7 @@ fn proved_replacements_preserve_element_kinds_and_copy_on_write() {
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert!(!proofs.replace(&mut heap, 0, base, 0, Value::integer(4)));
     let (array, extras, arena) = parts(&mut heap, base);
-    array
-        .elements_mut(extras, arena)
-        .make_mut(arena)
-        .set(arena, 0, Value::number(1.5));
+    array.mutation(extras, arena).write_element(0, Value::number(1.5));
     assert_eq!(copy.get(&heap.element_arena, 0), Some(Value::integer(3)));
     assert!(copy.holds_only_int32(&heap.element_arena));
     assert!(!proofs.holds(0, base));
@@ -140,10 +137,7 @@ fn further_shared_owners_preserve_read_proofs_until_detachment() {
     assert!(!proofs.holds(0, base));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     let (array, extras, arena) = parts(&mut heap, base);
-    array
-        .elements_mut(extras, arena)
-        .make_mut(arena)
-        .set(arena, 0, Value::integer(4));
+    array.mutation(extras, arena).write_element(0, Value::integer(4));
     assert!(!proofs.holds(0, base));
     assert_eq!(copy.get(&heap.element_arena, 0), Some(Value::integer(9)));
     assert_eq!(
@@ -162,7 +156,7 @@ fn proved_storage_retires_before_mutation_collection_and_nested_lanes() {
     let _scope = LaneProofScope::enter();
     type Mutation = fn(&mut ArrayObject, &mut ExtrasArena, &mut ElementArena);
     let mutations: [Mutation; 5] = [
-        |array, extras, arena| array.elements_mut(extras, arena).make_mut(arena).truncate(arena, 0),
+        |array, extras, arena| array.mutation(extras, arena).truncate_elements(0),
         |array, extras, arena| array.mutation(extras, arena).set_integrity(Integrity::Frozen(true)),
         |array, extras, arena| array.mark_indexed_descriptors(extras, arena),
         |array, extras, arena| array.set_arguments_map(extras, arena, 1),

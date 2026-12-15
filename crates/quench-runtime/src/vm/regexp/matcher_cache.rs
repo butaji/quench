@@ -39,7 +39,7 @@ pub(in crate::vm) struct RegExpMatcherCache {
 }
 
 struct MatcherEntry {
-    flags: u8,
+    flags: RegExpFlags,
     matcher: std::rc::Weak<quench_regexp::Regex>,
     /// The strong hold of a constructed RegExp's matcher (`insert`).
     held: Option<Rc<quench_regexp::Regex>>,
@@ -56,7 +56,7 @@ impl RegExpMatcherCache {
             .by_source
             .get(source)?
             .iter()
-            .find(|entry| entry.flags == flags.0)?;
+            .find(|entry| entry.flags == flags)?;
         entry.held.clone().or_else(|| entry.matcher.upgrade())
     }
 
@@ -104,8 +104,8 @@ impl RegExpMatcherCache {
             self.prune_at = (self.entries * MATCHER_SWEEP_GROWTH).max(MATCHER_SWEEP_FLOOR);
         }
         let entries = self.by_source.entry(source.clone()).or_default();
-        let entry = MatcherEntry { flags: flags.0, matcher: Rc::downgrade(matcher), held };
-        match entries.iter_mut().find(|entry| entry.flags == flags.0) {
+        let entry = MatcherEntry { flags, matcher: Rc::downgrade(matcher), held };
+        match entries.iter_mut().find(|entry| entry.flags == flags) {
             Some(old) => {
                 if old.held.is_some() {
                     if entry.held.is_none() {

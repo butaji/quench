@@ -264,7 +264,7 @@ fn arguments_passed_last_inside_try_statements_keep_their_values() {
             .find(|function| {
                 function
                     .name
-                    .is_some_and(|atom| program.atoms[atom as usize].to_string() == name)
+                    .is_some_and(|atom| program.atoms[atom.index()].to_string() == name)
             })
             .unwrap_or_else(|| panic!("function {name}"))
     };

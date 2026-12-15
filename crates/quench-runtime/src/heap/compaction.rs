@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 
 /// The record spaces and slots that own property vectors, borrowed apart from the property
@@ -51,7 +53,7 @@ impl Heap {
     pub(crate) fn remap_live_object_shapes(
         &mut self,
         mapping: &[u32],
-        layouts: &[(usize, Option<(u32, usize)>)],
+        layouts: &[(usize, Option<(ShapeId, usize)>)],
     ) {
         self.dependencies_mut().retire_all(); // renumbered ids; shape readers reset below
         self.renumber_live_shapes(mapping);

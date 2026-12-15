@@ -112,7 +112,7 @@ fn function_name<'a>(
         })
         .and_then(|(entry, function)| {
             let header = function.header();
-            let atom = header.name.or(header.inferred_name)? as usize;
+            let atom = header.name.or(header.inferred_name)?.index();
             (atom < entry.residual.atoms.len()).then(|| &entry.residual.atoms[atom])
         })
         .or(counters.function_name.as_deref())

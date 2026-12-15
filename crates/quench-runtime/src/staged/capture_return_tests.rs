@@ -18,10 +18,10 @@ impl Frame<Concrete> for ScopeFrame {
 
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()
@@ -77,7 +77,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!()
+        None
     }
     fn number_operand(
         &mut self,
@@ -85,7 +85,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!()
+        None
     }
     fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
         Value::from_bits(self.read(stage, register))

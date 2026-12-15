@@ -1,6 +1,7 @@
 //! RegExp builtins: symbol split.
 
 use super::*;
+use crate::staged::Strict;
 
 /// The state of a `@@split` that runs the splitter's `exec` at each position: the splitter, the
 /// input and where its pieces start (`p_index`).
@@ -23,12 +24,11 @@ impl ExecSplit<'_> {
         let size = self.input.units().len();
         let mut q = 0usize;
         while q < size {
-            vm.set_property_with_program_mode(
+            vm.set_property_with_program_mode::<Strict>(
                 self.p,
                 self.splitter,
                 self.last_index_atom,
                 Value::number(q as f64),
-                true,
             )?;
             let result = vm.regexp_exec_value(self.p, self.splitter, self.input_value)?;
             if result.is_null() {

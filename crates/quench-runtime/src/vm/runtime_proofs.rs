@@ -1,5 +1,7 @@
 //! The VM's proved facts about intrinsics and prototype chains (`RuntimeProofs`).
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 use crate::vm::cache_dependents::HeldCache;
 
@@ -32,7 +34,7 @@ pub struct RuntimeProofs {
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.
     pub(super) instanceof_constructor_layouts:
-        [Option<(u32, usize)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        [Option<(ShapeId, SlotIndex)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// What `key in object` answered of receiver shapes and keys (`in_presence`), direct-mapped; derived from
     /// shapes, so field-cache invalidation clears it.
     pub(super) in_presences: std::rc::Rc<std::cell::RefCell<in_presence::InPresenceTable>>,

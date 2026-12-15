@@ -15,9 +15,9 @@ pub(super) fn read_number_operands<const OP: u32>(
     element: Value,
 ) -> (Value, Value) {
     if quench_runtime::vm::operations::number_result_is_commutative(OP) {
-        (element, r.get(other))
+        (element, r.get(Register::from_raw(other)))
     } else {
-        (r.get(operator.b), r.get(operator.c))
+        (r.get(Register::from_raw(operator.b)), r.get(Register::from_raw(operator.c)))
     }
 }
 

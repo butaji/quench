@@ -1,6 +1,8 @@
 //! The inline-cache reads through `Concrete` (the interpreter's `GetField` and call-site hits, and the
 //! heap's stores): the entry points the VM and the heap call, each the proved read a stencil runs too.
 
+use quench_rows::ShapeId;
+
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};
 use super::*;
@@ -17,7 +19,7 @@ use crate::staged::ArenaStage;
 pub unsafe fn concrete_own_field_hit(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);
@@ -35,7 +37,7 @@ pub unsafe fn concrete_own_field_hit(
 pub unsafe fn concrete_global_field_hit(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);
@@ -72,7 +74,7 @@ pub unsafe fn concrete_global_field_hit(
 unsafe fn global_field_fallback(
     object: &crate::heap::Object,
     heap: &crate::heap::Heap,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
     unsafe { concrete_own_field_hit(object, heap, shape, slot) }

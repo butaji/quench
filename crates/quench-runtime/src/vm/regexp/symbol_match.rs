@@ -1,6 +1,7 @@
 //! RegExp builtins: symbol match.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -20,12 +21,11 @@ impl Vm {
                 let previous = vm.get_property(p, receiver, atom)?;
                 vm.with_call_roots([previous], |vm| {
                     if !vm.same_value(previous, Value::number(0.0)) {
-                        vm.set_property_with_program_mode(
+                        vm.set_property_with_program_mode::<Strict>(
                             p,
                             receiver,
                             atom,
                             Value::number(0.0),
-                            true,
                         )?;
                     }
                     let input = vm.string_value_from(argument, &input);
@@ -50,7 +50,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let current = self.get_property(p, receiver, atom)?;
         if !self.same_value(current, previous) {
-            self.set_property_with_program_mode(p, receiver, atom, previous, true)?;
+            self.set_property_with_program_mode::<Strict>(p, receiver, atom, previous)?;
         }
         if result.is_null() {
             return Ok(Value::number(REGEXP_SEARCH_NOT_FOUND_INDEX));
@@ -113,7 +113,7 @@ impl Vm {
         let atom = self.atom.runtime.last_index;
         let value = self.get_property(p, receiver, atom)?;
         let index = self.regexp_to_length_value(p, value)?;
-        self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
+        self.set_property_with_program_mode::<Strict>(p, matcher, atom, Value::number(index as f64))?;
         let flags = flags.host_string();
         let helper = self
             .heap
@@ -217,7 +217,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
         let last_index = self.atom.runtime.last_index;
-        self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
+        self.set_property_with_program_mode::<Strict>(p, receiver, last_index, Value::number(0.0))?;
         let array = self.new_array(Vec::new());
         let input_value = self.string_value_from(argument, input);
         self.with_call_roots([array, input_value], |vm| {
@@ -271,12 +271,11 @@ impl Vm {
         let value = self.get_property(p, receiver, last_index)?;
         let index = self.regexp_to_length_value(p, value)?;
         let next = advance_string_index_units(input.units(), index, unicode);
-        self.set_property_with_program_mode(
+        self.set_property_with_program_mode::<Strict>(
             p,
             receiver,
             last_index,
             Value::number(next as f64),
-            true,
         )
     }
 

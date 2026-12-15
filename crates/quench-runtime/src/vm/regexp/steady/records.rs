@@ -30,7 +30,7 @@ pub(in crate::vm::regexp) fn exec_start(flags: RegExpFlags, last_index: f64) -> 
 /// `exec_start` with `to_length`, the `ToLength` of `lastIndex`, read only where stateful.
 #[inline(always)]
 fn exec_start_from(flags: RegExpFlags, to_length: impl FnOnce() -> usize) -> ExecStart {
-    let stateful = flags.intersects(RegExpFlags::GLOBAL.with(RegExpFlags::STICKY));
+    let stateful = flags.contains(RegExpFlags::GLOBAL) || flags.contains(RegExpFlags::STICKY);
     ExecStart {
         stateful,
         sticky: flags.contains(RegExpFlags::STICKY),

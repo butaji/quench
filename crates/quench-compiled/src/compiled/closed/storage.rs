@@ -10,6 +10,7 @@ use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, 
 use quench_runtime::staged::proofs::{EnvironmentCell, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
+use quench_runtime::bytecode::Atom;
 
 #[derive(Default)]
 pub struct Storage {
@@ -107,7 +108,7 @@ impl Storage {
 
     /// A single load or store is valid only when every possible base
     /// agrees on the offset, machine representation and alias region.
-    pub fn place(&self, sites: &[Site], atom: u32) -> Result<Option<Place>, String> {
+    pub fn place(&self, sites: &[Site], atom: Atom) -> Result<Option<Place>, String> {
         let mut places = sites.iter().map(|&site| self.place_in(site, atom));
         let first = places
             .next()
@@ -120,17 +121,11 @@ impl Storage {
         Ok(first)
     }
 
-    /// The fields of `site`'s record, in property order: the run `lay_out` gave it.
-    fn fields_of(&self, site: Site) -> Option<&[(u32, Option<Place>)]> {
-        let record = self.records.get(site as usize)?;
-        Some(&self.fields[record.first..][..record.count])
-    }
-
-    fn place_in(&self, site: Site, atom: u32) -> Result<Option<Place>, String> {
+    fn place_in(&self, site: Site, atom: Atom) -> Result<Option<Place>, String> {
         let missing = "a read of a field no store reaches";
         let fields = self.fields_of(site).ok_or(missing)?;
         let at = fields
-            .binary_search_by_key(&atom, |field| field.0)
+            .binary_search_by_key(&atom.raw(), |field| field.0)
             .map_err(|_| missing)?;
         Ok(fields[at].1)
     }

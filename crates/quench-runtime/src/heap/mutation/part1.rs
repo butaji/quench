@@ -3,7 +3,6 @@
 use super::Mutation;
 use crate::heap::{Heap, StackData};
 use crate::value::Value;
-use crate::vm::index::mutable_array_elements;
 
 impl Heap {
     /// Gives the fresh object `object` its native address: a metadata write no dependency reads yet.
@@ -33,6 +32,12 @@ impl Heap {
 }
 
 impl Mutation<'_> {
+    /// Records the window depth of this `arguments` object. No dependency reads it: a lookup
+    /// checks the activation at that depth against the object on each use.
+    pub fn set_window_depth(&mut self, depth: usize) {
+        self.object.set_window_depth(self.extras, depth);
+    }
+
     /// Sets the stack slot that an error or call site's `stack` accessor reads at each access.
     pub fn set_stack_data(&mut self, data: StackData) {
         self.object.set_stack_data(self.extras, self.elements, data);
@@ -60,7 +65,7 @@ impl Mutation<'_> {
         let elements = self
             .object
             .elements_raw_mut_where(ARRAY, self.extras, self.elements);
-        mutable_array_elements(elements, self.elements).set(self.elements, index, value);
+        elements.make_mut(self.elements).set(self.elements, index, value);
     }
 
     /// Overwrites the present, non-deleted dense element `index` when the object's element
@@ -103,7 +108,7 @@ impl Mutation<'_> {
         if !data.replace_element_in_place_where(ARRAY, slot, stored, extras, elements) {
             data.announce_shrinking(extras);
             let backing = data.elements_raw_mut_where(ARRAY, extras, elements);
-            mutable_array_elements(backing, elements).set(elements, slot, stored);
+            backing.make_mut(elements).set(elements, slot, stored);
         }
         true
     }

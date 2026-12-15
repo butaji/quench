@@ -217,7 +217,7 @@ impl Lowering<'_> {
             return Ok(());
         }
         match self.local_base {
-            Some(base) => self.register_local_access(operator, base + local_index as Register),
+            Some(base) => self.register_local_access(operator, base.offset(local_index as u16)),
             // The bound above keeps the local index within the local count, a u16.
             None => self.frame_local_access(operator, local_index as u16),
         }

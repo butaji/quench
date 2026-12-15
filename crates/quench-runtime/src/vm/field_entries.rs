@@ -1,12 +1,14 @@
 //! Property read cache entries: the field and accessor entries, and their site tables.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Measure this AoS against column-per-field, then split it into one column per field if the measurement wins.
 pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
-    pub slot: u16,
+    pub slot: SlotIndex,
     /// The layout id (`Object::layout_id`) of the object the entry was recorded with, where that
     /// object was at hand, else `NO_FIELD_HOLDER_LAYOUT`. For a holder read it is the holder's,
     /// naming its exact shape `holder` (`layouts::auxiliary`), so a read may guard the holder's
@@ -16,11 +18,19 @@ pub struct FieldCache {
 }
 
 impl FieldCache {
+    /// The slot as the staged field reads take it, a `u16` word of the generated code's operand form. Every field
+    /// cache slot fits one (`FIELD_CACHE_SLOT_CAPACITY`).
+    #[inline(always)]
+    pub fn staged_slot(self) -> u16 {
+        debug_assert!(self.slot.index() <= usize::from(u16::MAX));
+        self.slot.word() as u16
+    }
+
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: u32, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
-            receiver,
+            receiver: receiver.word(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id: NO_FIELD_HOLDER_LAYOUT,
@@ -31,7 +41,7 @@ impl FieldCache {
     /// id beside its shape. The layout is left out where the receiver is not of its exact shape
     /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.
     #[inline(always)]
-    pub(in crate::vm) fn own_formed(receiver: &Object, slot: u16) -> Self {
+    pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
             receiver.layout_id()
@@ -39,7 +49,7 @@ impl FieldCache {
             NO_FIELD_HOLDER_LAYOUT
         };
         Self {
-            receiver: shape,
+            receiver: shape.word(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id,
@@ -83,7 +93,7 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// The prototype holding the accessor, or `OWN_ACCESSOR` for the receiver itself, whose
     /// own slot each receiver of the shape fills with its own accessor.
     pub(in crate::vm) holder: Value,
-    pub(in crate::vm) slot: u16,
+    pub(in crate::vm) slot: SlotIndex,
     /// Where the holder's shape keeps the accessor at `slot` (`SlotAccessor`): the shape the
     /// entry proves (the receiver's for `OWN_ACCESSOR`, else the prototype holder's, which the
     /// cell covers) fixes it.
@@ -141,7 +151,8 @@ pub(in crate::vm) const NO_ACCESSOR_FIELD: u32 = object::MRU_CHAIN_END;
 /// (`Vm::field_fact_dependent`) retires when any of them changes, and then empties the entries resting on it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::vm) struct FieldKey {
-    holder_shape: u32,
+    /// The holder shape whose values the fact holds; `None` for an add's chain alone.
+    holder_shape: Option<ShapeId>,
     link: ProtoLink,
     depth: u8,
 }
@@ -149,17 +160,17 @@ pub(in crate::vm) struct FieldKey {
 impl FieldKey {
     /// The fact of an add's prototype chain of `depth` shapes from `link`.
     pub(in crate::vm) fn chain(link: ProtoLink, depth: u8) -> Self {
-        Self { holder_shape: NO_FIELD_RECEIVER, link, depth }
+        Self { holder_shape: None, link, depth }
     }
 
     /// The fact of an accessor on a holder of `holder_shape`, `depth` prototypes above a receiver whose prototype is `link`.
-    pub(in crate::vm) fn holder(holder_shape: u32, link: ProtoLink, depth: u8) -> Self {
-        Self { holder_shape, link, depth }
+    pub(in crate::vm) fn holder(holder_shape: ShapeId, link: ProtoLink, depth: u8) -> Self {
+        Self { holder_shape: Some(holder_shape), link, depth }
     }
 
     /// The holder shape whose values the fact holds, if it has one.
-    pub(in crate::vm) fn holder_shape(self) -> Option<u32> {
-        (self.holder_shape != NO_FIELD_RECEIVER).then_some(self.holder_shape)
+    pub(in crate::vm) fn holder_shape(self) -> Option<ShapeId> {
+        self.holder_shape
     }
 
     /// The prototype link the fact's chain starts from.
@@ -316,7 +327,7 @@ pub(in crate::vm) const FIELD_ADD_CACHE_WAYS: usize = 4;
 pub(in crate::vm) const EMPTY_CACHE: FieldCache = FieldCache {
     receiver: field_cache_layout::EMPTY.receiver,
     holder: field_cache_layout::EMPTY.holder,
-    slot: field_cache_layout::EMPTY.slot as u16,
+    slot: SlotIndex::from_word(field_cache_layout::EMPTY.slot),
     holder_id: field_cache_layout::EMPTY.holder_id,
 };
 
@@ -328,7 +339,7 @@ impl site_table::SiteEntry for FieldCache {
         FieldCacheWords::encode(
             self.receiver,
             self.holder,
-            u32::from(self.slot),
+            self.slot.word(),
             self.holder_id,
         )
     }
@@ -338,7 +349,7 @@ impl site_table::SiteEntry for FieldCache {
         Self {
             receiver,
             holder,
-            slot: slot as u16,
+            slot: SlotIndex::from_word(slot),
             holder_id,
         }
     }

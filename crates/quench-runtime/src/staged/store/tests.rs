@@ -1,4 +1,5 @@
-use quench_rows::Lattice;
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
@@ -6,7 +7,7 @@ use crate::heap::{Heap, Object};
 /// An object of `count` int32 properties, in packed inline storage where they fit.
 fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
     for shape in 1..=count as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let object = heap.alloc_object(Object::new(Value::NULL));
     for shape in 1..=count as u32 {
@@ -16,7 +17,7 @@ fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
     (object, shape)
 }
 
-fn read(heap: &Heap, object: Value, shape: u32, slot: u16) -> Option<Value> {
+fn read(heap: &Heap, object: Value, shape: ShapeId, slot: u16) -> Option<Value> {
     // SAFETY: a live record of the shape, whose slot it holds.
     unsafe {
         crate::staged::concrete_own_field_hit(
@@ -28,7 +29,7 @@ fn read(heap: &Heap, object: Value, shape: u32, slot: u16) -> Option<Value> {
     }
 }
 
-fn store(heap: &mut Heap, object: Value, shape: u32, slot: u16, value: Value) -> bool {
+fn store(heap: &mut Heap, object: Value, shape: ShapeId, slot: u16, value: Value) -> bool {
     let id = object.direct_object_index().unwrap();
     // SAFETY: a live record of the shape, whose slot it holds.
     unsafe { concrete_own_store(heap, id, shape, false, slot, value) }
@@ -89,7 +90,7 @@ fn a_flat_store_takes_any_value() {
 /// whatever their values: a stencil patches them and runs one code.
 #[test]
 fn the_store_leaves_its_operands_as_holes_not_trace() {
-    let run = |shape: u32, slot: u16| {
+    let run = |shape: ShapeId, slot: u16| {
         let mut stage = crate::staged::trace::Trace::default();
         let (record, id, value) = (stage.constant(0), stage.constant(1), stage.constant(2));
         own_store(&mut stage, record, id, shape, false, slot, (value, crate::typed_ir::Type::ANY), ());

@@ -1,5 +1,7 @@
 //! Raw value-keyed table reads, writes, deletions, and stateless next-entry iteration.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use crate::bytecode::{KeyClass, KeyRule, KeyType};
@@ -292,7 +294,7 @@ impl Vm {
     fn next_from_shape_start(
         &mut self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         start: usize,
     ) -> Option<(Value, Value)> {
         if let Some((atom, val)) = self.next_live_shape_entry(target, shape, start) {
@@ -304,7 +306,7 @@ impl Vm {
     fn next_live_shape_entry(
         &self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         start: usize,
     ) -> Option<(Atom, Value)> {
         let data = self.object_data(target)?;
@@ -319,7 +321,7 @@ impl Vm {
                 continue;
             }
             if let Some(val) = self
-                .slot_data_value(data, slot as usize)
+                .slot_data_value(data, SlotIndex::from_word(slot))
                 .filter(|v| !v.is_undefined())
             {
                 return Some((atom, val));
@@ -371,7 +373,7 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let mut live_after = Vec::new();
         while let Some(id) = cursor {
-            let shape = &self.shapes[id as usize];
+            let shape = &self.shapes[id.index()];
             match shape.transition {
                 ShapeTransition::Add {
                     key: candidate, ..
@@ -391,7 +393,7 @@ impl Vm {
                     slot,
                     ..
                 } if !self.is_internal_property_name(next_atom) => {
-                    live_after.push((next_atom, slot as usize));
+                    live_after.push((next_atom, SlotIndex::from_word(slot)));
                 }
                 _ => {}
             }

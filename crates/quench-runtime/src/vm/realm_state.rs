@@ -3,13 +3,15 @@
 //! The global lexical state is written only in this module. Its fields are private here, so every write is a `Vm` method
 //! below that notifies the code holding the realm's global cells, or a realm move that keeps each state with its realm.
 
+use quench_rows::SlotIndex;
+
 use super::realm_switch::RealmPrototypes;
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveIterator {
-    pub iterator: u16,
-    pub done: u16,
+    pub iterator: Register,
+    pub done: Register,
 }
 
 /// A realm's global lexical bindings in insertion order. A binding is never removed while its
@@ -135,7 +137,7 @@ impl Realm {
     }
 
     pub fn is_immutable(&self, atom: Atom) -> bool {
-        self.lexical.immutable_bindings.contains(atom as usize)
+        self.lexical.immutable_bindings.contains(atom.index())
     }
 
     pub(in crate::vm) fn lexical(&self) -> &GlobalLexicalState {
@@ -267,7 +269,7 @@ impl Vm {
             self.realm
                 .lexical
                 .immutable_bindings
-                .insert_growing(atom as usize);
+                .insert_growing(atom.index());
         }
     }
 
@@ -445,9 +447,9 @@ pub(in crate::vm) struct ErrorRealmIntrinsics {
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct ArgumentsObjectTemplate {
     pub(in crate::vm) anchor: Value,
-    pub(in crate::vm) length_slot: usize,
-    pub(in crate::vm) callee_slot: usize,
-    pub(in crate::vm) iterator_slot: usize,
+    pub(in crate::vm) length_slot: SlotIndex,
+    pub(in crate::vm) callee_slot: SlotIndex,
+    pub(in crate::vm) iterator_slot: SlotIndex,
 }
 
 pub(in crate::vm) const ARGUMENTS_OBJECT_PROPERTY_COUNT: usize = 3;

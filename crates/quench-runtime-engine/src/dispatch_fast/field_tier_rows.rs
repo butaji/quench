@@ -64,7 +64,7 @@ const TIER_ROWS: [TierRows; 7] = [
 
 /// The single-base row of `tier` for a record of base `base`: its `this` or register row, else
 /// `nested`, the row of a base that names no single register (`single_base_handler`).
-pub(super) fn single_tier_row(tier: FieldSiteTier, base: u16, nested: LaneRow) -> LaneRow {
+pub(super) fn single_tier_row(tier: FieldSiteTier, base: FieldBase, nested: LaneRow) -> LaneRow {
     match TIER_ROWS[tier as usize].single {
         Some((this, register)) => single_base_handler(base, this, register, nested),
         None => nested,

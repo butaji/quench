@@ -178,7 +178,7 @@ fn direct_eval_in_window(
     i: &LaneInstruction,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     if i.returns_from_frame() || !vm.calls_direct_eval(callee) {
         return None;
     }
@@ -187,7 +187,7 @@ fn direct_eval_in_window(
     // SAFETY: the context's program outlives the lane run; the call's window is registers of
     // the running function.
     let (code, args) = unsafe { (&*(*cx).code, call_window_in_lane(r, i)) };
-    let receiver = r.get(i.c);
+    let receiver = r.get(Register::from_raw(i.c));
     let entry = begin_direct_eval(vm, record, parameter_eval, receiver);
     // SAFETY: the running lane's context.
     let innermost = unsafe { [(*cx).registers.this(), (*cx).registers.env()] };

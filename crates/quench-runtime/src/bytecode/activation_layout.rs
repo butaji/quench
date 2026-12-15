@@ -7,9 +7,9 @@ impl Function {
     /// `this` binding, a class initializer's, or a constructor defining instance elements,
     /// whose field initializers resolve the class scope through its environment by name.
     pub(crate) fn construction_is_private(&self) -> bool {
-        !self.derived_constructor
-            && !self.class_initializer
-            && !(self.is_class_constructor
+        !self.kind.derived()
+            && !self.kind.in_class_initializer()
+            && !(self.kind.is_class_constructor()
                 && self
                     .instructions_of(|op| op.traits().has(Traits::INSTANCE_ELEMENT_DEFINE))
                     .next()

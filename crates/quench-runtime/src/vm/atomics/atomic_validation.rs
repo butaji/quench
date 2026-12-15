@@ -1,6 +1,7 @@
 //! Atomics builtins: atomic validation.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn atomic_array_kind(
@@ -61,7 +62,7 @@ impl Vm {
             && matches!(
                 self.heap.get(*buffer),
                 Some(Cell::ArrayBuffer {
-                    immutable: true,
+                    state: BufferState::Immutable,
                     ..
                 })
             )

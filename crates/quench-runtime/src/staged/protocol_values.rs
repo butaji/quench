@@ -178,10 +178,10 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-        Op::StoreResolvedName => (
+        op @ (Op::StoreResolvedName | Op::StoreResolvedNameStrict) => (
             ValueStep::StoreResolvedName {
                 atom: instruction.atom_index(),
-                strict: instruction.boolean_field(InstructionField::C)?,
+                strict: op.is_strict_store(),
             },
             None,
             [

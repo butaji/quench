@@ -76,7 +76,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, string_bases, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 mod element_rows;
@@ -90,7 +90,7 @@ use families::{Family, family};
 #[inline(always)]
 fn this_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_this_of::<{ op_kind::LOAD_THIS }, _, _>(
+    let done = step_this_of::<op_kind::kind_types::LoadThis_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
@@ -102,7 +102,7 @@ fn this_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn load_local_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_load_local_of::<{ op_kind::LOAD_LOCAL_PLAIN }, _, _>(
+    let done = step_load_local_of::<op_kind::kind_types::LoadLocalPlain_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
@@ -116,7 +116,7 @@ fn load_local_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn store_local_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_store_local_of::<{ op_kind::STORE_LOCAL_PLAIN }, _, _>(
+    let done = step_store_local_of::<op_kind::kind_types::StoreLocalPlain_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
@@ -130,7 +130,7 @@ fn store_local_row<const A: u8>(s: S) -> Out {
 #[inline(always)]
 fn load_checked_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_load_checked_of::<{ op_kind::LOAD_LOCAL_CHECKED }, _, _>(
+    let done = step_load_checked_of::<op_kind::kind_types::LoadLocalChecked_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
@@ -144,7 +144,7 @@ fn load_checked_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn store_checked_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_store_checked_of::<{ op_kind::STORE_LOCAL_CHECKED }, _, _>(
+    let done = step_store_checked_of::<op_kind::kind_types::StoreLocalChecked_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
@@ -158,7 +158,7 @@ fn store_checked_row<const A: u8>(s: S) -> Out {
 fn identity_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<HOLE_A>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_identity_of::<{ op_kind::GUARD_IDENTITY }, _, _>(
+    let held = step_guard_identity_of::<op_kind::kind_types::GuardIdentity_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,

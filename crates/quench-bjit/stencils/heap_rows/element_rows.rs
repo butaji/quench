@@ -8,7 +8,7 @@ use super::*;
 #[inline(always)]
 fn array_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let done = step_direct_array_of::<{ op_kind::DIRECT_ARRAY }, _, _>(
+    let done = step_direct_array_of::<op_kind::kind_types::DirectArray_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
@@ -25,7 +25,7 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
         let view = entry_dense::<HOLE_A>(payload);
         let mut places = Places::new::<D, MEM, B>(s);
         let mut frame = PlacesView::new(&mut places, LEFT, view);
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -37,7 +37,7 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
         }
     } else {
         let mut frame = Places::new::<D, MEM, B>(s);
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -58,7 +58,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
         let view = entry_dense::<0>(payload);
         let mut places = Places::new::<MEM, A, B>(s);
         let mut frame = PlacesView::new(&mut places, DEST, view);
-        match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        match step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -70,7 +70,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
         }
     } else {
         let mut frame = Places::new::<MEM, A, B>(s);
-        let done = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        let done = step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -106,7 +106,7 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
         };
     };
     let mut frame = PlacesView::new(&mut places, LEFT, view);
-    let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+    let word = step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
         &mut bound_stage(&s, ELEMENT_SITES),
         &mut frame,
         LEFT,
@@ -148,7 +148,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
         };
     };
     let mut frame = PlacesView::new(&mut places, DEST, view);
-    let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+    let written = step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
         &mut bound_stage(&s, ELEMENT_SITES),
         &mut frame,
         LEFT,
@@ -167,7 +167,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
 #[inline(always)]
 fn typed_length_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_typed_length_of::<{ op_kind::TYPED_LENGTH }, _, _>(
+    let done = step_typed_length_of::<op_kind::kind_types::TypedLength_, _, _>(
         &mut bound_stage(&s, HOLE_A),
         &mut frame,
         DEST,
@@ -181,7 +181,7 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    if step_array_length_of::<{ op_kind::ARRAY_LENGTH }, _, _>(
+    if step_array_length_of::<op_kind::kind_types::ArrayLength_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
@@ -205,7 +205,7 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
 #[inline(always)]
 fn append_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_array_append_of::<{ op_kind::ARRAY_APPEND }, _, _>(
+    let done = step_array_append_of::<op_kind::kind_types::ArrayAppend_, _, _>(
         &mut bound_stage(&s, ELEMENT_SITES),
         &mut frame,
         DEST,

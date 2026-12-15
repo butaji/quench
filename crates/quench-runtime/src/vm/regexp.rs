@@ -1,3 +1,5 @@
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::wtf16::FlatUnits;
 use super::*;
 use crate::code_dependencies::IntactFuse;
@@ -125,7 +127,7 @@ impl ExecProofs {
     /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
     /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
     #[inline(always)]
-    pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
+    pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
             let entry = entry.borrow();
             entry
@@ -170,8 +172,8 @@ impl ExecProofs {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
-    pub(super) shape: u32,
-    exec_slot: usize,
+    pub(super) shape: ShapeId,
+    exec_slot: SlotIndex,
 }
 
 /// An exec result's `index`, `input` and `groups` layout. `anchor` is an object of that
@@ -179,17 +181,17 @@ pub(super) struct RegExpExecProof {
 #[derive(Clone, Copy)]
 pub(super) struct RegExpResultTemplate {
     pub(super) anchor: Value,
-    index_slot: usize,
-    input_slot: usize,
-    groups_slot: usize,
+    index_slot: SlotIndex,
+    input_slot: SlotIndex,
+    groups_slot: SlotIndex,
 }
 
 /// Where an exec result's `index`, `input` and `groups` sit in its recorded layout.
 #[derive(Clone, Copy)]
 struct RegExpResultSlots {
-    index: usize,
-    input: usize,
-    groups: usize,
+    index: SlotIndex,
+    input: SlotIndex,
+    groups: SlotIndex,
 }
 
 impl RegExpResultSlots {
@@ -201,9 +203,9 @@ impl RegExpResultSlots {
         groups: Value,
     ) -> [Value; REGEXP_RESULT_PROPERTY_COUNT] {
         let mut values = [Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT];
-        values[self.index] = index;
-        values[self.input] = input;
-        values[self.groups] = groups;
+        values[self.index.index()] = index;
+        values[self.input.index()] = input;
+        values[self.groups.index()] = groups;
         values
     }
 }
@@ -304,7 +306,7 @@ impl Vm {
             && self.regexp_builtin_layout_proof(receiver).is_some()
             && let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver)
         {
-            return Ok(JsString::from_text(&meta.flags.text()));
+            return Ok(JsString::from_text(&meta.flags.to_source_string()));
         }
         let atom = self.atom.runtime.regexp_flags;
         let value = self.get_property(p, receiver, atom)?;
@@ -347,93 +349,22 @@ pub(super) fn regexp_named_capture_ranges(
     groups
 }
 
-/// A RegExp's flags (its [[OriginalFlags]]) as the set of letters they name. A valid flags
-/// string names each letter of `REGEXP_FLAG_ACCESSORS` at most once and nothing observes the
-/// order it was written in, so the set is the whole fact: bit `index` is the letter of
-/// accessor `index`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RegExpFlags(u8);
+pub use quench_regexp::RegExpFlags;
 
-const _: () = assert!(REGEXP_FLAG_ACCESSORS.len() <= u8::BITS as usize);
-
-impl RegExpFlags {
-    pub(crate) const HAS_INDICES: Self = Self::letter('d');
-    pub(crate) const GLOBAL: Self = Self::letter('g');
-    pub(crate) const STICKY: Self = Self::letter('y');
-    /// Either Unicode mode: `u`, or `v` (unicodeSets).
-    const UNICODE_MODES: Self = Self::letter('u').with(Self::letter('v'));
-
-    /// The flag of `REGEXP_FLAG_ACCESSORS[index]`.
-    pub(crate) const fn at(index: usize) -> Self {
-        Self(1 << index)
-    }
-
-    const fn letter(letter: char) -> Self {
-        let mut index = 0;
-        while index < REGEXP_FLAG_ACCESSORS.len() {
-            if REGEXP_FLAG_ACCESSORS[index].2 == letter {
-                return Self::at(index);
-            }
-            index += 1;
-        }
-        panic!("not a RegExp flag letter")
-    }
-
-    /// The set a flags string names, or `None` when it names an unknown letter or one twice.
-    pub(crate) fn of(text: &str) -> Option<Self> {
-        text.chars().try_fold(Self(0), |flags, letter| {
-            let index = REGEXP_FLAG_ACCESSORS
-                .iter()
-                .position(|(_, _, flag)| *flag == letter)?;
-            (!flags.contains(Self::at(index))).then(|| flags.with(Self::at(index)))
-        })
-    }
-
-    /// The set of flags a compiled matcher was built from: compilation validated `text`.
-    pub(crate) fn validated(text: &str) -> Self {
-        Self::of(text).expect("compiled RegExp flags are valid")
-    }
-
-    #[inline]
-    pub(crate) const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    #[inline]
-    pub(crate) const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    #[inline]
-    pub(crate) const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    pub(crate) const fn unicode_mode(self) -> bool {
-        self.intersects(Self::UNICODE_MODES)
-    }
-
-    /// The flags' letters in accessor order, the order the `flags` getter spells them.
-    #[quench_macros::test_visible]
-    pub(crate) fn text(self) -> String {
-        REGEXP_FLAG_ACCESSORS
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| self.contains(Self::at(*index)))
-            .map(|(_, (_, _, letter))| *letter)
-            .collect()
-    }
+/// The flags of a pattern whose text compilation validated (`RegExpFlags::parse`).
+pub(crate) fn validated_flags(text: &str) -> RegExpFlags {
+    RegExpFlags::parse(text).expect("compiled RegExp flags are valid")
 }
 
-pub(super) const REGEXP_FLAG_ACCESSORS: &[(&str, Native, char)] = &[
-    ("hasIndices", Native::RegExpHasIndices, 'd'),
-    ("global", Native::RegExpGlobal, 'g'),
-    ("ignoreCase", Native::RegExpIgnoreCase, 'i'),
-    ("multiline", Native::RegExpMultiline, 'm'),
-    ("dotAll", Native::RegExpDotAll, 's'),
-    ("unicode", Native::RegExpUnicode, 'u'),
-    ("unicodeSets", Native::RegExpUnicodeSets, 'v'),
-    ("sticky", Native::RegExpSticky, 'y'),
+pub(super) const REGEXP_FLAG_ACCESSORS: &[(&str, Native, RegExpFlags)] = &[
+    ("hasIndices", Native::RegExpHasIndices, RegExpFlags::HAS_INDICES),
+    ("global", Native::RegExpGlobal, RegExpFlags::GLOBAL),
+    ("ignoreCase", Native::RegExpIgnoreCase, RegExpFlags::IGNORE_CASE),
+    ("multiline", Native::RegExpMultiline, RegExpFlags::MULTILINE),
+    ("dotAll", Native::RegExpDotAll, RegExpFlags::DOT_ALL),
+    ("unicode", Native::RegExpUnicode, RegExpFlags::UNICODE),
+    ("unicodeSets", Native::RegExpUnicodeSets, RegExpFlags::UNICODE_SETS),
+    ("sticky", Native::RegExpSticky, RegExpFlags::STICKY),
 ];
 
 /// What is known of a pattern's validity when its matcher is compiled. A literal's pattern

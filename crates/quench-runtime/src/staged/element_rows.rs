@@ -12,11 +12,14 @@
 //! The interpreter's reads and replacements of a record array are the same rows without a
 //! frame (`elements::concrete_record_element`, `concrete_record_replace`).
 
+use crate::bytecode::Atom;
+use crate::staged::op_kind::KindGroup;
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
+use super::op_kind::{admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -64,11 +67,11 @@ impl<W, P> Operation<W, P> {
                     key: instruction.operand_c(),
                 },
             },
-            Op::SetIndex => Self::ElementWrite {
+            op @ (Op::SetIndex | Op::SetIndexStrict) => Self::ElementWrite {
                 value: instruction.register_a(),
                 base: instruction.register_b(),
                 key: instruction.register_c(),
-                strict: instruction.boolean_flag().unwrap_or(false),
+                strict: op.is_strict_store(),
             },
             _ => return None,
         })
@@ -170,7 +173,7 @@ fn read_view<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// the named access the key rule reduces it to, at no cache site of its own.
 #[cfg(not(stencil_build))]
 #[inline]
-fn named_lookup(base: crate::bytecode::FieldBase, atom: u32) -> crate::bytecode::FieldLookup {
+fn named_lookup(base: crate::bytecode::FieldBase, atom: Atom) -> crate::bytecode::FieldLookup {
     crate::bytecode::FieldLookup::Atom {
         atom,
         base,
@@ -222,59 +225,43 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
 #[inline(always)]
-fn read_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    base: Register,
-    key: Operand,
-    destination: Register,
+    fields: ElementReadFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ]) } {
-        match read(stage, frame, base, key) {
-            Some(word) => Step::Value(word),
-            None => load_element(stage, frame, (Operand::register(base), key), destination),
-        }
-    } else {
-        unreachable!()
+    let ElementReadFields { base, key, destination } = fields;
+    match read(stage, frame, base, key) {
+        Some(word) => Step::Value(word),
+        None => load_element(stage, frame, (Operand::register(base), key), destination),
     }
 }
 
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn load_operand_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+fn load_operand_step<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    base: Operand,
-    key: Operand,
+    fields: ElementReadOperandFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_READ_OPERAND]) } {
-        load_element(stage, frame, (base, key), destination)
-    } else {
-        unreachable!()
-    }
+    let ElementReadOperandFields { destination, base, key } = fields;
+    load_element(stage, frame, (base, key), destination)
 }
 
 /// `ElementWrite`: the present element replaced, else the VM's keyed store where the frame takes
 /// it (`ElementFrame::element_store`).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn write_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+fn write_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    value: Register,
-    base: Register,
-    key: Register,
-    strict: bool,
+    fields: ElementWriteFields,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::ELEMENT_WRITE]) } {
-        match write(stage, frame, (value, base, key)) {
-            Some(word) => Step::Value(word),
-            None => store_element(stage, frame, (base, key, value), strict),
-        }
-    } else {
-        unreachable!()
+    let ElementWriteFields { value, base, key, strict } = fields;
+    match write(stage, frame, (value, base, key)) {
+        Some(word) => Step::Value(word),
+        None => store_element(stage, frame, (base, key, value), strict),
     }
 }
 
@@ -345,54 +332,24 @@ fn element_store_call<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
-/// The element rows of an operation no element row admits: the frame's catch-all arm.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
-fn unlisted_step<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
-{
-    if const {
-        super::op_kind::outside(
-            KIND,
-            &[
-                super::op_kind::ELEMENT_READ,
-                super::op_kind::ELEMENT_READ_OPERAND,
-                super::op_kind::ELEMENT_WRITE,
-            ],
-        )
-    } {
-        Step::Unresolved
-    } else {
-        unreachable!()
-    }
-}
-
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::ElementRead {
-            base,
-            key,
-            destination,
-        } => read_step::<KIND, S, F>(stage, frame, base, key, destination),
-        Operation::ElementReadOperand {
-            destination,
-            base,
-            key,
-        } => load_operand_step::<KIND, S, F>(stage, frame, destination, base, key),
-        Operation::ElementWrite {
-            value,
-            base,
-            key,
-            strict,
-        } => write_step::<KIND, S, F>(stage, frame, value, base, key, strict),
-        _ => unlisted_step::<KIND, S, F>(),
+    if let Some(fields) = admitted::<KIND, ElementRead_, _, _>(operation) {
+        return read_step(stage, frame, fields);
     }
+    if let Some(fields) = admitted::<KIND, ElementReadOperand_, _, _>(operation) {
+        return load_operand_step(stage, frame, fields);
+    }
+    if let Some(fields) = admitted::<KIND, ElementWrite_, _, _>(operation) {
+        return write_step(stage, frame, fields);
+    }
+    Step::Unresolved
 }
 
 /// The interpreter's replacement of the present element `index` of a direct array among the array

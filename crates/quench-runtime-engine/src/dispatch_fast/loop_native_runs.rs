@@ -371,8 +371,8 @@ pub(super) fn update_fusion(
         _ => return None,
     };
     let pair = lane_frame::fused_row::<
-        { quench_runtime::staged::INC_DEC_ROW },
-        { quench_runtime::staged::JUMP_ROW },
+        { quench_runtime::bytecode::index::INC_DEC },
+        { quench_runtime::bytecode::index::JUMP },
         { quench_runtime::staged::FUSED_PLAIN },
     >(backward);
     Some((pair, target_word(jump)))
@@ -393,7 +393,7 @@ fn target_word(jump: &LaneInstruction) -> u64 {
 fn update_direction(base: Ip, record: &LaneInstruction) -> Option<bool> {
     // SAFETY: `record` is a record of the view whose first record is `base`.
     let kind = unsafe { record_kind(base, record) };
-    is_row::<{ quench_runtime::staged::INC_DEC_ROW }>(kind).then(|| record.imm() != 0)
+    is_row::<{ quench_runtime::bytecode::index::INC_DEC }>(kind).then(|| record.imm() != 0)
 }
 
 pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {

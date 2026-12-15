@@ -26,17 +26,49 @@ pub(super) fn resolves_promoted_by_name(
     function: &super::super::Function,
     promoted: &[super::super::LocalRegister],
 ) -> bool {
-    function
-        .code
-        .iter()
-        .filter_map(|instruction| instruction_at(function, *instruction))
-        .chain(function.wide.iter().copied())
-        .any(|instruction| {
-            instruction.op().traits().has(Traits::BY_NAME_ACCESS)
-                && promoted.iter().any(|entry| {
-                    function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
-                })
-        })
+    super::super::control_flow::fold(
+        function,
+        ByNameAccess {
+            function,
+            promoted,
+            found: false,
+        },
+    )
+}
+
+/// The by-name-access census of a function's instructions, as a fold algebra: found once any
+/// instruction, in code or the wide table, resolves a promoted local's atom.
+struct ByNameAccess<'a> {
+    function: &'a super::super::Function,
+    promoted: &'a [super::super::LocalRegister],
+    found: bool,
+}
+
+impl ByNameAccess<'_> {
+    fn note(&mut self, instruction: super::super::WideInstruction) {
+        let resolves = instruction.op().traits().has(Traits::BY_NAME_ACCESS)
+            && self.promoted.iter().any(|entry| {
+                self.function.local_atoms.get(usize::from(entry.local))
+                    == Some(&Atom::from_raw(instruction.imm()))
+            });
+        self.found |= resolves;
+    }
+}
+
+impl super::super::control_flow::Algebra for ByNameAccess<'_> {
+    type Out = bool;
+
+    fn instr(&mut self, _pc: usize, instruction: super::super::WideInstruction) {
+        self.note(instruction);
+    }
+
+    fn wide(&mut self, instruction: super::super::WideInstruction) {
+        self.note(instruction);
+    }
+
+    fn finish(self) -> bool {
+        self.found
+    }
 }
 
 /// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and
@@ -50,9 +82,9 @@ pub(super) fn promotion_eligible(
 ) -> bool {
     function.parent.is_some()
         // A suspension saves the frame's registers, so async and generator bodies promote too.
-        && !function.derived_constructor
+        && !function.kind.derived()
         // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
-        && !(function.class_initializer && !function.is_arrow)
+        && !function.kind.class_initializer()
         // A rest parameter is promoted where the list binds its names directly
         // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
         // its names apart promotes its hidden argument slots.
@@ -114,8 +146,8 @@ pub(super) fn promoted_entry_valid(
     entry: &super::super::LocalRegister,
 ) -> bool {
     entry.local < function.locals
-        && entry.register == index as u16
-        && entry.register < function.registers
+        && entry.register.raw() == index as u16
+        && entry.register.raw() < function.registers
         && function
             .local_atoms
             .get(usize::from(entry.local))
@@ -136,8 +168,8 @@ pub(super) fn promoted_atom_valid(
     atom: &super::super::Atom,
 ) -> bool {
     !function.lexical_atoms.contains(atom)
-        && usize::try_from(*atom).is_ok_and(|atom| atom < atoms.len())
-        && &atoms[*atom as usize] != "arguments"
+        && atom.index() < atoms.len()
+        && &atoms[atom.index()] != "arguments"
         // A hidden argument slot is a parameter's own (`arguments_own_their_slots`).
         && (!atoms[*atom as usize].starts_with('\0')
             || entry.local < function.params

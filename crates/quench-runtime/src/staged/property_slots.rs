@@ -2,6 +2,9 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
+use quench_rows::ShapeId;
+
+use super::super::Stage;
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
 use super::{Owner, PropertyFrame};
@@ -35,7 +38,7 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     owner: Owner,
-    (key, shaped): (u32, super::super::Shaped<S::Word>),
+    (key, shaped): (ShapeId, super::super::Shaped<S::Word>),
     record: S::Word,
     storage_len: usize,
 ) -> Layout<S::Word, S::Cond> {
@@ -58,7 +61,7 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
 pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (owner, shape): (Owner, u32),
+    (owner, shape): (Owner, ShapeId),
     at: &Reached<S::Word, S::Cond>,
     (slot, form, storage_len, rep): (u16, Form, usize, Representation),
     miss: S::Miss,
@@ -122,7 +125,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    id: u32,
+    id: ShapeId,
     miss: S::Miss,
 ) -> Option<super::super::Shaped<S::Word>> {
     if let Some((proven, fact)) = frame.proven_shape(stage, owner)
@@ -130,7 +133,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: ArenaStage, F: PropertyFrame<S
     {
         return Some(super::super::Shaped::by_fact(at.record, fact));
     }
-    let shaped = ic::guard_image_layout(stage, at, id & !ic::SYMBOLIC_SHAPE, miss)?;
+    let shaped = ic::guard_image_layout(stage, at, id.word() & !ic::SYMBOLIC_SHAPE, miss)?;
     frame.prove_shape(stage, owner, (id, shaped), direct);
     Some(shaped)
 }
@@ -148,7 +151,7 @@ pub(super) fn image_layout_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Representation, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (owner, id) = (owned.0, key | ic::SYMBOLIC_SHAPE);
+    let (owner, id) = (owned.0, ShapeId::from_word(key | ic::SYMBOLIC_SHAPE));
     if frame.proven_shape(stage, owner).map(|(proven, _)| proven) == Some(id)
         && let Some(layout) = frame
             .kept_layout(owner, id)

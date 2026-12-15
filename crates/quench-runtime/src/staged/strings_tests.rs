@@ -12,8 +12,7 @@ fn stage() -> Concrete {
 /// The string rows of `value` on the heap's own records at `index`, as words.
 fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<u64>)> {
     let mut s = Concrete::reading(heap);
-    let base = heap.string_bases().unwrap_or_default();
-    let string = flat_string(&mut s, base, value.to_bits(), ())?;
+    let string = flat_string(&mut s, value.to_bits(), ())?;
     let code = string_char_code_at(&mut s, string, index.to_bits(), ());
     let length = length_value(&mut s, string.length, ());
     Some((code, length))

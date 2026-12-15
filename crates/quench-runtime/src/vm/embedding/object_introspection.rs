@@ -1,6 +1,7 @@
 //! embedding API: object introspection.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// The entries a Map iterator yields.
 #[derive(Clone, Copy)]
@@ -191,9 +192,9 @@ impl Vm {
                     program.functions.get(function as usize).map(|function| {
                         let header = function.header();
                         if brand == B::AsyncFunction {
-                            header.is_async
+                            header.kind.is_async()
                         } else {
-                            header.is_generator
+                            header.kind.is_generator()
                         }
                     })
                 })
@@ -401,18 +402,13 @@ impl Vm {
                 brand: B::Date,
                 value: Value::number(*milliseconds),
             }),
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                detached,
-                ..
-            }) => Some(D::Bytes {
-                brand: if *shared {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Some(D::Bytes {
+                brand: if state.shared() {
                     B::SharedArrayBuffer
                 } else {
                     B::ArrayBuffer
                 },
-                bytes: if *detached {
+                bytes: if state.detached() {
                     Vec::new()
                 } else {
                     bytes.to_vec()
@@ -456,8 +452,10 @@ fn weak_or_buffer_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand)
         B::WeakMap => matches!(cell, Some(Cell::WeakMap { .. })),
         B::WeakSet => matches!(cell, Some(Cell::WeakSet { .. })),
         B::Proxy => matches!(cell, Some(Cell::Proxy { .. })),
-        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: false, .. })),
-        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: true, .. })),
+        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if !state.shared()),
+        B::SharedArrayBuffer => {
+            matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared())
+        }
         B::AnyArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { .. })),
         _ => false,
     }

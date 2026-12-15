@@ -6,7 +6,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct ReadArguments {
     pub(super) registers: Registers,
-    pub(super) base: u16,
+    pub(super) base: Register,
     pub(super) passed: u16,
 }
 
@@ -14,13 +14,13 @@ impl ReadArguments {
     /// A call that passes nothing, as `[[Get]]` calls a getter: `get` reads no register.
     pub(super) const NONE: Self = Self {
         registers: Registers(std::ptr::null_mut()),
-        base: 0,
+        base: Register::from_raw(0),
         passed: 0,
     };
 
     #[inline(always)]
-    pub(super) fn get(self, parameter: u16) -> Option<Value> {
-        (parameter < self.passed).then(|| self.registers.get(self.base + parameter))
+    pub(super) fn get(self, parameter: Register) -> Option<Value> {
+        (parameter.raw() < self.passed).then(|| self.registers.get(self.base.offset(parameter.raw())))
     }
 
     /// The arguments a body of `params` parameters passes on in order.
@@ -130,7 +130,7 @@ impl LeafRead {
         let entry = unsafe { &*records };
         if let Some(kind) = returning_kind(class) {
             return Some(Self::Field {
-                base: entry.b,
+                base: FieldBase(entry.b),
                 kind,
                 cache_site: entry.c,
             });
@@ -138,7 +138,7 @@ impl LeafRead {
         match class {
             LeafReadClass::FieldNested => Some(Self::Nested { site: entry.imm() }),
             LeafReadClass::FieldPrivate => Some(Self::Private {
-                base: entry.b,
+                base: FieldBase(entry.b),
                 atom: entry.imm(),
                 site: std::ptr::from_ref(entry).addr(),
                 environment: target.env,
@@ -161,7 +161,7 @@ impl LeafRead {
             FieldHit::Holder(entry.c)
         };
         Self::Element {
-            base: entry.b,
+            base: FieldBase(entry.b),
             field,
             index,
         }
@@ -176,9 +176,7 @@ impl LeafRead {
         arguments: ReadArguments,
         this: Value,
     ) -> Option<Value> {
-        let base = |base: u16| {
-            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)
-        };
+        let base = |base: FieldBase| read_base_in_lane(base, arguments, this);
         match self {
             Self::Element {
                 base: field_base,
@@ -299,7 +297,7 @@ fn field_read(
 /// then the method of that field's value it calls.
 #[derive(Clone, Copy)]
 pub(super) struct ForwardRead {
-    pub(super) base: u16,
+    pub(super) base: FieldBase,
     pub(super) field: FieldHit,
     pub(super) method: FieldHit,
 }
@@ -326,7 +324,7 @@ impl ForwardRead {
             _ => return None,
         };
         Some(Self {
-            base: field.b,
+            base: FieldBase(field.b),
             field: field_hit,
             method: method_hit,
         })
@@ -341,11 +339,7 @@ impl ForwardRead {
         arguments: ReadArguments,
         this: Value,
     ) -> Option<(Value, Value)> {
-        let base = read_base_in_lane(
-            quench_runtime::bytecode::FieldBase(self.base),
-            arguments,
-            this,
-        )?;
+        let base = read_base_in_lane(self.base, arguments, this)?;
         let receiver = self.field.run(vm, code, base)?;
         Some((self.method.run(vm, code, receiver)?, receiver))
     }
@@ -358,7 +352,7 @@ pub(in crate::dispatch_fast) enum LeafRead {
     /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
     /// with no call.
     Field {
-        base: u16,
+        base: FieldBase,
         kind: u8,
         cache_site: u16,
     },
@@ -366,14 +360,14 @@ pub(in crate::dispatch_fast) enum LeafRead {
     Nested { site: u32 },
     /// Its field record's hit, then the dense element the parameter `index` names.
     Element {
-        base: u16,
+        base: FieldBase,
         field: FieldHit,
         index: u16,
     },
     /// Its returning private field read (`RETURNING_FIELD_PRIVATE`) of `atom` at its record
     /// `site`, under the home the callee's environment `environment` finds.
     Private {
-        base: u16,
+        base: FieldBase,
         atom: quench_runtime::bytecode::Atom,
         site: usize,
         environment: Value,

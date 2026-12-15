@@ -127,7 +127,7 @@ impl Emitter<'_, '_> {
         &mut self,
         (status, unfinished): (ir::Value, ir::Block),
         roots: Option<ir::Value>,
-        (result, destination, value): (Option<quench_runtime::WasmType>, u16, ir::Value),
+        (result, destination, value): (Option<quench_runtime::WasmType>, Register, ir::Value),
     ) {
         let returned = self
             .body
@@ -163,7 +163,7 @@ impl Emitter<'_, '_> {
         arguments.extend(self.passed_length());
         for (offset, ty) in plan.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
-            arguments.push(self.read(window.base + offset as u16, kind));
+            arguments.push(self.read(window.base.offset(offset as u16), kind));
         }
         arguments
     }
@@ -201,11 +201,11 @@ impl Analysis<'_> {
             Call::IndirectTarget => self.transfer_indirect_target(function, instruction, state),
             Call::RefFunc => {
                 self.import_signature(instruction.imm())?;
-                state.set(instruction.a(), registers, Slot::Import(instruction.imm()))
+                state.set(instruction.register_a(), registers, Slot::Import(instruction.imm()))
             }
             Call::Known => self.transfer_known(function, instruction, state, callable),
             Call::Reference => {
-                let signature = match state.get(instruction.b(), registers)? {
+                let signature = match state.get(instruction.register_b(), registers)? {
                     Slot::Import(import) => self.import_signature(import)?,
                     Slot::IndirectReference { signature, .. } if self.callouts => {
                         self.type_signature(signature)?
@@ -227,18 +227,18 @@ impl Analysis<'_> {
         state: &mut AnalysisState,
     ) -> Option<()> {
         let registers = function.registers;
-        let Slot::Binding(table) = state.get(instruction.b(), registers)? else {
+        let Slot::Binding(table) = state.get(instruction.register_b(), registers)? else {
             return None;
         };
         self.binds_table32(table).then_some(())?;
-        (value_kind(state.get(instruction.c(), registers)?)? == Kind::I32).then_some(())?;
+        (value_kind(state.get(instruction.register_c(), registers)?)? == Kind::I32).then_some(())?;
         self.type_signature(instruction.imm())?;
         self.type_canonical(instruction.imm())?;
         let reference = Slot::IndirectReference {
             signature: instruction.imm(),
             table,
         };
-        state.set(instruction.a(), registers, reference)
+        state.set(instruction.register_a(), registers, reference)
     }
 
     /// A direct call: the callee compiles, or a callout stands in for it.
@@ -271,7 +271,7 @@ impl Analysis<'_> {
         let window = instruction.call_window();
         (usize::from(window.count) == signature.params.len()).then_some(())?;
         for (offset, ty) in signature.params.iter().enumerate() {
-            let register = window.base + offset as u16;
+            let register = window.base.offset(offset as u16);
             (value_kind(state.get(register, function.registers)?)? == Kind::of(*ty)?)
                 .then_some(())?;
         }

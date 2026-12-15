@@ -110,8 +110,8 @@ fn a_bitwise_operator_decodes_to_the_bits_test() {
         let (left, right) = (Operand::register(1).0, Operand::register(2).0);
         let instruction =
             WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
-        let Some(Operation::CompareJump { comparison, .. }) =
-            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };
@@ -196,8 +196,8 @@ fn an_operator_names_the_comparison_a_jump_decodes_to() {
         let (left, right) = (Operand::register(1).0, Operand::register(2).0);
         let instruction =
             WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
-        let Some(Operation::CompareJump { comparison, .. }) =
-            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };

@@ -195,7 +195,7 @@ impl AbstractFrame {
 
     pub(super) fn slot(&self, register: Register) -> Slot {
         self.slots
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Slot::ANY)
     }
@@ -255,7 +255,7 @@ impl AbstractFrame {
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
     pub fn narrow(&mut self, register: Register, ty: Type) {
-        if let Some(slot) = self.slots.get_mut(usize::from(register)) {
+        if let Some(slot) = self.slots.get_mut(register.index()) {
             if !ty.is_subtype(slot.ty) {
                 // A set of language types the test left (`!= null` on its other edge): the slot's values among them.
                 if let Some(bits) = ty.language_bits() {
@@ -371,7 +371,7 @@ impl Frame<Abstract> for AbstractFrame {
             Some(_) => int_type(value),
             None => fact,
         };
-        let at = usize::from(register);
+        let at = register.index();
         let Some(&slot) = self.slots.get(at) else {
             return;
         };

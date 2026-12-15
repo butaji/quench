@@ -5,6 +5,7 @@
 //! holds it, and the collector traces it as any slot. A metatable is marked as one the same way,
 //! by an own slot under a second private name.
 
+use quench_rows::SlotIndex;
 use super::super::property_key::PropertyKey;
 use super::super::*;
 
@@ -46,12 +47,12 @@ impl Vm {
     /// `null` after the metatable was removed, which every reader treats as none.
     #[inline(always)]
     pub(in crate::vm) fn has_metatable(&self, data: &Object) -> bool {
-        let shape = &self.shapes[data.shape() as usize];
+        let shape = &self.shapes[data.shape().index()];
         shape.facts.metatable()
             || (shape.facts.is_dictionary() && self.own_metatable_slot(data).is_some())
     }
 
-    fn own_metatable_slot(&self, data: &Object) -> Option<usize> {
+    fn own_metatable_slot(&self, data: &Object) -> Option<SlotIndex> {
         self.property_shape_slot(data.shape(), self.metatable_key()?)
     }
 

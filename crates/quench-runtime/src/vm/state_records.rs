@@ -1,3 +1,5 @@
+use quench_rows::SlotIndex;
+
 use super::*;
 
 /// Facts derived from shapes, which shape compaction and retirement (`Vm::retire_dependency`) reset.
@@ -44,7 +46,7 @@ pub struct ShapeLayouts {
     /// The slots of a bound function's target, receiver and arguments in the shape its
     /// environment object has (`Vm::bound_function_parts`): every `bind` gives its environment
     /// the three in one order, so they share it. Shape compaction renumbers shapes and empties it.
-    pub(super) bound_parts_layout: std::cell::Cell<Option<(u32, [u16; 3])>>,
+    pub(super) bound_parts_layout: std::cell::Cell<Option<(u32, [SlotIndex; 3])>>,
     /// The layouts and strings JSON parses share within a collection epoch.
     pub(super) json_parse_cache: json::JsonParseCache,
     /// The shapes an ordinary closure's own properties step through, without and with a

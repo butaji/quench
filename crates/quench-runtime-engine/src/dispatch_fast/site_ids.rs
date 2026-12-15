@@ -38,13 +38,13 @@ pub(super) const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::
     sites
 };
 
-pub(super) const FIELD_STORE: u16 = field_store_opcode(StoreReceiver::Register, false);
+pub(super) const FIELD_STORE: u16 = Op::SetField as u16;
 
-pub(super) const FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::Register, true);
+pub(super) const FIELD_STORE_STRICT: u16 = Op::SetFieldStrict as u16;
 
-pub(super) const THIS_FIELD_STORE: u16 = field_store_opcode(StoreReceiver::This, false);
+pub(super) const THIS_FIELD_STORE: u16 = Op::SetThisField as u16;
 
-pub(super) const THIS_FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::This, true);
+pub(super) const THIS_FIELD_STORE_STRICT: u16 = Op::SetThisFieldStrict as u16;
 
 /// The storage forms a store's own-field instance fixes, as `own_site` form indexes that `own_site_form`
 /// decodes: the flat run (`0`), packed inline values (`INLINE_FORM`) and values behind extras

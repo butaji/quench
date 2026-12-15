@@ -22,7 +22,7 @@ pub(super) fn entry_call_form(entry: CallEntry, argc: u16, returns: bool) -> Opt
             { protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 },
         >(),
         CallEntry::Keeps | CallEntry::Gathers => protocol_handler::<
-            { quench_runtime::bytecode::CALL_ROW as u16 },
+            { quench_runtime::bytecode::index::CALL as u16 },
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 },
         >(),
@@ -96,7 +96,7 @@ miss_projection! {
     #[inline(never)]
     pub(super) fn script_call_general_miss<>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         let target = vm
             .linked_script_call_entry(callee, &i.call_link)
             .filter(|_| !constructing_in_lane(vm, callee));
@@ -107,7 +107,7 @@ miss_projection! {
             !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles) && !target.forwards()
         });
         let Some(target) = target, else sibling!(script_call_full_miss);
-        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
+        let Some(this) = call_this_in_lane(vm, target, r.get(Register::from_raw(i.c))), else exit;
         let arguments = ImmediateLayout::call_window_base(i.imm());
         resume Resumed::of_activation(step_activation_of(&mut read_stage(cx), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()), Carried::script_in(cx, view))
     ]
@@ -120,7 +120,7 @@ miss_projection! {
     #[inline(never)]
     pub(super) fn script_call_environment_miss<>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
+        let callee = r.get(Register::from_raw(i.b));
         when constructing_in_lane(vm, callee) => sibling!(script_call_full_miss);
         // The site's linked entry, which a fresh closure of a function already resolves relinks
         // (`Vm::linked_script_call_entry`); a callee with no target yet resolves in the full form.
@@ -132,7 +132,7 @@ miss_projection! {
         let target = unsafe { &*target };
         // A site this form serves calls the full form once its callee's target differs.
         when target.entry != CallEntry::Environment => requicken call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), (Why::WIDEN) then sibling!(script_call_full_miss);
-        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
+        let Some(this) = call_this_in_lane(vm, target, r.get(Register::from_raw(i.c))), else exit;
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
@@ -245,14 +245,14 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
     r: Registers,
     ip: Ip,
     target: &ScriptCallTarget,
-    arguments: u16,
+    arguments: Register,
     this: Value,
     constructs: bool,
 ) -> (Registers, Ip) {
     // SAFETY: `ip` is a record of the running view, whose window of `r` holds its values.
     let (passed, argc) = unsafe {
         (
-            r.0.add(usize::from(arguments)).cast_const(),
+            r.0.add(arguments.index()).cast_const(),
             ImmediateLayout::argument_count((*ip).imm()),
         )
     };

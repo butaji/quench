@@ -2,6 +2,8 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
+use quench_rows::ShapeId;
+
 #[path = "stage/arena.rs"]
 mod arena;
 #[path = "stage/cells.rs"]
@@ -47,7 +49,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
     #[inline(always)]
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         self.site(u64::from(shape))
     }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's
@@ -300,10 +302,10 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// ToBoolean of the Number whose IEEE double bits are `bits` (`number_truthiness` at f64).
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond;
     /// Whether the shape word `shape` is one of `shapes`, sorted.
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// The word `then` computes where `cond` holds, else `otherwise`'s.
     fn choose(
         &mut self,

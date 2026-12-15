@@ -6,6 +6,7 @@
 //! the run (`Vm::run_job`).
 use super::super::activation::{FrameRecord, JobResume, JobRoot, SuspendKind};
 use super::*;
+use crate::vm::dispatch_frame::{FrameHandle, Live};
 use crate::heap::AwaitState;
 use crate::vm::engine_types::JobEnd;
 
@@ -231,7 +232,7 @@ impl Vm {
         job: JobRoot,
         iterators: impl Iterator<Item = ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         let frame = match job.kind {
             SuspendKind::AsyncFunction => self
                 .heap
@@ -243,6 +244,6 @@ impl Vm {
                 .and_then(GeneratorRecord::take_windowed),
         }
         .expect("a job's activation materializes from its owner");
-        self.push_resumed_frame(frame, iterators, with_objects);
+        self.push_resumed_frame(frame, iterators, with_objects)
     }
 }

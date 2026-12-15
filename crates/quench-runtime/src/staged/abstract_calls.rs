@@ -367,7 +367,7 @@ fn forwarded(
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in (0..function.params).take(function.fixed_parameters()) {
         let value = match parameter_home(&homes, parameter) {
-            Some(home) => entry.slots.get(usize::from(home)).copied().unwrap_or(Slot::ANY),
+            Some(home) => entry.slots.get(home.index()).copied().unwrap_or(Slot::ANY),
             None => frame.local(stage, parameter),
         };
         rest = rest.join(stage, value);
@@ -414,7 +414,7 @@ pub(super) fn entered(
         };
         match parameter_home(&homes, parameter) {
             Some(home) => {
-                if let Some(slot) = entry.slots.get_mut(usize::from(home)) {
+                if let Some(slot) = entry.slots.get_mut(home.index()) {
                     *slot = value;
                 }
             }

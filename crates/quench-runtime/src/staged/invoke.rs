@@ -18,6 +18,7 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
+use crate::bytecode::Atom;
 use super::plan::{CallEntry, CallForms, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
@@ -110,7 +111,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _receiver: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u32,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -401,7 +402,7 @@ pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(
     };
     let passed = match site.arguments {
         Arguments::Window { first, count } if held <= count => Passed::Window {
-            arguments: stage.add_imm(file, word_bytes(first + held)),
+            arguments: stage.add_imm(file, word_bytes(first.raw() + held)),
             count: count - held,
         },
         Arguments::Window { .. } => return None,

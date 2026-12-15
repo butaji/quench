@@ -28,7 +28,7 @@ impl Vm {
         if let Some(function) = function_object {
             self.capture_constructed_name(&mut object, function, true);
         }
-        self.allocate_generator(object, function.is_async, frame, realm)
+        self.allocate_generator(object, function.kind.is_async(), frame, realm)
     }
 
     /// The activation frame of generator function `id` called with `this` and `args` from `parent`, its
@@ -122,7 +122,9 @@ impl Vm {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
-            frame.locals[fixed] = self.heap.alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
+            frame.locals[fixed] = self
+                .heap
+                .alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
         }
     }
 
@@ -198,7 +200,7 @@ impl Vm {
             .map(|function| self.function_realm(p, function))
             .transpose()?
             .unwrap_or(self.realm.globals);
-        let default_prototype = self.default_generator_prototype(function.is_async, realm);
+        let default_prototype = self.default_generator_prototype(function.kind.is_async(), realm);
         let prototype_atom = self.prototype_atom();
         // A generator function's own `prototype` is a non-configurable data property, read
         // through its shape's memo (`own_function_prototype_data`).

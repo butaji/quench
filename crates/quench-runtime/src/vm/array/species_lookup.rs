@@ -1,5 +1,7 @@
 //! Array builtins: species lookup.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 
@@ -131,7 +133,7 @@ impl Vm {
     #[inline(never)]
     pub(super) fn array_species_is_array_create_slow(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         prototype: Value,
     ) -> bool {
         use crate::code_dependencies::IntactFuse;
@@ -189,7 +191,7 @@ impl Vm {
     /// its properties (no dictionary).
     #[cold]
     #[inline(never)]
-    pub(super) fn array_shape_lacks_constructor(&mut self, shape: u32, prototype: Value) -> bool {
+    pub(super) fn array_shape_lacks_constructor(&mut self, shape: ShapeId, prototype: Value) -> bool {
         let lacks = self
             .property_shape_slot(shape, PropertyKey::string(self.atom.runtime.constructor))
             .is_none();

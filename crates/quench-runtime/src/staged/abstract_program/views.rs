@@ -1,7 +1,8 @@
 //! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
-use super::{Abstract, BitSet, Effect, Slot, Solved, Type};
-use crate::bytecode::{Op, ResidualProgram, WideInstruction};
+use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
+use crate::bytecode::{Algebra, fold};
+use crate::bytecode::{Op, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::Operation;
 use crate::staged::abstract_frame::{Access, Snapshot};
@@ -186,22 +187,56 @@ fn check_body(
     if let Some(thrown) = body.exits.abrupt {
         demand.observe(stage, thrown, None);
     }
-    for (pc, instruction) in function.instructions().enumerate() {
-        if pc == 0 || body.leaders.contains(pc) {
-            demand.contents.enter_block();
-        }
-        let Some(row) = &body.before[pc] else {
-            continue;
-        };
-        let allowed = candidate(stage, set, body, (pc, instruction), row, demand).map(
-            |(site, effect)| {
-                edit(pc, site, effect);
-                site
-            },
-        );
-        demand.observe_inputs(stage, program, instruction, row, allowed);
-    }
+    fold(
+        function,
+        CheckViews {
+            stage,
+            program,
+            body,
+            demand,
+            edit,
+        },
+    );
     true
+}
+
+/// The view check of one body as a fold algebra over its instructions in pc order: each block
+/// starts a fresh contents demand, and each reached instruction offers its candidate edit.
+struct CheckViews<'a, F> {
+    stage: &'a Abstract,
+    program: &'a ResidualProgram,
+    body: &'a Solved,
+    demand: &'a mut Demand,
+    edit: F,
+}
+
+impl<F: FnMut(usize, Site, (Effect, Effect))> Algebra for CheckViews<'_, F> {
+    type Out = ();
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if pc == 0 || self.body.leaders.contains(pc) {
+            self.demand.contents.enter_block();
+        }
+        let Some(row) = &self.body.before[pc] else {
+            return;
+        };
+        let allowed = candidate(
+            self.stage,
+            self.program,
+            self.body,
+            (pc, instruction),
+            row,
+            self.demand,
+        )
+        .map(|(site, effect)| {
+            (self.edit)(pc, site, effect);
+            site
+        });
+        self.demand
+            .observe_inputs(self.stage, self.program, instruction, row, allowed);
+    }
+
+    fn finish(self) {}
 }
 
 fn candidate(
@@ -268,7 +303,7 @@ fn getter(
     if !stage.objects.views.contains_key(&site) || instruction.op() != Op::GetField {
         return None;
     }
-    let name = stage.objects.names.get(atom as usize)?;
+    let name = stage.objects.names.get(atom.index())?;
     crate::vm::typed_array::accessors::geometry_getter(name)?;
     let backing = stage.backing(site)?;
     let result = body.normal_result(pc, instruction, dst)?;
@@ -302,7 +337,7 @@ fn element(
     row: &Snapshot,
     demand: &mut Demand,
 ) -> Option<(Site, (Effect, Effect))> {
-    let slot = |register: crate::bytecode::Register| row.slots.get(usize::from(register)).copied();
+    let slot = |register: crate::bytecode::Register| row.slots.get(register.index()).copied();
     let (base, key, value) = match operation {
         Operation::ElementRead { base, key, .. } => (base, key.register_index()?, None),
         Operation::ElementWrite {

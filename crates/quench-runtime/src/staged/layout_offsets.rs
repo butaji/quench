@@ -286,8 +286,8 @@ pub(crate) const CELL_INVALIDATION_AT: usize =
 pub(crate) const RECOVERY_VALUES_AT: usize = 0;
 pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 
-/// The arena bases a string's units are read at (`string_layout::StringBases`), beside the record
-/// base (`JS_STEP_STRING_RECORD_BASE`): the Latin-1 arena's and the wide arena's.
+/// The arena bases a string's units are read at (`Table::LatinUnits`, `Table::WideUnits`), beside the
+/// record base (`JS_STEP_STRING_RECORD_BASE`): the Latin-1 arena's and the wide arena's.
 pub(crate) const JS_STEP_STRING_LATIN1_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_latin1_base);
 pub(crate) const JS_STEP_STRING_WIDE_BASE: usize =

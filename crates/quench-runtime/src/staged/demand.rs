@@ -155,8 +155,53 @@ fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
     )
 }
 
-mod columns;
-use columns::Columns;
+/// Only a candidate destination can ever supply a wrapping definition.
+/// Rank in the initial set is stable as counterexamples remove candidates.
+/// Keep direct indices if compression would save no matrix words.
+#[derive(Clone, Debug, Default)]
+struct Columns {
+    width: usize,
+    groups: SmallVec<[(u64, usize); INLINE_WORDS]>,
+}
+
+impl Columns {
+    fn new(registers: usize, points: &[Point], wrapping: &BitSet) -> Self {
+        let words = words_for(registers);
+        let direct = Self {
+            width: registers,
+            groups: SmallVec::new(),
+        };
+        if words <= 1 {
+            return direct;
+        }
+        let mut groups: SmallVec<[(u64, usize); INLINE_WORDS]> = smallvec::smallvec![(0_u64, 0); words];
+        for pc in wrapping.iter() {
+            let register = points[pc].definition.expect("candidate has a destination");
+            let (word, bit) = slot_bit(register.index());
+            groups[word].0 |= bit;
+        }
+        let mut width = 0;
+        for (mask, first) in &mut groups {
+            *first = width;
+            width += mask.count_ones() as usize;
+        }
+        if words_for(width) == words {
+            direct
+        } else {
+            Self { width, groups }
+        }
+    }
+
+    fn index(&self, register: Register) -> Option<usize> {
+        let index = register.index();
+        if self.groups.is_empty() {
+            return (index < self.width).then_some(index);
+        }
+        let (word, bit) = slot_bit(index);
+        let &(mask, first) = self.groups.get(word)?;
+        (mask & bit != 0).then(|| first + (mask & (bit - 1)).count_ones() as usize)
+    }
+}
 
 /// Each point records only counterexamples. A register in `blocked` has a
 /// reaching non-wrapping definition. The set grows, so a sum can lose

@@ -92,7 +92,8 @@ fn assert_nested_binding_depth_is_validated(decoded: &ResidualProgram) {
         .atoms
         .iter()
         .position(|atom| atom == "nested")
-        .unwrap() as Atom;
+        .map(|position| Atom::from_raw(position as u32))
+        .unwrap();
     assert!(
         decoded
             .functions

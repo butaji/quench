@@ -85,7 +85,7 @@ pub(super) fn safepoint_writing(
     ip: Ip,
     target: Ip,
     acc: Slot<Value>,
-    register: u16,
+    register: Register,
     value: Value,
 ) -> Ip {
     let next = safepoint_at(ip, target, acc);

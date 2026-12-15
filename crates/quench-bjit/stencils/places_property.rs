@@ -7,7 +7,7 @@
 //! fixed sequence of IC operations use the same staged readers as dynamic
 //! plans. Neither instantiates the other or the general plan interpreter.
 
-use crate::bytecode::{FieldLookup, Operand, Register};
+use crate::bytecode::{Atom, FieldLookup, Operand, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY,
@@ -270,7 +270,7 @@ impl<'a, P: ReadPlan> PropertyFrame<Concrete> for PlannedPlaces<'a, P> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         miss: (),
     ) -> Option<u64> {
@@ -304,7 +304,7 @@ impl<'a, P: ReadPlan> PropertyFrame<Concrete> for PlannedPlaces<'a, P> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         value: u64,
         miss: (),
@@ -339,7 +339,7 @@ pub(crate) fn planned_frame<'a, P: ReadPlan>(
 /// The staged global-name operation `operation` (`LoadName` or `GlobalWrite`) run over `places` where
 /// the name is the global lexical binding at `address` (`GlobalBinding::Lexical`): the step it made.
 #[inline(always)]
-pub(crate) fn run_lexical<const KIND: u16>(
+pub(crate) fn run_lexical<KIND: crate::staged::op_kind::KindGroup>(
     stage: &mut Concrete,
     places: &mut Places,
     address: u64,

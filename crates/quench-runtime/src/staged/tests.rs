@@ -60,11 +60,11 @@ impl Frame<Concrete> for ConcreteFrame<'_> {
     fn fact(&self, _register: Register) -> Self::Fact {}
 
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
 
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: Self::Fact) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
 
     /// The test frame's activation holds no `this`.
@@ -73,7 +73,7 @@ impl Frame<Concrete> for ConcreteFrame<'_> {
     }
 
     fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
 
     fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Self::Fact) {
@@ -259,7 +259,7 @@ impl crate::staged::AllocationFrame<Concrete> for ConcreteFrame<'_> {
     ) -> Option<u64> {
         self.heap?;
         let value = Value::integer(window_values(allocation)).to_bits();
-        self.registers[usize::from(destination)] = value;
+        self.registers[destination.index()] = value;
         Some(value)
     }
 }

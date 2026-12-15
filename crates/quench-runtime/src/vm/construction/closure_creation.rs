@@ -1,5 +1,7 @@
 //! Function construction: closure creation.
 
+use quench_rows::ShapeId;
+
 use super::*;
 
 impl Vm {
@@ -113,7 +115,7 @@ impl Vm {
     pub(in crate::vm) fn finished_closure_object(
         &mut self,
         function_prototype: Value,
-        shape: u32,
+        shape: ShapeId,
         named: [Value; FINISHED_CLOSURE_NAMED_SLOTS],
         prototype: Option<Value>,
     ) -> crate::heap::Object {

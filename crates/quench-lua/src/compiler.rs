@@ -154,16 +154,16 @@ impl Compiler {
     }
 
     fn bind_child_params(&mut self, child: &mut FnState, names: &[String]) {
-        if child.promoted_parameters() != 0 {
+        if child.promoted_parameters().raw() != 0 {
             let p_atom = self.prog.intern(PARAM_ATOM_NAME);
             for (slot, pname) in names.iter().enumerate() {
                 let s = slot as u16;
                 child.local_registers.push(LocalRegister {
                     local: s,
-                    register: s,
+                    register: Register::from_raw(s),
                 });
                 child.local_atoms.push(p_atom);
-                child.push_var(pname.clone(), VarStorage::Reg(s), false);
+                child.push_var(pname.clone(), VarStorage::Reg(Register::from_raw(s)), false);
             }
             return;
         }
@@ -205,11 +205,11 @@ impl Compiler {
             };
             let close_count = g.close_slots_at_goto.len().saturating_sub(label_close_len);
             if close_count == 0 {
-                self.fn_mut().code.patch_jump(g.jump_pc, target_pc as usize);
+                self.fn_mut().code.patch_jump(g.jump_pc, target_pc);
             } else {
                 let tramp_pc = self.fn_mut().code.pc();
                 self.emit_close_list(&g.close_slots_at_goto[..close_count]);
-                self.fn_mut().code.jump(target_pc as usize);
+                self.fn_mut().code.jump(target_pc);
                 self.fn_mut().code.patch_jump(g.jump_pc, tramp_pc);
             }
         }

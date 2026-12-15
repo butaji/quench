@@ -33,11 +33,11 @@ use quench_bjit::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
-    callee: 1,
-    this: 2,
-    window: 3,
+    callee: Register::from_raw(1),
+    this: Register::from_raw(2),
+    window: Register::from_raw(3),
     argc: 2,
-    result: 6,
+    result: Register::from_raw(6),
     returning: false,
     form: CallForm::Plain,
     method: None,

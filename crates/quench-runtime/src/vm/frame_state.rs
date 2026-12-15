@@ -241,7 +241,7 @@ impl Frame {
         &mut self,
         function: &crate::bytecode::Function,
     ) {
-        if function.is_generator || function.is_async {
+        if function.kind.is_generator() || function.kind.is_async() {
             self.registers.clear();
             self.registers.reserve(
                 usize::from(function.registers)
@@ -263,8 +263,8 @@ impl Frame {
     pub(in crate::vm) fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
-            || function.is_generator
-            || function.is_async
+            || function.kind.is_generator()
+            || function.kind.is_async()
             || function.initial_register != crate::bytecode::InitialRegister::Undefined
         {
             self.reserve_suspension_window(function);
@@ -280,7 +280,7 @@ impl Frame {
             }
             if let Some(register) = function.undefined_register {
                 // Validation bounds the register by the function's register count.
-                self.registers[usize::from(register)] = Value::UNDEFINED;
+                self.registers[register.index()] = Value::UNDEFINED;
             }
         }
     }
@@ -327,7 +327,7 @@ impl Frame {
                 .local_registers
                 .iter()
                 .enumerate()
-                .all(|(index, entry)| usize::from(entry.register) == index)
+                .all(|(index, entry)| entry.register.index() == index)
         );
         let promoted = function.local_registers.len();
         let supplied = usize::from(function.params).min(args.len());
@@ -379,7 +379,7 @@ impl Frame {
                 *self.locals.get_unchecked_mut(usize::from(entry.local)) = Value::UNDEFINED;
                 *self
                     .registers
-                    .get_unchecked_mut(usize::from(entry.register)) = initial;
+                    .get_unchecked_mut(entry.register.index()) = initial;
             }
         }
     }
@@ -389,12 +389,12 @@ impl Frame {
     pub(in crate::vm) fn place_parameter_registers(
         &mut self,
         function: &crate::bytecode::Function,
-        base: u16,
+        base: Register,
         args: &[Value],
     ) {
         for offset in 0..function.params {
             if function.promoted_register(offset).is_none() {
-                self.registers[usize::from(base + offset)] = args
+                self.registers[base.offset(offset).index()] = args
                     .get(usize::from(offset))
                     .copied()
                     .unwrap_or(Value::UNDEFINED);

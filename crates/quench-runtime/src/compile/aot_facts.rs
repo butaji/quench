@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 
 use crate::dense_map::DenseMap;
 
-use crate::bytecode::ResidualProgram;
+use crate::bytecode::{Atom, ResidualProgram};
 use crate::typed_ir::Representation;
 use census::Census;
 use flow::FunctionFlow;
@@ -88,7 +88,7 @@ impl AotFacts {
     /// The type of the values every store of field `atom` writes (`types`): a guess of what its
     /// slots hold, which a tier holds as the slot's type under the slot's dependency, so a store of
     /// anything else retires the code. Any value where a store may write the name unseen.
-    pub fn field_type(&self, atom: u32) -> crate::typed_ir::Type {
+    pub fn field_type(&self, atom: Atom) -> crate::typed_ir::Type {
         self.field_types
             .get(&atom)
             .copied()

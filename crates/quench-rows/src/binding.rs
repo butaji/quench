@@ -2,6 +2,8 @@
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
 //! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
+use crate::binding::ShapeId;
+
 pub use quench_edge::{Fact, Proven};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
@@ -76,6 +78,52 @@ impl Space {
     pub const FIELD_TABLE: Space = Space(19);
 }
 
+/// A shape's id: the dense number a heap's shape tables are keyed by. The word a record stores is `word`; a table
+/// reads it as `index`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct ShapeId(u32);
+
+impl ShapeId {
+    /// The id a stored word names (a record's word, a staged word).
+    pub const fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    /// The word a record stores for this id.
+    pub const fn word(self) -> u32 {
+        self.0
+    }
+    /// This id as an index into a shape table.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
+/// frame and environment slots are other families and keep their own types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct SlotIndex(u32);
+
+impl SlotIndex {
+    /// The slot a stored word names (a record's word, a staged word).
+    pub const fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    /// The slot at `index` of a property storage; a storage holds fewer than `u32::MAX` slots.
+    pub fn from_usize(index: usize) -> Self {
+        Self(u32::try_from(index).expect("property slot exceeds u32"))
+    }
+    /// This slot as an index into a property storage.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+    /// The word a record stores for this slot.
+    pub const fn word(self) -> u32 {
+        self.0
+    }
+}
+
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
 /// of its identity, so a shape id and a prototype id never collide, and nothing outside this crate picks raw ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -122,8 +170,8 @@ impl Dep {
     pub const fn global(fact: Global) -> Self {
         Self::owner(Space::GLOBAL, fact as u32)
     }
-    pub const fn shape(id: u32) -> Self {
-        Self::owner(Space::SHAPE, id)
+    pub const fn shape(id: ShapeId) -> Self {
+        Self::owner(Space::SHAPE, id.word())
     }
     pub const fn prototype(id: u32) -> Self {
         Self::owner(Space::PROTOTYPE, id)

@@ -1,6 +1,7 @@
 //! Array builtins: fill copy and delete.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     pub(in crate::vm) fn delete_array_like_property(
@@ -28,7 +29,7 @@ impl Vm {
         let destination_key = Value::number(destination as f64);
         if self.has_property(p, object, source_key)? {
             let value = self.get_index(p, object, source_key)?;
-            self.set_index_mode(p, object, destination_key, value, true)
+            self.set_index_mode::<Strict>(p, object, destination_key, value)
         } else {
             self.delete_array_like_property(p, object, destination_key)
         }
@@ -65,7 +66,7 @@ impl Vm {
             return Ok(object);
         }
         for index in start..end {
-            self.set_index_mode(p, object, Value::number(index as f64), value, true)?;
+            self.set_index_mode::<Strict>(p, object, Value::number(index as f64), value)?;
         }
         Ok(object)
     }
@@ -77,11 +78,10 @@ impl Vm {
     /// to the generic Set, having stored none.
     /// Stores `value` at each of the dense `indices` of `array`, which hold elements already.
     fn fill_dense_elements(&mut self, array: Value, indices: std::ops::Range<usize>, value: Value) {
-        let Some(edge) = self.heap.object_store_mutation(array, value) else {
+        let Some(mut edge) = self.heap.object_store_mutation(array, value) else {
             unreachable!("matched an array above");
         };
-        let (elements, arena) = edge.into_elements();
-        super::super::index::mutable_array_elements(elements, arena).fill(arena, indices, value);
+        edge.fill_elements(indices, value);
     }
 
     pub(in crate::vm) fn fill_plain_array_elements(
@@ -167,10 +167,10 @@ impl Vm {
         {
             return false;
         }
-        let Some((elements, arena)) = self.heap.array_elements_and_arena(this) else {
+        let Some(mut edge) = self.heap.array_mutation(this) else {
             unreachable!("matched an array above");
         };
-        super::super::index::set_dense_element(elements, arena, index, value);
+        edge.write_element(index, value);
         true
     }
 

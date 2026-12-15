@@ -45,10 +45,20 @@ fn body_on_jit_routes(
     };
     let published = own.entry_published();
     let warming = if now {
-        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize);
+        own.specialize_lane_body_now(
+            body_entry_row(),
+            looped.is_some(),
+            specialize,
+            unsafe { vm(cx) }.specializations(),
+        );
         own.body_view_in_lane().is_some()
     } else {
-        own.specialize_lane_body(body_entry_row(), false, specialize)
+        own.specialize_lane_body(
+            body_entry_row(),
+            false,
+            specialize,
+            unsafe { vm(cx) }.specializations(),
+        )
     };
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
@@ -84,7 +94,12 @@ fn install_ahead_in_lane(
     if let Some(body) = code.function_get(function as usize)
         && unsafe { (*own.prologue.get()).handler() }.is_null()
     {
-        own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
+        own.claim_for_tier(
+            tier_prologue_row(),
+            function,
+            body.params,
+            !body.kind.is_arrow(),
+        );
     }
     let published = own.entry_published();
     let quick_ir =
@@ -111,17 +126,31 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    vm.base_body_work(code, function, parameters, own, &direct, quench_facts::call_facts::ArgFacts::UNKNOWN)
+    vm.base_body_work(
+        code,
+        function,
+        parameters,
+        own,
+        &direct,
+        quench_rows::call_facts::ArgFacts::UNKNOWN,
+    )
 }
 
 /// Whether `own` holds the keyed body of `key`.
-fn keyed_held(own: &LaneView, key: quench_facts::call_facts::ArgFacts) -> bool {
-    own.keyed.borrow().as_deref().is_some_and(|body| body.key == key)
+fn keyed_held(own: &LaneView, key: quench_rows::call_facts::ArgFacts) -> bool {
+    own.keyed
+        .borrow()
+        .as_deref()
+        .is_some_and(|body| body.key == key)
 }
 
 /// Compiles the keyed bodies `own`'s callers demanded (`LaneView::demand_keyed`) and publishes each one, then re-plans the
 /// callers that demanded it (`respecialize`), so their plans call it by its entry. A key with a keyed body already is served.
-pub(in crate::dispatch_fast) fn serve_keyed_demands(cx: *mut LaneContext, own: &LaneView, function: u32) {
+pub(in crate::dispatch_fast) fn serve_keyed_demands(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    function: u32,
+) {
     let demands = own.take_keyed_demands();
     if demands.is_empty() {
         return;

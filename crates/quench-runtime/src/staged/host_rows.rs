@@ -226,7 +226,7 @@ pub fn literal_chunk(set: &ProgramSet<'_>, file: usize, text: TextId) -> Option<
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
+                && function.name.and_then(|atom| program.atoms.get(atom.index())) == Some(text)
         })
         .map(|index| set.global(file, index as u32))
 }

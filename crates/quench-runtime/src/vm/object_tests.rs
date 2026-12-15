@@ -97,7 +97,8 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         .atoms
         .iter()
         .position(|atom| atom == "method")
-        .unwrap() as Atom;
+        .map(|index| Atom::from_raw(index as u32))
+        .unwrap();
     let site = new_method_site(&mut program, atom);
     let function = program
         .functions
@@ -105,7 +106,7 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         .find(|function| {
             function
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "callMethod")
+                .is_some_and(|name| &program.atoms[name.index()] == "callMethod")
         })
         .unwrap();
     assert_eq!(function.params, 1);

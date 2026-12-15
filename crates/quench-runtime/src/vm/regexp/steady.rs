@@ -1,6 +1,7 @@
 //! RegExp calls made in place, in the lane, when they run no guest code and raise nothing.
 use super::ascii::ascii_search;
 use super::steady_ascii::IndexStore;
+use quench_rows::SlotIndex;
 use super::*;
 
 #[path = "steady/records.rs"]
@@ -241,16 +242,16 @@ impl Vm {
 
     /// Whether the prototype's exec, in its `exec_slot`, is the builtin one; the builtin is
     /// remembered once found.
-    fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: usize) -> bool {
+    fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: SlotIndex) -> bool {
         let Some(data) = self.object_data(intrinsics.prototype) else {
             return false;
         };
-        let exec = if exec_slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            data.inline_property(self.heap.extras_arena(), exec_slot)
+        let exec = if exec_slot.index() < crate::value_vec::INLINE_PROPERTY_COUNT {
+            data.inline_property(self.heap.extras_arena(), exec_slot.index())
         } else {
             None
         };
-        let Some(exec) = exec.or_else(|| self.heap.property_get(data, exec_slot)) else {
+        let Some(exec) = exec.or_else(|| self.heap.property_get(data, exec_slot.index())) else {
             return false;
         };
         if intrinsics.builtin_exec.get() == Some(exec) {
@@ -286,7 +287,7 @@ impl Vm {
             .find(|(cached, _)| *cached == shape)
         {
             Some(&(_, slot)) => slot as usize,
-            None => self.regexp_last_index_slot_miss(receiver, shape)?,
+            None => self.regexp_last_index_slot_miss(receiver, shape)?.index(),
         };
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
             return None;

@@ -153,7 +153,7 @@ impl Function {
         let bound = self
             .local_atoms
             .iter()
-            .map(|atom| *atom as usize + 1)
+            .map(|atom| atom.index() + 1)
             .max()
             .unwrap_or(0);
         let mut declared = crate::bitset::BitSet::new(bound);
@@ -173,12 +173,12 @@ impl Function {
                     .copied()
             });
         for atom in declared_atoms {
-            declared.checked_insert(atom as usize);
+            declared.checked_insert(atom.index());
         }
         self.local_atoms
             .iter()
             .enumerate()
-            .filter(move |(_, atom)| declared.contains(**atom as usize))
+            .filter(move |(_, atom)| declared.contains(atom.index()))
             .filter_map(|(slot, _)| u16::try_from(slot).ok())
     }
 

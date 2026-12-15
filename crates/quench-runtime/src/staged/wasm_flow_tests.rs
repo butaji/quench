@@ -1,6 +1,7 @@
 //! The control-flow table of `staged::wasm_flow`: which opcode is which flow, and where each
 //! leaves to, read from the instruction's own targets.
 
+use crate::bytecode::Register;
 use super::ConcreteWasm;
 use super::machine::MachineStage;
 use super::wasm_flow::{Flow, Leave};

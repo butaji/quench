@@ -3,6 +3,8 @@
 //! stencil row for a site whose storage the hint proved flat (`Form::Arena`) composes them
 //! alone, so its slot operand is the run's byte offset and nothing else.
 
+use quench_rows::ShapeId;
+
 use super::{ArenaStage, Stage};
 use super::narrow::packed_form;
 use super::object::{
@@ -24,7 +26,7 @@ use crate::typed_ir::{Representation, Type};
 pub(crate) fn admitted_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -61,7 +63,7 @@ pub(crate) fn admitted_word<S: ArenaStage>(
 fn recorded_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let word = super::object::header_u32(
@@ -103,7 +105,7 @@ pub(crate) fn admitted_payload<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    shape: u32,
+    shape: ShapeId,
     hinted: bool,
     value: S::Word,
     miss: S::Miss,
@@ -203,7 +205,7 @@ pub(crate) fn own_flat_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     (value, rep, fact): (S::Word, Representation, Type),
     miss: S::Miss,
@@ -273,7 +275,7 @@ const _: () = assert!(OBJECT.property_value_size as u64 == 2 * HALF_BYTES);
 pub(crate) fn proved_known_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    shape: u32,
+    shape: ShapeId,
     slot: u16,
     (value, rep): (S::Word, Representation),
     miss: S::Miss,

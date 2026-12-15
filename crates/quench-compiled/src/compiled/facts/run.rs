@@ -91,7 +91,7 @@ impl Point {
         let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
             initial.iter().copied().collect();
         for &(register, range) in seeds.entering {
-            if let Some(slot) = types.get_mut(usize::from(register))
+            if let Some(slot) = types.get_mut(register.index())
                 && let Some(narrowed) = slot.int_range().and_then(|known| known.intersect(range))
             {
                 *slot = Type::int(narrowed);
@@ -142,14 +142,14 @@ impl Point {
     /// Whether `register` holds a Number at this point on every path into it (`Type::NUMBER`).
     pub fn holds_number(&self, register: Register) -> bool {
         self.types
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
     }
 
     /// Whether `register` holds an int32 at this point on every path into it (`Type::INT32`).
     pub fn holds_int32(&self, register: Register) -> bool {
         self.types
-            .get(usize::from(register))
+            .get(register.index())
             .is_some_and(|ty| ty.is_subtype(Type::INT32))
     }
 }
@@ -167,7 +167,7 @@ impl Model<'_> {
         else {
             return;
         };
-        for register in frame.base..frame.base + frame.registers {
+        for register in (frame.base.raw()..frame.base.raw() + frame.registers).map(Register::from_raw) {
             set(&mut point.types, register, Type::ANY);
             point.relations.kill(register);
         }

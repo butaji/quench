@@ -1,15 +1,12 @@
 //! TypedArray element access: kind and bounds.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn array_buffer_byte_length(&self, buffer: Value) -> usize {
         match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => bytes.len(),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => bytes.len(),
             _ => 0,
         }
     }
@@ -33,11 +30,7 @@ impl Vm {
             _ => return None,
         };
         Some(match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => length
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => length
                 .within(offset, kind.width(), bytes.len())
                 .unwrap_or(0),
             _ => 0,
@@ -50,11 +43,8 @@ impl Vm {
         };
         matches!(
             self.heap.get(*buffer),
-            Some(Cell::ArrayBuffer {
-                shared,
-                resizable: true,
-                ..
-            }) if !shared || length.is_tracking()
+            Some(Cell::ArrayBuffer { state, .. })
+                if state.resizable() && (!state.shared() || length.is_tracking())
         )
     }
 
@@ -69,11 +59,7 @@ impl Vm {
             return false;
         };
         match self.heap.get(*buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => length
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => length
                 .within(object.offset, object.native.kind().width(), bytes.len())
                 .is_none(),
             _ => true,
@@ -86,7 +72,7 @@ impl Vm {
             _ => return None,
         };
         match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer { shared, .. }) => Some(*shared),
+            Some(Cell::ArrayBuffer { state, .. }) => Some(state.shared()),
             _ => None,
         }
     }
@@ -122,14 +108,13 @@ impl Vm {
     /// this heap owns is read in place (`BufferBytes::owned`); a shared one through its lock.
     #[inline]
     pub(super) fn typed_field(&self, view: &TypedArrayView, index: usize) -> Option<[u8; 8]> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get(view.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(view.buffer)
         else {
             return None;
         };
+        if state.detached() {
+            return None;
+        }
         let read = |bytes: &[u8]| {
             view.element(index, bytes.len()).map(|start| {
                 native_word(

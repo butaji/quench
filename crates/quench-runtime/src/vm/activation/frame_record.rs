@@ -8,6 +8,7 @@ use super::CallContext;
 use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
 use crate::Value;
+use crate::bytecode::Register;
 use crate::compile::liveness::RegisterSet;
 use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS};
 use crate::vm::program_store::ProgramId;
@@ -96,9 +97,9 @@ impl FrameRecord {
 
     /// The value the instruction the frame suspended at evaluates to, which a resume sends: it
     /// goes to `register`, where the suspension left one.
-    pub(in crate::vm) fn receive(&mut self, register: Option<u16>, sent: Value) {
+    pub(in crate::vm) fn receive(&mut self, register: Option<Register>, sent: Value) {
         if let Some(slot) =
-            register.and_then(|register| self.registers.get_mut(usize::from(register)))
+            register.and_then(|register| self.registers.get_mut(register.index()))
         {
             *slot = sent;
         }

@@ -360,12 +360,12 @@ impl Vm {
         mut program: ResidualProgram,
     ) -> ResidualProgram {
         let shared_len = self.atom.sequence.len().min(program.atoms.len());
-        let is_prefix =
-            (0..shared_len).all(|index| self.atom_name(index as u32) == &program.atoms[index]);
+        let is_prefix = (0..shared_len)
+            .all(|index| self.atom_name(Atom::from_raw(index as u32)) == &program.atoms[index]);
         if is_prefix {
             for index in self.atom.sequence.len()..program.atoms.len() {
                 let atom = self.intern_atom(&program.atoms[index]);
-                debug_assert_eq!(atom as usize, index);
+                debug_assert_eq!(atom.index(), index);
             }
             program.atoms =
                 crate::bytecode::AtomTable::shared(self.atom.sequence.clone(), program.atoms.len());

@@ -5,7 +5,7 @@ impl AtomPrefix for NativeJsCompiler {
         self.atoms.len()
     }
     fn name(&self, atom: Atom) -> &str {
-        self.atoms.name(atom as usize)
+        self.atoms.name(atom.index())
     }
     fn find(&self, name: &str) -> Option<Atom> {
         self.index.get(name).copied()

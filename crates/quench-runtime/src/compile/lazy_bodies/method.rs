@@ -3,7 +3,7 @@
 //! its place lets one compile, else compiled from its text parsed again alone, in a class.
 //! The skim decides no `super`, so a released method's body names none and needs no home.
 use super::{is_stand_in, text_alone};
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, Body, FunctionKind, Strictness};
 use crate::compile::{Compiler, capture_scope::ScopeChain, class, first_call, replay};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::MethodDefinition;
@@ -145,8 +145,8 @@ impl Compiler<'_> {
         let params =
             crate::compile::FunctionCompiler::params_from_formals(&method.value.params, self);
         let options = crate::compile::FunctionOptions {
-            strict: true,
-            non_constructible: true,
+            strictness: Strictness::Strict,
+            kind: FunctionKind::Method(Body::Plain),
             with_depth: place.with_depth,
             ..Default::default()
         };
@@ -178,7 +178,7 @@ impl Compiler<'_> {
             name: name.as_deref(),
             parent: place.parent,
             source_span,
-            constructible: false,
+            kind: FunctionKind::Method(Body::Plain),
         };
         let id = self.templated_stub(own, |compiler| {
             compiler.compile_function(
@@ -191,8 +191,8 @@ impl Compiler<'_> {
                     source_span,
                     rest_override: true,
                     implicit_body: Some(first_call::ImplicitBody::FirstCallArrowStub),
-                    non_constructible: true,
-                    strict: true,
+                    kind: FunctionKind::Method(Body::Plain),
+                    strictness: Strictness::Strict,
                     ..Default::default()
                 },
             )
