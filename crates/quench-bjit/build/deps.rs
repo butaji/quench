@@ -1,12 +1,13 @@
-//! The inner crates the stencil rows link as real rlibs (`quench-edge`, then `quench-facts`). Each is compiled once per
-//! build by the shards' rustc with the shards' flags, and the rows name it by `--extern`. Its sources are rerun
+//! The inner crates the stencil rows link as real rlibs (`quench-layout`, `quench-edge`, then `quench-facts`). Each is
+//! compiled once per build by the shards' rustc with the shards' flags, and the rows name it by `--extern`. Its sources are rerun
 //! triggers, and its bytes are part of every shard's input digest (`shard_inputs`), so an edit to either crate
 //! recompiles the shards and nothing else does.
 
 use super::*;
 
 /// The linked crates in dependency order: each crate name and its directory relative to this crate.
-const CRATES: [(&str, &str); 2] = [
+const CRATES: [(&str, &str); 3] = [
+    ("quench_layout", "../quench-layout"),
     ("quench_edge", "../quench-edge"),
     ("quench_facts", "../quench-facts"),
 ];
@@ -74,6 +75,7 @@ fn compile(
         .args(linked.iter().flat_map(|(dep, path)| {
             ["--extern".to_string(), format!("{dep}={}", path.display())]
         }))
+        .args(["-L", &format!("dependency={}", dir.display())])
         .arg(format!("--emit=link,dep-info={}", deps.display()))
         .arg("-o")
         .arg(&rlib)

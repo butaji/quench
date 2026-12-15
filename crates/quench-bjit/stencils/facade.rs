@@ -59,8 +59,7 @@ mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
 mod representation;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
-#[path = "../../quench-layout/src/float_layout.rs"]
-pub(crate) mod float_layout;
+pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
