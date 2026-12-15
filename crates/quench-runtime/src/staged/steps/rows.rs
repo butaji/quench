@@ -170,7 +170,7 @@ pub(crate) fn step_names_of<const KIND: u16, S: NumericStage + ArenaStage, F: Nu
 
 /// `step` of a property row (`RowStep::Property`).
 #[inline(always)]
-pub(crate) fn step_property_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub fn step_property_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

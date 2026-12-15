@@ -333,7 +333,12 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
         R::Number => staged::step_number(stage, frame, operation),
         R::Value => staged::step_value(stage, frame, operation),
         R::Names => staged::step_names(stage, frame, operation),
-        R::Property => staged::step_property(stage, frame, operation),
+        // The property decoder sends deletes to Keyed. Its remaining
+        // bytecodes produce exactly one of SetField or GetField.
+        R::Property if LaneFields::<OP>::OPCODE.is_field_store() =>
+            staged::step_property_of::<{ staged::op_kind::SET_FIELD }, _, _>(stage, frame, operation),
+        R::Property =>
+            staged::step_property_of::<{ staged::op_kind::GET_FIELD }, _, _>(stage, frame, operation),
         R::Keyed => staged::step_keyed(stage, frame, operation),
         R::Generic => staged::step_generic(stage, frame, operation),
         R::Literal => staged::step_literal(stage, frame, operation),
