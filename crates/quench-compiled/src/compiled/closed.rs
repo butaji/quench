@@ -12,8 +12,7 @@ use crate::compiled::object_slots::Emit;
 
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
-use quench_runtime::staged::abstract_frame::Slot;
-use quench_runtime::staged::proofs::{Fit, RowFacts};
+use quench_runtime::staged::proofs::{Fit, RowFacts, Slot};
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{

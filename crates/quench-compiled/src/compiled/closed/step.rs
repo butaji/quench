@@ -3,10 +3,9 @@
 use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::closed_world::Facts;
 use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
-use std::cell::RefCell;
 
 /// What a register or flow step did: defined its registers, realized its own jump or branch on its plan's successor
 /// blocks, ended in control the caller realizes (a return, raise or branch table), or decoded a call site the caller
@@ -28,7 +27,7 @@ pub enum Stepped {
 pub fn step(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
 ) -> Result<Option<Stepped>, Residue> {
@@ -85,7 +84,7 @@ fn complete_plans(
 fn run_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -102,7 +101,7 @@ fn run_row(
 fn execute(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,

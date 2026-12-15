@@ -2,7 +2,7 @@
 //! proves, and answers each question the lowering asks with a typed value. Its fields are private, so a caller reads
 //! what this module decides from the solve (a type, an effect target, a fitted slot), never the solve's registers or
 //! demands themselves.
-use super::{Effect, LiteralChoice, Slot, Snapshot};
+use super::{Effect, LiteralChoice, RepResult, Slot, Snapshot};
 use crate::bytecode::Register;
 use crate::staged::call_native::MathCall;
 use crate::staged::host_rows::Grammar;
@@ -25,23 +25,30 @@ pub struct RowFacts {
     row: Snapshot,
 }
 
-/// An environment cell a row reads or writes, with the value the solve proves it holds (`Effect::Environment`).
+/// An environment cell a row reads or writes, with the representation the solve proves its value takes
+/// (`Effect::Environment`). Built only by `Proofs::environment_at`.
 #[derive(Clone, Copy, Debug)]
 pub struct EnvironmentCell {
     slot: u16,
-    value: Slot,
+    rep: RepResult,
     write: bool,
 }
 
 impl EnvironmentCell {
+    /// The cell of a row the solve reads, with the representation its value takes.
+    pub(super) fn new(slot: u16, rep: RepResult, write: bool) -> Self {
+        Self { slot, rep, write }
+    }
+
     /// The cell's environment slot.
     pub fn slot(&self) -> u16 {
         self.slot
     }
 
-    /// The value the solve proves the cell holds, as the row sees it.
-    pub fn value(&self) -> Slot {
-        self.value
+    /// The representation the solve proves the cell's value takes: `Ok(None)` where no path reaches it, `Err` where no one
+    /// word holds it.
+    pub fn rep(&self) -> RepResult {
+        self.rep
     }
 
     /// Whether the row writes the cell (rather than reads it).
@@ -102,14 +109,6 @@ impl RowFacts {
     pub fn recognize(&self) -> Option<(Register, &'static Grammar)> {
         match self.row.effect? {
             Effect::Recognize { source, grammar, .. } => Some((source, grammar)),
-            _ => None,
-        }
-    }
-
-    /// The environment cell the row reads or writes (`Effect::Environment`).
-    pub fn environment(&self) -> Option<EnvironmentCell> {
-        match self.row.effect? {
-            Effect::Environment { slot, value, write } => Some(EnvironmentCell { slot, value, write }),
             _ => None,
         }
     }

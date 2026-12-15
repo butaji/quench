@@ -4,7 +4,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 
-pub use staged::abstract_frame::text_word;
+pub use staged::proofs::text_word;
 
 impl<H: Homes> ClosedFrame<'_, H> {
     fn word_type(&self, operand: Operand) -> Option<Type> {
@@ -12,7 +12,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return self.homes.proven_type(register);
         }
         let index = usize::from(operand.constant_index()?);
-        Some(staged::abstract_frame::constant_word((self.context.constant_at?)(index)?).1)
+        Some(staged::proofs::constant_word((self.context.constant_at?)(index)?).1)
     }
 
     pub(super) fn pointer_pair(&self, operands: [Operand; 2], reps: [Rep; 2]) -> bool {

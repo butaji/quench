@@ -1,0 +1,237 @@
+//! The storage the solve proves a closed program keeps, decided on the solver's side: which environment cell, which field
+//! of a record and which element of an array holds a word, and in which representation (`RepProof`). The closed layer
+//! lays those words out in memory (`closed::Storage`) and reads only these answers. A site's fields are the named
+//! properties its stores and reads name; its elements are the one word each element of its arrays keeps, where the
+//! solve proves the array's length.
+use super::abstract_flow::Solved;
+use super::abstract_frame::{Access, Effect, Slot, Snapshot};
+use super::abstract_stage::{Abstract, Site};
+use super::closed_numbers::NumberHeld;
+use super::proofs::{RepProof, join_reps, rep_of_slot};
+use super::sealed::Held;
+
+/// The storage of a closed program: the representation each environment slot keeps, and each site's fields and elements.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StorageFacts {
+    /// The representation each environment slot keeps, by slot (`None`: a slot with no word).
+    cells: Vec<Option<RepProof>>,
+    /// Each site's fields and elements, by site.
+    sites: Vec<SiteFacts>,
+}
+
+/// What the solve proves of one site's records: its named fields in atom order, each with the representation it keeps
+/// (`None`: a field with no word), and the word its elements keep.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SiteFacts {
+    fields: Vec<(u32, Option<RepProof>)>,
+    elements: Option<Elements>,
+}
+
+/// The one word every element of a site's arrays keeps, and how many elements each record holds (`Abstract::dense_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Elements {
+    rep: RepProof,
+    length: usize,
+}
+
+impl Elements {
+    /// The representation each element keeps.
+    pub fn rep(&self) -> RepProof {
+        self.rep
+    }
+
+    /// How many elements each record holds.
+    pub fn length(&self) -> usize {
+        self.length
+    }
+}
+
+impl SiteFacts {
+    /// The named fields of the site's records, in atom order, each with the representation it keeps.
+    pub fn fields(&self) -> &[(u32, Option<RepProof>)] {
+        &self.fields
+    }
+
+    /// The element word the site's arrays keep, where the solve proves one.
+    pub fn elements(&self) -> Option<Elements> {
+        self.elements
+    }
+
+    /// The representation field `atom` keeps; `None` outside the fields, and `Some(None)` for a field with no word.
+    fn field(&self, atom: u32) -> Option<Option<RepProof>> {
+        let at = self.fields.binary_search_by_key(&atom, |field| field.0).ok()?;
+        Some(self.fields[at].1)
+    }
+}
+
+impl StorageFacts {
+    /// The storage the solve of `solved` proves, or why it refuses: a field whose stores join no one representation, a
+    /// property with no ordinary data slot, or a capture no word holds.
+    pub fn of(stage: &Abstract, solved: &[Option<Solved>]) -> Result<Self, String> {
+        let mut collect = Collect::default();
+        for (index, solve) in solved.iter().enumerate() {
+            let Some(solve) = solve else { continue };
+            for (pc, row) in solve.before.iter().enumerate() {
+                let Some(row) = row else { continue };
+                collect
+                    .row(stage, row)
+                    .map_err(|(kind, why)| format!("function {index}: pc {pc} {kind}: {why}"))?;
+            }
+        }
+        collect.seal(stage)
+    }
+
+    /// The representation each environment slot keeps, by slot.
+    pub fn cells(&self) -> &[Option<RepProof>] {
+        &self.cells
+    }
+
+    /// Each site's storage, by site.
+    pub fn sites(&self) -> &[SiteFacts] {
+        &self.sites
+    }
+
+    /// Whether field `atom` of `site`'s records keeps a word: a representation with a held word, where a static field or
+    /// one with no field keeps none.
+    pub fn word_held(&self, site: Site, atom: u32) -> bool {
+        let rep = self.sites.get(site as usize).and_then(|facts| facts.field(atom)).flatten();
+        rep.and_then(held_of).is_some()
+    }
+
+    /// The site's facts, creating the entry of every site up to it.
+    fn site_mut(&mut self, site: Site) -> &mut SiteFacts {
+        let index = site as usize;
+        if self.sites.len() <= index {
+            self.sites.resize_with(index + 1, SiteFacts::default);
+        }
+        &mut self.sites[index]
+    }
+
+    /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
+    fn join_fields(&mut self, mut fields: Vec<((Site, u32), Option<RepProof>)>) -> Result<(), String> {
+        fields.sort_unstable_by_key(|field| field.0);
+        for group in fields.chunk_by(|a, b| a.0 == b.0) {
+            let (site, atom) = group[0].0;
+            let rep = group.iter().try_fold(None, |known, &(_, rep)| join_reps(known, rep))?;
+            self.site_mut(site).fields.push((atom, rep));
+        }
+        Ok(())
+    }
+
+    /// Each site's elements keep one word: the join of every store to its arrays, with the length `dense_at` proves. A site
+    /// whose stores do not join, or whose arrays the solve may hole, keeps none.
+    fn join_elements(&mut self, stage: &Abstract, mut elements: Vec<(Site, Option<RepProof>)>, unplaced: &[Site]) {
+        elements.sort_unstable_by_key(|store| store.0);
+        for group in elements.chunk_by(|a, b| a.0 == b.0) {
+            let site = group[0].0;
+            let joined = group.iter().try_fold(None, |known, &(_, rep)| join_reps(known, rep));
+            let (Ok(Some(rep)), false, Some(length)) = (joined, unplaced.contains(&site), stage.dense_at(site)) else {
+                continue;
+            };
+            self.site_mut(site).elements = Some(Elements { rep, length: length as usize });
+        }
+    }
+}
+
+/// The stores, captures and element writes the solve's rows make, before each is joined into one representation.
+#[derive(Default)]
+struct Collect {
+    /// Each environment access, by slot, with the representation its value takes.
+    captures: Vec<(usize, Option<RepProof>)>,
+    /// Each field store or number read, by the site and atom it names.
+    fields: Vec<((Site, u32), Option<RepProof>)>,
+    /// Each element write's site, with the representation it stores.
+    elements: Vec<(Site, Option<RepProof>)>,
+    /// The sites an element write names no representation for: their elements keep no place.
+    unplaced: Vec<Site>,
+}
+
+impl Collect {
+    /// Collects one row's storage facts. A refusal names its kind of access, for the message.
+    fn row(&mut self, stage: &Abstract, row: &Snapshot) -> Result<(), (&'static str, String)> {
+        match row.effect {
+            Some(Effect::Environment { slot, value, .. }) => {
+                let rep = representation(stage, value).map_err(|why| ("capture", why))?;
+                self.captures.push((usize::from(slot), rep));
+            }
+            Some(Effect::Field { base, atom, access }) if stage.host_value(base).is_none() => {
+                self.field(stage, row, (base, atom, access))?;
+            }
+            Some(Effect::Element { base, write: Some(value), .. }) if stage.host_value(base).is_none() => {
+                self.element(stage, base, value);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A field store, or a read the solve proves may observe a missing integer, which needs a distinct absent word.
+    fn field(
+        &mut self,
+        stage: &Abstract,
+        row: &Snapshot,
+        (base, atom, access): (Slot, u32, Access),
+    ) -> Result<(), (&'static str, String)> {
+        let (kind, rep) = match access {
+            Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(RepProof::Optional)),
+            Access::Read(..) => return Ok(()),
+            Access::Store(value) => {
+                let slot = row.slots[usize::from(value)];
+                ("store", representation(stage, slot).map_err(|why| ("store", why))?)
+            }
+        };
+        for &site in stage.sites(base.value) {
+            if !stage.data_field(site, atom) {
+                return Err((kind, "a property without an ordinary data slot".into()));
+            }
+            self.fields.push(((site, atom), rep));
+        }
+        Ok(())
+    }
+
+    /// An element write of `base`'s arrays: each of its sites keeps the value's representation, or none where no word holds it.
+    fn element(&mut self, stage: &Abstract, base: Slot, value: Slot) {
+        let sites = stage.sites(base.value);
+        match representation(stage, value) {
+            Ok(rep) => self.elements.extend(sites.iter().map(|&site| (site, rep))),
+            Err(_) => self.unplaced.extend_from_slice(sites),
+        }
+    }
+
+    /// Joins everything collected into the storage facts.
+    fn seal(self, stage: &Abstract) -> Result<StorageFacts, String> {
+        let cells = joined_cells(&self.captures)?;
+        let mut facts = StorageFacts { cells, sites: Vec::new() };
+        facts.join_fields(self.fields)?;
+        facts.join_elements(stage, self.elements, &self.unplaced);
+        Ok(facts)
+    }
+}
+
+/// The representation each environment slot keeps: the join of every access to it, by slot.
+fn joined_cells(captures: &[(usize, Option<RepProof>)]) -> Result<Vec<Option<RepProof>>, String> {
+    let mut cells: Vec<Option<RepProof>> = Vec::new();
+    for &(index, rep) in captures {
+        if index >= cells.len() {
+            cells.resize(index + 1, None);
+        }
+        cells[index] = join_reps(cells[index], rep)?;
+    }
+    Ok(cells)
+}
+
+/// The representation the solver proves `slot` takes, or why no one word holds it.
+fn representation(stage: &Abstract, slot: Slot) -> Result<Option<RepProof>, String> {
+    rep_of_slot(stage, slot).map_err(|why| why.to_string())
+}
+
+/// The word a field, cell or element of representation `rep` keeps (`None` where it keeps none: a static reference).
+pub fn held_of(rep: RepProof) -> Option<Held> {
+    match rep {
+        RepProof::Int32 => Some(Held::Int32),
+        RepProof::Float64 | RepProof::MaybeNumber => Some(Held::Float64),
+        RepProof::Word | RepProof::Optional => Some(Held::Word),
+        RepProof::Byte => Some(Held::Byte),
+        RepProof::Static => None,
+    }
+}

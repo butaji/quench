@@ -117,6 +117,24 @@ fn static_field(stage: &Abstract, slot: Slot) -> bool {
     slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(RepProof::Static)
 }
 
+/// The representation two definitions of one home share: the join of their proofs. `Err` names two that no one
+/// representation holds. A value the build holds whole is never written (`Homes::write` skips it), so a register that
+/// also holds words elsewhere keeps their home.
+pub fn join_reps(a: Option<RepProof>, b: Option<RepProof>) -> Result<Option<RepProof>, String> {
+    Ok(match (a, b) {
+        (None, other) | (other, None) => other,
+        (Some(a), Some(b)) if a == b => Some(a),
+        (Some(RepProof::Static), other) | (other, Some(RepProof::Static)) => other,
+        (Some(RepProof::Int32 | RepProof::Optional), Some(RepProof::Int32 | RepProof::Optional)) => Some(RepProof::Optional),
+        (Some(RepProof::Int32 | RepProof::Float64), Some(RepProof::Int32 | RepProof::Float64)) => Some(RepProof::Float64),
+        (
+            Some(RepProof::Int32 | RepProof::Float64 | RepProof::Optional | RepProof::MaybeNumber),
+            Some(RepProof::Int32 | RepProof::Float64 | RepProof::Optional | RepProof::MaybeNumber),
+        ) => Some(RepProof::MaybeNumber),
+        (Some(a), Some(b)) => return Err(format!("a register holds both {a:?} and {b:?}")),
+    })
+}
+
 fn scalar(slot: Slot) -> Option<RepProof> {
     if let Some(held) = slot.number_held() {
         return Some(held.into());

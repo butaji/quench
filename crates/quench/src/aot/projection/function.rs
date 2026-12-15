@@ -28,7 +28,6 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
-use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site};
 use quench_runtime::staged::demand::Wraps;
 
@@ -50,27 +49,29 @@ pub(super) struct Signature {
     this: bool,
 }
 
-/// The solve of reached function `index`.
-fn solved<'m>(module: &'m Unit<'_>, index: u32) -> Result<&'m Solved, Missing> {
-    module.solved[index as usize]
-        .as_ref()
-        .ok_or(Missing::NotReached { function: index })
+/// The solve's answer for reached function `index`: `Missing` where the solve does not reach it.
+fn reached<T>(module: &Unit<'_>, index: u32, query: impl FnOnce(&Proofs<'_>) -> Option<T>) -> Result<T, Missing> {
+    proven(module, query).ok_or(Missing::NotReached { function: index })
 }
 
-/// The solve's sealed facts of the program, answering one question. The view borrows the solve's stage only for the
-/// question, so the answer is an owned value (a decision), never a borrow of the solve.
+/// The global function whose rows reached function `index` is defined by (`Proofs::source_of`).
+fn source_of(module: &Unit<'_>, index: u32) -> Result<u32, Missing> {
+    reached(module, index, |proofs| proofs.source_of(index))
+}
+
+/// The solve's sealed facts of the program, answering one question (`ClosedWorld::proven`): the answer is an owned value
+/// (a decision), never a borrow of the solve.
 fn proven<T>(module: &Unit<'_>, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
-    let stage = module.stage();
-    query(&Proofs::of(&stage, &module.solved, &module.plans))
+    module.world.proven(query)
 }
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
 fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
-    let solved = solved(module, index)?;
-    let function = module.set.record(solved.source);
+    let source = source_of(module, index)?;
+    let function = module.set.record(source);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
-    let code: Vec<WideInstruction> = module.set.instructions(solved.source);
+    let code: Vec<WideInstruction> = module.set.instructions(source);
     for (pc, instruction) in code.iter().enumerate() {
         if !proven(module, |proofs| proofs.reached(index, pc)) {
             continue;
@@ -100,8 +101,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
 }
 
 fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
-    let solve = solved(module, index)?;
-    let function = module.set.record(solve.source);
+    let function = module.set.record(source_of(module, index)?);
     if proven(module, |proofs| proofs.reached(index, 0)) {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
             let at = usize::from(home);
@@ -123,14 +123,14 @@ fn definition_reps(
     (register, returning): (Register, bool),
     mut reps: Reps,
 ) -> Result<Reps, Missing> {
-    let solved = solved(module, index)?;
+    let source = source_of(module, index)?;
     if returning {
         return reps.with(homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))?);
     }
     for next in instruction_successors(pc, instruction) {
         // An unreached successor defines nothing: its proof is `None`.
         let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, next, register))).or_else(|why| {
-            let (program, local) = module.set.function(solved.source);
+            let (program, local) = module.set.function(source);
             let masks = program.register_root_masks(local);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
                 Ok(Some(Rep::Static))
@@ -176,8 +176,8 @@ pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refu
     if module.is_root(index) {
         signature.returns.push(types::I32);
     } else {
-        let solve = solved(module, index)?;
-        signature.parameters(module, index, solve)?;
+        let source = source_of(module, index)?;
+        signature.parameters(module, index, source)?;
         signature.returned = homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))
             .map_err(|why| Missing::Return(Box::new(why)))?;
         signature.returns.extend(signature.returned.and_then(homes::machine));
@@ -188,9 +188,9 @@ pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refu
 impl Signature {
     /// Derive each parameter's machine type and home together. A value held
     /// entirely by the solve consumes no argument in the residual call.
-    fn parameters(&mut self, module: &Unit<'_>, index: u32, solve: &Solved) -> Result<(), Missing> {
-        let function = module.set.record(solve.source);
-        let homes = proven(module, |proofs| proofs.parameter_homes(function, solve.source)).map_err(Missing::Parameters)?;
+    fn parameters(&mut self, module: &Unit<'_>, index: u32, source: u32) -> Result<(), Missing> {
+        let function = module.set.record(source);
+        let homes = proven(module, |proofs| proofs.parameter_homes(function, source)).map_err(Missing::Parameters)?;
         let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten().map(Rep::from);
         if this == Some(Rep::Word) {
             self.this = true;
@@ -216,7 +216,7 @@ struct Definer<'m, 'b, 'f> {
     index: u32,
     /// The row (pc) being defined: with `index`, the key of the solve's sealed answers about its registers.
     row: usize,
-    /// The global function whose rows the body is defined by (`Solved::source`).
+    /// The global function whose rows the body is defined by (`Proofs::source_of`).
     source: u32,
     builder: &'b mut Builder<'f>,
     signature: &'m Signature,
@@ -241,11 +241,11 @@ pub(super) fn define(
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, *declared);
     let mut function = ir::Function::with_name_signature(name, module.image.abi(signature));
     let mut builder = Builder::new(&mut function, context);
-    let solve = solved(module, index)?;
-    let (program, local) = module.set.function(solve.source);
-    let code: Vec<_> = module.set.instructions(solve.source);
+    let source = source_of(module, index)?;
+    let (program, local) = module.set.function(source);
+    let code: Vec<_> = module.set.instructions(source);
     let mut blocks = vec![None; code.len() + 1];
-    for pc in solve.leaders.iter() {
+    for pc in reached(module, index, |proofs| proofs.leaders(index))? {
         blocks[pc] = Some(builder.create_block());
     }
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
@@ -253,7 +253,7 @@ pub(super) fn define(
         module,
         index,
         row: 0,
-        source: solve.source,
+        source,
         builder: &mut builder,
         signature,
         vars,
@@ -393,7 +393,7 @@ impl<'f> Definer<'_, '_, 'f> {
 
     fn environment_plan(&mut self, cell: Option<EnvironmentCell>) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(&module.stage(), cell, || {
+        module.storage.cell(cell, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
@@ -416,11 +416,11 @@ impl<'f> Definer<'_, '_, 'f> {
         Ok(ClosedPlans {
             allocated: made.map(Emitted::record),
             named,
-            slot: self.environment_plan(before.environment())?,
+            slot: self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)))?,
             environment: true,
             generic: true,
             call: true,
-            unobserved_return_count: self.module.stage().unobserved_return_count(self.source),
+            unobserved_return_count: self.proven(|proofs| proofs.unobserved_return_count(self.source)),
             truncated_sum: self.signature.wraps.proof_at(pc),
             host,
             field,
@@ -459,7 +459,7 @@ impl<'f> Definer<'_, '_, 'f> {
         plans: ClosedPlans,
     ) -> Result<Stepped, Missing> {
         let module = self.module;
-        let (facts, context) = (&module.facts, module.set.context(self.source));
+        let (facts, context) = (module.world.facts(), module.set.context(self.source));
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));

@@ -62,6 +62,12 @@ pub mod abstract_stage;
 /// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
 #[cfg(not(stencil_build))]
 pub mod proofs;
+/// The closed program's solve, sealed: the one solve, its placements and its storage (`ClosedWorld`).
+#[cfg(not(stencil_build))]
+pub mod closed_world;
+/// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
+#[cfg(not(stencil_build))]
+pub mod storage_facts;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;

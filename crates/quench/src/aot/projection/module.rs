@@ -14,14 +14,11 @@ use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderConte
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
-use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
-use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
-use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
-use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{self, Plans, StaticProof};
+use quench_runtime::staged::closed_world::{self, ClosedWorld};
+use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::program_set::{ProgramSet, TextId};
-use quench_runtime::staged::proofs::Proofs;
+use quench_runtime::staged::proofs::Site;
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 
@@ -96,26 +93,21 @@ pub(super) struct Image {
     several: bool,
 }
 
-/// The image's one unit: the solve of its set of files, the storage and facts it proves, each reached function's
-/// declaration, and the module cells every file's bindings are stored in.
+/// The image's one unit: the closed solve of its set of files (its facts, reached bodies, placements and storage), the
+/// storage laid out from it, each reached function's declaration, and the module cells every file's bindings are stored in.
 pub(super) struct Unit<'a> {
     pub(super) image: &'a Image,
     /// The files of the image, numbered as one: every function is read through it by its global id.
     pub(super) set: &'a ProgramSet<'a>,
     /// Each file's root body, in initialization order: the entry's is last.
     pub(super) roots: Vec<u32>,
-    /// Each global function's solve, `None` where the set does not reach it.
-    pub(super) solved: Vec<Option<Solved>>,
-    /// The solve's stage: its sites and store, which the closed rows read their facts from.
-    pub(super) facts: std::cell::RefCell<Abstract>,
+    /// The sealed solve: every answer the closed rows read about the program, by function, row, cell or site.
+    pub(super) world: ClosedWorld,
     /// Each reached body's declaration and signature, indexed by its global function id.
     pub(super) declared: Vec<Option<(u32, Signature)>>,
     /// The storage proved by the rows and the module cells' data object, if any.
     pub(super) storage: Storage,
     pub(super) cells: Option<RootedData>,
-    /// The placement each site's records take, proven from the solve, indexed by site (`lifetime::plans`). The only
-    /// source a site is allocated or placed by.
-    pub(super) plans: Plans,
     /// The data index of each `Placed::Static` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
@@ -166,11 +158,6 @@ impl Image {
 }
 
 impl Unit<'_> {
-    /// The solve's stage.
-    pub(super) fn stage(&self) -> std::cell::Ref<'_, Abstract> {
-        self.facts.borrow()
-    }
-
     /// Whether global function `index` is a file's root: its body, which returns the process's status.
     pub(super) fn is_root(&self, index: u32) -> bool {
         self.roots.contains(&index)
@@ -209,20 +196,6 @@ impl Unit<'_> {
 pub(super) fn import(builder: &mut Builder<'_>, declared: u32, abi: ir::Signature) -> ir::FuncRef {
     let signature = builder.import_signature(abi);
     builder.import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
-}
-
-/// The one solve of every file of `set`. One file is entered at its body (`module_body`) as the once-run entry, so
-/// its prefix facts (`Static` records, definite stores) hold; several are each entered at their root, with each import
-/// read from its exporter's cell (`solve_modules`).
-pub(super) fn solve(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
-    if let &[entry] = roots {
-        let registers = usize::from(set.record(entry).registers);
-        let mut frame = AbstractFrame::new(registers, Slot::ANY);
-        frame.slots.fill(Slot::ANY);
-        return solve_set(stage, set, (entry, frame));
-    }
-    let files: Vec<u32> = (0..roots.len() as u32).collect();
-    solve_modules(stage, set, &files)
 }
 
 /// The global id of each file's body: a CommonJS file's module body is the closure its wrapper makes and returns
@@ -271,23 +244,18 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
         several: closed.files().len() > 1,
     };
     let set = program_set(closed)?;
-    let mut stage = (entry.realm)(&entry.path);
     let roots = roots(&set, closed.files().len());
-    let solved = solve(&mut stage, &set, &roots);
-    let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
-    let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
-    let plans = lifetime::plans(Some(&set), &stage, &solved, &placed);
-    import_stores(&Proofs::of(&stage, &solved, &plans))?;
+    let world = closed_world::solve((entry.realm)(&entry.path), &set, &roots).map_err(Rule::Storage)?;
+    import_stores(&world)?;
+    let storage = Storage::of(world.storage());
     let unit = Unit {
         image: &image,
         set: &set,
         roots,
-        solved,
-        facts: std::cell::RefCell::new(stage),
+        world,
         declared: vec![None; set.function_count()],
         storage,
         cells: None,
-        plans,
         statics: std::cell::RefCell::new(HashMap::new()),
     };
     let mut functions = edge_imports(&image);
@@ -316,8 +284,8 @@ fn declare(unit: &mut Unit<'_>) -> Result<Vec<u32>, ProgramRefusal> {
         let cells = unit.image.data.borrow_mut().rooted("quench_module_slots".to_owned(), bytes);
         unit.cells = Some(cells);
     }
-    let reached: Vec<u32> = (0..unit.solved.len() as u32)
-        .filter(|&index| unit.solved[index as usize].is_some())
+    let reached: Vec<u32> = (0..unit.set.function_count() as u32)
+        .filter(|&index| unit.world.reached(index))
         .collect();
     let mut refusals = Vec::new();
     for (order, &index) in reached.iter().enumerate() {
@@ -372,8 +340,8 @@ fn define(unit: &Unit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, Progr
 
 /// A file whose solve stores one of its import bindings refuses: an import is never stored, a TypeError at run time.
 /// A read of one is an ordinary read of its exporter's cell, which the solve binds.
-fn import_stores(proofs: &Proofs<'_>) -> Result<(), ProgramRefusal> {
-    match proofs.stored_import() {
+fn import_stores(world: &ClosedWorld) -> Result<(), ProgramRefusal> {
+    match world.proven(|proofs| proofs.stored_import()) {
         Some(_) => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
         None => Ok(()),
     }
@@ -381,8 +349,7 @@ fn import_stores(proofs: &Proofs<'_>) -> Result<(), ProgramRefusal> {
 
 /// The temperature the solve proves of body `index` (`Proofs::frequency`).
 fn temperature_of(unit: &Unit<'_>, index: u32) -> Temperature {
-    let stage = unit.stage();
-    temperature::of(&Proofs::of(&stage, &unit.solved, &unit.plans), index)
+    unit.world.proven(|proofs| temperature::of(proofs, index))
 }
 
 /// `main` of several files: each root's body in initialization order, then status zero. A root's body returns status
@@ -438,7 +405,7 @@ fn refuse(unit: &Unit<'_>, index: u32, refused: Refused) -> FunctionRefusal {
 
 /// The source name of reached function `index` (or else its inferred one), read from its own file's atoms.
 fn function_name(unit: &Unit<'_>, index: u32) -> Option<String> {
-    let source = unit.solved[index as usize].as_ref().expect("reached body").source;
+    let source = unit.world.proven(|proofs| proofs.source_of(index)).expect("reached body");
     let (program, local) = unit.set.function(source);
     let function = program.function(local as usize);
     function

@@ -4,7 +4,7 @@
 //! Every answer is a value only this module builds from the solve, and no answer carries a fact the solve did not
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
 use super::abstract_flow::Solved;
-use super::abstract_frame::{Effect, Slot, Snapshot, text_word};
+use super::abstract_frame::{Effect, Snapshot};
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoreProof};
@@ -14,13 +14,14 @@ use crate::staged::edge_checks::EdgeCheck;
 use crate::typed_ir::Type;
 use crate::ValueType;
 
-pub use super::abstract_frame::{Access, LiteralChoice, TextPart};
+pub use super::abstract_frame::{Access, LiteralChoice, Slot, TextPart, constant_word, text_word};
 pub use super::abstract_host::Input;
 pub use super::abstract_stage::Site;
 
+mod answers;
 mod rep;
 mod row;
-pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, rep_of_slot};
+pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
 
@@ -102,15 +103,15 @@ pub struct StoredImport {
 }
 
 /// A field access the solve proves, with its receiver's sites.
-#[derive(Clone, Copy, Debug)]
-pub struct Field<'a> {
+#[derive(Clone, Debug)]
+pub struct Field {
     atom: u32,
     access: Access,
-    sites: &'a [Site],
+    sites: Vec<Site>,
     records: bool,
 }
 
-impl<'a> Field<'a> {
+impl Field {
     /// The property atom the access names.
     pub fn atom(&self) -> u32 {
         self.atom
@@ -123,32 +124,32 @@ impl<'a> Field<'a> {
 
     /// The receiver's one site, if the receiver names exactly one.
     pub fn sole_site(&self) -> Option<Site> {
-        match *self.sites {
-            [site] => Some(site),
+        match self.sites.as_slice() {
+            &[site] => Some(site),
             _ => None,
         }
     }
 
     /// The receiver's sites, where the solve proves the receiver a record; else the atom, which no record names.
-    pub fn record_sites(&self) -> Result<&'a [Site], u32> {
+    pub fn record_sites(&self) -> Result<&[Site], u32> {
         match self.records {
-            true => Ok(self.sites),
+            true => Ok(self.sites.as_slice()),
             false => Err(self.atom),
         }
     }
 }
 
 /// An indexed access the solve bounds within its records' fixed elements.
-#[derive(Clone, Copy, Debug)]
-pub struct Element<'a> {
-    sites: &'a [Site],
+#[derive(Clone, Debug)]
+pub struct Element {
+    sites: Vec<Site>,
     write: Option<RepResult>,
 }
 
-impl<'a> Element<'a> {
+impl Element {
     /// The sites of the array the access indexes.
-    pub fn sites(&self) -> &'a [Site] {
-        self.sites
+    pub fn sites(&self) -> &[Site] {
+        &self.sites
     }
 
     /// The representation of the value an element store or a literal's definition stores; `None` for a read.
@@ -217,7 +218,7 @@ impl<'a> Proofs<'a> {
     }
 
     /// The field access `pc` of `function` makes, with its receiver's sites and whether the receiver is a record.
-    pub fn field_at(&self, function: u32, pc: usize) -> Option<Field<'a>> {
+    pub fn field_at(&self, function: u32, pc: usize) -> Option<Field> {
         let Effect::Field { base, atom, access } = self.effect(function, pc)? else {
             return None;
         };
@@ -225,16 +226,16 @@ impl<'a> Proofs<'a> {
         Some(Field {
             atom,
             access,
-            sites: self.stage.sites(base.value),
+            sites: self.stage.sites(base.value).to_vec(),
             records: base.ty.is_subtype(records),
         })
     }
 
     /// The indexed access `pc` of `function` makes, where the solve bounds it within its records' fixed elements.
-    pub fn element_at(&self, function: u32, pc: usize) -> Option<Element<'a>> {
+    pub fn element_at(&self, function: u32, pc: usize) -> Option<Element> {
         match self.effect(function, pc)? {
             Effect::Element { base, bounded: true, write } => Some(Element {
-                sites: self.stage.sites(base.value),
+                sites: self.stage.sites(base.value).to_vec(),
                 write: write.map(|slot| rep_of_slot(self.stage, slot)),
             }),
             _ => None,

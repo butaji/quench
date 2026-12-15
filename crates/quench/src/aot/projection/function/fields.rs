@@ -4,7 +4,7 @@
 use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, solved};
+use super::{Definer, source_of};
 use quench_layers::engine::closed::{
     ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, convert, held_rep, initial_word,
 };
@@ -13,7 +13,7 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::lifetime::{Placed, Placement, StoreProof};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
-use quench_runtime::staged::proofs::{Constructed, Proofs};
+use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
@@ -27,8 +27,7 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
-        let stage = module.stage();
-        let Some(field) = Proofs::of(&stage, &module.solved, &module.plans).field_at(self.index, pc) else {
+        let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
             return Ok((None, None));
         };
         let (atom, access) = (field.atom(), field.access());
@@ -68,8 +67,7 @@ impl Definer<'_, '_, '_> {
     /// access the solve does not bound takes none, and the row refuses it.
     pub(super) fn element_plans(&self, pc: usize) -> Result<ElementPlans, String> {
         let module = self.module;
-        let stage = module.stage();
-        let Some(element) = Proofs::of(&stage, &module.solved, &module.plans).element_at(self.index, pc) else {
+        let Some(element) = module.world.proven(|proofs| proofs.element_at(self.index, pc)) else {
             return Ok((None, None, None));
         };
         let place = module
@@ -112,7 +110,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn static_fold(&self, pc: usize, instruction: WideInstruction) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
         if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
-            let (program, local) = self.module.set.function(solved(self.module, self.index)?.source);
+            let (program, local) = self.module.set.function(source_of(self.module, self.index)?);
             return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
         }
         // Calls can have observable effects even when their result is static.
@@ -145,9 +143,9 @@ impl Definer<'_, '_, '_> {
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
     pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
         let module = self.module;
-        let stage = module.stage();
-        let site = Proofs::of(&stage, &module.solved, &module.plans)
-            .constructed_at(self.index, pc, result)
+        let site = module
+            .world
+            .proven(|proofs| proofs.constructed_at(self.index, pc, result))
             .map_err(|why| match why {
                 Constructed::Unread => Missing::Unread,
                 Constructed::Unnamed => Missing::NoLayout,
@@ -165,7 +163,7 @@ impl Definer<'_, '_, '_> {
 
     /// The placement proof of `site`, from the solve's plan table: the only source of a site's placement.
     pub(super) fn proof_of(&self, site: Site) -> Placed {
-        self.module.plans[site as usize]
+        self.module.world.proven(|proofs| proofs.placed(site))
     }
 
     /// The variables of a record `Placement::Register` keeps, in place of its memory: each named field's, declared here
@@ -191,12 +189,11 @@ impl Definer<'_, '_, '_> {
     /// use of such a record one of these or a copy, so no row of it reaches memory.
     pub(super) fn register_field(&mut self, pc: usize, before: &RowFacts) -> Result<bool, Missing> {
         let module = self.module;
-        let stage = module.stage();
-        let Some(field) = Proofs::of(&stage, &module.solved, &module.plans).field_at(self.index, pc) else {
+        let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
             return Ok(false);
         };
         // The site a field base names, where that site's records are kept in variables: its base names no other site.
-        let register = |site: &Site| module.plans[*site as usize].placement() == Placement::Register;
+        let register = |site: &Site| module.world.proven(|proofs| proofs.placed(*site)).placement() == Placement::Register;
         let Some(site) = field.sole_site().filter(register) else {
             return Ok(false);
         };

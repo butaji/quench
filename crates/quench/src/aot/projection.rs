@@ -29,23 +29,21 @@ use files::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
 use std::path::{Path, PathBuf};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::closed_world::Stage;
 use refusal::{ProgramRefusal, Rule};
 
 /// Select the embedding with the front end, before path canonicalization.
 /// Inspecting source for dynamic code never needs to instantiate a realm.
-type Realm = fn(&str) -> Abstract;
+type Realm = fn(&str) -> Stage;
 
-fn node_realm(_: &str) -> Abstract {
-    let mut stage = Abstract::default();
+fn node_realm(_: &str) -> Stage {
     let host = crate::host::NodeHost::with_capabilities(Vec::new(), crate::host::HostCapabilities::all());
-    stage.close_host(quench_runtime::Runtime::new(host).global_names());
-    stage
+    Stage::closed_host(quench_runtime::Runtime::new(host).global_names())
 }
 
-fn lua_realm(path: &str) -> Abstract {
+fn lua_realm(path: &str) -> Stage {
     let host = quench_lua::stdlib::LuaHost::new(path, Vec::new());
-    Abstract::bare_host(&host, quench_lua::compiler::GLOBAL_ENV_NAME)
+    Stage::bare_host(&host, quench_lua::compiler::GLOBAL_ENV_NAME)
 }
 
 /// Whether this compiler's support object starts the process itself (`replay_support/bare.rs`), with no C

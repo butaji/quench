@@ -2,7 +2,7 @@
 //! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
 use super::{Builder, Rep, closed_code as code, ir};
 use quench_runtime::staged::closed_numbers::NumberHeld;
-use quench_runtime::staged::proofs::RepProof;
+use quench_runtime::staged::proofs::{RepProof, join_reps};
 use quench_runtime::ValueType;
 use quench_runtime::typed_ir::Type;
 
@@ -14,25 +14,23 @@ pub fn optional() -> Type {
 
 pub use quench_runtime::staged::abstract_program::closure;
 
-/// An int32 widens to binary64. A value known at specialization time
-/// contributes no runtime storage constraint. A Number joined with `undefined` is an int32-or-absent word where
-/// both sides are int32s, else a Number-or-undefined binary64.
+/// The representation a home keeps for two definitions: the solver's join (`join_reps`), named in the closed layer's words.
 pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
-    Ok(match (a, b) {
-        (None, other) | (other, None) => other,
-        (Some(a), Some(b)) if a == b => Some(a),
-        // A value the build holds whole is never written (`Homes::write` skips it) and every read of it folds by
-        // its fact where it is read (`Registers::held`), so a register that also holds words elsewhere keeps their
-        // home.
-        (Some(Rep::Static), other) | (other, Some(Rep::Static)) => other,
-        (Some(Rep::Int32 | Rep::Optional), Some(Rep::Int32 | Rep::Optional)) => Some(Rep::Optional),
-        (Some(Rep::Int32 | Rep::Float64), Some(Rep::Int32 | Rep::Float64)) => Some(Rep::Float64),
-        (
-            Some(Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber),
-            Some(Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber),
-        ) => Some(Rep::MaybeNumber),
-        (Some(a), Some(b)) => return Err(format!("a register holds both {a:?} and {b:?}")),
-    })
+    join_reps(a.map(RepProof::from), b.map(RepProof::from)).map(|joined| joined.map(Rep::from))
+}
+
+impl From<Rep> for RepProof {
+    fn from(rep: Rep) -> Self {
+        match rep {
+            Rep::Int32 => Self::Int32,
+            Rep::Float64 => Self::Float64,
+            Rep::Optional => Self::Optional,
+            Rep::MaybeNumber => Self::MaybeNumber,
+            Rep::Word => Self::Word,
+            Rep::Byte => Self::Byte,
+            Rep::Static => Self::Static,
+        }
+    }
 }
 
 impl From<RepProof> for Rep {

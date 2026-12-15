@@ -7,7 +7,7 @@ use quench_layers::engine::closed_code::frontend::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
-use quench_runtime::staged::proofs::{Fit, HeldClass, Proofs, RepResult, RowFacts};
+use quench_runtime::staged::proofs::{Fit, HeldClass, RepResult, RowFacts};
 
 use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
@@ -175,7 +175,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
 pub(super) struct Registers<'a> {
     pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
     pub(super) module: &'a super::module::Unit<'a>,
-    /// The global function whose rows these are (`Solved::source`): its file's constants decode them.
+    /// The global function whose rows these are (`Proofs::source_of`): its file's constants decode them.
     pub(super) source: u32,
     /// The solve's function and row this step defines, which key every sealed answer about its registers.
     pub(super) at: (u32, usize),
@@ -206,10 +206,11 @@ impl Registers<'_> {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
         let (function, pc) = self.at;
-        let stage = self.module.stage();
-        let proofs = Proofs::of(&stage, &self.module.solved, &self.module.plans);
-        let rep = self.reps.get(at)?.at(proofs.held_class(function, pc, register)?)?;
-        if rep == Rep::Word && proofs.word_unproven(function, pc, register) {
+        let (class, unproven) = self.module.world.proven(|proofs| {
+            (proofs.held_class(function, pc, register), proofs.word_unproven(function, pc, register))
+        });
+        let rep = self.reps.get(at)?.at(class?)?;
+        if rep == Rep::Word && unproven {
             return None;
         }
         var_for(self.vars.get(at)?, rep)
@@ -225,12 +226,13 @@ impl Registers<'_> {
     ) -> Option<Option<(ir::Value, Rep)>> {
         let home = self.fact(register);
         let (function, pc) = self.at;
-        let stage = self.module.stage();
-        let proofs = Proofs::of(&stage, &self.module.solved, &self.module.plans);
-        if let Some(absent) = proofs.held_absent(function, pc, register) {
+        let (absent, object) = self.module.world.proven(|proofs| {
+            (proofs.held_absent(function, pc, register), proofs.object_valued(function, pc, register))
+        });
+        if let Some(absent) = absent {
             return Some(Some((code::absent(builder, absent), Rep::Word)));
         }
-        (home != Rep::Word && proofs.object_valued(function, pc, register)).then_some(None)
+        (home != Rep::Word && object).then_some(None)
     }
 
     /// The word and representation of the constant `index` of the function's own file.

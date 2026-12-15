@@ -33,7 +33,7 @@ impl Definer<'_, '_, '_> {
         held.returnable().ok_or(Missing::Escapes { via: "a return", held })
     }
 
-    /// The return proof of the function's result over all its returns (`Solved::returned`), for a row that returns
+    /// The return proof of the function's result over all its returns (`Proofs::lifetime_returned`), for a row that returns
     /// the value it defines.
     pub(super) fn returned_value(&self) -> Result<Returnable, Missing> {
         let held = self.proven(|proofs| proofs.lifetime_returned(self.index));
