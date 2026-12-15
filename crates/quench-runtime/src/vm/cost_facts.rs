@@ -26,37 +26,48 @@ struct Totals {
     invalidations: [u64; DependencyClass::COUNT],
 }
 
-thread_local! {
-    static TOTALS: RefCell<Totals> = RefCell::new(Totals::default());
+/// Mutations go through `update`, which invalidates the quote before exposing the totals.
+#[derive(Default)]
+struct Ledger {
+    totals: Totals,
+    quote: Option<Prices>,
 }
 
-fn with<R>(read: impl FnOnce(&mut Totals) -> R) -> R {
-    TOTALS.with(|totals| read(&mut totals.borrow_mut()))
+thread_local! {
+    static TOTALS: RefCell<Ledger> = RefCell::new(Ledger::default());
+}
+
+fn update(write: impl FnOnce(&mut Totals)) {
+    TOTALS.with(|state| {
+        let mut ledger = state.borrow_mut();
+        ledger.quote = None;
+        write(&mut ledger.totals);
+    });
 }
 
 /// Adds `ir` executed instructions to T.
 pub fn note_executed(ir: Ir) {
-    with(|totals| totals.executed_ir = totals.executed_ir.plus(ir));
+    update(|totals| totals.executed_ir = totals.executed_ir.plus(ir));
 }
 
 /// The program produced its first result: its startup work is over, and μ is 1 from here on.
 pub fn note_startup() {
-    with(|totals| totals.first_result = true);
+    update(|totals| totals.first_result = true);
 }
 
 /// A GC epoch ended with `resident_bytes` live: M is now that, and λ = T/M from here on.
 pub fn note_epoch(resident_bytes: Bytes) {
-    with(|totals| totals.resident_bytes = Some(resident_bytes));
+    update(|totals| totals.resident_bytes = Some(resident_bytes));
 }
 
 /// A specialization was made: the denominator of p.
 pub fn note_specialization() {
-    with(|totals| totals.specializations = totals.specializations.saturating_add(1));
+    update(|totals| totals.specializations = totals.specializations.saturating_add(1));
 }
 
 /// A unit of `class` was invalidated: a count of its p's numerator.
 pub fn count_invalidation(class: DependencyClass) {
-    with(|totals| {
+    update(|totals| {
         let count = &mut totals.invalidations[class as usize];
         *count = count.saturating_add(1);
     });
@@ -74,7 +85,15 @@ fn ratio_milli(numerator: u64, denominator: u64) -> u64 {
 /// The prices now: λ = T/M (the prior before the first epoch), μ (the prior before the first result, else 1), and
 /// p per class as its invalidated share of the specializations, capped at one.
 pub fn prices() -> Prices {
-    with(|totals| Prices {
+    TOTALS.with(|state| {
+        let mut ledger = state.borrow_mut();
+        let Ledger { totals, quote } = &mut *ledger;
+        *quote.get_or_insert_with(|| quote_for(totals))
+    })
+}
+
+fn quote_for(totals: &Totals) -> Prices {
+    Prices {
         lambda: totals
             .resident_bytes
             .and_then(|bytes| IrPerByte::of(totals.executed_ir, bytes))
@@ -86,5 +105,37 @@ pub fn prices() -> Prices {
         p_permille: totals
             .invalidations
             .map(|count| ratio_milli(count, totals.specializations).min(PER_MILLE)),
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_price_input_invalidates_the_cached_quote() {
+        let initial = prices();
+        note_epoch(Bytes::measured(100));
+        assert_eq!(prices().lambda, IrPerByte::measured_milli(0));
+        note_executed(Ir::measured(125));
+        assert_eq!(prices().lambda, IrPerByte::measured_milli(1250));
+        note_startup();
+        assert_ne!(prices().mu_milli, initial.mu_milli);
+        note_specialization();
+        assert_eq!(prices().p_permille, [0; DependencyClass::COUNT]);
+        count_invalidation(DependencyClass::Shape);
+        assert_eq!(
+            prices().p_permille[DependencyClass::Shape as usize],
+            PER_MILLE
+        );
+        note_specialization();
+        assert_eq!(
+            prices().p_permille[DependencyClass::Shape as usize],
+            PER_MILLE / 2
+        );
+        assert_eq!(
+            prices(),
+            TOTALS.with(|state| quote_for(&state.borrow().totals))
+        );
+    }
 }

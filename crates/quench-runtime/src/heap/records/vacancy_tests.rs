@@ -50,3 +50,30 @@ fn sparse_snapshot_rejects_invalid_ids_and_reuses_only_vacancies() {
     }
     assert_eq!(records.try_insert(EXHAUSTED_VALUE), Err(EXHAUSTED_VALUE));
 }
+
+#[test]
+fn reservation_owns_the_only_record_base_and_capacity() {
+    let mut space = RecordSpace::<u64, TEST_CAPACITY>::default();
+    assert_eq!(space.capacity(), 0);
+    assert!(space.base_ptr().is_none());
+    assert!(space.image_bytes().is_empty());
+    assert!(space.claim_uninit_quick().is_none());
+
+    let id = space.try_insert(42).unwrap();
+    let base = space.base_ptr().unwrap();
+    assert_eq!(space.capacity(), TEST_CAPACITY);
+    assert_eq!(space.record_ptr(id).cast_const(), base);
+    assert!(space.ensure_reserved());
+    assert_eq!(space.base_ptr(), Some(base));
+    assert_eq!(space.image_bytes(), &42u64.to_ne_bytes());
+}
+
+#[test]
+fn failed_reservation_does_not_reopen_on_insert() {
+    let mut space = RecordSpace::<u64, TEST_CAPACITY>::default();
+    space.reservation_failed = true;
+    assert_eq!(space.try_insert(7), Err(7));
+    assert!(space.base_ptr().is_none());
+    assert_eq!(space.capacity(), 0);
+    assert!(space.image_bytes().is_empty());
+}

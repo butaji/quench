@@ -6,6 +6,7 @@
 //! under) or given up (`Promotion::abandon`). The memo's `Compiling` state holds exactly the begun ones.
 
 use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
+use quench_rows::depth::{Depth, DepthCap};
 use quench_rows::depth_state::{
     At, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
     Admits,
@@ -85,10 +86,14 @@ pub struct Priced {
 }
 
 impl Priced {
+    fn matches(&self, prices: &Prices, unit: Unit) -> bool {
+        self.unit == unit && self.prices == *prices
+    }
+
     /// The thresholds of `unit` at `prices`: `cache` where it was computed at these, else recomputed.
     fn reuse(cache: Option<Self>, table: &CostTable, prices: &Prices, unit: Unit) -> Self {
         match cache {
-            Some(priced) if priced.unit == unit && priced.prices == *prices => priced,
+            Some(priced) if priced.matches(prices, unit) => priced,
             _ => Self { unit, prices: *prices, gate: Gate::of(table, prices, unit) },
         }
     }
@@ -142,6 +147,23 @@ impl<S, F, W> MemoEntry<S, F, W> {
     /// compile.
     pub fn refuse(self) -> Self {
         Self { pays: Pays::No { threshold: Runs::MAX }, ..self }
+    }
+
+    /// A settled decision can leave the entire entry in place. Only the thresholds are
+    /// cached. Runs and cap are live inputs even on a cache hit. A changed quote or a
+    /// transition goes through the owning decision so only it can mint a pending depth.
+    pub(super) fn stays(&self, prices: &Prices, unit: Unit, runs: Runs, cap: DepthCap) -> bool {
+        if self.is_refused() {
+            return true;
+        }
+        let at = match self.state {
+            DepthState::Zero(_) => Depth::Zero,
+            DepthState::Stencil(_) => Depth::Stencil,
+            DepthState::Full(_) | DepthState::Compiling(_) => return true,
+        };
+        self.priced.as_ref().is_some_and(|priced| {
+            priced.matches(prices, unit) && priced.gate.next(at, runs, cap) == at
+        })
     }
 
     /// The one decision from the function's depth after `runs` entries, under cap `C`, priced as `unit`. A refused
@@ -316,3 +338,6 @@ impl<S, F> Decided<S, F, ()> {
 fn settled<S, F, W>(state: DepthState<S, F, W>, pays: Pays, priced: Option<Priced>) -> Decided<S, F, W> {
     Decided::Settled(MemoEntry { state, pays, priced })
 }
+
+#[cfg(test)]
+mod tests;

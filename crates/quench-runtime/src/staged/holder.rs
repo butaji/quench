@@ -5,7 +5,7 @@
 
 /// The row is defined with the inline caches' ops (`IcOp::Held`), whose home is `ic`.
 #[cfg(not(stencil_build))]
-use super::ic::holder_read;
+use super::ic::{Reached, holder_read};
 
 #[cfg(not(stencil_build))]
 /// The interpreter's reading of `holder_read`.
@@ -18,7 +18,7 @@ pub(crate) fn concrete_holder_read(
     let mut stage = super::Concrete::new();
     holder_read(
         &mut stage,
-        record as *const crate::heap::Object as u64,
+        &Reached::bare(record as *const crate::heap::Object as u64),
         guard,
         value.to_bits(),
         (),
@@ -101,7 +101,7 @@ mod tests {
         let run = |guard, value| {
             let mut stage = crate::staged::trace::Trace::default();
             let record = stage.constant(0);
-            holder_read(&mut stage, record, guard, value, ());
+            holder_read(&mut stage, &Reached::bare(record), guard, value, ());
             (stage.ops, stage.holes)
         };
         let (first, holes) = run(3, 7);

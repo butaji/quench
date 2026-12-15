@@ -64,7 +64,7 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
             });
             match hit {
                 Some((arm, fact)) => proven_arm(stage, arm, (at, fact), miss),
-                None => arms_at(stage, list, at, miss),
+                None => arms_at(stage, list, at, !readable, miss),
             }
         }
         FieldPlan::Ops(_)

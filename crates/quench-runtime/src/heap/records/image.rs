@@ -17,9 +17,12 @@ impl<T: crate::heap::side_arena::Relocatable, const CAPACITY: usize, const HOLE:
     pub(in crate::heap) fn image_bytes(&self) -> &[u8] {
         const { assert!(!std::mem::needs_drop::<T>()) };
         let bytes = self.next_id as usize * size_of::<T>();
+        if bytes == 0 {
+            return &[];
+        }
         // SAFETY: the first `next_id` records lie in the reserved range (allocation grew it), and
         // every byte of them is initialized (see above); nothing writes them while the borrow lives.
-        unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast::<u8>(), bytes) }
+        unsafe { std::slice::from_raw_parts(self.base().cast::<u8>(), bytes) }
     }
 
     /// The live ids as a bitmap, one bit per id below the high water mark, in `u64` words.
@@ -48,10 +51,10 @@ impl<T: crate::heap::side_arena::Relocatable, const CAPACITY: usize, const HOLE:
             return None;
         }
         if count > 0 {
-            if !self.ensure_reserved() || count > self.reserved {
+            if !self.ensure_reserved() || count > self.capacity() {
                 return None;
             }
-            pages.map_over(self.base.as_ptr().cast::<u8>())?;
+            pages.map_over(self.base().cast::<u8>())?;
         }
         self.next_id = high_water;
         self.add_image_blocks(count)?;

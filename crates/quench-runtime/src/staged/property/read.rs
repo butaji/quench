@@ -7,11 +7,12 @@ use super::super::object::{Form, object_record_at};
 use super::super::{ShapeFact, Shaped, entry, sealed, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
-    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan, read_with,
+    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan,
+    read_with,
 };
 use crate::bytecode::{FieldBase, FieldLookup};
-use crate::typed_ir::Representation;
 use crate::staged::ArenaStage;
+use crate::typed_ir::Representation;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -76,19 +77,26 @@ pub(super) fn proven_arm<S: ArenaStage>(
 pub(super) fn arms_at<S: ArenaStage>(
     stage: &mut S,
     plans: &[Arm<'_>],
-    at: Reached<S::Word, S::Cond>,
+    mut at: Reached<S::Word, S::Cond>,
+    direct: bool,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let shape = ic::shape_word(stage, &at);
-    arms(
-        stage,
-        plans,
-        Reached {
-            shape: Some(shape),
-            ..at
-        },
-        miss,
-    )
+    // Direct objects maintain the inline bit in the same word as the shape.
+    // Function records still require their own storage check.
+    if direct && at.shape.is_none() {
+        let word = *at
+            .auxiliary
+            .get_or_insert_with(|| super::super::object::aux_word(stage, at.record));
+        at.inline.get_or_insert_with(|| {
+            super::super::object::storage_form(
+                stage,
+                word,
+                crate::heap::NATIVE_OBJECT_LAYOUT.inline_form,
+            )
+        });
+    }
+    at.shape = Some(ic::shape_word(stage, &at));
+    arms(stage, plans, at, miss)
 }
 
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
@@ -205,23 +213,23 @@ fn arms<S: ArenaStage>(
     at: Reached<S::Word, S::Cond>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let ((arm, rest), shaped) = (
-        plans.split_first()?,
-        Reached {
+    let (arm, rest) = plans.split_first()?;
+    let hit = |stage: &mut S| {
+        let shaped = Reached {
             shaped: Some(Shaped::of_guard(at.record)),
             ..at
-        },
-    );
+        };
+        ic::run(stage, arm.ops, shaped, miss)
+    };
     let exact = ic::shape_word(stage, &at);
     let member = stage.shape_in_site(exact, arm.shapes);
     if rest.is_empty() {
         stage.guard(member, miss)?;
-        return ic::run(stage, arm.ops, shaped, miss);
+        return hit(stage);
     }
     stage.choose_leaving(
         member,
-        #[inline(always)]
-        |stage| ic::run(stage, arm.ops, shaped, miss),
+        hit,
         #[inline(always)]
         |stage| arms(stage, rest, at, miss),
     )
@@ -478,4 +486,39 @@ fn compound_plan_read<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     read_with(stage, frame, (owner, false), object, plan, miss)
+}
+
+#[cfg(all(test, not(stencil_build)))]
+#[test]
+fn direct_arms_share_the_shape_load_with_the_slot_form() {
+    use crate::staged::{Stage, trace::Trace};
+    let ops = [IcOp::LoadSlot {
+        slot: 0,
+        form: Form::Either,
+        storage_len: 1,
+        rep: Representation::Tagged,
+    }];
+    let plans = [Arm {
+        shapes: &[1, 2],
+        ops: &ops,
+        holds: None,
+    }];
+    let trace = |direct| {
+        let mut stage = Trace::default();
+        let record = stage.constant(0);
+        arms_at(&mut stage, &plans, Reached::bare(record), direct, ()).unwrap();
+        stage
+    };
+    let direct = trace(true);
+    let readable = trace(false);
+    assert_eq!(direct.holes, readable.holes);
+    let loads = |trace: &Trace| {
+        trace
+            .ops
+            .iter()
+            .filter(|op| op.contains("load_u32"))
+            .count()
+    };
+    // The layout id and its metadata word no longer need a second lookup.
+    assert_eq!(loads(&direct) + 2, loads(&readable));
 }

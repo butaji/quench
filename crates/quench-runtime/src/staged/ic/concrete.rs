@@ -4,7 +4,7 @@
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};
 use super::*;
-use crate::staged::{ArenaStage};
+use crate::staged::ArenaStage;
 
 /// The own field a site's hint proved: the value at `slot` of `object` where its exact shape
 /// is `shape`, else `None` (the interpreter's `GetField` hit: `GuardShape` then `LoadSlot`, the
@@ -106,12 +106,8 @@ fn hinted_slot_word<S: ArenaStage>(
     };
     let layout = slot_layout(
         stage,
-        &Reached {
-            formed: Some(bits),
-            shaped: Some(shaped),
-            ..at
-        },
-        form_of_layout(hint),
+        at.formed_receiver(shaped, bits),
+        form_of_bits(bits),
         usize::from(slot) + 1,
         miss,
     )?;
@@ -185,14 +181,8 @@ pub unsafe fn concrete_site_read(
     offset: u64,
 ) -> Option<crate::Value> {
     let mut stage = Concrete::reading(heap);
-    entry::site_read(
-        &mut stage,
-        (entries, 0),
-        object.to_bits(),
-        offset,
-        (),
-    )
-    .map(crate::Value::from_bits)
+    entry::site_read(&mut stage, (entries, 0), object.to_bits(), offset, ())
+        .map(crate::Value::from_bits)
 }
 
 /// The value `object.first.second` reads through the field cache entries `first` and `second`

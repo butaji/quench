@@ -24,6 +24,9 @@ use quench_rows::depth_state::CapFor;
 /// (`MemoEntry::decide`). The memo is taken out of its slot for the move. A decision that newly compiles the body at
 /// full depth is reported (`report_install`).
 pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: Runs, cap: CapFor) {
+    if slot.stays(prices, unit, runs, cap.cap()) {
+        return;
+    }
     let memo = std::mem::replace(slot, LaneMemo::start());
     let was_optimizing = optimizing(&memo);
     let decided = match cap {
