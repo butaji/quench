@@ -5,6 +5,22 @@ use super::{Analysis, Plan};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldLayout, InstructionField};
 
+/// The greatest set `step` keeps, from `set`: `step` rates each function of the current set (its `Some`
+/// entries are kept), and the set settles once the kept set equals it. Returns the last step's entries.
+pub(super) fn settle_set<T>(
+    mut set: BitSet,
+    mut step: impl FnMut(&BitSet) -> Vec<Option<T>>,
+) -> Vec<Option<T>> {
+    loop {
+        let entries = step(&set);
+        let kept = BitSet::from_fn(entries.len(), |index| entries[index].is_some());
+        if kept == set {
+            return entries;
+        }
+        set = kept;
+    }
+}
+
 impl Analysis<'_> {
     /// Each function's full plan from `allowed`, `None` outside the callable set, and the
     /// memory slot those plans compile against.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::wasm_callable::settle_set;
 
 /// Under `--b-jit`, each callable function's baseline stitched rows. A callee whose stitch fails
 /// leaves the callable set, and the set is settled once it stops shrinking. Otherwise there are none.
@@ -11,17 +12,12 @@ pub(super) fn baseline_stitches(
     if !base_only {
         return Vec::new();
     }
-    let mut callable = BitSet::from_fn(settled.plans.len(), |index| settled.plans[index].is_some());
-    loop {
-        let codes: Vec<Option<Vec<u8>>> = (0..settled.count)
-            .map(|index| baseline_rows(analysis, code, settled, &callable, index))
-            .collect();
-        let kept = BitSet::from_fn(codes.len(), |index| codes[index].is_some());
-        if kept == callable {
-            break codes;
-        }
-        callable = kept;
-    }
+    let callable = BitSet::from_fn(settled.plans.len(), |index| settled.plans[index].is_some());
+    settle_set(callable, |callable| {
+        (0..settled.count)
+            .map(|index| baseline_rows(analysis, code, settled, callable, index))
+            .collect()
+    })
 }
 
 /// One callable function's baseline stitched rows, when it is still callable and stitches.
