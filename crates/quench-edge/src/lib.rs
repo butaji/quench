@@ -5,6 +5,10 @@
 //! The value encoding is mounted from its one source file, the same mount the stencil crate and the AOT replay make,
 //! so the bits this crate tests are the bits the runtime writes.
 
+#![no_std]
+#[cfg(test)]
+extern crate std;
+
 mod engine_facts;
 mod family;
 mod found;

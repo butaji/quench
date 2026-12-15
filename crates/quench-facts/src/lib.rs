@@ -3,5 +3,9 @@
 //! This crate depends on no other quench crate but `quench-edge`, the root of the fact algebra. Its imperative edge (`fact_edge`) is where a fact is tested, and only
 //! an edge event may open it.
 
+#![no_std]
+#[cfg(test)]
+extern crate std;
+
 pub mod call_facts;
 pub mod fact_edge;
