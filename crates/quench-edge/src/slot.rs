@@ -70,6 +70,13 @@ impl SlotClass {
     pub fn contains(self, other: SlotClass) -> bool {
         other.atoms() & !self.atoms() == 0
     }
+
+    /// Whether a value of this class may be a heap reference (an object or a string, or the
+    /// unknown class). A class without one stores with no barrier log, by type.
+    #[inline(always)]
+    pub fn may_reference(self) -> bool {
+        self.atoms() & (OBJECT | STRING) != 0
+    }
 }
 
 /// The exact class of `raw`, tested in the runtime's order (`SlotType::of`).

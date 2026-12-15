@@ -11,16 +11,15 @@ impl Heap {
     where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
-        if let Some(record_id) = value.direct_object_index() {
-            self.mark_direct_object(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_array_index() {
-            self.mark_direct_array(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_function_index() {
-            self.mark_direct_function(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_string_index() {
-            self.mark_direct_string(record_id, ctx.work);
-        } else {
-            self.mark_rare_value(value, ctx);
+        let Some(reference) = value.heap_reference() else {
+            return;
+        };
+        match reference {
+            HeapReference::ObjectRecord(id) => self.mark_direct_object(value, id, ctx),
+            HeapReference::ArrayRecord(id) => self.mark_direct_array(value, id, ctx),
+            HeapReference::FunctionRecord(id) => self.mark_direct_function(value, id, ctx),
+            HeapReference::StringRecord(id) => self.mark_direct_string(id, ctx.work),
+            _ => self.mark_rare_value(value, reference, ctx),
         }
     }
 
@@ -131,28 +130,30 @@ impl Heap {
     /// vectors, environments, Wasm GC objects, symbols, awaits, promises and legacy cells),
     /// with the same visit. Out of line, so the common visit stays small.
     #[inline(never)]
-    pub(super) fn mark_rare_value<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
-    where
+    pub(super) fn mark_rare_value<R>(
+        &mut self,
+        value: Value,
+        reference: HeapReference,
+        ctx: &mut MarkCtx<'_, '_, R>,
+    ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
-        if let Some(record_id) = value.direct_iterator_index() {
-            self.mark_iterator(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_collection_index() {
-            self.mark_collection(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_v128_index() {
-            self.mark_vector(record_id);
-        } else if let Some(record_id) = value.direct_environment_index() {
-            self.mark_environment(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_wasm_gc_index() {
-            self.mark_wasm_gc(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_symbol_index() {
-            self.mark_symbol(value, record_id, ctx);
-        } else if let Some(record_id) = value.direct_await_index() {
-            self.mark_await(record_id, ctx);
-        } else if let Some(record_id) = value.direct_promise_index() {
-            self.mark_promise(value, record_id, ctx);
-        } else {
-            self.mark_legacy_cell(value, ctx);
+        match reference {
+            HeapReference::IteratorRecord(id) => self.mark_iterator(value, id, ctx),
+            HeapReference::CollectionRecord(id) => self.mark_collection(value, id, ctx),
+            HeapReference::V128Record(id) => self.mark_vector(id),
+            HeapReference::EnvironmentRecord(id) => self.mark_environment(value, id, ctx),
+            HeapReference::WasmGcRecord(id) => self.mark_wasm_gc(value, id, ctx),
+            HeapReference::SymbolRecord(id) => self.mark_symbol(value, id, ctx),
+            HeapReference::AwaitRecord(id) => self.mark_await(id, ctx),
+            HeapReference::PromiseRecord(id) => self.mark_promise(value, id, ctx),
+            HeapReference::LegacySlot(index) => self.mark_legacy_cell(value, index, ctx),
+            HeapReference::ObjectRecord(_)
+            | HeapReference::ArrayRecord(_)
+            | HeapReference::FunctionRecord(_)
+            | HeapReference::StringRecord(_) => {
+                unreachable!("mark_value visits objects, arrays, functions and strings inline")
+            }
         }
     }
 
