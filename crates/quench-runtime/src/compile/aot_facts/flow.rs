@@ -8,7 +8,7 @@ use super::value::{Fact, Key, PrototypeBase};
 use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 
 /// What a call names as its callee (`staged::Callee`): a register, whose fact the census resolves; a
 /// function of the program the record names; or a method of its receiver, by name.
@@ -45,7 +45,7 @@ pub(super) struct FunctionFlow {
     /// Whether a store through a key the analysis cannot name may write a named property.
     pub(super) member_wild: bool,
     /// Per register, the Number representation it holds at every read and write.
-    pub(super) numbers: Box<[Option<Representation>]>,
+    pub(super) numbers: Box<[Option<Rep>]>,
     /// The named properties stored into a function's `prototype`, in code order.
     pub(super) prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per named field read or store, by PC, the class of the object it reads or stores (`effects::field_owner`).
@@ -283,7 +283,7 @@ impl Record {
     }
 
     fn finish(self, arity: Option<u16>) -> FunctionFlow {
-        let numbers: Box<[Option<Representation>]> = self
+        let numbers: Box<[Option<Rep>]> = self
             .defs
             .iter()
             .enumerate()

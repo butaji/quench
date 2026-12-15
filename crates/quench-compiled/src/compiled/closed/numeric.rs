@@ -222,7 +222,7 @@ fn pair_held(rep: Rep) -> staged::compare::Held {
         Rep::MaybeNumber => staged::compare::Held::MaybeNumber,
         Rep::Word => staged::compare::Held::Word,
         Rep::Byte => staged::compare::Held::Byte,
-        Rep::Static => staged::compare::Held::Other,
+        Rep::Static | Rep::Int64 | Rep::Tagged => staged::compare::Held::Other,
     }
 }
 
@@ -233,6 +233,6 @@ fn number_held(rep: Rep) -> Option<staged::closed_numbers::NumberHeld> {
         Rep::Float64 => staged::closed_numbers::NumberHeld::Float64,
         Rep::Optional => staged::closed_numbers::NumberHeld::Optional,
         Rep::MaybeNumber => staged::closed_numbers::NumberHeld::MaybeNumber,
-        Rep::Word | Rep::Byte | Rep::Static => return None,
+        Rep::Word | Rep::Byte | Rep::Static | Rep::Int64 | Rep::Tagged => return None,
     })
 }

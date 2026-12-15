@@ -12,7 +12,7 @@ use super::{
 };
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -378,7 +378,7 @@ fn nested_hop<S: ArenaStage, F: PropertyFrame<S>>(
             slot,
             form,
             storage_len: usize::from(slot) + 1,
-            rep: Representation::Tagged,
+            rep: Rep::Tagged,
         },
     ];
     ic::run(stage, &ops, at, miss)
@@ -496,7 +496,7 @@ fn direct_arms_share_the_shape_load_with_the_slot_form() {
         slot: 0,
         form: Form::Either,
         storage_len: 1,
-        rep: Representation::Tagged,
+        rep: Rep::Tagged,
     }];
     let plans = [Arm {
         shapes: &[1, 2],

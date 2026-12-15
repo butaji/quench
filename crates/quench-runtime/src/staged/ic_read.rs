@@ -11,7 +11,7 @@ use super::object::{
 use super::region::Region;
 use super::{ArenaStage, Stage};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 /// Slot addressing requires a proved receiver. A prototype step drops this
 /// evidence, and the next guard must establish it for the new record.
@@ -79,7 +79,7 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
             inline: at.inline,
             formed: None,
         },
-        (slot, Representation::Tagged),
+        (slot, Rep::Tagged),
         Form::Either,
         usize::from(slot) + 1,
         miss,
@@ -291,7 +291,7 @@ pub(super) fn form_of_bits(bits: u32) -> Form {
 pub(super) fn load_slot<S: ArenaStage>(
     stage: &mut S,
     at: SlotReceiver<S::Word, S::Cond>,
-    (slot, rep): (u16, Representation),
+    (slot, rep): (u16, Rep),
     form: Form,
     storage_len: usize,
     miss: S::Miss,

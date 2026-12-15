@@ -57,18 +57,19 @@ mod int_type;
 #[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
 mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
+#[allow(dead_code)] // the stencils take the variants and helpers they use
 mod representation;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
-/// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
+/// `Rep` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
     pub(crate) use quench_edge::Lattice;
-    pub(crate) use super::representation::Representation;
+    pub(crate) use super::representation::Rep;
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.

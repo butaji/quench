@@ -31,7 +31,7 @@ mod rep;
 mod row;
 pub use call_target::{MessageSource, Target};
 pub use facts::RegisterFacts;
-pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
+pub use rep::{HeldClass, Rep, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
 
@@ -473,7 +473,7 @@ impl<'a> Proofs<'a> {
     /// gives it a word, so a word home of it is not read.
     pub fn word_unproven(&self, function: u32, pc: usize, register: Register) -> bool {
         self.slot(function, pc, register).is_some_and(|slot| {
-            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(RepProof::Word)))
+            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(Rep::Word)))
         })
     }
 
@@ -495,7 +495,7 @@ impl<'a> Proofs<'a> {
                     .stage
                     .captured_parameter(source, parameter)
                     .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
-                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(RepProof::Static) {
+                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(Rep::Static) {
                     return Err(format!("a dynamic environment parameter {parameter}"));
                 }
             }

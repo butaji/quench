@@ -19,7 +19,7 @@ fn function_body_admission_is_not_identity_or_static_knowledge() {
     assert!(!body.is_subtype(other));
     let fact = Fact {
         ty: body,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Location,
         proof: Proof::EntryGuard,
         projection: Projection::Exact,
@@ -56,7 +56,7 @@ fn function_identities_join_without_conflating_closures_or_static_proofs() {
     assert!(!first.is_subtype(second));
     let fact = Fact {
         ty: first,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Location,
         proof: Proof::EntryGuard,
         projection: Projection::Exact,
@@ -112,7 +112,7 @@ fn object_shape_fact_lifetimes_follow_the_binding_and_proof() {
     let shape = Type::direct_object(3);
     let fact = Fact {
         ty: shape,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Dynamic,
         proof: Proof::Definition,
         projection: Projection::Exact,
@@ -178,7 +178,7 @@ fn nullable_shape_fact_verifies_only_under_its_dynamic_binding() {
     let nullable = Type::direct_object(3).join(Type::language(ValueType::Null));
     let fact = Fact {
         ty: nullable,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Dynamic,
         proof: Proof::Definition,
         projection: Projection::Exact,
@@ -273,7 +273,7 @@ fn direct_object_family_fact_is_proved_by_a_dynamic_or_guarded_binding() {
     let family = Type::DIRECT_OBJECT_FAMILY;
     let fact = Fact {
         ty: family,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Dynamic,
         proof: Proof::Definition,
         projection: Projection::Exact,
@@ -299,7 +299,7 @@ fn direct_object_family_fact_is_proved_by_a_dynamic_or_guarded_binding() {
     );
     assert!(
         Fact {
-            representation: Representation::Int32,
+            representation: Rep::Int32,
             ..fact
         }
         .verified()
@@ -338,7 +338,7 @@ fn nullish_observation_verifies_only_under_an_entry_guard() {
     let nullish = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
     let observed = Fact {
         ty: nullish,
-        representation: Representation::Tagged,
+        representation: Rep::Tagged,
         binding: BindingTime::Site,
         proof: Proof::CanonicalValue,
         projection: Projection::Exact,
@@ -354,7 +354,7 @@ fn nullish_observation_verifies_only_under_an_entry_guard() {
     );
     assert!(
         Fact {
-            representation: Representation::Int32,
+            representation: Rep::Int32,
             proof: Proof::EntryGuard,
             ..observed
         }

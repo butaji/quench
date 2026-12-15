@@ -13,7 +13,7 @@ use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
-/// refusal the solver gave it. The closed layer's `Rep` is the solver's `RepProof`, so the proof is the representation.
+/// refusal the solver gave it. The closed layer's `Rep` is the solver's `Rep`, so the proof is the representation.
 pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
     proof.map_err(|why| Missing::Representation(why.to_string()))
 }
@@ -38,10 +38,10 @@ fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word => Some(WORD),
+        Rep::Word | Rep::Tagged => Some(WORD),
         Rep::Optional | Rep::MaybeNumber => Some(OPTIONAL),
         Rep::Byte => Some(BYTE),
-        Rep::Static => None,
+        Rep::Static | Rep::Int64 => None,
     }
 }
 
@@ -125,7 +125,7 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
         Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber => &[INT32, FLOAT64, OPTIONAL],
-        Rep::Word | Rep::Byte | Rep::Static => &[],
+        Rep::Word | Rep::Byte | Rep::Static | Rep::Int64 | Rep::Tagged => &[],
     }
 }
 
@@ -166,7 +166,7 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
         Rep::Int32 => Some(types::I32),
         Rep::Float64 | Rep::MaybeNumber => Some(types::F64),
         Rep::Byte => Some(types::I8),
-        Rep::Word | Rep::Optional => Some(types::I64),
+        Rep::Word | Rep::Optional | Rep::Int64 | Rep::Tagged => Some(types::I64),
         Rep::Static => None,
     }
 }

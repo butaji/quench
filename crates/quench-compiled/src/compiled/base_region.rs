@@ -27,7 +27,7 @@ use quench_runtime::bytecode::{
     Atom, FieldBase, FieldLookup, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::code_dependencies::InstanceofFact;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use quench_runtime::value::Value;
 use quench_runtime::vm::in_presence::InPresence;
 use std::collections::BTreeMap;
@@ -387,8 +387,8 @@ fn analyze(
         let (webs, renamed) = Webs::split(span, decoded, &merged);
         let reprs = representations(span, &renamed, widened, seen, &webs);
         let homes = Homes::of(
-            &ranked(&renamed, &reprs, Some(Representation::Int32)),
-            &ranked(&renamed, &reprs, Some(Representation::Float64)),
+            &ranked(&renamed, &reprs, Some(Rep::Int32)),
+            &ranked(&renamed, &reprs, Some(Rep::Float64)),
             webs.orig.clone(),
             &webs.clashes(span, &renamed),
         );

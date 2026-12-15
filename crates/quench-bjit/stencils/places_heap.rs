@@ -21,7 +21,7 @@ use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
 
 impl ElementFrame<Concrete> for Places {
@@ -167,11 +167,11 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         self.array_records(stage)?;
         let base = self.tagged(stage, source);
         let length = elements::array_length(stage, base, ())?;
-        Some((length, Representation::Tagged))
+        Some((length, Rep::Tagged))
     }
 
     /// `Frame::typed_length`: the count of the typed array the loop's entry proved, whose entry
@@ -182,11 +182,11 @@ impl Places {
         &mut self,
         stage: &mut Concrete,
         _source: Register,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         let offset = stage_site(stage);
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-        Some((int_bits(length as u32 as i32), Representation::Tagged))
+        Some((int_bits(length as u32 as i32), Rep::Tagged))
     }
 
     /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through

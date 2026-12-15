@@ -26,7 +26,7 @@ use crate::staged::{
     entry,
 };
 use crate::staged::{TypedViewFact, Viewed};
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 
 /// The hole holding the site table an element access reads its shape facts from (a dense access's
 /// stage; the entry rows' views are proved by the loop's entry, so they read no site table).

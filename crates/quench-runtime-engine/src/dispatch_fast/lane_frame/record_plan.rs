@@ -110,7 +110,7 @@ impl RecordPlan {
             slot,
             form: quench_runtime::staged::ic::form_of_layout(layout),
             storage_len: usize::from(slot) + 1,
-            rep: quench_runtime::typed_ir::Representation::Tagged,
+            rep: quench_runtime::typed_ir::Rep::Tagged,
         };
         Self {
             ops: [IcOp::GuardLayout(layout), load],

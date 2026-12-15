@@ -147,9 +147,9 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
     stage.guard(open, miss)?;
     let record = known_record(stage, bits);
     let rep = if INT {
-        crate::typed_ir::Representation::Int32
+        crate::typed_ir::Rep::Int32
     } else {
-        crate::typed_ir::Representation::Tagged
+        crate::typed_ir::Rep::Tagged
     };
     if FLAT {
         super::super::slot_store::proved_flat_store(stage, record, 0, (word, rep));

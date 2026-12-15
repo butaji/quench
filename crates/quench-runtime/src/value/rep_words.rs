@@ -9,19 +9,21 @@
 //! for a reference and `decode` `None` for an address. Only `null` and `undefined` project onto `Word`.
 
 use super::*;
-use crate::staged::proofs::RepProof;
+use crate::staged::proofs::Rep;
 use crate::staged::value_encoding::ValueLayout;
 
 /// The `Byte` representation's word of `true`; `false` is 0 (`Value::as_bool`'s `u64::from`).
 const BYTE_TRUE: u64 = 1;
 
-impl RepProof {
+impl Rep {
     /// The word of the runtime value `bits` in this representation, `None` where the representation cannot hold it.
     pub fn encode(self, bits: u64) -> Option<u64> {
         let value = Value::from_bits(bits);
         match self {
             Self::Int32 => encode_int32(value),
+            Self::Int64 => encode_int64(value),
             Self::Float64 => encode_binary64(value),
+            Self::Tagged => Some(bits),
             Self::Optional => encode_optional(value),
             Self::MaybeNumber => encode_maybe_number(value),
             Self::Word => encode_word(value),
@@ -34,7 +36,9 @@ impl RepProof {
     pub fn decode(self, word: u64) -> Option<u64> {
         match self {
             Self::Int32 => decode_int32(word as i64),
+            Self::Int64 => decode_int64(word as i64),
             Self::Float64 => Some(Value::number(f64::from_bits(word)).to_bits()),
+            Self::Tagged => Some(word),
             Self::Optional => decode_optional(word),
             Self::MaybeNumber => decode_maybe_number(word),
             Self::Word => decode_word(word),
@@ -52,6 +56,24 @@ fn encode_int32(value: Value) -> Option<u64> {
 /// The int32 of the sign-extended word `word`: a word is one when it is a sign-extended int32.
 fn decode_int32(word: i64) -> Option<u64> {
     i32::try_from(word).ok().map(|int| Value::integer(int).to_bits())
+}
+
+/// The integer bound of an `i64` word: the integers a binary64 holds exactly (`IntRange::EXACT`).
+const EXACT_LIMIT: i64 = 1 << f64::MANTISSA_DIGITS;
+
+/// An integer Number within `IntRange::EXACT` as its signed 64-bit word. `-0` and the non-integers are no such
+/// integer, and a NaN fails the round trip.
+fn encode_int64(value: Value) -> Option<u64> {
+    let number = value.as_number()?;
+    let int = number as i64;
+    let exact = (-EXACT_LIMIT..=EXACT_LIMIT).contains(&int) && int as f64 == number;
+    (exact && (int != 0 || number.to_bits() == 0)).then_some(int as u64)
+}
+
+/// The Number of the signed 64-bit word `word`, which is an exact integer; `Value::number` stores it as an int32
+/// where it is one. Any other word is no such integer.
+fn decode_int64(word: i64) -> Option<u64> {
+    (-EXACT_LIMIT..=EXACT_LIMIT).contains(&word).then(|| Value::number(word as f64).to_bits())
 }
 
 /// A Number as its binary64 bits, the int32s too; any other value is no binary64.
@@ -136,19 +158,21 @@ mod tests {
     }
 
     /// The samples a representation holds, in sample order.
-    fn held(rep: RepProof) -> Vec<Value> {
+    fn held(rep: Rep) -> Vec<Value> {
         samples().into_iter().filter(|value| rep.encode(value.to_bits()).is_some()).collect()
     }
 
     #[test]
     fn every_held_sample_round_trips() {
         let reps = [
-            RepProof::Int32,
-            RepProof::Float64,
-            RepProof::Optional,
-            RepProof::MaybeNumber,
-            RepProof::Word,
-            RepProof::Byte,
+            Rep::Int32,
+            Rep::Int64,
+            Rep::Float64,
+            Rep::Tagged,
+            Rep::Optional,
+            Rep::MaybeNumber,
+            Rep::Word,
+            Rep::Byte,
         ];
         for rep in reps {
             for value in held(rep) {
@@ -160,47 +184,49 @@ mod tests {
 
     #[test]
     fn each_representation_holds_exactly_its_values() {
-        assert_eq!(held(RepProof::Int32), [Value::integer(5), Value::integer(-1)]);
+        assert_eq!(held(Rep::Int32), [Value::integer(5), Value::integer(-1)]);
+        assert_eq!(held(Rep::Int64), [Value::integer(5), Value::integer(-1)]);
+        assert_eq!(held(Rep::Tagged), samples());
         let numbers = [Value::integer(5), Value::integer(-1), Value::number(0.5), Value::number(f64::NAN)];
-        assert_eq!(held(RepProof::Float64), numbers);
+        assert_eq!(held(Rep::Float64), numbers);
         let optional = [Value::UNDEFINED, Value::NULL, Value::integer(5), Value::integer(-1)];
-        assert_eq!(held(RepProof::Optional), optional);
+        assert_eq!(held(Rep::Optional), optional);
         let absent = [Value::UNDEFINED, Value::NULL];
-        assert_eq!(held(RepProof::MaybeNumber), [absent.as_slice(), numbers.as_slice()].concat());
-        assert_eq!(held(RepProof::Word), [Value::UNDEFINED, Value::NULL]);
-        assert_eq!(held(RepProof::Byte), [Value::TRUE]);
-        assert!(held(RepProof::Static).is_empty());
+        assert_eq!(held(Rep::MaybeNumber), [absent.as_slice(), numbers.as_slice()].concat());
+        assert_eq!(held(Rep::Word), [Value::UNDEFINED, Value::NULL]);
+        assert_eq!(held(Rep::Byte), [Value::TRUE]);
+        assert!(held(Rep::Static).is_empty());
     }
 
     #[test]
     fn absent_words_are_the_layouts_constants() {
-        let word = |rep: RepProof, value: Value| rep.encode(value.to_bits());
-        assert_eq!(word(RepProof::Optional, Value::UNDEFINED), Some(ValueLayout::ABSENT_INT32 as u64));
-        assert_eq!(word(RepProof::Optional, Value::NULL), Some(ValueLayout::NULL_INT32 as u64));
-        assert_eq!(word(RepProof::MaybeNumber, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_NUMBER));
-        assert_eq!(word(RepProof::MaybeNumber, Value::NULL), Some(ValueLayout::NULL_NUMBER));
-        assert_eq!(word(RepProof::Word, Value::NULL), Some(ValueLayout::NULL_WORD as u64));
-        assert_eq!(word(RepProof::Word, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_WORD as u64));
+        let word = |rep: Rep, value: Value| rep.encode(value.to_bits());
+        assert_eq!(word(Rep::Optional, Value::UNDEFINED), Some(ValueLayout::ABSENT_INT32 as u64));
+        assert_eq!(word(Rep::Optional, Value::NULL), Some(ValueLayout::NULL_INT32 as u64));
+        assert_eq!(word(Rep::MaybeNumber, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_NUMBER));
+        assert_eq!(word(Rep::MaybeNumber, Value::NULL), Some(ValueLayout::NULL_NUMBER));
+        assert_eq!(word(Rep::Word, Value::NULL), Some(ValueLayout::NULL_WORD as u64));
+        assert_eq!(word(Rep::Word, Value::UNDEFINED), Some(ValueLayout::UNDEFINED_WORD as u64));
     }
 
     #[test]
     fn encode_is_none_where_a_representation_cannot_hold_the_value() {
-        assert_eq!(RepProof::Int32.encode(Value::number(0.5).to_bits()), None);
-        assert_eq!(RepProof::Int32.encode(Value::number(f64::NAN).to_bits()), None);
-        assert_eq!(RepProof::Optional.encode(Value::number(0.5).to_bits()), None);
-        assert_eq!(RepProof::Float64.encode(Value::UNDEFINED.to_bits()), None);
-        assert_eq!(RepProof::Float64.encode(Value::TRUE.to_bits()), None);
-        assert_eq!(RepProof::Word.encode(Value::TRUE.to_bits()), None);
-        assert_eq!(RepProof::Byte.encode(Value::integer(5).to_bits()), None);
-        assert_eq!(RepProof::Static.encode(Value::integer(5).to_bits()), None);
+        assert_eq!(Rep::Int32.encode(Value::number(0.5).to_bits()), None);
+        assert_eq!(Rep::Int32.encode(Value::number(f64::NAN).to_bits()), None);
+        assert_eq!(Rep::Optional.encode(Value::number(0.5).to_bits()), None);
+        assert_eq!(Rep::Float64.encode(Value::UNDEFINED.to_bits()), None);
+        assert_eq!(Rep::Float64.encode(Value::TRUE.to_bits()), None);
+        assert_eq!(Rep::Word.encode(Value::TRUE.to_bits()), None);
+        assert_eq!(Rep::Byte.encode(Value::integer(5).to_bits()), None);
+        assert_eq!(Rep::Static.encode(Value::integer(5).to_bits()), None);
     }
 
     #[test]
     fn false_is_a_zero_byte_and_other_words_name_no_value() {
-        assert_eq!(RepProof::Byte.encode(Value::FALSE.to_bits()), Some(0));
-        assert_eq!(RepProof::Byte.decode(0), Some(Value::FALSE.to_bits()));
-        assert_eq!(RepProof::Byte.decode(2), None);
-        assert_eq!(RepProof::Int32.decode(1 << 40), None);
-        assert_eq!(RepProof::Word.decode(0x1000), None);
+        assert_eq!(Rep::Byte.encode(Value::FALSE.to_bits()), Some(0));
+        assert_eq!(Rep::Byte.decode(0), Some(Value::FALSE.to_bits()));
+        assert_eq!(Rep::Byte.decode(2), None);
+        assert_eq!(Rep::Int32.decode(1 << 40), None);
+        assert_eq!(Rep::Word.decode(0x1000), None);
     }
 }

@@ -24,7 +24,7 @@ use crate::staged::{
     GlobalFrame, NumericFrame, Operation, PropertyFrame, Stage, Step, entry, lexical_read,
     step_names_of,
 };
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{
     HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
 };
@@ -207,7 +207,7 @@ impl<'a, P: ReadPlan> GlobalFrame<Concrete> for PlannedPlaces<'a, P> {
         _proof: (),
     ) -> Option<()> {
         let word = lexical_read(stage, address, ())?;
-        Frame::write(self, stage, destination, word, Representation::Tagged);
+        Frame::write(self, stage, destination, word, Rep::Tagged);
         Some(())
     }
 
@@ -370,9 +370,9 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
     store_admitted(stage, specialized, ())?;
     let (id, record) = direct_object_record(stage, object, ())?;
     let rep = if int {
-        Representation::Int32
+        Rep::Int32
     } else {
-        Representation::Tagged
+        Rep::Tagged
     };
     own_flat_store(
         stage,

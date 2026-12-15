@@ -13,7 +13,7 @@
 use super::machine::{Machine, Staged};
 use quench_facts::fact_edge::FactEdge;
 use super::{NumericStage, Stage};
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 
 #[path = "proof/arrays.rs"]
 mod arrays;
@@ -41,7 +41,7 @@ pub type IntFact = FactToken<tag::Int32>;
 pub type NumberFact = FactToken<tag::Float64>;
 
 impl FactToken<tag::Int32> {
-    /// `of_representation(Representation::Int32)` for a home the specializer fixed statically
+    /// `of_representation(Rep::Int32)` for a home the specializer fixed statically
     /// (a pinned int register, an int32 operand form): the same fact, with no match to fold.
     #[inline]
     pub const fn int32_home() -> Self {
@@ -52,15 +52,15 @@ impl FactToken<tag::Int32> {
     pub fn of_type(ty: Type) -> Option<Self> {
         ty.is_subtype(Type::INT32).then_some(FactToken::mint())
     }
-    /// The specializer holds the value unboxed as an int32 (`Representation::Int32`).
+    /// The specializer holds the value unboxed as an int32 (`Rep::Int32`).
     #[inline]
-    pub fn of_representation(representation: Representation) -> Option<Self> {
-        (representation == Representation::Int32).then_some(FactToken::mint())
+    pub fn of_representation(representation: Rep) -> Option<Self> {
+        (representation == Rep::Int32).then_some(FactToken::mint())
     }
 }
 
 impl FactToken<tag::Float64> {
-    /// `of_representation(Representation::Float64)` for a home the specializer fixed statically
+    /// `of_representation(Rep::Float64)` for a home the specializer fixed statically
     /// (a pinned double register): the same fact, with no match to fold.
     #[inline]
     pub const fn float64_home() -> Self {
@@ -71,10 +71,10 @@ impl FactToken<tag::Float64> {
     pub fn of_type(ty: Type) -> Option<Self> {
         ty.is_subtype(Type::NUMBER).then_some(FactToken::mint())
     }
-    /// The specializer holds the value unboxed as a binary64 (`Representation::Float64`).
+    /// The specializer holds the value unboxed as a binary64 (`Rep::Float64`).
     #[inline]
-    pub fn of_representation(representation: Representation) -> Option<Self> {
-        (representation == Representation::Float64).then_some(FactToken::mint())
+    pub fn of_representation(representation: Rep) -> Option<Self> {
+        (representation == Rep::Float64).then_some(FactToken::mint())
     }
 }
 

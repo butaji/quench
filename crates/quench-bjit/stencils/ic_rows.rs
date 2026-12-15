@@ -54,7 +54,7 @@ use crate::staged::stencil_rows::{
 use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
 use crate::staged::{Stage, Step, op_kind};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, Out, S, hole, hole64, is_int_bits, payload, word_at};
 
 /// The first hole of an entry's own operands: the two before it are the row's frame operands.
@@ -88,7 +88,7 @@ fn own_read(stage: &mut StencilStage, places: &mut Places, receiver: u64) -> Ste
             slot: 0,
             form: Form::Either,
             storage_len: 1,
-            rep: Representation::Tagged,
+            rep: Rep::Tagged,
         },
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);

@@ -6,47 +6,47 @@ use crate::dataflow::WIDENING_ROUNDS;
 #[test]
 fn int32_representation_needs_a_range_proof() {
     for value in [-0.0, f64::NAN, f64::INFINITY, 2147483648.0, 0.5] {
-        assert!(!Representation::Int32.accepts(Type::immediate(Value::number(value))));
-        assert!(Representation::Float64.accepts(Type::immediate(Value::number(value))));
+        assert!(!Rep::Int32.accepts(Type::immediate(Value::number(value))));
+        assert!(Rep::Float64.accepts(Type::immediate(Value::number(value))));
     }
-    assert!(Representation::Tagged.accepts(Type::INT32));
-    assert!(!Representation::Float64.accepts(Type::ANY));
-    assert!(!Representation::Int32.accepts(Type::NEVER));
+    assert!(Rep::Tagged.accepts(Type::INT32));
+    assert!(!Rep::Float64.accepts(Type::ANY));
+    assert!(!Rep::Int32.accepts(Type::NEVER));
 }
 
 #[test]
 fn a_fixed_location_or_observed_site_does_not_prove_its_value() {
     for binding in [BindingTime::Location, BindingTime::Site] {
-        assert!(!Fact::number(Representation::Float64, binding, Proof::Static).verify());
-        assert!(!Fact::number(Representation::Float64, binding, Proof::Definition).verify());
-        assert!(Fact::number(Representation::Float64, binding, Proof::EntryGuard).verify());
+        assert!(!Fact::number(Rep::Float64, binding, Proof::Static).verify());
+        assert!(!Fact::number(Rep::Float64, binding, Proof::Definition).verify());
+        assert!(Fact::number(Rep::Float64, binding, Proof::EntryGuard).verify());
     }
 }
 
 #[test]
 fn selecting_an_int32_projection_does_not_prove_an_int32_result() {
     let fact = Fact::number(
-        Representation::Int32,
+        Rep::Int32,
         BindingTime::Dynamic,
         Proof::Definition,
     );
     assert_eq!(fact.ty, Type::NUMBER);
     assert_eq!(fact.projection, Projection::CheckedDefinitions);
-    assert!(!Representation::Int32.accepts(fact.ty));
-    assert!(!Representation::Int32.can_receive(Representation::Float64));
-    assert!(!Representation::Float64.can_receive(Representation::Tagged));
-    assert!(Representation::Float64.can_receive(Representation::Int32));
+    assert!(!Rep::Int32.accepts(fact.ty));
+    assert!(!Rep::Int32.can_receive(Rep::Float64));
+    assert!(!Rep::Float64.can_receive(Rep::Tagged));
+    assert!(Rep::Float64.can_receive(Rep::Int32));
 }
 
 #[test]
 fn checked_projection_admission_requires_a_numeric_int32_destination() {
     let definition = Fact::number(
-        Representation::Int32,
+        Rep::Int32,
         BindingTime::Dynamic,
         Proof::Definition,
     );
     assert!(definition.verified().is_some());
-    for representation in [Representation::Float64, Representation::Tagged] {
+    for representation in [Rep::Float64, Rep::Tagged] {
         assert!(
             Fact {
                 representation,
@@ -77,7 +77,7 @@ fn checked_projection_admission_requires_a_numeric_int32_destination() {
 #[test]
 fn checked_definitions_cannot_stand_in_for_static_or_entry_proofs() {
     let definition = Fact::number(
-        Representation::Int32,
+        Rep::Int32,
         BindingTime::Dynamic,
         Proof::Definition,
     );
@@ -96,7 +96,7 @@ fn checked_definitions_cannot_stand_in_for_static_or_entry_proofs() {
     assert!(definition.verified().is_some());
     assert!(
         Fact::number(
-            Representation::Int32,
+            Rep::Int32,
             BindingTime::Location,
             Proof::EntryGuard
         )
@@ -114,7 +114,7 @@ fn admission_rejects_missing_types_and_unproved_machine_views() {
             ..canonical
         },
         Fact {
-            representation: Representation::Float64,
+            representation: Rep::Float64,
             ..canonical
         },
         Fact {
@@ -147,7 +147,7 @@ fn admission_keeps_a_union_type_and_rejects_its_unproved_machine_view() {
     assert_eq!(fact.verified().unwrap().ty, union);
     assert!(
         Fact {
-            representation: Representation::Float64,
+            representation: Rep::Float64,
             ..fact
         }
         .verified()
@@ -226,26 +226,26 @@ fn widening_contains_the_join_and_every_chain_of_widenings_terminates() {
 #[test]
 fn a_64_bit_integer_view_holds_the_integers_a_number_holds_exactly() {
     let exact = Type::int(IntRange::EXACT);
-    assert!(Representation::Int64.accepts(exact));
-    assert!(Representation::Int64.accepts(Type::INT32));
-    assert!(!Representation::Int64.accepts(Type::int(IntRange::WORD)));
-    assert!(!Representation::Int64.accepts(Type::NUMBER));
-    assert!(!Representation::Int64.accepts(Type::NEVER));
+    assert!(Rep::Int64.accepts(exact));
+    assert!(Rep::Int64.accepts(Type::INT32));
+    assert!(!Rep::Int64.accepts(Type::int(IntRange::WORD)));
+    assert!(!Rep::Int64.accepts(Type::NUMBER));
+    assert!(!Rep::Int64.accepts(Type::NEVER));
     assert!(
-        Representation::Float64.accepts(Type::int(IntRange::WORD))
-            && !Representation::Int32.accepts(exact)
+        Rep::Float64.accepts(Type::int(IntRange::WORD))
+            && !Rep::Int32.accepts(exact)
     );
     assert!(
-        Representation::Int64.can_receive(Representation::Int32)
-            && !Representation::Int32.can_receive(Representation::Int64)
+        Rep::Int64.can_receive(Rep::Int32)
+            && !Rep::Int32.can_receive(Rep::Int64)
     );
     assert!(
-        Representation::Float64.can_receive(Representation::Int64)
-            && !Representation::Int64.can_receive(Representation::Float64)
+        Rep::Float64.can_receive(Rep::Int64)
+            && !Rep::Int64.can_receive(Rep::Float64)
     );
     let held = Fact {
         ty: exact,
-        representation: Representation::Int64,
+        representation: Rep::Int64,
         binding: BindingTime::Dynamic,
         proof: Proof::Definition,
         projection: Projection::Exact,

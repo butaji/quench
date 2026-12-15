@@ -19,7 +19,7 @@ use crate::staged::{
     Step, strings, value,
 };
 use crate::staged::{NumberOperation, numeric};
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 use crate::words::*;
 
 pub(crate) const DEST: Register = 0;
@@ -43,11 +43,11 @@ pub(crate) fn number_step<const KIND: u8>(
 }
 
 /// The representation of a place.
-pub(crate) const fn rep_of(place: u8) -> Representation {
+pub(crate) const fn rep_of(place: u8) -> Rep {
     match place {
-        MEM | CONST => Representation::Tagged,
-        MEMINT | IMM | PIN..=LAST_INT_PIN => Representation::Int32,
-        _ => Representation::Float64,
+        MEM | CONST => Rep::Tagged,
+        MEMINT | IMM | PIN..=LAST_INT_PIN => Rep::Int32,
+        _ => Rep::Float64,
     }
 }
 
@@ -82,11 +82,12 @@ pub(crate) fn read_place<const P: u8, const H: u8>(s: &S) -> u64 {
 pub(crate) fn tagged_place<const P: u8, const H: u8>(s: &S) -> u64 {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Tagged => word,
-        Representation::Int32 | Representation::Int64 => {
+        Rep::Tagged => word,
+        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
+        Rep::Int32 | Rep::Int64 => {
             value::int_word(&mut stage(), word as u32 as u64)
         }
-        Representation::Float64 => canonical(f64::from_bits(word)),
+        Rep::Float64 => canonical(f64::from_bits(word)),
     }
 }
 
@@ -227,12 +228,13 @@ pub(crate) fn operand_object(s: &S) -> u64 {
 
 /// Writes `value`, held in `rep`, to the destination; false where the place cannot hold it.
 #[inline(always)]
-fn put<const D: u8>(s: &mut S, value: u64, rep: Representation) -> bool {
+fn put<const D: u8>(s: &mut S, value: u64, rep: Rep) -> bool {
     match rep {
-        Representation::Int32 | Representation::Int64 => put_int::<D>(s, value),
-        Representation::Float64 if D >= PINF => s.f[(D - PINF) as usize] = f64::from_bits(value),
-        Representation::Float64 => return put_tagged::<D>(s, canonical(f64::from_bits(value))),
-        Representation::Tagged => return put_tagged::<D>(s, value),
+        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
+        Rep::Int32 | Rep::Int64 => put_int::<D>(s, value),
+        Rep::Float64 if D >= PINF => s.f[(D - PINF) as usize] = f64::from_bits(value),
+        Rep::Float64 => return put_tagged::<D>(s, canonical(f64::from_bits(value))),
+        Rep::Tagged => return put_tagged::<D>(s, value),
     }
     true
 }
@@ -244,9 +246,10 @@ fn put<const D: u8>(s: &mut S, value: u64, rep: Representation) -> bool {
 fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => Some(word as u32 != 0),
-        Representation::Float64 => Some(stage().number_truthy(word)),
-        Representation::Tagged => {
+        Rep::Optional | Rep::MaybeNumber | Rep::Word | Rep::Byte | Rep::Static => unreachable!("a b-jit place holds no closed-only representation"),
+        Rep::Int32 | Rep::Int64 => Some(word as u32 != 0),
+        Rep::Float64 => Some(stage().number_truthy(word)),
+        Rep::Tagged => {
             let (undecided, truthy) = value::tagged_truthiness(&mut bound_stage(s, 0), word);
             if undecided {
                 string_truthy(s, word)
@@ -431,12 +434,12 @@ impl ArithFrame<Concrete> for Places {
     #[inline(always)]
     fn miss(&self) {}
     #[inline(always)]
-    fn int_fact(&self) -> Representation {
-        Representation::Int32
+    fn int_fact(&self) -> Rep {
+        Rep::Int32
     }
     #[inline(always)]
-    fn number_fact(&self) -> Representation {
-        Representation::Float64
+    fn number_fact(&self) -> Rep {
+        Rep::Float64
     }
 }
 
