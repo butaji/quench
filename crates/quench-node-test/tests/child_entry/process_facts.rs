@@ -12,7 +12,7 @@ regression!(native_buffer_constructor_deprecation_follows_original_vm_filenames_
 #[cfg(target_os = "linux")]
 #[test]
 fn process_memory_reports_kernel_constraints_and_native_function_metadata() {
-    compare_node_stream_source(PROCESS_MEMORY_SOURCE);
+    compare_node_source(child_source!("process_memory_reports_kernel_constraints_and_native_function_metadata.js"), &[], Duration::from_secs(15));
 }
 
 #[cfg(target_os = "linux")]
@@ -40,7 +40,7 @@ fn process_memory_constraints_respect_inherited_data_limits() {
     const DATA_LIMIT_BYTES: u64 = 12 * 1024 * 1024 * 1024;
     compare_node_command(
         |command| {
-            command.args(["-e", PROCESS_MEMORY_SOURCE]);
+            command.args(["-e", child_source!("process_memory_reports_kernel_constraints_and_native_function_metadata.js")]);
             // The lower soft limit applies only to this test child, leaving the runner unchanged.
             unsafe {
                 command.pre_exec(cap_data_segment(DATA_LIMIT_BYTES));

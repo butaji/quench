@@ -19,7 +19,7 @@ fn process_binding_pending_warnings_follow_sdk_wrapper_native_once_state_and_fla
         vec!["--pending-deprecation", "--no-deprecation"],
         vec!["--pending-deprecation", "--no-pending-deprecation"],
     ] {
-        compare_node_source_with_args(source, &flags);
+        compare_node_source(source, &flags, Duration::from_secs(15));
     }
 }
 
@@ -48,30 +48,9 @@ fn process_warnings_match_node_without_loading_the_warning_module_graph() {
     }
 }
 
-/// The scripts of the process warning test: each one's name and source.
-/// The `forms.mjs` script of the process warning test: every form of `process.emitWarning`.
-const FORMS_SCRIPT: &str = r#"
-const seen = [];
-process.on('warning', (w) => seen.push([w.name, w.message, w.code, w.detail, w instanceof Error, w.stack.split('\n')[0]]));
-const source = process.emitWarning.toString();
-console.log(process.emitWarning.name, process.emitWarning.length, typeof process.emitWarning.prototype, source.slice(0, source.indexOf(')') + 1));
-process.emitWarning('one');
-process.emitWarning('two', 'CustomType', 'CODE1');
-process.emitWarning('three', { type: 'T', code: 'C', detail: 'more' });
-process.emitWarning(new Error('four'));
-process.emitWarning('five', 'DeprecationWarning', 'DEP0');
-function ctor() { process.emitWarning('six', 'X', undefined, ctor); }
-ctor();
-process.emitWarning('seven', '');
-for (const args of [['eight', 5], [5]]) {
-  try { process.emitWarning(...args); } catch (e) { console.log(e.code, e.message); }
-}
-setTimeout(() => console.log(JSON.stringify(seen)), 10);
-"#;
-
 fn warning_scripts() -> [(&'static str, &'static str); 5] {
     [
-        ("forms.mjs", FORMS_SCRIPT),
+        ("forms.mjs", child_source!("warning_scripts.mjs")),
         (
             "replaced.mjs",
             "console.error = (m) => console.log('replaced:', m); process.emitWarning('a');",

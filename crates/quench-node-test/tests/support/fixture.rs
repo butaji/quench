@@ -23,9 +23,10 @@ macro_rules! node_test {
     ($name:ident, $file:literal, $flags:expr) => {
         #[test]
         fn $name() {
-            compare_node_source_with_args(
+            compare_node_source(
                 include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/node-tests/", $file)),
                 $flags,
+                std::time::Duration::from_secs(15),
             );
         }
     };

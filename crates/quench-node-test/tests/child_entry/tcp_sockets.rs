@@ -5,12 +5,7 @@ use super::*;
 #[cfg(unix)]
 fn peer_reset_source(port: u16) -> String {
     format!(
-        r#"
-const socket=require('net').createConnection({{host:'127.0.0.1',port:{port}}});const result=[];
-socket.on('connect',()=>{{result.push('connect');socket.write('x')}});
-socket.on('error',error=>result.push([error.name,error.message,error.code,error.errno,error.syscall]));
-socket.on('close',hadError=>{{result.push(['close',hadError]);console.log(JSON.stringify(result))}});
-"#
+        child_source!("peer_reset_source.js")
     )
 }
 
@@ -88,17 +83,6 @@ regression!(local_socket_bind_errors_are_async_and_long_paths_preserve_os_errno)
 
 #[test]
 fn tcp_connect_failures_preserve_os_fields_property_order_and_intrinsic_error() {
-    const SOURCE: &str = r#"
-const net=require('net'),assert=require('assert'),OriginalError=Error;
-const port=Number(process.argv[1]),host=process.argv[2],result=[];
-globalThis.Error=function(){throw new OriginalError('poisoned Error constructor')};
-const socket=net.connect({host,port,autoSelectFamily:false});
-socket.on('connect',()=>{throw new OriginalError('unexpected connection')});
-socket.on('error',error=>{
- assert(error instanceof OriginalError);assert.strictEqual(error.code,'ECONNREFUSED');assert.strictEqual(error.address,host);assert.strictEqual(error.port,port);assert.strictEqual(error.syscall,'connect');
- console.log(JSON.stringify([error.name,error.code,error.errno,error.syscall,error.address,error.port,error.message,error.toString(),Object.keys(error),Object.getPrototypeOf(error).constructor===OriginalError]));
-});
-"#;
     for host in ["127.0.0.1", "::1"] {
         let listener = match std::net::TcpListener::bind((host, 0)) {
             Ok(listener) => listener,
@@ -109,7 +93,7 @@ socket.on('error',error=>{
         drop(listener);
         compare_node_command(
             |command| {
-                command.args(["-e", SOURCE, &port, host]);
+                command.args(["-e", child_source!("tcp_connect_failures_preserve_os_fields_property_order_and_intrinsic_error.js"), &port, host]);
             },
             Duration::from_secs(15),
         );

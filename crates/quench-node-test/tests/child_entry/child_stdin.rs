@@ -5,10 +5,7 @@ use super::*;
 #[test]
 #[cfg(unix)]
 fn stdin_reads_pipe_bytes_and_releases_input_at_end() {
-    let source = r#"const pieces=[];let buffers=true;const stream=process.stdin;
-console.log('identity',stream===process.stdin,stream.fd,stream.readable,typeof stream.resume,typeof stream.pause);
-stream.on('data',chunk=>{buffers&&=Buffer.isBuffer(chunk);pieces.push(chunk)});
-stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('utf8')));"#;
+    let source = child_source!("stdin_reads_pipe_bytes_and_releases_input_at_end.js");
     compare_node_command(
         |command| {
             command.args(["-e", source]);
@@ -44,20 +41,9 @@ regression!(open_stdin_repeats_public_getter_and_preserves_resume_receiver);
 
 #[test]
 fn child_stdin_backpressure_preserves_bytes_and_finishes_synchronously_drained_tail() {
-    const SOURCE: &str = r#"
-const assert=require('assert');
-const child=require('child_process').spawn(process.execPath,['-e',`let n=0;process.stdin.on('data',b=>n+=b.length);process.stdin.on('end',()=>console.log(n));`]);
-let output='', callbacks=0, finished=false;
-child.stdout.on('data',chunk=>output+=chunk);
-assert.strictEqual(child.stdin.write(Buffer.alloc(1024*1024),()=>callbacks++),false);
-assert(child.stdin.writableLength>0);
-for(let i=0;i<10;i++)child.stdin.write(Buffer.alloc(1),()=>callbacks++);
-child.stdin.end(()=>finished=true);
-child.on('close',(code)=>{assert.strictEqual(code,0);assert.strictEqual(callbacks,11);assert(finished);assert.strictEqual(output,'1048586\n');console.log('complete');});
-"#;
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
         let mut command = runner_command(executable);
-        command.args(["-e", SOURCE]);
+        command.args(["-e", child_source!("child_stdin_backpressure_preserves_bytes_and_finishes_synchronously_drained_tail.js")]);
         let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();
@@ -80,18 +66,7 @@ regression!(descriptor_read_write_forwarding_does_not_invoke_public_argument_ite
 
 #[test]
 fn child_stdin_destruction_closes_pipe_and_precedes_exit_observers() {
-    let observations = compare_node_stream_source(
-        r#"
-const assert=require('assert'),{spawn}=require('child_process');
-const child=spawn(process.execPath,['-e',`process.stdin.resume();process.stdin.on('end',()=>process.exit(0));`]);
-const original=child.stdin.destroy;let calls=0,exited=false;
-child.stdin.destroy=function(...args){calls++;return Reflect.apply(original,this,args)};
-child.on('error',error=>{throw error});
-child.on('spawn',()=>child.stdin.destroy());
-child.on('exit',(code,signal)=>{assert.strictEqual(code,0);assert.strictEqual(signal,null);assert(child.stdin.destroyed);assert(calls>=2);assert.strictEqual(child._handle,null);exited=true});
-child.on('close',()=>{assert(exited);console.log(JSON.stringify({complete:true}))});
-"#,
-    );
+    let observations = compare_node_source(child_source!("child_stdin_destruction_closes_pipe_and_precedes_exit_observers.js"), &[], Duration::from_secs(15));
     assert_eq!(
         String::from_utf8_lossy(&observations[1].stdout).trim(),
         r#"{"complete":true}"#

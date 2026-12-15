@@ -5,41 +5,11 @@ use quench_node_test::case_process::CaseObservation;
 
 #[test]
 fn emitter_listener_store_tracks_nested_emission_and_copy_on_mutation() {
-    const SOURCE: &str = r#"
-const EE=require('events'),result=[];
-const idle=new EE();idle.setMaxListeners(0);const a=()=>{},b=()=>{},c=()=>{};idle.on('x',a).on('x',b);const list=idle._events.x;idle.on('x',c);result.push(idle._events.x===list,list.length);idle.removeListener('x',b);result.push(idle._events.x===list,list.length,list[0]===a,list[1]===c);
-const emitter=new EE();emitter.setMaxListeners(0);const calls=[];let old,key;
-function first(){calls.push('first');emitter.removeListener('x',second);const copy=emitter._events.x;emitter.on('x',last);result.push([old[key],copy!==old,copy===emitter._events.x,old.length,copy.length,copy.warned]);}
-function second(){calls.push('second')}function third(){calls.push('third')}function last(){calls.push('last')}
-emitter.on('x',first).on('x',second).on('x',third);old=emitter._events.x;old.warned=true;key=Object.getOwnPropertySymbols(old).find(s=>s.description==='events.emitting');result.push(typeof key);emitter.emit('x');result.push(calls,old[key],emitter._events.x[key]);
-const nested=new EE(),depths=[];let inside=false,nestedList,nestedKey;
-nested.on('x',()=>{depths.push(nestedList[nestedKey]);if(!inside){inside=true;nested.emit('x');depths.push(nestedList[nestedKey]);}}).on('x',()=>depths.push(nestedList[nestedKey]));nestedList=nested._events.x;nestedKey=Object.getOwnPropertySymbols(nestedList).find(s=>s.description==='events.emitting');nested.emit('x');result.push(depths,nestedList[nestedKey]);
-const throwing=new EE(),marker={};throwing.on('x',a).on('x',()=>{throw marker});const throwingList=throwing._events.x,throwingKey=Object.getOwnPropertySymbols(throwingList).find(s=>s.description==='events.emitting');try{throwing.emit('x')}catch(error){result.push(error===marker,throwingList[throwingKey]);}
-const duplicate=new EE();duplicate.on('x',a).on('x',b).on('x',a);duplicate.removeListener('x',a);result.push(duplicate.rawListeners('x').map(fn=>fn===a?'a':'b'));
-const once=new EE();once.once('x',a).once('x',a);const wrappers=once.rawListeners('x');once.removeListener('x',a);result.push(once.rawListeners('x')[0]===wrappers[0],once.listenerCount('x'));
-console.log(JSON.stringify(result));
-"#;
-    assert!(!compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout.is_empty());
+    assert!(!compare_node_source(child_source!("emitter_listener_store_tracks_nested_emission_and_copy_on_mutation.js"), &[], Duration::from_secs(5))[0].stdout.is_empty());
 }
 
 #[test]
 fn trace_categories_retain_enabled_objects_and_capture_array_policy() {
-    const SOURCE: &str = r#"
-const api=require('trace_events'),util=require('util'),result=[];
-for(const value of [undefined,null,1,'x',true,[],()=>{}])try{api.createTracing(value)}catch(e){result.push([e.name,e.code])}
-for(const categories of [undefined,null,'x',[1],[]])try{api.createTracing({categories})}catch(e){result.push([e.name,e.code])}
-const categories=['z','a','a'],tracing=api.createTracing({categories});
-result.push(tracing.constructor.name,tracing.enabled,tracing.categories,Reflect.ownKeys(tracing).length,api.getEnabledCategories());
-const direct=new tracing.constructor(['direct']);result.push(direct.categories,direct.enabled);direct.enable();result.push(api.getEnabledCategories());direct.disable();
-const proto=Object.getPrototypeOf(tracing);for(const name of ['enabled','categories']){const d=Object.getOwnPropertyDescriptor(proto,name);try{d.get.call({})}catch(e){result.push([e.name,e.message])}}
-
-tracing.enable();tracing.enable();result.push(tracing.enabled,api.getEnabledCategories());categories[0]='mutated';result.push(tracing.categories,api.getEnabledCategories(),util.inspect(tracing));
-tracing.disable();tracing.disable();result.push(tracing.enabled,api.getEnabledCategories());tracing.enable();result.push(api.getEnabledCategories());tracing.disable();
-let reads=0;const dynamic=api.createTracing({get categories(){reads++;return ['q']}});result.push(reads,dynamic.categories);
-let unreachable=api.createTracing({categories:['retained']});unreachable.enable();unreachable=undefined;gc();result.push(api.getEnabledCategories());
-const warnings=[];process.emitWarning=message=>warnings.push(message);const objects=[];for(let i=0;i<11;i++){const t=api.createTracing({categories:['x']});t.enable();objects.push(t)}result.push(warnings);for(const t of objects)t.disable();
-console.log(JSON.stringify(result));
-"#;
     let directory = tempfile::tempdir().unwrap();
     compare_node_command(
         |command| {
@@ -47,7 +17,7 @@ console.log(JSON.stringify(result));
                 "--expose-gc",
                 "--no-warnings",
                 "-e",
-                SOURCE,
+                child_source!("trace_categories_retain_enabled_objects_and_capture_array_policy.js"),
             ]);
         },
         Duration::from_secs(5),
@@ -95,18 +65,6 @@ fn tracing_writes_console_events_to_expanded_file_pattern() {
     assert_eq!(projections[0], projections[1]);
 }
 
-const TRACING_INTRINSICS_VALIDATE_IN_ORDER_AND_SERIALIZE_WITH_ORIGINAL_JSON_SOURCE: &str = r#"
-const {internalBinding}=require('internal/test/binding'),{trace,isTraceCategoryEnabled}=internalBinding('trace_events'),original=JSON.stringify,result=[],calls=[];
-for(const args of [[0,1,'x'],['bad','disabled',null],['bad','custom','x'],[98,'custom',1],[98,'custom','x','id'],[98,'custom','']])try{result.push(trace(...args))}catch(e){result.push([e.name,e.message])}
-try{isTraceCategoryEnabled({toString(){throw 'coercion'}})}catch(e){result.push([e.name,e.message])}
-JSON.stringify=()=>{throw 'public JSON'};
-const marker={};try{trace(98,'custom','throw',1,{toJSON(){throw marker}})}catch(e){result.push(e===marker)}
-result.push(trace(98,'disabled','ignored',null,{toJSON(){throw 'disabled data'}}));
-const data={toJSON(key){calls.push(['toJSON',key]);return {get value(){calls.push('value');return 7},list:[null,true,'text']}}};
-result.push(trace(98,'custom','payload',-1,data),trace(101,'custom','payload',-1),isTraceCategoryEnabled('custom'),isTraceCategoryEnabled('disabled'));
-console.log(original({result,calls}));
-"#;
-
 #[test]
 fn tracing_intrinsics_validate_in_order_and_serialize_with_original_json() {
     let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
@@ -117,7 +75,7 @@ fn tracing_intrinsics_validate_in_order_and_serialize_with_original_json() {
                 "--expose-internals",
                 "--trace-event-categories=custom",
                 "-e",
-                TRACING_INTRINSICS_VALIDATE_IN_ORDER_AND_SERIALIZE_WITH_ORIGINAL_JSON_SOURCE,
+                child_source!("tracing_intrinsics_validate_in_order_and_serialize_with_original_json.js"),
             ],
         );
         let file: serde_json::Value = serde_json::from_slice(
@@ -138,13 +96,6 @@ fn tracing_intrinsics_validate_in_order_and_serialize_with_original_json() {
 
 #[test]
 fn trace_category_buffers_follow_activation_without_retaining_dead_views() {
-    const SOURCE: &str = r#"
-const {internalBinding}=require('internal/test/binding'),binding=internalBinding('trace_events'),api=require('trace_events'),result=[];
-const a=binding.getCategoryEnabledBuffer('custom'),b=binding.getCategoryEnabledBuffer('custom'),other=binding.getCategoryEnabledBuffer('other');result.push(a.constructor.name,a.length,a.byteLength,a.byteOffset,a.buffer.byteLength,a===b,a[0],b[0],other[0]);
-const first=api.createTracing({categories:['custom']}),second=api.createTracing({categories:['custom']});first.enable();result.push(a[0],b[0],other[0]);second.enable();first.disable();result.push(a[0],b[0]);second.disable();result.push(a[0],b[0]);
-for(let i=0;i<20;i++)binding.getCategoryEnabledBuffer('unreachable');gc();first.enable();result.push(a[0],b[0]);first.disable();
-console.log(JSON.stringify(result));
-"#;
     let directory = tempfile::tempdir().unwrap();
     compare_node_command(
         |command| {
@@ -153,7 +104,7 @@ console.log(JSON.stringify(result));
                 "--expose-internals",
                 "--no-warnings",
                 "-e",
-                SOURCE,
+                child_source!("trace_category_buffers_follow_activation_without_retaining_dead_views.js"),
             ]);
         },
         Duration::from_secs(5),
