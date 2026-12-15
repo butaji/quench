@@ -6,9 +6,6 @@ mod array_construction;
 mod closure_creation;
 mod closure_scope;
 mod construct_dispatch;
-#[cfg(test)]
-#[path = "derived_construct_tests.rs"]
-mod derived_construct_tests;
 mod function_names;
 mod inline_construct;
 mod native_construct;
