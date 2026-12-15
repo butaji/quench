@@ -17,7 +17,7 @@ struct Rows {
     decoded: Vec<Decoded>,
     kinds: Vec<Option<OperandKinds>>,
     reprs: Reprs,
-    reached: Bits,
+    reached: BitSet,
     scratch: usize,
     /// What the body's completing rows prove of its return value (`proofs::prove`).
     returns: ReturnFact,
@@ -161,7 +161,7 @@ fn proofs_of<'a>(
     sites: &Sites<'a>,
     stitched: &'a Stitched,
     span: &'a Span<'a>,
-    reached: &'a Bits,
+    reached: &'a BitSet,
 ) -> Proofs<'a> {
     Proofs {
         region,
@@ -311,7 +311,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
 fn leave_facts(
     layout: &Layout,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
 ) -> Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]> {
     decoded
         .iter()
@@ -325,7 +325,7 @@ fn leave_facts(
 pub(super) fn plan_singles(
     layout: &Layout,
     (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
-    reached: &Bits,
+    reached: &BitSet,
     helpers: LaneHelpers,
 ) -> Result<Vec<Planned>, Refusal> {
     decoded
@@ -349,7 +349,7 @@ pub(super) fn plan_singles(
 pub(super) fn row_counts(
     layout: &Layout,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
 ) -> (usize, bool, usize) {
     let exits = decoded
         .iter()
@@ -360,7 +360,7 @@ pub(super) fn row_counts(
         .iter()
         .enumerate()
         .any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
-    (exits, loops, reached.count() - exits)
+    (exits, loops, reached.iter().count() - exits)
 }
 
 /// Whether the body is bare: it binds no window header (`stencil_run::run_bare`), so a body that reads the captures word

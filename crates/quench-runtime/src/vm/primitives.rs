@@ -1,8 +1,6 @@
 use super::*;
 
 mod in_place;
-mod whitespace;
-pub(super) use whitespace::is_ecma_whitespace_character;
 
 mod call_target_resolution;
 mod codec_native;

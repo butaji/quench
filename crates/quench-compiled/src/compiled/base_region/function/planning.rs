@@ -5,14 +5,14 @@
 use super::*;
 
 /// Which rows control reaches from row 0; an error where one falls off the program's end.
-pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, Refusal> {
+pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<BitSet, Refusal> {
     let count = decoded.len();
-    let (mut reached, mut pending) = (Bits::default(), vec![0]);
+    let (mut reached, mut pending) = (BitSet::default(), vec![0]);
     while let Some(k) = pending.pop() {
         if reached.contains(k) {
             continue;
         }
-        reached.insert(k);
+        reached.insert_growing(k);
         for next in decoded[k].successors(k, count, span) {
             match next {
                 Next::Row(row) => pending.push(row),
@@ -104,7 +104,7 @@ pub fn leaves(layout: &Layout, row: &Decoded) -> bool {
 }
 
 /// The caller records whose rows leave, ascending, where the interpreter runs them: an image body's as a JIT body's.
-pub fn generic_records(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> Box<[u32]> {
+pub fn generic_records(layout: &Layout, decoded: &[Decoded], reached: &BitSet) -> Box<[u32]> {
     (0..decoded.len())
         .filter(|&k| {
             reached.contains(k) && decoded[k].step == Some(Step::Leave) && !layout.inlined(k as u32)
