@@ -15,44 +15,14 @@ impl Heap {
             return;
         };
         match reference {
-            HeapReference::ObjectRecord(id) => self.mark_direct_object(value, id, ctx),
-            HeapReference::ArrayRecord(_)
+            HeapReference::ObjectRecord(_)
+            | HeapReference::ArrayRecord(_)
             | HeapReference::FunctionRecord(_)
             | HeapReference::StringRecord(_) => {
                 trace_walk::trace_kind(self, value, reference, ctx)
             }
             _ => self.mark_rare_value(value, reference, ctx),
         }
-    }
-
-    /// The visit of a direct object (`mark_value`): a newly marked object pushes its children;
-    /// then its ephemerons are notified.
-    #[inline]
-    pub(super) fn mark_direct_object<R>(
-        &mut self,
-        value: Value,
-        record_id: u32,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.object_records.mark_if_new(record_id) {
-            return;
-        }
-        // SAFETY: the direct handle is live and its mark bit was newly set.
-        let object = unsafe { self.object_records.get_live(record_id) };
-        Self::object_children(
-            value,
-            object,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
     /// Marks a value of a kind `mark_value` does not visit inline (iterators, collections,

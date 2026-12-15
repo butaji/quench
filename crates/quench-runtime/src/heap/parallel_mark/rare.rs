@@ -3,7 +3,7 @@
 //! (`ParallelMarkView::mark_rare_value`).
 use super::visit::{Visit, object_roots_sink};
 use super::*;
-use crate::heap::trace_walk::{self, TraceSpace};
+use crate::heap::trace_walk::{self, TraceSpace, VisitParts};
 use crate::heap::ScopeView;
 use crate::heap::environment_scopes::scope_view_in;
 use std::ops::Deref;
@@ -205,6 +205,26 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     fn array(&self, id: RecordId) -> &ArrayObject {
         // SAFETY: the walk marked this array in this view before reading it.
         unsafe { self.arrays.get(id) }
+    }
+
+    fn mark_object(&self, id: RecordId) -> bool {
+        self.objects.mark_if_new(id)
+    }
+
+    fn object(&self, id: RecordId) -> &Object {
+        // SAFETY: the walk marked this object in this view before reading it.
+        unsafe { self.objects.get(id) }
+    }
+
+    fn mark_leaf(&self, child: Value, parts: &mut VisitParts<'_>) -> bool {
+        match child.heap_reference() {
+            Some(HeapReference::StringRecord(string)) => {
+                trace_walk::trace_string(self, string, parts.work);
+                true
+            }
+            Some(HeapReference::ArrayRecord(array)) => self.mark_leaf_array_if_new(child, array, parts),
+            _ => false,
+        }
     }
 
     fn string(&self, id: RecordId) -> &StringRecord {

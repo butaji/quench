@@ -28,6 +28,7 @@ impl MarkVisitor for Visit<'_> {
             object_roots: &mut roots,
             trace_kind: self.trace_kind,
             last_proto: &mut *self.last_proto,
+            shape_roots: self.object_roots,
         })
     }
 
@@ -78,45 +79,11 @@ impl<'heap> ParallelMarkView<'heap> {
             return;
         };
         match reference {
-            HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
-            HeapReference::ArrayRecord(_)
+            HeapReference::ObjectRecord(_)
+            | HeapReference::ArrayRecord(_)
             | HeapReference::FunctionRecord(_)
             | HeapReference::StringRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
             _ => self.mark_rare_value(value, reference, visit),
         }
-    }
-
-    /// The object kind of `mark_value`: marked if new, with its children and roots.
-    fn mark_object(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.objects.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let object = unsafe { self.objects.get(id) };
-        let (roots, trace_kind) = (visit.object_roots, visit.trace_kind);
-        {
-            let mut object_roots = object_roots_sink(roots, &mut visit.batch.object_roots);
-            Heap::object_children_marking(
-                value,
-                object,
-                self.properties,
-                &self.extras,
-                &self.elements,
-                |child, work, last_proto| match child.heap_reference() {
-                    Some(HeapReference::StringRecord(string)) => {
-                        trace_walk::trace_string(self, string, work);
-                        true
-                    }
-                    Some(HeapReference::ArrayRecord(array)) => self
-                        .mark_leaf_array_if_new(child, array, roots, trace_kind, last_proto, work),
-                    _ => false,
-                },
-                visit.work,
-                &mut object_roots,
-                trace_kind,
-                visit.last_proto,
-            );
-        }
-        self.note_marked_key(value, visit.batch);
     }
 }

@@ -1,6 +1,7 @@
 //! The edges a record contributes to a mark walk: object, environment, array and function children.
 
 use super::collection_entries::CollectionReader;
+use super::trace_walk::VisitParts;
 use super::*;
 
 impl Heap {
@@ -19,25 +20,28 @@ impl Heap {
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
+        let mut parts = VisitParts {
+            work,
+            object_roots,
+            trace_kind,
+            last_proto,
+            shape_roots: None,
+        };
         Self::object_children_marking(
             owner,
             object,
             properties,
             extras,
             elements,
-            |_, _, _| false,
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
+            &mut parts,
+            |_, _| false,
         );
     }
 
-    /// `object_children`, marking each inline string value through `mark_string` where the
-    /// trace finds it (`Heap::mark_leaf`), as an array's string elements are: a string's only
-    /// edges are its parts, which `mark_string` marks too, so it never enters the work list
-    /// (V8-v7 Splay: a string per leaf object, a sixth of a full collection's pops).
-    #[allow(clippy::too_many_arguments)]
+    /// `object_children`, with each child `mark_leaf` may mark where the trace finds it
+    /// (`TraceSpace::mark_leaf`): a string's only edges are its parts, which the leaf marks
+    /// too, so it never enters the work list (V8-v7 Splay: a string per leaf object, a sixth
+    /// of a full collection's pops).
     #[inline(always)]
     pub(super) fn object_children_marking(
         owner: Value,
@@ -45,19 +49,16 @@ impl Heap {
         properties: &ValueArena,
         extras: &impl ExtrasRead,
         elements: &impl ElementRead,
-        mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        parts: &mut VisitParts<'_>,
+        mut mark_leaf: impl FnMut(Value, &mut VisitParts<'_>) -> bool,
     ) {
         // The common object: inline values, no extras, tested by link and narrow code before any
         // decoding. One loop takes either kind of inline values, so `mark_leaf` is inlined once.
         let inline = if let Some((link, narrows)) = object.plain_inline_trace() {
-            if last_proto.first_link(link) {
-                Self::push_fresh_prototype(last_proto, link.prototype(), work);
+            if parts.last_proto.first_link(link) {
+                Self::push_fresh_prototype(parts.last_proto, link.prototype(), parts.work);
             }
-            object_roots(trace_kind, owner, object.shape(), false, work);
+            (parts.object_roots)(parts.trace_kind, owner, object.shape(), false, parts.work);
             Some(narrows.map(|narrow| {
                 if Value::narrow_is_heap(narrow) {
                     Value::from_narrow(narrow)
@@ -66,13 +67,13 @@ impl Heap {
                 }
             }))
         } else {
-            Self::push_extras_roots(owner, object, extras, elements, work, object_roots, trace_kind, last_proto);
+            Self::push_extras_roots(owner, object, extras, elements, parts);
             object.inline_properties(extras)
         };
         if let Some(values) = inline {
-            Self::push_inline_values(values, work, &mut mark_leaf, last_proto);
+            Self::push_inline_values(values, parts, &mut mark_leaf);
         } else {
-            properties.append_heap_references(object.properties(extras), work);
+            properties.append_heap_references(object.properties(extras), parts.work);
         }
     }
 
@@ -83,24 +84,21 @@ impl Heap {
         object: &Object,
         extras: &impl ExtrasRead,
         elements: &impl ElementRead,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        parts: &mut VisitParts<'_>,
     ) {
-        Self::push_fresh_prototype(last_proto, object.proto(), work);
-        object_roots(
-            trace_kind,
+        Self::push_fresh_prototype(parts.last_proto, object.proto(), parts.work);
+        (parts.object_roots)(
+            parts.trace_kind,
             owner,
             object.shape(),
             object.was_used_as_prototype(extras),
-            work,
+            parts.work,
         );
-        object.visit_extras_roots(extras, |value| work.push(value));
+        object.visit_extras_roots(extras, |value| parts.work.push(value));
         // An array's elements are its walk's own (`array_children`); any other object keeps
         // its indexed store in its extras, so only this branch reaches one.
         if !object.is_array() {
-            Self::push_heap_elements(object.elements(extras), elements, work, &mut |value, work| {
+            Self::push_heap_elements(object.elements(extras), elements, parts.work, &mut |value, work| {
                 work.push(value);
             });
         }
@@ -122,13 +120,12 @@ impl Heap {
     /// `mark_leaf` marks it where the trace finds it (`object_children_marking`).
     pub(super) fn push_inline_values(
         values: impl IntoIterator<Item = Value>,
-        work: &mut Vec<Value>,
-        mark_leaf: &mut impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
-        last_proto: &mut PushedProtos,
+        parts: &mut VisitParts<'_>,
+        mark_leaf: &mut impl FnMut(Value, &mut VisitParts<'_>) -> bool,
     ) {
         for value in values {
-            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, work, last_proto) {
-                work.push(value);
+            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, parts) {
+                parts.work.push(value);
             }
         }
     }

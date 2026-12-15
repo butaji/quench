@@ -33,6 +33,8 @@ pub(crate) struct VisitParts<'a> {
     pub(crate) object_roots: &'a mut dyn FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     pub(crate) trace_kind: GcTraceKind,
     pub(crate) last_proto: &'a mut PushedProtos,
+    /// The shape roots a parallel visit checks before it marks an array leaf (`mark_leaf_array_if_new`).
+    pub(crate) shape_roots: Option<&'a ParallelObjectRootTrace<'a>>,
 }
 
 /// The records a trace walk marks and reads: one mark per family, and the readers the child
@@ -63,6 +65,11 @@ pub(crate) trait TraceSpace {
     fn mark_small_string(&self, local: RecordId) -> bool;
     /// Marks an array, answering whether it was newly marked.
     fn mark_array(&self, id: RecordId) -> bool;
+    /// Marks an object, answering whether it was newly marked.
+    fn mark_object(&self, id: RecordId) -> bool;
+    /// Marks a child of a walked object where the object walk finds it, answering whether it did
+    /// (`Heap::object_children_marking`); a child not marked here is pushed.
+    fn mark_leaf(&self, child: Value, parts: &mut VisitParts<'_>) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
     fn mark_wasm_gc(&self, id: RecordId) -> bool;
     /// The record of an environment, when one is live.
@@ -74,6 +81,8 @@ pub(crate) trait TraceSpace {
     fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord;
     /// The record of a marked array.
     fn array(&self, id: RecordId) -> &ArrayObject;
+    /// The record of a marked object.
+    fn object(&self, id: RecordId) -> &Object;
     /// The record of a live string: one a walk or the heap holds.
     fn string(&self, id: RecordId) -> &StringRecord;
     /// The parts of a marked small string.
@@ -119,6 +128,7 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::V128Record(id) => {
             space.mark_vector(id);
         }
+        HeapReference::ObjectRecord(id) => trace_object(space, value, id, v),
         HeapReference::ArrayRecord(id) => trace_array(space, value, id, v),
         HeapReference::FunctionRecord(id) => trace_function(space, value, id, v),
         HeapReference::IteratorRecord(id) => trace_iterator(space, value, id, v),
@@ -136,6 +146,27 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
 fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Value) {
     let marks = space.mark_test();
     v.weak_entry(value, None, &marks);
+}
+
+/// The walk of a direct object: its object children, its string and array children marked where
+/// the object walk finds them (`TraceSpace::mark_leaf`), then the weak entries.
+fn trace_object<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_object(id) {
+        return;
+    }
+    let object = space.object(id);
+    v.with_parts(|mut parts| {
+        Heap::object_children_marking(
+            value,
+            object,
+            space.properties(),
+            space.extras(),
+            space.elements(),
+            &mut parts,
+            |child, parts| space.mark_leaf(child, parts),
+        );
+    });
+    notify_marked(space, v, value);
 }
 
 /// The walk of a direct array: its object children, its string elements (each marked where
@@ -351,6 +382,20 @@ impl TraceSpace for Heap {
         unsafe { self.array_records.get_live(id) }
     }
 
+    fn mark_object(&self, id: RecordId) -> bool {
+        self.object_records.mark_if_new(id)
+    }
+
+    fn object(&self, id: RecordId) -> &Object {
+        // SAFETY: the caller marked this direct object Value, which names an initialized record.
+        unsafe { self.object_records.get_live(id) }
+    }
+
+    fn mark_leaf(&self, _child: Value, _parts: &mut VisitParts<'_>) -> bool {
+        // The serial walk pushes each child onto the work list.
+        false
+    }
+
     fn string(&self, id: RecordId) -> &StringRecord {
         // SAFETY: the caller names a live string, which a reachable Value or record holds.
         unsafe { self.string_records.get_live(id) }
@@ -490,6 +535,7 @@ impl<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> MarkVisitor for M
             object_roots: &mut *self.object_roots,
             trace_kind: self.trace_kind,
             last_proto: &mut self.last_proto,
+            shape_roots: None,
         })
     }
 
