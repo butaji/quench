@@ -54,8 +54,9 @@ pub enum Exit {
     Throws(Caught),
 }
 
-/// Frequency of a body: how often one run of the program enters it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Frequency of a body: how often one run of the program enters it. The one temperature of a body: the image's
+/// compile level and layout (`native_object::Temperature`) are this type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Frequency {
     /// At most once per run, and holds no backward target.
     Once,

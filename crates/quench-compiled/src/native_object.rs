@@ -53,12 +53,8 @@ pub struct NativeData {
 
 /// How often a body runs in a run of the image: `Once` at most once, with no instruction repeated; `Hot` any
 /// number. It sets a body's compile (`Once` compiles for the cheap quick ISA, `Hot` for the module's own) and its
-/// place in the layout: the bodies that loop come first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Temperature {
-    Once,
-    Hot,
-}
+/// place in the layout: the bodies that loop come first. It is the solver's `Frequency`, one type for both.
+pub use quench_runtime::staged::proofs::Frequency as Temperature;
 
 /// A symbol's signature has one authority: its definition, or its import.
 // A module holds one entry per symbol and emits each once; most are definitions, so
