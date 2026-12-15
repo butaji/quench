@@ -1,4 +1,5 @@
 use super::*;
+use crate::option_read::read_option;
 use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateTimeFieldsVm)]
@@ -9,7 +10,7 @@ impl Vm {
         bag: Value,
         include_zoned_fields: bool,
     ) -> Result<PlainDateTimeFromFields, JsError> {
-        let calendar = self.plain_date_property(p, bag, "calendar")?;
+        let calendar = read_option(self, p, bag, "calendar")?;
         let calendar = self.temporal_calendar_property(p, calendar)?;
         let day = self.plain_date_field(p, bag, "day")?;
         let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
@@ -65,7 +66,7 @@ impl Vm {
             .skip(crate::temporal_plain_date_time_conversion::TIME_FIELDS_BEFORE_MONTH)
         {
             if include_zoned_fields && *name == "second" {
-                let value = self.plain_date_property(p, bag, "offset")?;
+                let value = read_option(self, p, bag, "offset")?;
                 if !value.is_undefined() {
                     if !self.is_string(value) && !self.is_object_like(value) {
                         return Err(self.type_error(p, "Invalid offset".into()));
@@ -87,7 +88,7 @@ impl Vm {
         if !include_zoned_fields {
             return Ok(None);
         }
-        let value = self.plain_date_property(p, bag, "timeZone")?;
+        let value = read_option(self, p, bag, "timeZone")?;
         if value.is_undefined() {
             Ok(None)
         } else if self.is_string(value) {
@@ -103,7 +104,7 @@ impl Vm {
         bag: Value,
         name: &str,
     ) -> Result<Option<i32>, JsError> {
-        let value = self.plain_date_property(p, bag, name)?;
+        let value = read_option(self, p, bag, name)?;
         self.plain_date_optional_integer(p, value)
     }
 
@@ -112,7 +113,7 @@ impl Vm {
         p: &ResidualProgram,
         bag: Value,
     ) -> Result<Option<i32>, JsError> {
-        let value = self.plain_date_property(p, bag, "monthCode")?;
+        let value = read_option(self, p, bag, "monthCode")?;
         self.plain_date_time_month_code_from_value(p, value)
     }
 

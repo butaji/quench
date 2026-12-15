@@ -446,10 +446,7 @@ fn construct(
     calendar: CalendarId,
     time: [i32; TIME_FIELD_COUNT],
 ) -> Result<Value, JsError> {
-    let temporal_atom = vm.intern_atom("Temporal");
-    let temporal = vm.get_property(p, vm.realm.globals, temporal_atom)?;
-    let constructor_atom = vm.intern_atom("PlainDateTime");
-    let constructor = vm.get_property(p, temporal, constructor_atom)?;
+    let constructor = vm.temporal_intrinsic(p, "PlainDateTime")?;
     let mut args = [Value::UNDEFINED; PLAIN_DATE_TIME_ARGUMENT_COUNT];
     args[0] = Value::number(f64::from(year));
     args[1] = Value::number(f64::from(month));

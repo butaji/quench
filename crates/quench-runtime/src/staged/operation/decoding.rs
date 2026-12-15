@@ -109,7 +109,7 @@ impl<W, P> Operation<W, P> {
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
             Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
             Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::AddSite { .. } |
             Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
             Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
             Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
@@ -161,7 +161,7 @@ impl<W, P> Operation<W, P> {
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
             Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
             Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::AddSite { .. } |
             Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
             Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
             Operation::ArrayAppend { .. } | Operation::Allocate { .. } |

@@ -418,3 +418,14 @@ pub fn load_word<M: MachineAccess>(
 ) -> M::Word {
     m.load_word(Staged::WITNESS, width, flags, base, offset)
 }
+
+/// Stores `value`, a word of its own lane, `offset` bytes from `base` under `flags`.
+pub fn store_word<M: MachineAccess>(
+    m: &mut M,
+    flags: M::Flags,
+    value: M::Word,
+    base: M::Word,
+    offset: i32,
+) {
+    m.store_word(Staged::WITNESS, flags, value, base, offset);
+}

@@ -112,7 +112,7 @@ impl Vm {
         (root, root_only): (Option<usize>, bool),
         diagnostics: Diagnostics,
     ) -> Option<(
-        Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>,
+        Option<std::sync::Arc<dyn quench_emit::codegen::isa::TargetIsa>>,
         WasmSettled,
     )> {
         // Under `--b-jit` no Cranelift code is generated, so no ISA is created.
@@ -148,7 +148,7 @@ impl Vm {
         analysis: &mut Analysis<'_>,
         code: &ResidualProgram,
         settled: &WasmSettled,
-        isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
+        isa: Option<&dyn quench_emit::codegen::isa::TargetIsa>,
         (root, diagnostics): (Option<usize>, Diagnostics),
     ) -> Option<CodeLayout> {
         let base_only = crate::compiled::admission::wasm_stencils_only();
@@ -314,7 +314,7 @@ impl Vm {
         root_only: bool,
         diagnostics: Diagnostics,
         base_only: bool,
-    ) -> Option<Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>> {
+    ) -> Option<Option<std::sync::Arc<dyn quench_emit::codegen::isa::TargetIsa>>> {
         if base_only {
             return Some(None);
         }
@@ -332,7 +332,7 @@ impl Vm {
         analysis: &mut Analysis<'_>,
         code: &ResidualProgram,
         settled: &WasmSettled,
-        isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
+        isa: Option<&dyn quench_emit::codegen::isa::TargetIsa>,
         diagnostics: Diagnostics,
     ) -> Option<Vec<Option<(Vec<u8>, Vec<Call>, Vec<u8>)>>> {
         let Some(isa) = isa else {
@@ -413,7 +413,7 @@ fn optimized_body(
     analysis: &Analysis<'_>,
     code: &ResidualProgram,
     settled: &WasmSettled,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     diagnostics: Diagnostics,
     index: usize,
 ) -> Option<(usize, ir::Function, ir::Function)> {

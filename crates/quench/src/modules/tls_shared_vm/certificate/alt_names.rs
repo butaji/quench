@@ -1,7 +1,8 @@
 //! Subject alternative names (`subjectaltname`) projected from a certificate's general names.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// `subjectaltname`: each general name rendered, or the `DNS:` sentinel when one cannot be.
 pub(super) fn subject_alt_name_property(
@@ -23,15 +24,11 @@ pub(super) fn subject_alt_name_property(
             values.push(value);
         }
         let value = context.string_rooted(&values.join(", "));
-        install_members(
+        define_data(
             context,
             object,
-            &[Member::Data(
-                Key::Name("subjectaltname"),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name("subjectaltname"), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     } else if unsafe {
         openssl_sys::X509_get_ext_by_NID(cert.as_ptr(), openssl_sys::NID_subject_alt_name, -1) >= 0
@@ -40,15 +37,11 @@ pub(super) fn subject_alt_name_property(
         // common name. Node's legacy projection uses this nonmatching sentinel
         // when OpenSSL cannot decode the extension's GeneralName choices.
         let value = context.string_rooted("DNS:");
-        install_members(
+        define_data(
             context,
             object,
-            &[Member::Data(
-                Key::Name("subjectaltname"),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name("subjectaltname"), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     }
     Ok(())

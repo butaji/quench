@@ -3,6 +3,12 @@ use crate::{Verdict, ratchet::RATCHET_ENGINE};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+/// Writes `value` to `path` as pretty JSON; a serialization or write failure is reported as its text.
+pub fn write_pretty_json(path: &std::path::Path, value: &Value) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+    std::fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
 pub fn variant_report_path(
     root: &std::path::Path,
     path: &std::path::Path,

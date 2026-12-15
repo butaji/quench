@@ -177,9 +177,7 @@ pub(crate) fn hot_decline(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let hot = context.host_function_data()?;
-    set_bool(context, hot, DECLINED, true, false)?;
-    Ok(context.undefined())
+    set_hot_flag(context, DECLINED)
 }
 
 pub(crate) fn hot_invalidate(
@@ -187,8 +185,13 @@ pub(crate) fn hot_invalidate(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
+    set_hot_flag(context, INVALIDATED)
+}
+
+/// Sets the hot record's `key` flag to true.
+fn set_hot_flag(context: &mut Context<'_>, key: &str) -> Result<RootId, RootedError> {
     let hot = context.host_function_data()?;
-    set_bool(context, hot, INVALIDATED, true, false)?;
+    set_bool(context, hot, key, true, false)?;
     Ok(context.undefined())
 }
 

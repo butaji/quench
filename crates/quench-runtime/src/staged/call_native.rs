@@ -17,7 +17,6 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-#[path = "call_native/number_natives.rs"]
 mod number_natives;
 pub use number_natives::{MathCall, NumberNative, concrete_math_call};
 use number_natives::{number_predicate_of, same_value_of};

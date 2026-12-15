@@ -1,7 +1,8 @@
 //! The module's fixed members: the cached holder object with the binding, the Resolver
 //! classes and their default instances.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::delivery::{method, Delivery};
 use super::tables::{ORDERS, QUERIES};
 use crate::host::shared_vm::marked_operation;
@@ -118,15 +119,7 @@ fn define_queries(
             data,
         )?;
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            resolver_prototype,
-            &[
-                Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-            ],
-            Attrs::HIDDEN,
-            &[function],
-        )?;
+        define_data(c, resolver_prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     }
     Ok(())
 }

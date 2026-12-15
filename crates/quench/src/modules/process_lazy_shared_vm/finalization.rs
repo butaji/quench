@@ -1,7 +1,8 @@
 //! `process.finalization`: `register`, `unregister` and the per-event listeners that run the
 //! registered callbacks on `exit` and `beforeExit`.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The events `process.finalization` runs its callbacks on, with their listener names.
 const FINALIZATION_EVENTS: [(&str, &str); 2] = [("exit", "onExit"), ("beforeExit", "onBeforeExit")];
@@ -46,16 +47,7 @@ pub(crate) fn finalization_get(
     for (event, listener) in FINALIZATION_EVENTS {
         let entries = c.array_rooted(&[])?;
         let install_key = c.string_rooted(event);
-        install_members(
-            c,
-            state,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[entries],
-        )?;
+        define_data(c, state, &[(Key::Rooted(install_key), entries)], Attrs::ENUMERABLE)?;
         let name = c.string_rooted(event);
         let data = c.array_rooted(&[state, name])?;
         let function = c.host_function_named_with_data(
@@ -64,39 +56,15 @@ pub(crate) fn finalization_get(
             data,
         )?;
         let install_key = c.string_rooted(&format!("{event}{LISTENER_SUFFIX}"));
-        install_members(
-            c,
-            state,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[function],
-        )?;
+        define_data(c, state, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
     }
     let api = c.object_rooted()?;
     for (name, operation_name, _) in FINALIZATION_FUNCTIONS {
         let function = c.host_function_named_with_data(operation_name.id(), name, state)?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            api,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[function],
-        )?;
+        define_data(c, api, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)?;
     }
-    install_members(
-        c,
-        cell,
-        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[api],
-    )?;
+    define_data(c, cell, &[(Key::Name("0"), api)], Attrs::ENUMERABLE)?;
     Ok(api)
 }
 
@@ -107,13 +75,7 @@ pub(crate) fn finalization_set(
 ) -> Result<RootId, RootedError> {
     let cell = c.host_function_data()?;
     let value = arg(c, args, 0);
-    install_members(
-        c,
-        cell,
-        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, cell, &[(Key::Name("0"), value)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -148,16 +110,7 @@ fn register(
     values.push(entry);
     let entries = c.array_rooted(&values)?;
     let install_key = c.string_rooted(event);
-    install_members(
-        c,
-        state,
-        &[Member::Data(
-            Key::Rooted(install_key),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[entries],
-    )?;
+    define_data(c, state, &[(Key::Rooted(install_key), entries)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -219,16 +172,7 @@ pub(crate) fn finalization_unregister(
         }
         let kept = c.array_rooted(&kept)?;
         let install_key = c.string_rooted(event);
-        install_members(
-            c,
-            state,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[kept],
-        )?;
+        define_data(c, state, &[(Key::Rooted(install_key), kept)], Attrs::ENUMERABLE)?;
     }
     Ok(c.undefined())
 }

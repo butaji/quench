@@ -4,7 +4,7 @@
 use super::api::write;
 use super::header::Trigger;
 use super::*;
-use crate::modules::js::{arg, Context};
+use crate::modules::js::{Context, arg, memo};
 use quench_runtime::{RootId, RootedError};
 
 /// The `builtin_cache` key of the report signal's listener.
@@ -60,7 +60,7 @@ pub(super) fn remove_signal_listener(context: &mut Context<'_>) -> Result<(), Ro
 
 fn listen(context: &mut Context<'_>, method: &str, signal: &str) -> Result<(), RootedError> {
     let process = process(context)?;
-    let listener = cached(context, SIGNAL_LISTENER, build_signal_listener)?;
+    let listener = memo(context, SIGNAL_LISTENER, build_signal_listener)?;
     let function = context.get_named_property_rooted(process, method)?;
     let signal = context.string_rooted(signal);
     context.call_rooted(function, process, &[signal, listener])?;

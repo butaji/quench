@@ -9,7 +9,7 @@
 use std::ops::Range;
 
 use super::Stage;
-use super::spans::{UnitSpan, concrete_span};
+use super::spans::{Direction, UnitSpan, concrete_span};
 use crate::Value;
 use crate::heap::Native;
 use crate::vm::wtf16::Units;
@@ -69,10 +69,10 @@ pub fn search_row<S: Stage>(
     position: S::Word,
 ) -> S::Word {
     match method {
-        SearchMethod::IndexOf => stage.find_span(text, needle, position).1,
-        SearchMethod::LastIndexOf => stage.rfind_span(text, needle, position).1,
+        SearchMethod::IndexOf => stage.search_span(Direction::Forward, text, needle, position).1,
+        SearchMethod::LastIndexOf => stage.search_span(Direction::Backward, text, needle, position).1,
         SearchMethod::Includes => {
-            let found = stage.find_span(text, needle, position).0;
+            let found = stage.search_span(Direction::Forward, text, needle, position).0;
             truth_word(stage, found)
         }
         SearchMethod::StartsWith => starts_with_word(stage, text, needle, position),

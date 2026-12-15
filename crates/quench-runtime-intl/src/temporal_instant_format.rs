@@ -1,6 +1,8 @@
 use crate::intl_prelude::*;
 
-use crate::option_read::{get_option, read_option, read_string_option};
+use crate::option_read::{
+    get_option, read_fractional_second_digits, read_option, read_string_option,
+};
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
@@ -70,7 +72,8 @@ fn read_object_options(
     } else {
         "auto".into()
     };
-    let fractional_second_digits = read_fractional_second_digits(vm, p, value)?;
+    let fractional_second_digits =
+        read_fractional_second_digits(vm, p, value, MAX_FRACTIONAL_SECOND_DIGITS)?;
     let rounding_mode = get_option(vm, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
     let smallest_unit = get_option(vm, p, value, "smallestUnit")?;
     let time_zone = read_time_zone_option(vm, p, value, show_calendar)?;
@@ -82,29 +85,6 @@ fn read_object_options(
         calendar_name,
         time_zone,
     })
-}
-
-fn read_fractional_second_digits(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-) -> Result<Option<usize>, JsError> {
-    let fractional_value = read_option(vm, p, options, "fractionalSecondDigits")?;
-    if fractional_value.is_undefined() {
-        Ok(None)
-    } else if fractional_value.as_number().is_some() {
-        let digits = vm.to_number(p, fractional_value)?.floor();
-        if !digits.is_finite() || !(0.0..=MAX_FRACTIONAL_SECOND_DIGITS as f64).contains(&digits) {
-            return Err(vm.range_error(p, "Invalid fractionalSecondDigits".into()));
-        }
-        Ok(Some(digits as usize))
-    } else {
-        let digits = vm.to_string(p, fractional_value)?;
-        if digits != "auto" {
-            return Err(vm.range_error(p, "Invalid fractionalSecondDigits".into()));
-        }
-        Ok(None)
-    }
 }
 
 fn read_time_zone_option(

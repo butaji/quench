@@ -5,6 +5,11 @@ use icu_properties::{props, PropertyParser};
 const SURROGATE_FIRST: u32 = 0xD800;
 const SURROGATE_LAST: u32 = 0xDFFF;
 
+/// The letter-case categories, by their short and long names: a case-folding match reads them as
+/// the letters of either case.
+pub(super) const LETTER_CASE_CATEGORY_NAMES: &[&str] =
+    &["Lu", "Ll", "Uppercase_Letter", "Lowercase_Letter"];
+
 /// The CJK ideograph blocks that the `Han` script names.
 const HAN_RANGES: &[(u32, u32)] = &[(0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0x20000, 0x2FA1F)];
 

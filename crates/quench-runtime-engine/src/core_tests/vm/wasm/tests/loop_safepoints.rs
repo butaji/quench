@@ -55,10 +55,7 @@ struct StartHost(std::sync::mpsc::Sender<()>);
 impl quench_runtime::Host for StartHost {
     // Its test runs compiled Wasm only (`HostProfile::runs_lane`).
     fn profile(&self) -> quench_runtime::HostProfile {
-        quench_runtime::HostProfile {
-            runs_lane: false,
-            ..quench_runtime::HostProfile::standard()
-        }
+        quench_runtime::HostProfile::without_lane()
     }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {
@@ -216,13 +213,13 @@ fn reversal_back_edge_operators() -> Vec<Operator<'static>> {
         Operator::LocalSet { local_index: 3 },
         Operator::LocalGet { local_index: 3 },
         Operator::I32Load {
-            memarg: WALK_MEMARG,
+            memarg: memarg(2, 2, 0),
         },
         Operator::LocalSet { local_index: 1 },
         Operator::LocalGet { local_index: 3 },
         Operator::LocalGet { local_index: 2 },
         Operator::I32Store {
-            memarg: WALK_MEMARG,
+            memarg: memarg(2, 2, 0),
         },
         Operator::LocalGet { local_index: 3 },
         Operator::LocalSet { local_index: 2 },

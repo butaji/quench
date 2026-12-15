@@ -283,12 +283,6 @@ impl ExitTable {
             .map_or_else(FrameFacts::default, |site| self.sigs[site.sig as usize].facts.clone())
     }
 
-    /// The fact whose guard failed at the leave `exit`, which only a leave at a PC has.
-    pub fn fact_name(&self, exit: LaneExit) -> Option<&'static str> {
-        self.site(exit)
-            .map(|site| ExitFact::NAMES[site.fact as usize])
-    }
-
     /// The diagnostic name of the leave `exit` (`QUENCH_LANE_BODY`): its site id and, for an
     /// inlined leave, where its sig stores each live value (`slot>scratch`).
     pub fn describe(&self, exit: LaneExit) -> String {

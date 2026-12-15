@@ -110,10 +110,8 @@ fn compiled_alias_outputs(
 
 /// The `expandWords` function and the lifetime seed, after a collection.
 fn globals_after_collection(vm: &mut Vm) -> (Value, Value) {
-    let function_atom = vm.intern_atom("expandWords");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
-    let seed_atom = vm.intern_atom("lifetimeSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let function = global_binding(vm, "expandWords");
+    let seed = global_binding(vm, "lifetimeSeed");
     (function, seed)
 }
 
@@ -224,10 +222,8 @@ fn run_interpreted_and_compiled(
 }
 
 fn growth_seed_values(vm: &mut Vm) -> (Value, Value) {
-    let function_atom = vm.intern_atom("growAliases");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
-    let seed_atom = vm.intern_atom("growthSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let function = global_binding(vm, "growAliases");
+    let seed = global_binding(vm, "growthSeed");
     (function, seed)
 }
 

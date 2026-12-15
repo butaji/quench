@@ -1,6 +1,7 @@
 //! `node:domain` domain objects: construction, entering and exiting, membership, and the
 //! `run`, `bind` and `intercept` wrappers that run callbacks inside a domain.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 /// `new Domain()`.
@@ -78,15 +79,7 @@ pub(crate) fn add(
             parent = get(c, parent, DOMAIN)?;
         }
     }
-    install_members(
-        c,
-        member,
-        &[
-            Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[this],
-    )?;
+    define_data(c, member, &[(Key::Name(DOMAIN), this)], Attrs::HIDDEN)?;
     let members = get(c, this, "members")?;
     call_method(c, members, "push", &[member])?;
     Ok(undefined)
@@ -166,15 +159,7 @@ pub(crate) fn bind(
         crate::host::shared_vm::operation!("domainRunBound"),
         "runBound",
     )?;
-    install_members(
-        c,
-        bound,
-        &[
-            Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[this],
-    )?;
+    define_data(c, bound, &[(Key::Name(DOMAIN), this)], Attrs::HIDDEN)?;
     Ok(bound)
 }
 
@@ -221,15 +206,7 @@ pub(crate) fn run_intercepted(
         put(c, first, "domainBound", callback)?;
         let no = c.boolean(false);
         put(c, first, "domainThrown", no)?;
-        install_members(
-            c,
-            first,
-            &[
-                Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
-            ],
-            Attrs::HIDDEN,
-            &[domain],
-        )?;
+        define_data(c, first, &[(Key::Name(DOMAIN), domain)], Attrs::HIDDEN)?;
         let event = c.string_rooted(ERROR_EVENT);
         call_method(c, domain, "emit", &[event, first])?;
         return Ok(c.undefined());

@@ -14,7 +14,7 @@ pub enum WasmTierChoice<'s, 'a> {
     /// The u-jit: a Cranelift body and entry, compiled later (`compile_built_functions`).
     Optimizing {
         analysis: &'s Analysis<'a>,
-        isa: &'s dyn cranelift_codegen::isa::TargetIsa,
+        isa: &'s dyn quench_emit::codegen::isa::TargetIsa,
         guarded: bool,
         fixed_base: Option<i32>,
         diagnostics: Diagnostics,
@@ -111,7 +111,7 @@ impl Specializer for WasmSpecializer<'_, '_> {
 /// always built them.
 fn optimizing_residual(
     analysis: &Analysis<'_>,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     (index, plans, full_plan): (usize, &[Option<Plan>], &Plan),
     (guarded, fixed_base, diagnostics): (bool, Option<i32>, Diagnostics),
     reference_site_ids: &[(usize, usize)],

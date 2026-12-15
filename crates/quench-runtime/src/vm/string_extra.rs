@@ -15,7 +15,7 @@ const ESCAPE_WIDE_MARKER: u16 = b'u' as u16;
 const ESCAPE_BYTE_HEX_DIGITS: usize = 2;
 const ESCAPE_WIDE_HEX_DIGITS: usize = 4;
 use super::number_parse::{radix_digit_run, radix_digits_value, split_sign, trim_leading_space};
-use crate::units::{DECIMAL_RADIX, HEXADECIMAL_RADIX};
+use crate::units::{DECIMAL_RADIX, HEXADECIMAL_RADIX, hex_value};
 /// Bits one hex digit spells.
 const HEX_DIGIT_BITS: u32 = HEXADECIMAL_RADIX.ilog2();
 /// A URI escape is `%` and two hex digits.
@@ -33,11 +33,6 @@ const URI_UNESCAPED: &[u8] = b"-_.!~*'()";
 const ESCAPE_UNESCAPED: &[u8] = b"@*_+-./";
 /// The code units of a surrogate pair, which decode to one code point.
 const CODE_POINT_PAIR_UNITS: usize = 2;
-
-fn hex_digit(unit: u16) -> Option<u8> {
-    let digit = char::from_u32(u32::from(unit))?.to_digit(HEXADECIMAL_RADIX)?;
-    u8::try_from(digit).ok()
-}
 
 fn append_escape_hex(output: &mut String, value: u16, digit_count: usize) {
     for shift in (0..digit_count).rev() {
@@ -93,12 +88,12 @@ fn unescape_escape(units: &[u16], index: usize) -> Option<(u16, usize)> {
         let digits_start = index + WIDE_ESCAPE_PREFIX_LENGTH;
         let digits = units.get(digits_start..digits_start + ESCAPE_WIDE_HEX_DIGITS)?;
         let unit = digits.iter().try_fold(0_u16, |value, digit| {
-            Some((value << HEX_DIGIT_BITS) | u16::from(hex_digit(*digit)?))
+            Some((value << HEX_DIGIT_BITS) | u16::from(hex_value(*digit)?))
         })?;
         return Some((unit, WIDE_ESCAPE_PREFIX_LENGTH + ESCAPE_WIDE_HEX_DIGITS));
     }
-    let high = hex_digit(*units.get(index + 1)?)?;
-    let low = hex_digit(*units.get(index + URI_LOW_DIGIT_OFFSET)?)?;
+    let high = hex_value(*units.get(index + 1)?)?;
+    let low = hex_value(*units.get(index + URI_LOW_DIGIT_OFFSET)?)?;
     Some((u16::from((high << HEX_DIGIT_BITS) | low), URI_ESCAPE_LEN))
 }
 
@@ -226,8 +221,8 @@ fn decode_uri_escape(
             return None;
         }
         Some(
-            hex_digit(at(index + 1))? << HEX_DIGIT_BITS
-                | hex_digit(at(index + URI_LOW_DIGIT_OFFSET))?,
+            hex_value(at(index + 1))? << HEX_DIGIT_BITS
+                | hex_value(at(index + URI_LOW_DIGIT_OFFSET))?,
         )
     };
     let lead = escaped_byte(index).ok_or(MALFORMED_URI_MESSAGE)?;

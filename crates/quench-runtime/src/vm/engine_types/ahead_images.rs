@@ -374,9 +374,6 @@ impl Clone for NativeJsProgram {
 }
 
 impl RootedCode for Held {
-    fn is_published(&self) -> bool {
-        true
-    }
     fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
         self.callees.borrow().extend_roots(roots)
     }

@@ -1,8 +1,7 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
-use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
-};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
@@ -93,13 +92,7 @@ pub(crate) fn build(
     export_support(c, module)?;
     export_formatting(c, module, inspect_function)?;
     export_introspection(c, module)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("inspect"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[inspect_function],
-    )?;
+    define_data(c, module, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)?;
     export_predicates(c, module)?;
     export_log_and_promisify(c, module, primordials)?;
     export_text_and_abort(c, module)?;
@@ -130,43 +123,16 @@ fn export_support(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
         "_extend",
     )?;
     let extend = deprecated_export(c, extend, EXTEND_DEPRECATION)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("_extend"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[extend],
-    )?;
+    define_data(c, module, &[(Key::Name("_extend"), extend)], Attrs::ENUMERABLE)?;
     let callbackify = super::util_callbackify_shared_vm::function(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(
-            Key::Name("callbackify"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[callbackify],
-    )?;
+    define_data(c, module, &[(Key::Name("callbackify"), callbackify)], Attrs::ENUMERABLE)?;
     let debuglog = function(
         c,
         crate::host::shared_vm::operation!("utilDebuglog"),
         "debuglog",
     )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("debug"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[debuglog],
-    )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("debuglog"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[debuglog],
-    )
+    define_data(c, module, &[(Key::Name("debug"), debuglog)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("debuglog"), debuglog)], Attrs::ENUMERABLE)
 }
 
 /// `deprecate`, `format`, `styleText` and `formatWithOptions`.
@@ -187,13 +153,7 @@ fn export_formatting(
         ],
     )?;
     let style = super::util_style_shared_vm::function(c, inspect_function)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("styleText"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[style],
-    )?;
+    define_data(c, module, &[(Key::Name("styleText"), style)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
@@ -211,16 +171,7 @@ fn export_introspection(c: &mut Context<'_>, module: RootId) -> Result<(), Roote
         crate::host::shared_vm::operation!("utilGetCallSite"),
         "deprecated",
     )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(
-            Key::Name("getCallSite"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[get_call_site],
-    )?;
+    define_data(c, module, &[(Key::Name("getCallSite"), get_call_site)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
@@ -257,33 +208,15 @@ fn export_log_and_promisify(
 ) -> Result<(), RootedError> {
     let log = function(c, crate::host::shared_vm::operation!("utilLog"), "log")?;
     let log = deprecated_export(c, log, LOG_DEPRECATION)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("log"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[log],
-    )?;
+    define_data(c, module, &[(Key::Name("log"), log)], Attrs::ENUMERABLE)?;
     let promisify = function(
         c,
         crate::host::shared_vm::operation!("utilPromisify"),
         "promisify",
     )?;
     let custom = get(c, primordials, "promisifyCustom")?;
-    install_members(
-        c,
-        promisify,
-        &[Member::Data(Key::Name("custom"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[custom],
-    )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("promisify"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[promisify],
-    )
+    define_data(c, promisify, &[(Key::Name("custom"), custom)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("promisify"), promisify)], Attrs::ENUMERABLE)
 }
 
 /// `stripVTControlCharacters`, `toUSVString`, the transferable abort objects and `aborted`.
@@ -320,12 +253,11 @@ fn formatter_identities(c: &mut Context<'_>, module: RootId) -> Result<RootId, R
     for name in ["format", "formatWithOptions"] {
         let value = get(c, module, name)?;
         let key = c.string_rooted(name);
-        install_members(
+        define_data(
             c,
             formatters,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            &[(Key::Rooted(key), value)],
             Attrs::of(&[Attr::Enumerable]),
-            &[value],
         )?;
     }
     super::console_shared_vm::note_inspect_loaded(c)?;
@@ -344,26 +276,14 @@ fn export_functions(
 /// `diff` and `setTraceSigInt`.
 fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let types = types_object(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("types"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[types],
-    )?;
+    define_data(c, module, &[(Key::Name("types"), types)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
         &[("parseEnv", crate::host::shared_vm::operation!("parseEnv"))],
     )?;
     let parse_args = super::util_parse_args_shared_vm::function(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("parseArgs"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[parse_args],
-    )?;
+    define_data(c, module, &[(Key::Name("parseArgs"), parse_args)], Attrs::ENUMERABLE)?;
     for name in ["TextDecoder", "TextEncoder"] {
         let name_value = c.string_rooted(name);
         let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
@@ -376,20 +296,8 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
         c.define_lazy_data_properties_rooted(module, &[name], true, initializer)?;
     }
     let (mime, params) = super::util_mime_shared_vm::classes(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("MIMEType"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[mime],
-    )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("MIMEParams"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[params],
-    )?;
+    define_data(c, module, &[(Key::Name("MIMEType"), mime)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("MIMEParams"), params)], Attrs::ENUMERABLE)?;
     export_functions(
         c,
         module,
@@ -440,13 +348,7 @@ pub(crate) fn inherits(
         )?);
     }
     let key = c.string_rooted("super_");
-    install_members(
-        c,
-        constructor,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[parent],
-    )?;
+    define_data(c, constructor, &[(Key::Rooted(key), parent)], Attrs::HIDDEN)?;
     let prototype = get(c, constructor, "prototype")?;
     c.set_prototype_rooted(prototype, parent_prototype)?;
     Ok(c.undefined())
@@ -528,16 +430,7 @@ pub(crate) fn global_export(
         get(c, global, &name)?
     };
     let install_key = c.string_rooted(&name);
-    install_members(
-        c,
-        module,
-        &[Member::Data(
-            Key::Rooted(install_key),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, module, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

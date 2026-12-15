@@ -1,6 +1,7 @@
 //! Finite-field Diffie-Hellman: the `DiffieHellman` and `DiffieHellmanGroup` parties, their
 //! parameters and their prototype methods.
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::crypto_node::{
@@ -122,8 +123,8 @@ pub(crate) fn diffie_hellman_group_constructor(
         return Err(errors::throw(c, CryptoError::UnknownDhGroup));
     };
     let generator =
-        BigNum::from_u32(DEFAULT_GENERATOR).map_err(|stack| errors::openssl(c, stack))?;
-    let state = DiffieHellman::new(prime, generator).map_err(|stack| errors::openssl(c, stack))?;
+        BigNum::from_u32(DEFAULT_GENERATOR).ossl(c)?;
+    let state = DiffieHellman::new(prime, generator).ossl(c)?;
     install_diffie_hellman(c, this, state)
 }
 
@@ -145,7 +146,7 @@ pub(super) fn dh<R>(
 
 /// `dh.generateKeys([encoding])`.
 pub(crate) fn dh_generate_keys(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    dh(c, this, DiffieHellman::generate)?.map_err(|stack| errors::openssl(c, stack))?;
+    dh(c, this, DiffieHellman::generate)?.ossl(c)?;
     dh_get_public_key(c, this, args)
 }
 
@@ -215,7 +216,7 @@ pub(crate) fn dh_get_private_key(c: &mut Context<'_>, this: RootId, args: &[Root
 fn dh_set(c: &mut Context<'_>, this: RootId, args: &[RootId], private: bool) -> Outcome {
     let (key, encoding) = (arg(c, args, 0), arg(c, args, 1));
     let bytes = binary_like(c, key, "key", encoding)?;
-    let value = BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack))?;
+    let value = BigNum::from_slice(&bytes).ossl(c)?;
     dh(c, this, |state| {
         if private {
             state.private = Some(value)

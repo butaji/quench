@@ -3,6 +3,12 @@
 //! expands `word_stage_ops!()` inside its own `impl Stage` block, so every body is compiled into
 //! that stage's rows and stays `#[inline(always)]`.
 
+/// ToBoolean of the Number whose IEEE double bits are `bits`: the one definition of `number_truthy` at f64.
+#[inline(always)]
+pub(crate) fn number_truthy_bits(bits: u64) -> bool {
+    crate::vm::operations::number_truthiness(&mut crate::vm::operations::NumberF64Stage, f64::from_bits(bits))
+}
+
 /// The `Stage` methods whose bodies are identical in every stage whose `Word` is `u64` and whose
 /// `Cond` is `bool`. Expanding them in both impls keeps one definition of each rule. It is sound
 /// because each body reads only its arguments and the stage's own `read`, `write` and `load_u64`
@@ -46,10 +52,7 @@ macro_rules! word_stage_ops {
         }
         #[inline(always)]
         fn number_truthy(&mut self, bits: u64) -> bool {
-            crate::vm::operations::number_truthiness(
-                &mut crate::vm::operations::NumberF64Stage,
-                f64::from_bits(bits),
-            )
+            crate::staged::word_ops::number_truthy_bits(bits)
         }
         #[inline]
         fn constant(&mut self, bits: u64) -> u64 {

@@ -1,6 +1,6 @@
 //! Child environment enumeration and coercion shared by async and sync spawn.
 
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::{collections::HashSet, process::Command};
 
@@ -83,7 +83,7 @@ fn null_check(
         let quoted = context.to_string(quoted)?;
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             &format!(
                 "The property '{name}' must be a string without null bytes. Received {quoted}"

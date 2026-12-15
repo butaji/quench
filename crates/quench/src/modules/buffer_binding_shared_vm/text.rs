@@ -3,6 +3,7 @@
 //! (`StringBytes::Write`), and the per-encoding slice and write natives.
 use super::*;
 use crate::modules::buffer_codec as codec;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The high bits a UTF-8 continuation byte is tested with, and the value they must hold.
 const UTF8_CONTINUATION_TAG_MASK: u8 = 0xc0;
@@ -12,7 +13,7 @@ const UTF8_CONTINUATION_TAG: u8 = 0x80;
 fn string_too_long(c: &mut Context<'_>) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::STRING_TOO_LONG,
         &format!(
             "Cannot create a string longer than 0x{:x} characters",

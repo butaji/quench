@@ -31,7 +31,7 @@ pub mod units {
     pub const MILLISECONDS_PER_SECOND: f64 = 1_000.0;
     pub const BINARY_RADIX: u32 = 2;
     pub const OCTAL_RADIX: u32 = 8;
-    pub const HEXADECIMAL_RADIX: u32 = 16;
+    pub use quench_layout::hex::{HEXADECIMAL_RADIX, hex_value};
     /// The hexadecimal digits that spell one byte.
     pub const HEX_DIGITS_PER_BYTE: usize = (u8::BITS / HEXADECIMAL_RADIX.ilog2()) as usize;
     /// A fraction's scale as a percentage.
@@ -76,6 +76,7 @@ pub mod code_dependencies;
 pub mod compile;
 #[doc(hidden)]
 pub mod dataflow;
+mod delegate;
 #[doc(hidden)]
 pub mod dense_map;
 pub mod fibonacci;

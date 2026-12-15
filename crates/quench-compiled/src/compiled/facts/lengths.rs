@@ -467,5 +467,3 @@ fn plain_field_read(row: &RowFacts, instruction: WideInstruction) -> bool {
     row.get_field && instruction.result_flags() == 0
 }
 
-#[path = "lengths/index.rs"]
-mod index;

@@ -1,8 +1,9 @@
 //! The events a finished run reports: one `test:pass` or `test:fail` per test and a closing
 //! `test:summary`.
+use crate::modules::host_members::define_data;
 use super::super::report::{self, Counters, Directive, TestReport};
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The `test:pass`/`test:fail` events of a report and its subtree, children first.
 pub(in crate::modules::test_runner) fn events(
@@ -21,20 +22,8 @@ pub(in crate::modules::test_runner) fn events(
     } else {
         "test:fail"
     });
-    install_members(
-        c,
-        event,
-        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
-    install_members(
-        c,
-        event,
-        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[data],
-    )?;
+    define_data(c, event, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
+    define_data(c, event, &[(Key::Name("data"), data)], Attrs::ENUMERABLE)?;
     events.push(event);
     Ok(())
 }
@@ -43,45 +32,15 @@ pub(in crate::modules::test_runner) fn events(
 fn test_data(c: &mut Context<'_>, test: &TestReport, file: &str) -> Result<RootId, RootedError> {
     let data = c.object_rooted()?;
     let name = c.string_rooted(&test.name);
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[name],
-    )?;
+    define_data(c, data, &[(Key::Name("name"), name)], Attrs::ENUMERABLE)?;
     let nesting = c.number(test.nesting as f64);
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("nesting"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[nesting],
-    )?;
+    define_data(c, data, &[(Key::Name("nesting"), nesting)], Attrs::ENUMERABLE)?;
     let number = c.number(test.number as f64);
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("testNumber"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[number],
-    )?;
+    define_data(c, data, &[(Key::Name("testNumber"), number)], Attrs::ENUMERABLE)?;
     let details = test_details(c, test)?;
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("details"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[details],
-    )?;
+    define_data(c, data, &[(Key::Name("details"), details)], Attrs::ENUMERABLE)?;
     let path = c.string_rooted(file);
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("file"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[path],
-    )?;
+    define_data(c, data, &[(Key::Name("file"), path)], Attrs::ENUMERABLE)?;
     directive_field(c, data, test.directive.as_ref())?;
     Ok(data)
 }
@@ -90,28 +49,13 @@ fn test_data(c: &mut Context<'_>, test: &TestReport, file: &str) -> Result<RootI
 fn test_details(c: &mut Context<'_>, test: &TestReport) -> Result<RootId, RootedError> {
     let details = c.object_rooted()?;
     let duration = c.number(test.duration_ms);
-    install_members(
-        c,
-        details,
-        &[Member::Data(
-            Key::Name("duration_ms"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[duration],
-    )?;
+    define_data(c, details, &[(Key::Name("duration_ms"), duration)], Attrs::ENUMERABLE)?;
     let kind = c.string_rooted(if test.kind == report::Kind::Suite {
         "suite"
     } else {
         "test"
     });
-    install_members(
-        c,
-        details,
-        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
+    define_data(c, details, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
     Ok(details)
 }
 
@@ -132,16 +76,7 @@ fn directive_field(
         c.string_rooted(message)
     };
     let install_key = c.string_rooted(field);
-    install_members(
-        c,
-        data,
-        &[Member::Data(
-            Key::Rooted(install_key),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(c, data, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
 }
 
 pub(in crate::modules::test_runner) fn summary_event(
@@ -161,48 +96,15 @@ pub(in crate::modules::test_runner) fn summary_event(
     ] {
         let value = c.number(value as f64);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            totals,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, totals, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     let data = c.object_rooted()?;
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("counts"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[totals],
-    )?;
+    define_data(c, data, &[(Key::Name("counts"), totals)], Attrs::ENUMERABLE)?;
     let success = c.boolean(counters.success());
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("success"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[success],
-    )?;
+    define_data(c, data, &[(Key::Name("success"), success)], Attrs::ENUMERABLE)?;
     let event = c.object_rooted()?;
     let kind = c.string_rooted("test:summary");
-    install_members(
-        c,
-        event,
-        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
-    install_members(
-        c,
-        event,
-        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[data],
-    )?;
+    define_data(c, event, &[(Key::Name("type"), kind)], Attrs::ENUMERABLE)?;
+    define_data(c, event, &[(Key::Name("data"), data)], Attrs::ENUMERABLE)?;
     Ok(event)
 }

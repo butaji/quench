@@ -186,10 +186,6 @@ pub enum Rule {
     NoBareSupport,
     /// The solve has no fact to specialize the program on.
     NoFactToSpecialize,
-    /// A combinator alone is no closed program.
-    CombinatorAlone,
-    /// A region alone is no closed program.
-    RegionAlone,
     /// The program's world is open, so it is no closed program.
     OpenWorld,
     /// The program is larger than an online projection may take.
@@ -215,8 +211,6 @@ impl fmt::Display for Rule {
         match self {
             Self::NoBareSupport => f.write_str("no bare support object on this target"),
             Self::NoFactToSpecialize => f.write_str("no fact to specialize on"),
-            Self::CombinatorAlone => f.write_str("a combinator alone is no closed program"),
-            Self::RegionAlone => f.write_str("a region alone is no closed program"),
             Self::OpenWorld => f.write_str("an open world"),
             Self::OverOnlineBudget => f.write_str("program exceeds the online projection budget"),
             Self::DynamicCode(construct) => {

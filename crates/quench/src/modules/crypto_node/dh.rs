@@ -15,6 +15,7 @@ pub(crate) use finite_field::{
     dh_get_public_key, dh_set_private_key, dh_set_public_key, diffie_hellman_group_constructor,
 };
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::keys::Key;
 use super::{Class, construct_if_called, encode_output};
@@ -165,7 +166,7 @@ pub(crate) fn diffie_hellman_constructor(
         shift_generator_argument(c, key_encoding, generator, generator_encoding)?;
     let generator = generator_value(c, generator, generator_encoding)?;
     let prime = prime_value(c, size, size_or_key, key_encoding, &generator)?;
-    let state = DiffieHellman::new(prime, generator).map_err(|stack| errors::openssl(c, stack))?;
+    let state = DiffieHellman::new(prime, generator).ossl(c)?;
     finite_field::install_diffie_hellman(c, this, state)
 }
 
@@ -213,18 +214,18 @@ fn generator_value(
     generator_encoding: RootId,
 ) -> Result<BigNum, RootedError> {
     if !c.truthy_rooted(generator)? {
-        return BigNum::from_u32(DEFAULT_GENERATOR).map_err(|stack| errors::openssl(c, stack));
+        return BigNum::from_u32(DEFAULT_GENERATOR).ossl(c);
     }
     if let Some(number) = c
         .rooted_value(generator)
         .and_then(|value| value.as_number())
     {
         super::integer_argument(c, generator, "generator", i32::MIN as f64, i32::MAX as f64)?;
-        return BigNum::from_u32(number as u32).map_err(|stack| errors::openssl(c, stack));
+        return BigNum::from_u32(number as u32).ossl(c);
     }
     if finite_field::number_or_bytes(c, generator)? {
         let bytes = finite_field::group_bytes(c, generator, generator_encoding)?;
-        return BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack));
+        return BigNum::from_slice(&bytes).ossl(c);
     }
     Err(errors::invalid_type(
         c,
@@ -246,7 +247,7 @@ fn prime_value(
         Some(bits) => generated_prime(c, bits, generator),
         None => {
             let bytes = finite_field::group_bytes(c, size_or_key, key_encoding)?;
-            BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack))
+            BigNum::from_slice(&bytes).ossl(c)
         }
     }
 }
@@ -265,11 +266,11 @@ fn generated_prime(
         .and_then(|text| text.parse().ok())
         .unwrap_or(DEFAULT_GENERATOR);
     let parameters = openssl::dh::Dh::generate_params(bits, generator_word)
-        .map_err(|stack| errors::openssl(c, stack))?;
+        .ossl(c)?;
     parameters
         .prime_p()
         .to_owned()
-        .map_err(|stack| errors::openssl(c, stack))
+        .ossl(c)
 }
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
@@ -337,7 +338,7 @@ pub(crate) fn stateless(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
         keys.push(key_option(c, options, name)?);
     }
     let (private, public) = stateless_pair(c, &keys[0], &keys[1])?;
-    let secret = derive(private, public).map_err(|stack| errors::openssl(c, stack))?;
+    let secret = derive(private, public).ossl(c)?;
     super::buffer(c, secret)
 }
 

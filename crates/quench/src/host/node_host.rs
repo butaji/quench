@@ -22,7 +22,7 @@ mod state_groups;
 pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
 
 pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
-pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
+pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource, InputKind};
 pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, LazyState, NetSocket,
     SharedChildProcess,
@@ -51,14 +51,10 @@ pub struct NodeHost {
     /// The host services this executable links (`with_capabilities`).
     pub(crate) capabilities: HostCapabilities,
     pub(crate) commonjs_entry: Option<CommonJsEntry>,
-    pub(crate) inline_source: InlineSource,
-    pub(crate) eval_builtin_globals: bool,
-    /// Node's default argument slice uses the normalized, nonempty eval source.
-    pub(crate) eval_source_nonempty: bool,
+    /// The entry's input, which decides its inline source and eval facts.
+    pub(crate) input: InputKind,
     /// `--print`'s source, which the host evaluates as the entry (`eval_globals_shared_vm::print`).
     pub(crate) eval_print: Option<String>,
-    /// Whether CommonJS eval source binds `crypto` to `node:crypto` (`names_crypto`).
-    pub(crate) eval_crypto: bool,
     pub(crate) net_pending_writes: Vec<(u64, Vec<u8>, bool)>,
     pub(crate) net_pending_ends: Vec<(u64, bool)>,
     pub(crate) net_pending_destroys: Vec<(u64, bool)>,
@@ -342,11 +338,8 @@ impl NodeHost {
             bootstrapped: false,
             shared_state: Rc::new(RefCell::new(shared)),
             commonjs_entry: None,
-            inline_source: InlineSource::default(),
-            eval_builtin_globals: false,
-            eval_source_nonempty: false,
+            input: InputKind::default(),
             eval_print: None,
-            eval_crypto: false,
             resolved_imports: Default::default(),
             esm_required: Default::default(),
             net_pending_writes: Vec::new(),

@@ -2,6 +2,22 @@
 //! profiler output, so they depend on nothing of the engine: as bins of `quench-wasm-test` they built that
 //! package's library and the whole runtime graph under its feature set (7 min) to train a link order.
 
+/// The exit status of a usage error.
+pub const USAGE_EXIT: u8 = 2;
+
+/// The radix of the hexadecimal addresses `nm`, `objdump`, lld and Lackey print, without a prefix.
+pub const HEX_RADIX: u32 = 16;
+
+/// Parses a hexadecimal address word.
+pub fn hex(word: &str) -> Option<u64> {
+    u64::from_str_radix(word, HEX_RADIX).ok()
+}
+
+/// Writes `lines`, each ended by a newline, to `path`.
+pub fn write_lines(path: &str, lines: &[&str]) -> std::io::Result<()> {
+    std::fs::write(path, lines.join("\n") + "\n")
+}
+
 /// The mangling prefix of Rust symbols (v0).
 pub const RUST_SYMBOL_PREFIX: &str = "_R";
 

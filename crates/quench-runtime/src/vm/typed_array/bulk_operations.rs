@@ -195,7 +195,7 @@ impl Vm {
         self.typed_array_validate_current_write(p, this)?;
         let current_length = self.typed_array_length(this).unwrap_or_default();
         let source = self.heap.root_value(source_root).unwrap();
-        let typed_source = matches!(self.heap.get(source), Some(Cell::TypedArray { .. }));
+        let typed_source = self.heap.get(source).is_some_and(Cell::is_typed_array);
         let source_object = if typed_source {
             source
         } else {

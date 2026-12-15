@@ -38,8 +38,9 @@ impl Vm {
         if !self.realm_array_constructor(receiver) || !self.array_iteration_intact(*items) {
             return None;
         }
-        let length = self.own_array_length(*items)?;
-        self.array_of_dense_range(*items, 0..length)
+        let items = self.prove_dense(*items)?;
+        let length = items.length();
+        self.array_of_dense_range(items, 0..length)
     }
 
     /// `Array.of(...items)` where `this` is this realm's `Array`: a new array of `items`.
@@ -54,13 +55,13 @@ impl Vm {
     /// booleans, `undefined`, `null` or holes no prototype holds, with an absent or flat ASCII
     /// separator. The result is one string when the prefix covers every element; otherwise `None`,
     /// and the general native continues from the first index the prefix did not cover.
-    pub fn plain_array_join(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_array_join(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
         let separator = match args.first().copied() {
             Some(value) if !value.is_undefined() => owned_flat_ascii(&self.heap, value)?,
             _ => JsString::short_ascii(DEFAULT_JOIN_SEPARATOR),
         };
-        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
-        let (text, stop) = self.plain_join_prefix(receiver, length, &separator);
+        let length = receiver.length();
+        let (text, stop) = self.plain_join_prefix(receiver.array(), length, &separator);
         (stop == length).then(|| self.heap.alloc_string(text))
     }
 

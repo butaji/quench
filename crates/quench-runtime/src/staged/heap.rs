@@ -5,9 +5,7 @@ use super::*;
 use crate::staged::op_kind::KindGroup;
 use op_kind::{split_admitted, admitted, kind_types::*};
 
-#[path = "heap/arrays.rs"]
 mod arrays;
-#[path = "heap/sites.rs"]
 mod sites;
 
 use arrays::array_step_of;
@@ -32,7 +30,6 @@ pub(super) fn heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
             helper_step_of::<KIND, _, _>(stage, frame, helper)
         }
         site @ (Operation::AddSite { .. }
-        | Operation::NamingSite { .. }
         | Operation::InstanceOf { .. }) => site_step_of::<KIND, _, _>(stage, frame, site),
         array @ (Operation::DirectArray { .. }
         | Operation::ArrayLength { .. }

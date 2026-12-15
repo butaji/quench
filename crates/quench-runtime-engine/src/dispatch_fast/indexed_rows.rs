@@ -158,7 +158,7 @@ pub(super) fn row_typed_element(
 ) -> Option<Value> {
     let value = vm.plain_typed_element(base, key)?;
     vm.publish_typed_view(base);
-    requicken_typed(cx, ip, true, vm.typed_array_kind_of(base));
+    requicken_typed(cx, ip, true, vm.typed_array_kind(base));
     Some(value)
 }
 
@@ -310,7 +310,7 @@ pub(super) fn row_typed_store(
         // The typed row proves the view the VM publishes (`LaneFrame::kept_view`): unpublished, every
         // store would miss back here.
         vm.publish_typed_view(object);
-        requicken_typed(cx, ip, false, vm.typed_array_kind_of(object));
+        requicken_typed(cx, ip, false, vm.typed_array_kind(object));
     }
     stored
 }

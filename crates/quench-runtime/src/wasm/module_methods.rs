@@ -1,5 +1,6 @@
 //! `WasmModule`: its declared types, imports, exports and functions as an embedder reads them.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl WasmModule {
@@ -13,12 +14,12 @@ impl WasmModule {
     /// Instantiation executes it after active segments, before publishing the instance.
     pub fn with_start(mut self, index: u32) -> Result<Self, Diagnostic> {
         let signature = self.signatures.get(index as usize).ok_or_else(|| {
-            Diagnostic::unsupported("wasm-start", "Wasm start function out of bounds")
+            Diagnostic::unsupported("wasm-start", WasmUnsupported::StartFunctionOutOfBounds)
         })?;
         if !signature.params.is_empty() || !signature.results.is_empty() {
             return Err(Diagnostic::unsupported(
                 "wasm-start",
-                "Wasm start function must have type [] -> []",
+                WasmUnsupported::StartFunctionType,
             ));
         }
         self.start = Some(index);

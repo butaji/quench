@@ -2,4 +2,3 @@
 //! region PCs every kept instruction takes, the instructions each takes there, and the
 //! guards the frames end with.
 
-pub mod pc_map;

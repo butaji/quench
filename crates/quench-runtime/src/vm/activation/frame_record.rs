@@ -15,7 +15,6 @@ use crate::vm::program_store::ProgramId;
 use crate::vm::register_file::RegisterFile;
 use crate::vm::{ActiveIterator, CaptureCache, Frame};
 
-#[path = "frame_record/trait_impls.rs"]
 mod trait_impls;
 
 /// A frame's record. Its window is its register file's first register (`WINDOW`, `staged::frame`),

@@ -1,4 +1,3 @@
-#[path = "collections_set_relations/set_like_walk.rs"]
 mod set_like_walk;
 
 enum SetRecord {
@@ -152,18 +151,19 @@ impl Vm {
         Ok(())
     }
 
-    fn for_each_live_set<F>(
-        &mut self,
-        p: &ResidualProgram,
-        set: Value,
-        mut visit: F,
-    ) -> Result<(), JsError>
+    /// Visits the live values of `set` until `visit` answers `false`; answers whether every value
+    /// was visited.
+    fn for_each_live_set<F>(&mut self, set: Value, mut visit: F) -> Result<bool, JsError>
     where
         F: FnMut(&mut Self, Value) -> Result<bool, JsError>,
     {
-        self.walk_collection(set, |vm, value, _| visit(vm, value))?;
-        let _ = p;
-        Ok(())
+        let mut completed = true;
+        self.walk_collection(set, |vm, value, _| {
+            let go_on = visit(vm, value)?;
+            completed &= go_on;
+            Ok(go_on)
+        })?;
+        Ok(completed)
     }
 
     fn fold_set_record<T, I, F>(
@@ -325,7 +325,7 @@ impl Vm {
     ) -> Result<SetRelationResult, JsError> {
         let mut index = SetResultIndex::default();
         if own_size <= other.size(self) {
-            self.for_each_live_set(p, own, |vm, value| {
+            self.for_each_live_set(own, |vm, value| {
                 if vm.set_record_has(p, other, value)? {
                     vm.push_set_result(values, roots, &mut index, value);
                 }
@@ -409,15 +409,7 @@ impl Vm {
         other: &SetRecord,
     ) -> Result<SetRelationResult, JsError> {
         let disjoint = if own_size <= other.size(self) {
-            let mut disjoint = true;
-            self.for_each_live_set(p, own, |vm, value| {
-                if vm.set_record_has(p, other, value)? {
-                    disjoint = false;
-                    return Ok(false);
-                }
-                Ok(true)
-            })?;
-            disjoint
+            self.for_each_live_set(own, |vm, value| Ok(!vm.set_record_has(p, other, value)?))?
         } else {
             let found = self.fold_set_record(
                 p,
@@ -447,14 +439,8 @@ impl Vm {
         if own_size > other.size(self) {
             return Ok(SetRelationResult::Boolean(false));
         }
-        let mut is_subset = true;
-        self.for_each_live_set(p, own, |vm, value| {
-            if !vm.set_record_has(p, other, value)? {
-                is_subset = false;
-                return Ok(false);
-            }
-            Ok(true)
-        })?;
+        let is_subset =
+            self.for_each_live_set(own, |vm, value| vm.set_record_has(p, other, value))?;
         Ok(SetRelationResult::Boolean(is_subset))
     }
 

@@ -103,8 +103,8 @@ pub(crate) fn string_operation(
     let name = context.string_text(name)?.unwrap_or_default();
     let value = match name.as_str() {
         "type" => crate::modules::os_facts::type_str(),
-        "platform" => node_platform().to_owned(),
-        "arch" => node_arch().to_owned(),
+        "platform" => crate::modules::process_state::platform(),
+        "arch" => crate::modules::process_state::architecture().to_owned(),
         "homedir" => std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
             .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
@@ -150,25 +150,6 @@ pub(crate) fn uptime_operation(
     #[cfg(target_os = "macos")]
     let uptime = crate::modules::os_facts::coarse_uptime_seconds();
     Ok(context.number(uptime as f64))
-}
-
-fn node_platform() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "darwin",
-        "windows" => "win32",
-        "linux" => "linux",
-        other => other,
-    }
-}
-
-fn node_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "ia32",
-        "arm" => "arm",
-        other => other,
-    }
 }
 
 fn set_number(

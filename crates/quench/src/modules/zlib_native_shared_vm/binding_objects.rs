@@ -1,5 +1,6 @@
 //! The `internalBinding('zlib')` object: the handle constructors with their stream methods,
 //! and the functions lib/zlib.js calls directly.
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, Method, MethodData, install_members,
@@ -13,41 +14,17 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let set = get(c, proto, "set")?;
     let map = c.construct_rooted(weak, weak, &[])?;
     let api = c.null_object_rooted()?;
-    install_members(
-        c,
-        api,
-        &[Member::Data(Key::Name("handles"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[map],
-    )?;
-    install_members(
-        c,
-        api,
-        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[set],
-    )?;
+    define_data(c, api, &[(Key::Name("handles"), map)], Attrs::ENUMERABLE)?;
+    define_data(c, api, &[(Key::Name("set"), set)], Attrs::ENUMERABLE)?;
     let result = c.object_rooted()?;
     define_constructors(c, api, result)?;
     let crc32 = c.host_function_named(
         crate::host::shared_vm::operation!("zlibNativeCrc32"),
         "crc32",
     )?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("crc32"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[crc32],
-    )?;
+    define_data(c, result, &[(Key::Name("crc32"), crc32)], Attrs::ENUMERABLE)?;
     let version = c.string_rooted(&super::super::zlib_native_codec::version());
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("ZLIB_VERSION"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[version],
-    )?;
+    define_data(c, result, &[(Key::Name("ZLIB_VERSION"), version)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 

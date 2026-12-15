@@ -1,5 +1,6 @@
 //! Lazily lowered modules: the kept code section and the record each first call lowers.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// The code section of a module whose functions lower on their first calls, kept so each
@@ -43,11 +44,11 @@ impl WasmLazyCode {
         let body = self
             .bodies
             .get(index)
-            .ok_or_else(|| Diagnostic::unsupported("wasm", "unknown Wasm function body"))?;
+            .ok_or_else(|| Diagnostic::unsupported("wasm", WasmUnsupported::UnknownFunctionBody))?;
         let start = (body.start as usize).checked_sub(self.base);
         let bytes = start.and_then(|start| self.bytes.get(start..body.end as usize - self.base));
         let bytes = bytes.ok_or_else(|| {
-            Diagnostic::unsupported("wasm", "Wasm function body outside its code")
+            Diagnostic::unsupported("wasm", WasmUnsupported::FunctionBodyOutsideCode)
         })?;
         Ok(wasmparser::FunctionBody::new(
             wasmparser::BinaryReader::new(bytes, body.start as usize),
@@ -61,20 +62,20 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
     }
 
     fn locals(&self, index: usize) -> Result<Vec<wasmparser::ValType>, Diagnostic> {
-        let error = |message: &str| Diagnostic::unsupported("wasm", message);
+        let error = |message: WasmUnsupported| Diagnostic::unsupported("wasm", message);
         let mut locals = Vec::new();
         let reader = self
             .body(index)?
             .get_locals_reader()
-            .map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))?;
+            .map_err(|error| Diagnostic::unsupported("wasm", WasmUnsupported::Foreign(error.to_string())))?;
         for local in reader {
             let (count, ty) =
-                local.map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))?;
+                local.map_err(|error| Diagnostic::unsupported("wasm", WasmUnsupported::Foreign(error.to_string())))?;
             let length = usize::try_from(count)
                 .ok()
                 .and_then(|count| locals.len().checked_add(count))
                 .filter(|length| *length <= usize::from(u16::MAX))
-                .ok_or_else(|| error("too many locals"))?;
+                .ok_or_else(|| error(WasmUnsupported::TooManyFunctionLocals))?;
             locals.resize(length, ty);
         }
         Ok(locals)
@@ -84,7 +85,7 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
         let this: &'b WasmLazyCode = self;
         this.body(index)?
             .get_operators_reader()
-            .map_err(|error| Diagnostic::unsupported("wasm", error.to_string()))
+            .map_err(|error| Diagnostic::unsupported("wasm", WasmUnsupported::Foreign(error.to_string())))
     }
 }
 

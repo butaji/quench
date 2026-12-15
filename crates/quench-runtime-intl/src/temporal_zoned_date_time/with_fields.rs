@@ -1,5 +1,5 @@
 use super::*;
-use crate::option_read::get_option;
+use crate::option_read::{first_defined_option, read_overflow};
 use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeWithFieldsVm)]
@@ -49,13 +49,13 @@ impl Vm {
         {
             return Err(self.type_error(p, "Invalid date-time-like".into()));
         }
-        let key = self.intern_atom("calendar");
-        if !self.get_property(p, partial, key)?.is_undefined() {
-            return Err(self.type_error(p, "Invalid calendar".into()));
-        }
-        let key = self.intern_atom("timeZone");
-        if !self.get_property(p, partial, key)?.is_undefined() {
-            return Err(self.type_error(p, "Invalid time zone".into()));
+        if let Some(name) = first_defined_option(self, p, partial, &["calendar", "timeZone"])? {
+            let message = if name == "calendar" {
+                "Invalid calendar"
+            } else {
+                "Invalid time zone"
+            };
+            return Err(self.type_error(p, message.into()));
         }
         Ok(())
     }
@@ -105,11 +105,7 @@ impl Vm {
             &OFFSET_OPTIONS,
             "prefer",
         )?;
-        let overflow = if options.is_undefined() || primitive {
-            Overflow::Constrain
-        } else {
-            get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain)
-        };
+        let overflow = read_overflow(self, p, options, primitive)?;
         Ok(ZonedWithOptions {
             disambiguation,
             offset_mode,

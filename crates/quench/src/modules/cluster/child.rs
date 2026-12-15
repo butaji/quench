@@ -1,7 +1,7 @@
 //! The worker side (Node's `internal/cluster/child`): `cluster.worker`, and servers that
 //! listen through the primary — on the listening handle it sends (shared) or on the
 //! connections it hands off (round-robin).
-use super::{function, number, process, route, send, text, with_state, Pending};
+use super::{function, number_option, process, route, send, text, with_state, Pending};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
@@ -196,7 +196,7 @@ pub(crate) fn server_closed_count(
 ) -> Result<RootId, RootedError> {
     let counter = c.host_function_data()?;
     let remaining = get(c, counter, "remaining")?;
-    let remaining = number(c, remaining).unwrap_or_default() - 1.0;
+    let remaining = number_option(c, remaining).unwrap_or_default() - 1.0;
     let value = c.number(remaining);
     set(c, counter, "remaining", value)?;
     if remaining == 0.0 {

@@ -27,7 +27,7 @@ fn return_defined(
 }
 
 /// The signature of a row function: two operand words and a result pointer, returning a status.
-fn row_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
+fn row_signature(isa: &dyn quench_emit::codegen::isa::TargetIsa) -> Signature {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 3]);
     signature.returns.push(AbiParam::new(types::I64));
@@ -38,7 +38,7 @@ fn row_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
 /// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
 /// representation with the word stored at `result`. A relation defines its predicate as an int32.
 pub(super) fn compiled_row(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     operation: NumberOperation,
     kinds: [Domain; 2],
 ) -> CodeMemory {
@@ -75,7 +75,7 @@ pub(super) fn compiled_row(
 }
 
 /// The machine code of the finished row function `native`.
-fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
+fn compile_row(isa: &dyn quench_emit::codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
     quench_emit::jit_backend::compile_function(native, isa, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
             .ok_or(quench_emit::jit_backend::NativeCompileRejection::Publish)

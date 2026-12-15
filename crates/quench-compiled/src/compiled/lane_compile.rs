@@ -31,29 +31,6 @@ pub enum LaneBodyOutcome {
 
 #[quench_macros::ext(CompiledLaneCompileVm)]
 impl Vm {
-    /// The lane helpers of this process.
-    fn process_helpers() -> LaneHelpers {
-        LaneHelpers::Process(LaneHelper::addresses())
-    }
-
-    /// The unit PCs of stores whose sites added their property to some receiver (they hold
-    /// an add entry): each lowers as the store a previous body left at does, through the VM's
-    /// adding entries (`LaneHelper::FieldAdd`), which a direct own-slot store cannot be.
-    fn adding_stores<'a>(&'a self, unit: &'a lane_unit::Unit) -> impl Iterator<Item = usize> + 'a {
-        unit.instructions
-            .iter()
-            .enumerate()
-            .filter(|(_, instruction)| {
-                instruction.op().field_store().is_some()
-                    && self
-                        .field
-                        .add_indices
-                        .get(self.field_cache_index(instruction.cache_site_index()))
-                        != quench_runtime::vm::NO_FIELD_ADD_SET
-            })
-            .map(|(pc, _)| pc)
-    }
-
     /// Does `work` for `function`'s lane body (`LaneBodyStart`): a function with an ahead-of-time
     /// body takes it where a first compile would; every other body is BaseJIT's, which the entry
     /// stitches (`Vm::base_body_work`). An `entry` (a caller PC) plans the body to start there, as

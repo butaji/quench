@@ -93,7 +93,7 @@ fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {
     if !order.is_file() {
         return None;
     }
-    if !on_path(ORDERING_LINKER) {
+    if on_path(ORDERING_LINKER).is_none() {
         let directory = bundled_linker()?;
         flags.push(format!("-B{}/", directory.display()));
     }
@@ -101,9 +101,11 @@ fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {
     Some(order)
 }
 
-fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+/// The program `name` on this machine's path.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|directory| directory.join(name))
+        .find(|path| path.is_file())
 }
 
 /// Rust ships an LLD driver for GCC alongside the host libraries. Keep the

@@ -1,5 +1,6 @@
 //! Tree maintenance: arming per-path watchers and walking directory entries.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 /// The tracked record of a path: its stats and whether it is a symbolic link.
@@ -9,25 +10,9 @@ fn new_record(
     symbolic: bool,
 ) -> Result<RootId, RootedError> {
     let record = context.object_rooted()?;
-    install_members(
-        context,
-        record,
-        &[
-            Member::Data(Key::Name("stats"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[stat],
-    )?;
+    define_data(context, record, &[(Key::Name("stats"), stat)], Attrs::ENUMERABLE)?;
     let symbolic = context.boolean(symbolic);
-    install_members(
-        context,
-        record,
-        &[
-            Member::Data(Key::Name("symbolic"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[symbolic],
-    )?;
+    define_data(context, record, &[(Key::Name("symbolic"), symbolic)], Attrs::ENUMERABLE)?;
     Ok(record)
 }
 
@@ -81,25 +66,14 @@ fn arm_path(
     let options = get(context, data, "options")?;
     let persistent = get(context, options, "persistent")?;
     let child_options = context.object_rooted()?;
-    install_members(
+    define_data(
         context,
         child_options,
-        &[
-            Member::Data(Key::Name("persistent"), DataValue::Capture(0)),
-        ],
+        &[(Key::Name("persistent"), persistent)],
         Attrs::ENUMERABLE,
-        &[persistent],
     )?;
     let child = fs_call(context, "watch", &[file, child_options, callback])?;
-    install_members(
-        context,
-        record,
-        &[
-            Member::Data(Key::Name("watcher"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[child],
-    )?;
+    define_data(context, record, &[(Key::Name("watcher"), child)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 pub(super) fn relative(
@@ -153,15 +127,7 @@ fn scan_folder_entries(
 ) -> Result<(), RootedError> {
     let options = context.object_rooted()?;
     let yes = context.boolean(true);
-    install_members(
-        context,
-        options,
-        &[
-            Member::Data(Key::Name("withFileTypes"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(context, options, &[(Key::Name("withFileTypes"), yes)], Attrs::ENUMERABLE)?;
     let entries = fs_call(context, "readdirSync", &[folder, options])?;
     let iterator = context.iterator_rooted(entries)?;
     while let Some(entry) = context.iterator_step_rooted(&iterator)? {

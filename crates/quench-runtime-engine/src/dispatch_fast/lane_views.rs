@@ -93,23 +93,6 @@ impl LaneView {
         }
     }
 
-    /// The body its entry cell holds, which every caller enters through the cell's one entry
-    /// word: `None` while the cell holds the stub (no closed body is published, or it retired),
-    /// whose entries take `lane_body` or the warming path. Owned as `lane_body` owns it, so a
-    /// reentrant change of the publication leaves the run its code.
-    fn cell_body(&self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
-        let cell = &self.entry;
-        self.entry_published().then(|| {
-            let body = cell.body.get() as *const crate::compiled::LaneMethod;
-            // SAFETY: a published cell's `body` is `Rc::as_ptr` of the body `pinned` keeps
-            // (`EntryCell::publish`); the strong count taken here is the run's own.
-            unsafe {
-                std::rc::Rc::increment_strong_count(body);
-                std::rc::Rc::from_raw(body)
-            }
-        })
-    }
-
     /// The body its entry cell holds, borrowed: the view pins every body it published until it
     /// drops (`pinned`), and the program store keeps the view alive through any lane run, so a
     /// run needs no count of its own, and a retirement during the run only unlinks the entry.

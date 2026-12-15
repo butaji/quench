@@ -165,12 +165,8 @@ struct EchoHost {
     expired_gc: Option<RootId>,
 }
 impl Host for EchoHost {
-    // Its tests exercise no lane behaviour (`HostProfile::runs_lane`).
     fn profile(&self) -> quench_runtime::HostProfile {
-        quench_runtime::HostProfile {
-            runs_lane: false,
-            ..quench_runtime::HostProfile::standard()
-        }
+        quench_runtime::HostProfile::without_lane()
     }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {

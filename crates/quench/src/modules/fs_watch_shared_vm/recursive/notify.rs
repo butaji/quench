@@ -1,5 +1,6 @@
 //! Event handling for one recursive watch: rescans, stat refresh and change reporting.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 const WATCH_FILE_ARGUMENT: usize = 2;
@@ -79,15 +80,7 @@ fn rescan_missing_directory(
     // through the same entry policy used during initial discovery.
     let options = context.object_rooted()?;
     let no = context.boolean(false);
-    install_members(
-        context,
-        options,
-        &[
-            Member::Data(Key::Name("throwIfNoEntry"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
+    define_data(context, options, &[(Key::Name("throwIfNoEntry"), no)], Attrs::ENUMERABLE)?;
     let current = fs_call(context, "statSync", &[file, options])?;
     if is_nullish(context, current) {
         let name = relative(context, data, file)?;
@@ -125,15 +118,7 @@ fn refresh_stats(
     } else {
         existing
     };
-    install_members(
-        context,
-        record,
-        &[
-            Member::Data(Key::Name("stats"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[current],
-    )?;
+    define_data(context, record, &[(Key::Name("stats"), current)], Attrs::ENUMERABLE)?;
     map_set(context, data, file, record)?;
     Ok(Some(current))
 }

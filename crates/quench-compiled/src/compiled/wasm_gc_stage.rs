@@ -12,6 +12,7 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
+use super::wasm_gc_walk::{GcSink, gc};
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
 use quench_runtime::staged::emitted_words;
@@ -25,8 +26,8 @@ mod records;
 mod transfer;
 pub use transfer::{field_kind, field_registers, structure_access};
 
-use cranelift_codegen::ir;
-use cranelift_codegen::ir::MemFlagsData;
+use quench_emit::codegen::ir;
+use quench_emit::codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
@@ -325,31 +326,42 @@ impl Emitter<'_, '_> {
 }
 
 impl Emitter<'_, '_> {
-    /// Lowers a GC step as its staged rule, over the frame's registers, or an allocating step as
-    /// its callout (`gc_allocate`).
+    /// Lowers a GC step through the walk `wasm_gc_walk` makes.
     pub fn gc(&mut self, pc: usize, instruction: WideInstruction, op: GcOp) {
-        match op {
-            GcOp::Field => self.gc_field(instruction),
-            GcOp::ArrayLength => {
-                let reference = self.read(instruction.register_b(), Kind::Reference);
-                let length = infallible(array_length(self, reference));
-                let length = self.convert(Conversion::WrapI64, length);
-                self.write(instruction.register_a(), Kind::I32, length);
+        gc(self, pc, instruction, op);
+    }
+
+    /// The index a field access names: a struct's is its field's index, an array's is the index
+    /// register, zero-extended to the word.
+    fn field_index(&mut self, index: Option<Register>, field: GcField) -> ir::Value {
+        match index {
+            Some(index) => {
+                let index = self.read(index, Kind::I32);
+                self.zero_extend(index)
             }
-            GcOp::Null => self.gc_null(instruction),
-            GcOp::Equal => {
-                let left = self.read(instruction.register_b(), Kind::Reference);
-                let right = self.read(instruction.register_c(), Kind::Reference);
-                let equal = self.operate(Binary::Equal, Width::I64, left, right);
-                self.write(instruction.register_a(), Kind::I32, equal);
-            }
-            GcOp::Test => self.gc_test(instruction),
-            GcOp::Allocating => self.gc_allocate(pc, instruction),
+            None => self.constant(Width::I64, i64::from(field.index())),
         }
     }
 
+    /// The word a field write stores from `data`: an `I32` zero-extended, else the register's bits.
+    fn field_store_bits(&mut self, data: Register, kind: Kind) -> ir::Value {
+        match kind {
+            Kind::I32 => {
+                let value = self.read(data, Kind::I32);
+                self.zero_extend(value)
+            }
+            Kind::I64 | Kind::Reference => self.read(data, kind),
+        }
+    }
+}
+
+/// The u-jit's GC values: each operation lowers its staged rule over the frame, or its callout,
+/// the walk `wasm_gc_walk` makes.
+impl GcSink for Emitter<'_, '_> {
+    type Out = ();
+
     /// A struct or array access, as `field_read` or `field_write` runs it.
-    fn gc_field(&mut self, instruction: WideInstruction) {
+    fn field(&mut self, instruction: WideInstruction) {
         let op = instruction.op();
         let access = GcStep::of(op)
             .and_then(GcStep::field)
@@ -389,31 +401,15 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// The index a field access names: a struct's is its field's index, an array's is the index
-    /// register, zero-extended to the word.
-    fn field_index(&mut self, index: Option<Register>, field: GcField) -> ir::Value {
-        match index {
-            Some(index) => {
-                let index = self.read(index, Kind::I32);
-                self.zero_extend(index)
-            }
-            None => self.constant(Width::I64, i64::from(field.index())),
-        }
-    }
-
-    /// The word a field write stores from `data`: an `I32` zero-extended, else the register's bits.
-    fn field_store_bits(&mut self, data: Register, kind: Kind) -> ir::Value {
-        match kind {
-            Kind::I32 => {
-                let value = self.read(data, Kind::I32);
-                self.zero_extend(value)
-            }
-            Kind::I64 | Kind::Reference => self.read(data, kind),
-        }
+    fn array_length(&mut self, instruction: WideInstruction) {
+        let reference = self.read(instruction.register_b(), Kind::Reference);
+        let length = infallible(array_length(self, reference));
+        let length = self.convert(Conversion::WrapI64, length);
+        self.write(instruction.register_a(), Kind::I32, length);
     }
 
     /// `ref.is_null` (a flag) and `ref.as_non_null` (the reference, or its null trap).
-    fn gc_null(&mut self, instruction: WideInstruction) {
+    fn null(&mut self, instruction: WideInstruction) {
         let reference = self.read(instruction.register_b(), Kind::Reference);
         if GcStep::of(instruction.op()) == Some(GcStep::IsNull) {
             let flag = self.is_null(reference);
@@ -425,9 +421,16 @@ impl Emitter<'_, '_> {
         self.write(instruction.register_a(), Kind::Reference, word);
     }
 
+    fn reference_eq(&mut self, instruction: WideInstruction) {
+        let left = self.read(instruction.register_b(), Kind::Reference);
+        let right = self.read(instruction.register_c(), Kind::Reference);
+        let equal = self.operate(Binary::Equal, Width::I64, left, right);
+        self.write(instruction.register_a(), Kind::I32, equal);
+    }
+
     /// `ref.test` (a flag) and `ref.cast` (the reference, or a cast failure), against the
     /// running program's declarations.
-    fn gc_test(&mut self, instruction: WideInstruction) {
+    fn reference_test(&mut self, instruction: WideInstruction) {
         let analysis = self.analysis;
         let declarations = analysis
             .vm
@@ -450,5 +453,9 @@ impl Emitter<'_, '_> {
             let word = infallible(reference_cast(self, reference, target, declarations));
             self.write(instruction.register_a(), Kind::Reference, word);
         }
+    }
+
+    fn allocating(&mut self, pc: usize, instruction: WideInstruction) {
+        self.gc_allocate(pc, instruction);
     }
 }

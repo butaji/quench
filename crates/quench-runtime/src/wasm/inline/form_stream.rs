@@ -1,3 +1,4 @@
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// One round's pass over a body: what the first pass reads of the body as declared, and
@@ -85,7 +86,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
     /// the read the first pass makes of it.
     fn declared_form(&self, index: usize) -> Result<(Form, Option<Read>), Diagnostic> {
         let params = self.param_count(index)?;
-        let params = u16::try_from(params).map_err(|_| self.error("too many Wasm parameters"))?;
+        let params = u16::try_from(params).map_err(|_| self.error(WasmUnsupported::TooManyParameters))?;
         let declared = self.sources.locals(index)?;
         let form = Form {
             counts: vec![declared.len()],
@@ -110,19 +111,19 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         let signature = self
             .signatures
             .defined_signature(index)
-            .ok_or_else(|| self.error("missing Wasm function signature"))?;
+            .ok_or_else(|| self.error(WasmUnsupported::MissingFunctionSignature))?;
         Ok(signature.params.len())
     }
 
     /// The error for a body whose locals outgrow the local index space.
     fn local_overflow(&self) -> Diagnostic {
-        self.error("too many Wasm locals")
+        self.error(WasmUnsupported::TooManyLocals)
     }
 
     /// The body at defined `index` as declared, its operators streamed unchanged.
     fn declared_operators(&self, index: usize, sink: &mut Receiver<'_, 'a>) -> Result<(), Halt> {
         for operator in self.sources.operators(index)? {
-            sink(operator.map_err(|error| self.error(&error.to_string()))?)?;
+            sink(operator.map_err(|error| self.error(WasmUnsupported::Foreign(error.to_string())))?)?;
         }
         Ok(())
     }

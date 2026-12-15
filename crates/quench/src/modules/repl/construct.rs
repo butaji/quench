@@ -1,11 +1,12 @@
 //! `new REPLServer(...)`: the options and positional arguments a server is built from,
 //! its interface, flags, evaluator and writer, and the state it starts with.
+use crate::modules::host_members::define_data;
 use super::commands::define_default_commands;
 use super::context::reset_context;
 use super::prompt::display_prompt;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{call_method, get, is_nullish, node_state, set, Context};
 use crate::modules::keys::DEFAULT_PROMPT;
 use quench_runtime::{RootId, RootedError};
@@ -250,16 +251,7 @@ fn attach_server_state(
 ) -> Result<(), RootedError> {
     let commands = c.null_object_rooted()?;
     set(c, server, "commands", commands)?;
-    install_members(
-        c,
-        server,
-        &[Member::Data(
-            Key::Name(INITIAL_PROMPT),
-            DataValue::Capture(0),
-        )],
-        Attrs::HIDDEN,
-        &[prompt],
-    )?;
+    define_data(c, server, &[(Key::Name(INITIAL_PROMPT), prompt)], Attrs::HIDDEN)?;
     let lines = c.array_rooted(&[])?;
     set(c, server, "lines", lines)?;
     let empty = c.string_rooted("");

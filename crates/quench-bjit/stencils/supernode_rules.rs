@@ -19,7 +19,8 @@
 //! its row in the miner's JSON (`pattern`, `static_sites`, `dynamic`, `dispatches_saved`); an entry
 //! whose row is absent or ranked below the budget line is removed, never kept for its own sake.
 //! Each label's opcode name is resolved against the runtime's opcode table by `build/supernodes.rs`,
-//! which also checks every line of the list.
+//! which also checks every line of the list, and each entry's record is a `FUSED_ROWS` pair (`fused_rows.rs`)
+//! whose rows its labels instantiate.
 //!
 //! Variants. Only int32 speculating rows over pinned registers (and an immediate) are built;
 //! the place sets are the data below. A variant exists only where the stitcher can use it:

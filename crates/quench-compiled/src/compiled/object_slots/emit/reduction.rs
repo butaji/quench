@@ -2,7 +2,7 @@
 //! control flow, register semantics and the specialization budget.
 use crate::compiled::{code_heap, object_slots};
 use code_heap::{CodeMemory, CodeMemoryOps1};
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, jit_backend};
 use quench_runtime::staged::{
     Stage,

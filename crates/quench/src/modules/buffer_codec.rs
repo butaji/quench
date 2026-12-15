@@ -1,6 +1,6 @@
 //! VM-independent byte codecs used by Node Buffer and string-decoder APIs.
 
-use quench_runtime::units::HEXADECIMAL_RADIX;
+use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
 
 /// Canonical encoding names accepted by `Buffer.isEncoding`.
 pub(crate) fn canonical_encoding(name: &str) -> Option<&'static str> {
@@ -210,13 +210,11 @@ pub(crate) fn hex_decode(input: &[u8]) -> Vec<u8> {
         if pair.len() < HEX_CHARACTERS_PER_BYTE {
             break;
         }
-        let (Some(hi), Some(lo)) = (
-            char::from(pair[0]).to_digit(HEXADECIMAL_RADIX),
-            char::from(pair[1]).to_digit(HEXADECIMAL_RADIX),
-        ) else {
+        let (Some(hi), Some(lo)) = (hex_value(u16::from(pair[0])), hex_value(u16::from(pair[1])))
+        else {
             break;
         };
-        out.push(((hi << HEX_DIGIT_BITS) | lo) as u8);
+        out.push((hi << HEX_DIGIT_BITS) | lo);
     }
     out
 }

@@ -1,5 +1,6 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::handle_state::RefState;
@@ -96,13 +97,7 @@ pub(super) fn bind_handle(
     let identity = context.host_weak_root(handle)?;
     let key = context.string_rooted(id_key(kind));
     let value = context.string_rooted(&id.to_string());
-    install_members(
-        context,
-        handle,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, handle, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     node_state(context).borrow_mut().timer_handles.insert(
         kind,
         id,
@@ -473,27 +468,9 @@ fn cancel_timer(
     id: u64,
 ) -> Result<(), RootedError> {
     let cancelled = context.null();
-    install_members(
-        context,
-        handle,
-        &[Member::Data(
-            Key::Name(TIMER_CALLBACK),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[cancelled],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_CALLBACK), cancelled)], Attrs::ENUMERABLE)?;
     let destroyed = context.boolean(true);
-    install_members(
-        context,
-        handle,
-        &[Member::Data(
-            Key::Name(TIMER_DESTROYED),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[destroyed],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), destroyed)], Attrs::ENUMERABLE)?;
     let undefined = context.undefined();
     primitive_cleanup(context, undefined, &[handle])?;
     let callback = node_state(context)
@@ -504,13 +481,7 @@ fn cancel_timer(
         release_callback(context, callback)?;
     }
     let inactive = context.number(-1.0);
-    install_members(
-        context,
-        handle,
-        &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[inactive],
-    )
+    define_data(context, handle, &[(Key::Name(TIMER_DELAY), inactive)], Attrs::ENUMERABLE)
 }
 
 pub(crate) fn active_resources(

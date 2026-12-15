@@ -79,23 +79,14 @@ macro_rules! excluded_arm {
     };
 }
 
-#[path = "steps/arith.rs"]
 mod arith;
-#[path = "steps/calls.rs"]
 mod calls;
-#[path = "steps/dispatch.rs"]
 mod dispatch;
-#[path = "steps/guards.rs"]
 mod guards;
-#[path = "steps/locals.rs"]
 mod locals;
-#[path = "steps/registers.rs"]
 mod registers;
-#[path = "steps/rows.rs"]
 mod rows;
-#[path = "steps/run.rs"]
 mod run;
-#[path = "steps/values.rs"]
 mod values;
 
 pub use arith::step_arith_of;
@@ -105,7 +96,6 @@ pub use guards::step_back_edge_of;
 // Runtime rows select a family by opcode. Stencils already know the operation
 // kind, so rustc need not read or track the runtime selection table for them.
 #[cfg(not(stencil_build))]
-#[path = "steps/runtime.rs"]
 mod runtime;
 #[cfg(not(stencil_build))]
 pub use runtime::*;

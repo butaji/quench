@@ -1,5 +1,6 @@
 //! TLS Server projects accepted TCP owners into actual SSL sessions.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -137,13 +138,7 @@ fn apply_handshake_timeout(
         context.number(DEFAULT_HANDSHAKE_TIMEOUT)
     };
     let slot = handshake_timeout_slot(context)?;
-    install_members(
-        context,
-        receiver,
-        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[handshake_timeout],
-    )?;
+    define_data(context, receiver, &[(Key::Rooted(slot), handshake_timeout)], Attrs::HIDDEN)?;
     Ok(())
 }
 

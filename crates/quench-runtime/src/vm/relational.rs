@@ -165,7 +165,7 @@ impl Vm {
     /// The presence of `key` in the typed array `object` when `key` is a canonical numeric
     /// string: an index within the length is present. `None` for any other key.
     fn typed_array_key_presence(&mut self, object: Value, key: Value) -> Option<bool> {
-        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(object).is_some_and(Cell::is_typed_array) {
             return None;
         }
         let name = self.heap.string(key)?;

@@ -8,11 +8,12 @@ mod http_options;
 #[path = "url_shared_vm/path_url.rs"]
 mod path_url;
 
+use crate::modules::host_members::define_data;
 pub(crate) use file_path::{file_url_to_path, file_url_to_path_buffer};
 pub(crate) use http_options::url_to_http_options;
 pub(crate) use path_url::path_to_file_url;
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -81,21 +82,9 @@ fn export(
     let function = c.host_function_named(operation, name)?;
     let key = c.string_rooted("length");
     let length = c.number(length);
-    install_members(
-        c,
-        function,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
+    define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
     let install_key = c.string_rooted(export);
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[function],
-    )
+    define_data(c, object, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)
 }
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
@@ -104,31 +93,13 @@ use crate::modules::util_shared_vm::type_of_value as type_of;
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let url = super::url_legacy_shared_vm::class(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("Url"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[url],
-    )?;
+    define_data(c, module, &[(Key::Name("Url"), url)], Attrs::ENUMERABLE)?;
     for &(name, function_name, operation, length) in LEGACY_EXPORTS {
         export(c, module, name, function_name, operation.id(), length)?;
     }
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("URL"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[url],
-    )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("URLSearchParams"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[params],
-    )?;
+    define_data(c, module, &[(Key::Name("URL"), url)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("URLSearchParams"), params)], Attrs::ENUMERABLE)?;
     for &(name, operation, length) in CONVERSIONS {
         export(c, module, name, name, operation.id(), length)?;
     }
@@ -139,20 +110,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 pub(crate) fn internal_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("URL"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[url],
-    )?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("URLSearchParams"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[params],
-    )?;
+    define_data(c, module, &[(Key::Name("URL"), url)], Attrs::ENUMERABLE)?;
+    define_data(c, module, &[(Key::Name("URLSearchParams"), params)], Attrs::ENUMERABLE)?;
     for &(name, operation, length) in CONVERSIONS.iter().chain(INTERNALS) {
         export(c, module, name, name, operation.id(), length)?;
     }

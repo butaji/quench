@@ -1,9 +1,10 @@
 //! The `WebSocket` class over `EventTarget`: its constructor, prototype methods, accessors and
 //! ready-state constants, built once per realm and the `WebSocket` global's initializer.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member as TableMember,
+    install_members, Attr, Attrs, Key, Member as TableMember,
 };
 use crate::modules::host_members::function;
 use crate::modules::js::node_state;
@@ -77,16 +78,7 @@ fn build_class(c: &mut Context<'_>) -> Outcome {
     let constructor = crate::modules::host_members::constructor(c, Member::Construct, INTERFACE)?;
     web::set_length(c, constructor, 1)?;
     let prototype = get(c, constructor, "prototype")?;
-    install_members(
-        c,
-        constructor,
-        &[TableMember::Data(
-            Key::Name("prototype"),
-            DataValue::Capture(0),
-        )],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     install_methods(c, prototype)?;
     install_accessors(c, prototype)?;
     install_ready_states(c, prototype, constructor)?;
@@ -96,13 +88,7 @@ fn build_class(c: &mut Context<'_>) -> Outcome {
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let name = c.string_rooted(INTERFACE);
-    install_members(
-        c,
-        prototype,
-        &[TableMember::Data(Key::Rooted(tag), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[name],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
     Ok(constructor)
 }
 
@@ -110,13 +96,7 @@ fn install_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
     for (name, member, length) in [("close", Member::Close, 0), ("send", Member::Send, 1)] {
         let method = web::method_function(c, member, name, length)?;
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            prototype,
-            &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[method],
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -149,15 +129,11 @@ fn install_ready_states(
         for (name, value) in READY_STATES {
             let value = c.number(value);
             let install_key = c.string_rooted(name);
-            install_members(
+            define_data(
                 c,
                 holder,
-                &[TableMember::Data(
-                    Key::Rooted(install_key),
-                    DataValue::Capture(0),
-                )],
+                &[(Key::Rooted(install_key), value)],
                 Attrs::of(&[Attr::Enumerable]),
-                &[value],
             )?;
         }
     }
@@ -169,12 +145,6 @@ pub(crate) fn initialize_global(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
     let class = class(c)?;
     let global = c.global_root()?;
     let key = c.string_rooted(INTERFACE);
-    install_members(
-        c,
-        global,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[class],
-    )?;
+    define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
     Ok(c.undefined())
 }

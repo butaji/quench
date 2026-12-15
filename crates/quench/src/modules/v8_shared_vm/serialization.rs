@@ -1,6 +1,7 @@
 //! `node:v8` serialization: the default serializer and deserializer classes and host objects.
 
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, call_method, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -151,13 +152,7 @@ pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let prototype = extend(c, class, base)?;
             let function = c.host_function_named(method_operation, method)?;
             let key = c.string_rooted(method);
-            install_members(
-                c,
-                prototype,
-                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-                Attrs::HIDDEN,
-                &[function],
-            )?;
+            define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
             put(c, classes, name, class)?;
         }
         put(c, classes, "Serializer", serializer)?;

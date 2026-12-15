@@ -6,6 +6,7 @@ use quench_edge::{ShapeId, SiteId, prove_site};
 use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
 use crate::specialization::{self, Observed, SiteFact, Observation};
+use crate::spec::Staged;
 use crate::testing::{Relabel, admitted, leaf, program};
 
 const AT: Instr = Instr {
@@ -84,7 +85,7 @@ fn an_edge_stamps_only_a_fact_that_holds() {
 fn invalidation_during_compile_discards_the_plan_at_install() {
     let mut registry = Dependencies::new();
     let facts = snapshot(&[shape(&registry, LAYOUT, 7)]);
-    let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel).expect("specializes");
+    let plan = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), facts), &mut Relabel).expect("specializes");
     assert!(
         invalidate(Change { dependency: LAYOUT }, &mut registry)
             .frames
@@ -100,7 +101,7 @@ fn a_change_retires_each_live_frame_once() {
         shape(&registry, LAYOUT, 1),
         shape(&registry, CALLEE, 2),
     ]);
-    let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel).expect("specializes");
+    let plan = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), facts), &mut Relabel).expect("specializes");
     let entry = install(plan, Certificate::exact(), admitted(), &mut registry).expect("current");
     assert_eq!(
         invalidate(Change { dependency: LAYOUT }, &mut registry).frames,
@@ -117,9 +118,10 @@ fn a_change_retires_each_live_frame_once() {
 #[test]
 fn reentrant_mutation_between_two_installs_retires_the_first_and_refuses_the_second() {
     let mut registry = Dependencies::new();
-    let facts = snapshot(&[shape(&registry, LAYOUT, 5)]);
-    let first = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel).expect("specializes");
-    let second = specialize::<Full, _, _>(&program(leaf(2)), &facts, &mut Relabel).expect("specializes");
+    let first = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), snapshot(&[shape(&registry, LAYOUT, 5)])), &mut Relabel)
+        .expect("specializes");
+    let second = specialize::<Full, _, _, _>(Staged::new(&program(leaf(2)), snapshot(&[shape(&registry, LAYOUT, 5)])), &mut Relabel)
+        .expect("specializes");
     let first = install(first, Certificate::exact(), admitted(), &mut registry).expect("current");
     let affected = invalidate(Change { dependency: LAYOUT }, &mut registry);
     assert_eq!(affected.frames, vec![first.frame()]);
@@ -148,7 +150,7 @@ fn restore_after_invalidation_takes_a_fresh_stamp() {
     let fresh = shape(&registry, LAYOUT, 3);
     assert_ne!(old.stamp(), fresh.stamp());
     let plan =
-        specialize::<Full, _, _>(&program(leaf(1)), &snapshot(&[fresh]), &mut Relabel).expect("specializes");
+        specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), snapshot(&[fresh])), &mut Relabel).expect("specializes");
     let entry = install(plan, Certificate::exact(), admitted(), &mut registry).expect("fresh");
     assert!(registry.live(entry.frame()));
     assert_eq!(
@@ -226,7 +228,7 @@ fn retiring_an_intrinsic_fuse_preserves_the_same_owner_in_other_spaces() {
             .map(|space| Dep::owner(space, owner));
     let frames = [fuse, chain, flags, arguments].map(|dependency| {
         let facts = snapshot(&[shape(&registry, dependency, 1)]);
-        let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel)
+        let plan = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), facts), &mut Relabel)
             .expect("specializes");
         install(plan, Certificate::exact(), admitted(), &mut registry)
             .expect("current")

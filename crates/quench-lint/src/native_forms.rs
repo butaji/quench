@@ -18,15 +18,10 @@
 //!   `vm/engine_types/lane_instructions.rs` (`miss_reasons!`); each is a case the handler
 //!   resolves and the helper declines.
 //!
-//! - `native_ir <file>`: instructions a JIT file (`vm/compiled.rs`, `vm/compiled/`, outside
-//!   tests) builds by hand (`.ins()`), the volume of operation meaning written beside the
-//!   handler it mirrors rather than derived from the staged operation (`staged/`). Each is a
-//!   hand lowering to move into the operation table or replace by a call of the shared slow
-//!   path. `quench-emit/src/machine/` is the one sanctioned home of Cranelift instructions:
-//!   it is the Machine primitive backend the derived layers emit through, so its `.ins()` are
-//!   not counted; the measure is hand IR outside it.
+//! Hand-built Cranelift instructions are not measured: `quench_emit::codegen` re-exports no
+//! instruction cursor, so a JIT crate cannot build one (`ins()` lives only in `quench-emit`).
 //!
-//! All join the shrink-only measures in `oversized.txt`; a lowering or a refusal that goes
+//! Both join the shrink-only measures in `oversized.txt`; a lowering or a refusal that goes
 //! away shrinks them, one that appears fails.
 
 use std::{
@@ -35,11 +30,10 @@ use std::{
     path::PathBuf,
 };
 
-use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::Visit;
 
 use crate::catalog;
-use crate::shape::{Measures, is_test};
+use crate::shape::Measures;
 
 const CATALOG: &str = "bytecode/op_catalog.rs";
 /// The file of the `opcodes!` table.
@@ -47,20 +41,9 @@ const TABLE: &str = "quench-runtime/src/bytecode/opcode_rows.rs";
 /// The native lowering driver: the staged decoder families its admission names (`Decoder::X`)
 /// are lowered by running the staged operation on the `Emit` stage.
 const LANE_LOWERING: &str = "quench-compiled/src/compiled/closed/step.rs";
-/// Where a tier builds native code: the JIT's directory and the file beside it.
-const JIT_DIRECTORIES: &[&str] = &[
-    "quench-compiled/src/compiled/",
-];
-const JIT_ROOTS: &[&str] = &[
-    "quench-compiled/src/compiled.rs",
-];
-/// The Machine primitive backend (`quench-emit`), the sanctioned home of the instruction builder.
-const MACHINE_HOME: &str = "quench-emit/src/machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
 const ALLOCATION: &str = "staged/allocation.rs";
 const REFUSALS: &str = "quench-runtime/src/vm/engine_types/lane_instructions.rs";
-/// The method of the instruction builder.
-const INSTRUCTION_BUILDER: &str = "ins";
 /// Families that need no native form: the catalog's catch-all and the Wasm lane's own.
 const EXEMPT: &[&str] = &["Other", "Nop"];
 const EXEMPT_PREFIX: &str = "Wasm";
@@ -74,13 +57,11 @@ fn relevant(file: &str) -> bool {
         || file.contains(LANE_LOWERING)
 }
 
-/// Records the native-form measures of the files: `native_form <Class>`, `native_refusals`
-/// and `native_ir <file>`.
+/// Records the native-form measures of the files: `native_form <Class>` and `native_refusals`.
 pub fn scan(files: &[PathBuf], measures: &mut Measures) {
     let mut facts = Facts::default();
     for path in files {
         let file = path.display().to_string();
-        hand_built(&file, path, measures);
         let Some(source) = relevant(&file)
             .then(|| fs::read_to_string(path).ok())
             .flatten()
@@ -215,75 +196,6 @@ impl Facts {
             .filter(move |family| !self.named.contains(*family) && !by_denotation.contains(family))
             .filter(move |family| !self.lane_only(family))
     }
-}
-
-/// The instructions a JIT file builds by hand (`native_ir <file>`), outside test modules and
-/// test paths.
-fn hand_built(file: &str, path: &PathBuf, measures: &mut Measures) {
-    let jit = JIT_DIRECTORIES
-        .iter()
-        .any(|directory| file.contains(directory))
-        || JIT_ROOTS.iter().any(|root| file.ends_with(root));
-    if !jit || file.contains(MACHINE_HOME) || crate::in_test_path(file) {
-        return;
-    }
-    let Some(syntax) = fs::read_to_string(path)
-        .ok()
-        .and_then(|source| syn::parse_file(&source).ok())
-    else {
-        return;
-    };
-    let mut built = Built(0);
-    built.visit_file(&syntax);
-    if built.0 > 0 {
-        measures.insert(format!("native_ir {file}"), built.0);
-    }
-}
-
-/// Counts `.ins()` builder calls, in code and in macro bodies, outside test modules and tests.
-struct Built(usize);
-
-impl<'ast> Visit<'ast> for Built {
-    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        self.0 += usize::from(call.method == INSTRUCTION_BUILDER && call.args.is_empty());
-        syn::visit::visit_expr_method_call(self, call);
-    }
-
-    fn visit_macro(&mut self, call: &'ast syn::Macro) {
-        self.0 += builder_calls(call.tokens.clone());
-    }
-
-    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
-        if !is_test(&module.attrs) {
-            syn::visit::visit_item_mod(self, module);
-        }
-    }
-
-    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        if !is_test(&item.attrs) {
-            syn::visit::visit_item_fn(self, item);
-        }
-    }
-}
-
-/// The `.ins()` calls among the tokens of a macro body.
-fn builder_calls(tokens: TokenStream) -> usize {
-    let trees: Vec<TokenTree> = tokens.into_iter().collect();
-    let dotted = |at: usize| {
-        at > 0 && matches!(&trees[at - 1], TokenTree::Punct(punct) if punct.as_char() == '.')
-    };
-    let empty = |at: usize| matches!(trees.get(at + 1), Some(TokenTree::Group(group)) if group.stream().is_empty());
-    trees
-        .iter()
-        .enumerate()
-        .map(|(at, tree)| match tree {
-            TokenTree::Group(group) => builder_calls(group.stream()),
-            TokenTree::Ident(name) => {
-                usize::from(name == INSTRUCTION_BUILDER && dotted(at) && empty(at))
-            }
-            _ => 0,
-        })
-        .sum()
 }
 
 /// The refusal sites `miss_reasons!` declares.

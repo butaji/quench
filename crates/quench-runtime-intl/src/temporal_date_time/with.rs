@@ -1,5 +1,5 @@
 use super::*;
-use crate::option_read::get_option;
+use crate::option_read::{first_defined_option, read_option, read_overflow};
 use quench_temporal::Overflow;
 
 /// The calendar and time fields a `with` call starts from and replaces.
@@ -40,7 +40,7 @@ impl Vm {
         }
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let options_primitive = !options.is_undefined() && !self.is_object_like(options);
-        let overflow = self.read_date_time_with_overflow(p, options, options_primitive)?;
+        let overflow = read_overflow(self, p, options, options_primitive)?;
         let month = self.date_time_with_month(p, &with, calendar, overflow, &calendar_fields)?;
         self.finish_date_time_with(p, &with, month, calendar, overflow, options_primitive)
     }
@@ -90,7 +90,7 @@ impl Vm {
         if options_primitive {
             return Err(self.type_error(p, "Invalid options".into()));
         }
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         self.make_plain_date_time(
             p,
             constructor,
@@ -127,7 +127,7 @@ impl Vm {
             ) => *calendar,
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         self.make_plain_date_time(
             p,
             constructor,
@@ -151,7 +151,7 @@ impl Vm {
         crate::temporal_plain_date_time_conversion::validate_bounds(
             self, p, date.year, date.month, date.day, time,
         )?;
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         self.make_plain_date_time(
             p,
             constructor,
@@ -189,10 +189,8 @@ impl Vm {
         {
             return Err(self.type_error(p, "Invalid date-time".into()));
         }
-        for name in ["calendar", "timeZone"] {
-            if !self.plain_date_property(p, changes, name)?.is_undefined() {
-                return Err(self.type_error(p, format!("Invalid {name}")));
-            }
+        if let Some(name) = first_defined_option(self, p, changes, &["calendar", "timeZone"])? {
+            return Err(self.type_error(p, format!("Invalid {name}")));
         }
         Ok(())
     }
@@ -222,7 +220,7 @@ impl Vm {
         for name in names.iter().filter(|name| {
             !matches!(**name, "era" | "eraYear") || quench_intl::calendar_uses_eras(calendar)
         }) {
-            let value = self.plain_date_property(p, changes, name)?;
+            let value = read_option(self, p, changes, name)?;
             if value.is_undefined() {
                 continue;
             }
@@ -265,18 +263,6 @@ impl Vm {
             _ => unreachable!("not a PlainDateTime with field"),
         }
         Ok(())
-    }
-
-    fn read_date_time_with_overflow(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        options_primitive: bool,
-    ) -> Result<Overflow, JsError> {
-        if options.is_undefined() || options_primitive {
-            return Ok(Overflow::Constrain);
-        }
-        Ok(get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain))
     }
 
     /// The month a `with` call ends with, merging `month` and `monthCode`.

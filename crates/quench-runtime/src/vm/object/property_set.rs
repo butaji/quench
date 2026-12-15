@@ -3,9 +3,7 @@
 use super::*;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
-#[path = "property_set/receiver_proxy.rs"]
 mod receiver_proxy;
-#[path = "property_set/shape_writes.rs"]
 mod shape_writes;
 
 impl Vm {
@@ -113,7 +111,7 @@ impl Vm {
         value: Value,
     ) -> Result<TypedArrayTargetSet, JsError> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(target).is_some_and(Cell::is_typed_array) {
             return Ok(TypedArrayTargetSet::Ordinary);
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -222,7 +220,7 @@ impl Vm {
         value: Value,
     ) -> Result<Option<OrdinarySetLevel>, JsError> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(current).is_some_and(Cell::is_typed_array) {
             return Ok(None);
         }
         let level = match Self::typed_array_index_key(self.atom_name(atom)) {
@@ -376,7 +374,7 @@ impl Vm {
         value: Value,
     ) -> Option<Result<bool, JsError>> {
         use super::object_descriptors::TypedArrayIndexKey;
-        if !matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(receiver).is_some_and(Cell::is_typed_array) {
             return None;
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {

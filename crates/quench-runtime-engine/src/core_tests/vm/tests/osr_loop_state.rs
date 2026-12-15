@@ -177,14 +177,11 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
 /// Mutates the watched prototype, then calls `sum` on the rooted list, which must sum to 528.
 #[cfg(not(quench_profiled))]
 fn call_sum_after_prototype_change(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let mutate_atom = vm.intern_atom("mutatePrototype");
-    let mutate = vm.own_property(vm.realm.globals, mutate_atom).unwrap();
+    let mutate = global_binding(vm, "mutatePrototype");
     vm.call_value(program, mutate, Value::UNDEFINED, &[])
         .unwrap();
-    let sum_atom = vm.intern_atom("sum");
-    let sum = vm.own_property(vm.realm.globals, sum_atom).unwrap();
-    let head_atom = vm.intern_atom("nativeOwnHead");
-    let head = vm.own_property(vm.realm.globals, head_atom).unwrap();
+    let sum = global_binding(vm, "sum");
+    let head = global_binding(vm, "nativeOwnHead");
     assert_eq!(
         vm.call_value(program, sum, Value::UNDEFINED, &[head])
             .unwrap(),

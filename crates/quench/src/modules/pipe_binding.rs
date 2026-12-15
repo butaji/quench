@@ -1,7 +1,8 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
@@ -100,13 +101,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.set_prototype_rooted(p, parent)?;
     functions(c, p, &PIPE_METHODS)?;
     define_handle_getters(c, p)?;
-    install_members(
-        c,
-        b,
-        &[Member::Data(Key::Name("Pipe"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[ctor],
-    )?;
+    define_data(c, b, &[(Key::Name("Pipe"), ctor)], Attrs::ENUMERABLE)?;
     define_pipe_constants(c, b)?;
     Ok(b)
 }
@@ -191,21 +186,9 @@ fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedErr
     for (name, value) in PIPE_TYPES {
         let value = c.number(value);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            constants,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, constants, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
-    install_members(
-        c,
-        b,
-        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[constants],
-    )?;
+    define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

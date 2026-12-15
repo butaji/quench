@@ -88,7 +88,7 @@ fn check_receiver_proxy_write(
 }
 
 fn receiver_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> [Value; 4] {
-    let operands = call_global_function(vm, program, "makeOperands");
+    let operands = call_global(vm, program, "makeOperands", &[]);
     vm.array_values(operands).unwrap().try_into().unwrap()
 }
 
@@ -122,17 +122,6 @@ fn assert_receiver_write_outcome(
             );
         }
     }
-}
-
-fn call_global_function(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    name: &str,
-) -> Value {
-    let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.call_value(program, function, Value::UNDEFINED, &[])
-        .unwrap()
 }
 
 fn ranked_object(vm: &mut Vm, program: &quench_runtime::ResidualProgram, rank: f64) -> Value {
@@ -214,7 +203,7 @@ fn check_proxy_mutation_roots(
 ) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
-    let target = call_global_function(&mut vm, program, "operand");
+    let target = call_global(&mut vm, program, "operand", &[]);
     let target_handle = vm.heap.weak_handle(target).unwrap();
     let proto = mutation_prototype(&mut vm, program, prototype);
     let proto_handle = vm.heap.weak_handle(proto);

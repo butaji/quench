@@ -5,6 +5,7 @@ use super::report::{Directive, Failure, Kind, Location, Reporter, Style, TestRep
 use std::io::{BufRead, Read, Stdout, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use crate::modules::single_quote::single_quoted;
 use std::time::Instant;
 
 /// Node's environment marker for a test file run by the coordinator.
@@ -269,16 +270,12 @@ fn exit_status(status: &std::io::Result<ExitStatus>) -> (Option<i32>, Option<Str
     }
 }
 
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "\\'"))
-}
-
 /// The YAML fields of a file failure: its exit code, its signal and the error it names.
 fn failure_fields(code: Option<i32>, signal: Option<String>) -> Vec<(String, Yaml)> {
     vec![
         (
             "failureType".to_owned(),
-            Yaml::Scalar(quoted("testCodeFailure")),
+            Yaml::Scalar(single_quoted("testCodeFailure")),
         ),
         (
             "exitCode".to_owned(),
@@ -288,12 +285,12 @@ fn failure_fields(code: Option<i32>, signal: Option<String>) -> Vec<(String, Yam
             "signal".to_owned(),
             signal
                 .as_deref()
-                .map_or(Yaml::Null, |signal| Yaml::Scalar(quoted(signal))),
+                .map_or(Yaml::Null, |signal| Yaml::Scalar(single_quoted(signal))),
         ),
-        ("error".to_owned(), Yaml::Scalar(quoted(FILE_FAILURE))),
+        ("error".to_owned(), Yaml::Scalar(single_quoted(FILE_FAILURE))),
         (
             "code".to_owned(),
-            Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE.as_str())),
+            Yaml::Scalar(single_quoted(crate::modules::codes::TEST_FAILURE.as_str())),
         ),
     ]
 }
@@ -323,8 +320,8 @@ fn file_failure(
             failure_type: "testCodeFailure".to_owned(),
             message: String::new(),
             fields: failure_fields(code, signal),
-            inspected: quoted(FILE_FAILURE),
-            inspected_colored: Some(format!("\x1b[32m{}\x1b[39m", quoted(FILE_FAILURE))),
+            inspected: single_quoted(FILE_FAILURE),
+            inspected_colored: Some(format!("\x1b[32m{}\x1b[39m", single_quoted(FILE_FAILURE))),
         }),
         children: Vec::new(),
         diagnostics: Vec::new(),

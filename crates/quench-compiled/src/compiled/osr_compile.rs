@@ -11,6 +11,7 @@ use super::{
 };
 use crate::compiled_ext_traits::*;
 use quench_edge::ShapeId;
+use quench_rows::Dep;
 use quench_runtime::code_dependencies::Invalidation;
 pub mod base_pending;
 pub mod loop_shapes;
@@ -110,8 +111,9 @@ impl OsrFacts {
             .collect();
         shape_dependencies.sort_unstable();
         shape_dependencies.dedup();
-        let mut departure_shapes: Vec<_> = loads()
+        let mut departure_shapes: Vec<Dep> = loads()
             .filter_map(|field| field.holder.map(ShapeId::from_raw))
+            .map(Dep::shape)
             .collect();
         departure_shapes.sort_unstable();
         departure_shapes.dedup();

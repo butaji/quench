@@ -29,6 +29,7 @@ mod leaves;
 mod operators;
 mod sinks;
 
+use crate::wasm::unsupported::WasmUnsupported;
 use built_leaves::BuiltLeaves;
 pub(super) use callees::Bindings;
 use callees::Callees;
@@ -334,7 +335,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         }
     }
 
-    fn error(&self, message: &str) -> Diagnostic {
+    fn error(&self, message: WasmUnsupported) -> Diagnostic {
         Diagnostic::unsupported(self.name, message)
     }
 

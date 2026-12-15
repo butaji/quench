@@ -6,7 +6,6 @@ use crate::bytecode::{
 
 use super::rewrite::{
     LOCAL_READERS, NOP, NUMERIC_INDEX_CONSUMERS, NUMERIC_LOCAL_PRODUCERS, OpSet, next_live,
-    protected_positions,
 };
 
 const LOCAL_BINDING_STORE_OP: Op = the_op(Traits::LOCAL_BINDING_STORE);
@@ -93,13 +92,7 @@ fn compact_binary_stores(
     rules: &[CompactRule],
     triple_rules: &[TripleCompactRule],
 ) -> bool {
-    let protected = protected_positions(
-        &function.code,
-        &function.wide,
-        &function.handlers,
-        function.parameter_end_pc,
-        &function.binding_sites,
-    );
+    let protected = function.protected_positions();
     let mut changed = false;
     let mut pc = 0;
     while pc < function.code.len() {

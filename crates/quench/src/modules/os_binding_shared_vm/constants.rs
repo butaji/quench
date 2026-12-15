@@ -1,7 +1,8 @@
 //! The `os.constants` tables: the `dlopen` flags, the errno inventory, the signal names and the
 //! scheduling priorities.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// Node's OS constant inventory differs from libuv's error-name inventory; these are the errno
 /// names Node exposes in `os.constants.errno`.
@@ -96,43 +97,19 @@ pub(super) fn build_constants(c: &mut Context<'_>) -> Result<RootId, RootedError
         f64::from(super::super::util_system_error_shared_vm::UV_UDP_REUSEADDR),
     )?;
     let dlopen = dlopen_constants(c)?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("dlopen"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[dlopen],
-    )?;
+    define_data(c, result, &[(Key::Name("dlopen"), dlopen)], Attrs::ENUMERABLE)?;
     let errno = c.null_object_rooted()?;
     for &(name, value) in ERRNO_CONSTANTS {
         number(c, errno, name, f64::from(value))?;
     }
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("errno"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[errno],
-    )?;
+    define_data(c, result, &[(Key::Name("errno"), errno)], Attrs::ENUMERABLE)?;
     let signals = super::super::os_shared_vm::signal_constants(
         c,
         super::super::process_signals_state::SIGNALS,
     )?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("signals"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[signals],
-    )?;
+    define_data(c, result, &[(Key::Name("signals"), signals)], Attrs::ENUMERABLE)?;
     let priority = priority_constants(c)?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("priority"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[priority],
-    )?;
+    define_data(c, result, &[(Key::Name("priority"), priority)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 

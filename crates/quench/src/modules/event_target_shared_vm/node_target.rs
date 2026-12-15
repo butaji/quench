@@ -1,6 +1,7 @@
 //! The `NodeEventTarget` class: an EventTarget with EventEmitter-style methods, whose
 //! Node-style listeners receive an event's value rather than the event.
-use crate::modules::event_target_shared_vm::{DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Key, Member};
 use super::class::{Attrs, MethodData, install_members};
 use super::dispatch::hybrid_dispatch;
 use super::registry::{
@@ -112,15 +113,7 @@ pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedErr
         let base_prototype = get(c, base, "prototype")?;
         c.set_prototype_rooted(prototype, base_prototype)?;
         install_members(c, prototype, &NODE_TARGET_MEMBERS, Attrs::HIDDEN, &[])?;
-        install_members(
-            c,
-            class,
-            &[
-                Member::Data(Key::Name("prototype"), DataValue::Capture(0)),
-            ],
-            Attrs::of(&[]),
-            &[prototype],
-        )?;
+        define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
         Ok(class)
     })
 }
@@ -183,15 +176,7 @@ fn set_max_listeners(
 ) -> Result<RootId, RootedError> {
     let api = api(c)?;
     let key = get(c, api, "maxKey")?;
-    install_members(
-        c,
-        receiver,
-        &[
-            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, receiver, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

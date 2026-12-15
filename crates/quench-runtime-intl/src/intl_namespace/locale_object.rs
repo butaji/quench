@@ -366,25 +366,22 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlLocale)?;
-            vm.with_call_roots([prototype], |vm| {
-                let tag = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let tag = vm.locale_tag_string(p, tag)?;
-                let options = match args.get(1).copied().filter(|value| !value.is_undefined()) {
-                    Some(value) if value.is_null() => {
-                        return Err(vm.type_error(p, "options must not be null".into()));
-                    }
-                    Some(value) => Some(vm.box_object(value)?),
-                    None => None,
-                };
-                vm.with_call_roots(options, |vm| {
-                    let mut locale = vm.canonical_language_tag(p, &tag)?;
-                    if let Some(options) = options {
-                        locale = vm.apply_constructor_options(p, options, locale)?;
-                    }
-                    vm.new_intl_locale_object(prototype, locale)
-                })
+        self.construct_intl_instance(p, args, new_target, Native::IntlLocale, |vm, prototype| {
+            let tag = args.first().copied().unwrap_or(Value::UNDEFINED);
+            let tag = vm.locale_tag_string(p, tag)?;
+            let options = match args.get(1).copied().filter(|value| !value.is_undefined()) {
+                Some(value) if value.is_null() => {
+                    return Err(vm.type_error(p, "options must not be null".into()));
+                }
+                Some(value) => Some(vm.box_object(value)?),
+                None => None,
+            };
+            vm.with_call_roots(options, |vm| {
+                let mut locale = vm.canonical_language_tag(p, &tag)?;
+                if let Some(options) = options {
+                    locale = vm.apply_constructor_options(p, options, locale)?;
+                }
+                vm.new_intl_locale_object(prototype, locale)
             })
         })
     }

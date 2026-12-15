@@ -38,6 +38,7 @@ mod validate;
 pub(crate) use inline::COMPILED_CALLS_KEPT_FOR_TEST;
 mod scalar;
 mod types;
+mod unsupported;
 pub use types::WasmTypes;
 pub mod simd;
 pub(crate) mod table;

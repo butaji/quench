@@ -26,6 +26,24 @@ fn steps_in_place(instruction: WideInstruction) -> bool {
         && instruction.written_registers().count() <= STEP_WRITES
 }
 
+/// An instruction decoded once for its lowering: its staged operation (`crate::compiled::decoded`, which every arm reads)
+/// and its allocation (`Allocation::decode`, since `Operation::decode` declines the literal rows that allocate).
+struct Denoted {
+    operation: Option<quench_runtime::staged::Operation<(), ()>>,
+    allocation: Option<quench_runtime::staged::Allocation>,
+}
+
+impl Denoted {
+    /// The operation and the allocation `instruction` decodes to.
+    fn of(instruction: WideInstruction) -> Self {
+        Self {
+            operation: crate::compiled::decoded(instruction),
+            allocation: quench_runtime::staged::Allocation::decode(instruction, &[])
+                .map(|(_, allocation)| allocation),
+        }
+    }
+}
+
 /// The heap row that is the fast arm of a decoded `typeof` string or test (`FastArm::TypeofWord`), where the
 /// test's name index fits its hole. The index form is the staged `TypeofIndex` row.
 fn typeof_arm<W, P>(operation: Option<&quench_runtime::staged::Operation<W, P>>) -> Option<Heap> {
@@ -73,10 +91,10 @@ fn lowered_right(instruction: WideInstruction, known: Known) -> Option<Source> {
 /// The heap row that is the fast arm of `instruction`, where its meaning has one that a register's
 /// word (`staged::iteration`, `staged::value`) or the backing's own layout words
 /// (`elements::append_in_room`) decide.
-fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
+fn fast_arm(instruction: WideInstruction, denoted: &Denoted, known: Known) -> Option<Heap> {
     use quench_runtime::staged::meaning_facts::{FastArm, fast_arm_kind};
-    let decoded = crate::compiled::decoded(instruction);
-    match fast_arm_kind(decoded.as_ref()) {
+    let operation = denoted.operation.as_ref();
+    match fast_arm_kind(operation) {
         Some(FastArm::Key) => Some(Heap::Key),
         Some(FastArm::Append) => Some(Heap::Append),
         Some(FastArm::ForIn) => Some(Heap::ForIn),
@@ -86,39 +104,24 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
             staged_plain_arm(instruction, numeric::row_names::STAGED_COERCIBLE)
         }
         Some(FastArm::Unary) => staged_unary_arm(instruction),
-        Some(FastArm::TypeofWord) => typeof_arm(decoded.as_ref()),
-        None => meaning_arm(instruction, known).or_else(|| empty_array_arm(instruction)),
+        Some(FastArm::TypeofWord) => typeof_arm(operation),
+        None => staged_binary_arm(instruction, known).or_else(|| empty_array_arm(denoted)),
     }
 }
 
 /// The inline row of a zero-length array (`Allocation::Array` of length 0, `Heap::EmptyArray`), made from the array
 /// space's cursor and the captured template: the fast arm of its helper step. A double backing the literal's binding
 /// declares (`numbers`) is no other array's until its first Number that is no int32, so the row makes it as any.
-fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
-    let decoded = quench_runtime::staged::Allocation::decode(instruction, &[]);
+fn empty_array_arm(denoted: &Denoted) -> Option<Heap> {
     matches!(
-        decoded,
-        Some((
-            _,
-            quench_runtime::staged::Allocation::Array {
-                length: 0,
-                one_based: false,
-                ..
-            }
-        ))
+        denoted.allocation,
+        Some(quench_runtime::staged::Allocation::Array {
+            length: 0,
+            one_based: false,
+            ..
+        })
     )
     .then_some(Heap::EmptyArray)
-}
-
-/// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
-/// binary with a Number constant operand has no staged binary for (it takes registers only), so both ask the staged meaning.
-fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    use quench_runtime::staged::meaning_facts::denotes_set_function_name;
-    if denotes_set_function_name(instruction) {
-        names::of(known, instruction).map(names::Name::heap)
-    } else {
-        staged_binary_arm(instruction, known)
-    }
 }
 
 /// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
@@ -164,7 +167,6 @@ fn staged_plain_arm(instruction: WideInstruction, code: u8) -> Option<Heap> {
 fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, Option<Register>) {
     match fast {
         Heap::Add { .. } => adds::operands(instruction),
-        Heap::Name { .. } => (Some(Source::Register(instruction.register_a())), None),
         Heap::Append => (
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
@@ -226,30 +228,32 @@ fn packed_words(
 /// Whether `instruction` is a global name store or `typeof`, or an access of a script-top-level lexical by
 /// declaration index whose binding no row reads, a call-out the VM makes in place (`LaneHelper::VmStep`)
 /// that writes at most one register.
-fn calls_out(instruction: WideInstruction) -> bool {
+fn calls_out(instruction: WideInstruction, denoted: &Denoted) -> bool {
     instruction.result_flags() == 0
-        && crate::compiled::decoded(instruction).is_some_and(|row| row.host_global_name().is_some())
+        && denoted
+            .operation
+            .as_ref()
+            .is_some_and(|row| row.host_global_name().is_some())
 }
 
 /// Whether `instruction` makes a fixed-shape object by the lane's allocator (`Step::Allocate`): an empty object or an
 /// object literal of a site's shape over its registers, which runs no guest code and writes its one destination.
-fn allocates_object(instruction: WideInstruction) -> bool {
+fn allocates_object(instruction: WideInstruction, denoted: &Denoted) -> bool {
     instruction.result_flags() == 0
         && matches!(
-            quench_runtime::staged::Allocation::decode(instruction, &[]),
-            Some((
-                _,
+            denoted.allocation,
+            Some(
                 quench_runtime::staged::Allocation::Empty
                     | quench_runtime::staged::Allocation::ObjectPair { .. }
                     | quench_runtime::staged::Allocation::ObjectLiteral { .. }
-            ))
+            )
         )
 }
 
 /// The step of an instruction no fast arm takes and no step helper runs in place: the interpreter's call-out where its VM step
 /// is addressed and the instruction calls out, else a leave.
-fn out_of_line(instruction: WideInstruction, vm_step: bool) -> Step {
-    if vm_step && calls_out(instruction) {
+fn out_of_line(instruction: WideInstruction, denoted: &Denoted, vm_step: bool) -> Step {
+    if vm_step && calls_out(instruction, denoted) {
         Step::CallOut
     } else {
         Step::Leave
@@ -264,17 +268,28 @@ fn out_of_line(instruction: WideInstruction, vm_step: bool) -> Step {
 /// helper's address; a fixed-shape object is the allocation step (`allocates_object`); every other instruction, and
 /// every one without the address, leaves (`Step::Leave`), an image body's as a JIT body's.
 pub fn lowering(instruction: WideInstruction, known: Known, helpers: LaneHelpers) -> Step {
+    lowering_of(instruction, &Denoted::of(instruction), known, helpers)
+}
+
+/// `lowering` of `instruction` decoded as `denoted`, which every arm reads instead of decoding again.
+fn lowering_of(
+    instruction: WideInstruction,
+    denoted: &Denoted,
+    known: Known,
+    helpers: LaneHelpers,
+) -> Step {
     let addressed = |helper| call_plan::helper_address(helpers, helper).is_some();
-    if addressed(LaneHelper::AllocateStep) && allocates_object(instruction) {
+    if addressed(LaneHelper::AllocateStep) && allocates_object(instruction, denoted) {
         return Step::Allocate;
     }
     let in_place = addressed(LaneHelper::Step) && steps_in_place(instruction);
-    let fast =
-        fast_arm(instruction, known).or_else(|| adds::of(known, instruction).map(adds::Add::heap));
+    let fast = fast_arm(instruction, denoted, known).or_else(|| {
+        adds::of(known, instruction, denoted.operation.as_ref()).map(adds::Add::heap)
+    });
     match fast {
         Some(fast @ Heap::Add { .. }) if !in_place => Step::Guard(fast),
         _ if addressed(LaneHelper::Step) && instruction.op().raises() => Step::Throw,
-        _ if !in_place => out_of_line(instruction, addressed(LaneHelper::VmStep)),
+        _ if !in_place => out_of_line(instruction, denoted, addressed(LaneHelper::VmStep)),
         Some(fast) => Step::Fast(fast),
         None => Step::Helper,
     }
@@ -297,12 +312,11 @@ pub fn decode_step(
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Decoded {
-    if quench_runtime::staged::meaning_facts::is_nop_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    ) {
+    let denoted = Denoted::of(instruction);
+    if quench_runtime::staged::meaning_facts::is_nop_operation(denoted.operation.as_ref()) {
         Decoded::number(Kind::Jump, None, None, None, Some(pc + 1))
     } else {
-        lowered_row(pc, instruction, known, (helpers, polls))
+        lowered_row(pc, instruction, &denoted, known, (helpers, polls))
     }
 }
 
@@ -310,23 +324,36 @@ pub fn decode_step(
 fn lowering_step(
     pc: u32,
     instruction: WideInstruction,
+    denoted: &Denoted,
     known: Known,
     (helpers, polls): (LaneHelpers, bool),
 ) -> Step {
     if branches_back(pc, instruction) && !polls {
         Step::Leave
     } else {
-        lowering(instruction, known, helpers)
+        lowering_of(instruction, denoted, known, helpers)
     }
 }
 
-/// Whether `step` is the fast arm `heap` of an add or name: a fast row or a guard over that heap row.
+/// Whether `step` is the fast arm `heap` of an add: a fast row or a guard over that heap row.
 fn own_arm(step: Step, heap: Heap) -> bool {
     matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == heap)
 }
 
-/// The operands a step's row reads: its source and base, and its right operand (a fast row's second source).
-fn operands_of(instruction: WideInstruction, step: Step, known: Known) -> (Option<Source>, Option<Register>, Option<Source>) {
+/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
+/// takes.
+fn lowered_row(
+    pc: u32,
+    instruction: WideInstruction,
+    denoted: &Denoted,
+    known: Known,
+    (helpers, polls): (LaneHelpers, bool),
+) -> Decoded {
+    let step = lowering_step(pc, instruction, denoted, known, (helpers, polls));
+    let helped = step.runs_helper();
+    let mut written = instruction.written_registers().filter(|_| helped);
+    let target = (helped && instruction.op().control_flow_layout().jumps())
+        .then(|| instruction.jump_target());
     let (read, base) = match step {
         Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
         Step::Helper
@@ -352,25 +379,8 @@ fn operands_of(instruction: WideInstruction, step: Step, known: Known) -> (Optio
         | Step::Catch
         | Step::Switch => None,
     };
-    (read, base, right)
-}
-
-/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
-/// takes.
-fn lowered_row(
-    pc: u32,
-    instruction: WideInstruction,
-    known: Known,
-    (helpers, polls): (LaneHelpers, bool),
-) -> Decoded {
-    let step = lowering_step(pc, instruction, known, (helpers, polls));
-    let helped = step.runs_helper();
-    let mut written = instruction.written_registers().filter(|_| helped);
-    let target = (helped && instruction.op().control_flow_layout().jumps())
-        .then(|| instruction.jump_target());
-    let (read, base, right) = operands_of(instruction, step, known);
-    let add = adds::of(known, instruction).filter(|add| own_arm(step, add.heap()));
-    let name = names::of(known, instruction).filter(|name| own_arm(step, name.heap()));
+    let operation = denoted.operation.as_ref();
+    let add = adds::of(known, instruction, operation).filter(|add| own_arm(step, add.heap()));
     let result = written.next();
     let packed = packed_words(step, instruction, helpers);
     Decoded {
@@ -380,7 +390,6 @@ fn lowered_row(
         base,
         also: written.next(),
         add,
-        name,
         atom: add.map(|_| instruction.atom_index()),
         packed,
         ..Decoded::step(step, result)

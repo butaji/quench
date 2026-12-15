@@ -2,6 +2,7 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{Context, arg, call_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
@@ -232,15 +233,7 @@ fn mark_error(
     domain: RootId,
     thrown: bool,
 ) -> Result<(), RootedError> {
-    install_members(
-        c,
-        error,
-        &[
-            Member::Data(Key::Name(DOMAIN), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[domain],
-    )?;
+    define_data(c, error, &[(Key::Name(DOMAIN), domain)], Attrs::HIDDEN)?;
     let thrown = c.boolean(thrown);
     put(c, error, "domainThrown", thrown)
 }
@@ -274,34 +267,10 @@ fn create_state(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
         .builtin_cache
         .insert(STATE.into(), state);
     let exports = c.object_rooted()?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_EXPORTS), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[exports],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_EXPORTS), exports)], Attrs::ENUMERABLE)?;
     let stack = c.array_rooted(&[])?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_STACK), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[stack],
-    )?;
-    install_members(
-        c,
-        exports,
-        &[
-            Member::Data(Key::Name("_stack"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[stack],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_STACK), stack)], Attrs::ENUMERABLE)?;
+    define_data(c, exports, &[(Key::Name("_stack"), stack)], Attrs::ENUMERABLE)?;
     Ok((state, exports))
 }
 
@@ -316,20 +285,17 @@ fn define_prototype(
     let prototype = get(c, class, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     let undefined = c.undefined();
-    install_members(
-        c,
-        prototype,
-        &[
-            Member::Data(Key::Name("members"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[undefined],
-    )?;
+    define_data(c, prototype, &[(Key::Name("members"), undefined)], Attrs::ENUMERABLE)?;
     for (name, operation_name) in PROTOTYPE_METHODS {
         let function = c.host_function_named(operation_name.id(), "")?;
         {
             let member_key = c.string_rooted(name);
-            install_members(c, prototype, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[function])?;
+            define_data(
+                c,
+                prototype,
+                &[(Key::Rooted(member_key), function)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     Ok(())
@@ -352,15 +318,7 @@ fn define_create_helpers(c: &mut Context<'_>, exports: RootId) -> Result<(), Roo
         &[create, create],
     )?;
     let null = c.null();
-    install_members(
-        c,
-        exports,
-        &[
-            Member::Data(Key::Name(ACTIVE), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[null],
-    )
+    define_data(c, exports, &[(Key::Name(ACTIVE), null)], Attrs::ENUMERABLE)
 }
 
 /// Defines `Domain` over the `events` emitter. Returns the emitter and its prototype.
@@ -376,24 +334,8 @@ fn define_domain_class(
         "Domain",
     )?;
     define_prototype(c, class, emitter, emitter_prototype)?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_CLASS), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[class],
-    )?;
-    install_members(
-        c,
-        exports,
-        &[
-            Member::Data(Key::Name("Domain"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[class],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_CLASS), class)], Attrs::ENUMERABLE)?;
+    define_data(c, exports, &[(Key::Name("Domain"), class)], Attrs::ENUMERABLE)?;
     define_create_helpers(c, exports)?;
     Ok((emitter, emitter_prototype))
 }
@@ -421,7 +363,12 @@ fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), Root
         let function = c.host_function_named(operation_name, function_name)?;
         {
             let member_key = c.string_rooted(name);
-            install_members(c, state, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[function])?;
+            define_data(
+                c,
+                state,
+                &[(Key::Rooted(member_key), function)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     let map = c.with_startup_intrinsics(|c| {
@@ -429,28 +376,12 @@ fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), Root
         get(c, global, "Map")
     })?;
     let pairing = c.construct_rooted(map, map, &[])?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_PAIRING), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[pairing],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_PAIRING), pairing)], Attrs::ENUMERABLE)?;
     let hooks = c.object_rooted()?;
     functions(c, hooks, &HOOK_CALLBACKS)?;
     let async_hooks = super::async_hooks_shared_vm::module(c)?;
     let hook = call_method(c, async_hooks, "createHook", &[hooks])?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_HOOK), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[hook],
-    )
+    define_data(c, state, &[(Key::Name(STATE_HOOK), hook)], Attrs::ENUMERABLE)
 }
 
 /// Subscribes to `process`'s `'newListener'` and `'removeListener'` to keep the clearer first.
@@ -478,41 +409,17 @@ fn observe_process(c: &mut Context<'_>) -> Result<(), RootedError> {
 fn route_capture_through_domains(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let require_stack = c.error_rooted("require(`domain`) at this point")?;
     let require_stack = get(c, require_stack, "stack")?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_REQUIRE_STACK), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[require_stack],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_REQUIRE_STACK), require_stack)], Attrs::ENUMERABLE)?;
     let process = process(c)?;
     let set_capture = get(c, process, "setUncaughtExceptionCaptureCallback")?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_SET_CAPTURE), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[set_capture],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_SET_CAPTURE), set_capture)], Attrs::ENUMERABLE)?;
     let refuse = c.host_function_named(
         crate::host::shared_vm::operation!("domainRefuseCapture"),
         "",
     )?;
     put(c, process, "setUncaughtExceptionCaptureCallback", refuse)?;
     let no = c.boolean(false);
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_DEPRECATED), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no],
-    )
+    define_data(c, state, &[(Key::Name(STATE_DEPRECATED), no)], Attrs::ENUMERABLE)
 }
 
 /// Patches `EventEmitter` so emitters join the active domain, keeping the originals in the state.
@@ -525,28 +432,12 @@ fn install_emitter_overrides(
     let yes = c.boolean(true);
     put(c, emitter, "usingDomains", yes)?;
     let init = get(c, emitter, "init")?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_INIT), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[init],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_INIT), init)], Attrs::ENUMERABLE)?;
     let init =
         c.host_function_named(crate::host::shared_vm::operation!("domainEmitterInit"), "")?;
     put(c, emitter, "init", init)?;
     let emit = get(c, emitter_prototype, "emit")?;
-    install_members(
-        c,
-        state,
-        &[
-            Member::Data(Key::Name(STATE_EMIT), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[emit],
-    )?;
+    define_data(c, state, &[(Key::Name(STATE_EMIT), emit)], Attrs::ENUMERABLE)?;
     let emit = c.host_function_named(
         crate::host::shared_vm::operation!("domainEmitterEmit"),
         "emit",

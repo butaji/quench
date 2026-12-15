@@ -34,6 +34,28 @@ pub(super) fn stash_raise<T>(
     }
 }
 
+/// `result`'s value as a row's general answer: its bits with `fact`, or `None` with its error kept
+/// in `raised`.
+#[inline(always)]
+pub(super) fn stash_value<F>(
+    raised: &mut Option<JsError>,
+    result: Result<Value, JsError>,
+    fact: F,
+) -> Option<(u64, F)> {
+    stash_raise(raised, result).map(|value| (value.to_bits(), fact))
+}
+
+/// `result`'s truth as a row's general answer: the boolean's bits with `fact`, or `None` with its
+/// error kept in `raised`.
+#[inline(always)]
+pub(super) fn stash_truth<F>(
+    raised: &mut Option<JsError>,
+    result: Result<bool, JsError>,
+    fact: F,
+) -> Option<(u64, F)> {
+    stash_raise(raised, result).map(|holds| (Value::boolean(holds).to_bits(), fact))
+}
+
 /// What the global-name rows did in a test: the call-outs that ran, and the direct global stores
 /// and typeofs the lane specializer emitted instead of one.
 #[cfg(any(test, feature = "test-support"))]

@@ -36,21 +36,40 @@ pub(crate) fn valid_number_unit(unit: &str) -> bool {
         && denominator.is_none_or(|value| quench_intl::UNITS.contains(&value))
 }
 
+/// The locale families whose compact notation has its own scales and suffixes, by the locale
+/// prefix that names them. The first prefix a locale starts with decides its family.
+#[derive(Clone, Copy, PartialEq)]
+enum CompactFamily {
+    IndianEnglish,
+    EastAsian,
+    Korean,
+    German,
+    Default,
+}
+
+const COMPACT_FAMILY_PREFIXES: &[(&str, CompactFamily)] = &[
+    ("en-IN", CompactFamily::IndianEnglish),
+    ("ja", CompactFamily::EastAsian),
+    ("zh", CompactFamily::EastAsian),
+    ("ko", CompactFamily::Korean),
+    ("de", CompactFamily::German),
+];
+
+fn compact_family(locale: &str) -> CompactFamily {
+    COMPACT_FAMILY_PREFIXES
+        .iter()
+        .find(|(prefix, _)| locale.starts_with(prefix))
+        .map_or(CompactFamily::Default, |(_, family)| *family)
+}
+
 fn compact_scales(locale: &str, display: CompactDisplay) -> &'static [i32] {
-    if locale.starts_with("en-IN") {
-        INDIAN_COMPACT_SCALES
-    } else if locale.starts_with("ja") || locale.starts_with("zh") {
-        EAST_ASIAN_COMPACT_SCALES
-    } else if locale.starts_with("ko") {
-        KOREAN_COMPACT_SCALES
-    } else if locale.starts_with("de") {
-        if display == CompactDisplay::Long {
-            GERMAN_LONG_COMPACT_SCALES
-        } else {
-            GERMAN_COMPACT_SCALES
-        }
-    } else {
-        DEFAULT_COMPACT_SCALES
+    match compact_family(locale) {
+        CompactFamily::IndianEnglish => INDIAN_COMPACT_SCALES,
+        CompactFamily::EastAsian => EAST_ASIAN_COMPACT_SCALES,
+        CompactFamily::Korean => KOREAN_COMPACT_SCALES,
+        CompactFamily::German if display == CompactDisplay::Long => GERMAN_LONG_COMPACT_SCALES,
+        CompactFamily::German => GERMAN_COMPACT_SCALES,
+        CompactFamily::Default => DEFAULT_COMPACT_SCALES,
     }
 }
 
@@ -71,16 +90,16 @@ pub(crate) fn compact_suffix(
     locale: &str,
     display: CompactDisplay,
 ) -> &'static str {
-    if locale.starts_with("ja") || locale.starts_with("zh") {
-        return east_asian_compact_suffix(magnitude, locale.starts_with("zh-TW"));
+    match compact_family(locale) {
+        CompactFamily::EastAsian => {
+            east_asian_compact_suffix(magnitude, locale.starts_with("zh-TW"))
+        }
+        CompactFamily::Korean => korean_compact_suffix(magnitude),
+        CompactFamily::German => german_compact_suffix(magnitude, display),
+        family => {
+            english_compact_suffix(magnitude, display, family == CompactFamily::IndianEnglish)
+        }
     }
-    if locale.starts_with("ko") {
-        return korean_compact_suffix(magnitude);
-    }
-    if locale.starts_with("de") {
-        return german_compact_suffix(magnitude, display);
-    }
-    english_compact_suffix(magnitude, display, locale.starts_with("en-IN"))
 }
 
 fn east_asian_compact_suffix(magnitude: i32, traditional: bool) -> &'static str {

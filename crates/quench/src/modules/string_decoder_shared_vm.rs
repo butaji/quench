@@ -1,17 +1,17 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
+use crate::modules::host_members::define_data;
 use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::js::{Context, memo, node_state};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    const CACHE_KEY: &str = "\0binding:string_decoder";
-    let shared = node_state(c);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
-        return Ok(value);
-    }
+    memo(c, "\0binding:string_decoder", build_binding)
+}
+
+fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = c.object_rooted()?;
     define_layout(c, binding)?;
     let encodings = ENCODINGS
@@ -19,20 +19,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .map(|name| c.string_rooted(name))
         .collect::<Vec<_>>();
     let encodings = c.array_rooted(&encodings)?;
-    install_members(
-        c,
-        binding,
-        &[Member::Data(Key::Name("encodings"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[encodings],
-    )?;
+    define_data(c, binding, &[(Key::Name("encodings"), encodings)], Attrs::ENUMERABLE)?;
     install_members(c, binding, &DECODER_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
-    let retained = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
     Ok(binding)
 }
 
@@ -49,13 +37,7 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
     ] {
         let value = c.number(number as f64);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            binding,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, binding, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -114,7 +96,7 @@ fn finish(
             );
             Err(throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::STRING_TOO_LONG,
                 &message,
             ))
@@ -242,13 +224,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     install_members(c, prototype, &DECODER_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &FIELD_GETTERS, Attrs::ENUMERABLE, &[])?;
     let module = c.object_rooted()?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("StringDecoder"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[class],
-    )?;
+    define_data(c, module, &[(Key::Name("StringDecoder"), class)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -327,13 +303,7 @@ pub(crate) fn construct(
         return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Name("encoding"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[name_root],
-    )?;
+    define_data(c, this, &[(Key::Name("encoding"), name_root)], Attrs::ENUMERABLE)?;
     let mut bytes = [0; Layout::SIZE];
     bytes[Layout::ENCODING] = ENCODINGS
         .iter()
@@ -341,8 +311,7 @@ pub(crate) fn construct(
         .unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;
     let key = state_symbol(c)?;
-    let state_member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
-    install_members(c, this, &[state_member], Attrs::ENUMERABLE, &[state])?;
+    define_data(c, this, &[(Key::Rooted(key), state)], Attrs::ENUMERABLE)?;
     Ok(if called { c.undefined() } else { this })
 }
 

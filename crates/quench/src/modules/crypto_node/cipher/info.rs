@@ -1,4 +1,5 @@
 //! `crypto.getCiphers()` and `crypto.getCipherInfo()`: the provider's cipher names and a cipher's facts.
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::init::uint_option;
 use super::*;
 use crate::modules::js::{Context, Outcome, arg, put};
@@ -89,7 +90,7 @@ fn key_length_settable(
     cipher: &CipherRef,
     length: usize,
 ) -> Result<bool, RootedError> {
-    let mut context = CipherCtx::new().map_err(|stack| errors::openssl(c, stack))?;
+    let mut context = CipherCtx::new().ossl(c)?;
     let settable = context.encrypt_init(Some(cipher), None, None).is_ok();
     Ok(settable && context.set_key_length(length).is_ok())
 }
@@ -103,7 +104,7 @@ fn iv_length_valid(
     if !is_aead(cipher) {
         return Ok(length == cipher.iv_length());
     }
-    let mut context = CipherCtx::new().map_err(|stack| errors::openssl(c, stack))?;
+    let mut context = CipherCtx::new().ossl(c)?;
     let initialized = context.encrypt_init(Some(cipher), None, None).is_ok();
     Ok(initialized && context.set_iv_length(length).is_ok())
 }

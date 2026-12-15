@@ -151,25 +151,23 @@ pub(crate) fn architecture() -> &'static str {
     current_architecture()
 }
 
+/// The host platform under Node's names (`process.platform`).
 fn current_platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "darwin"
-    } else if cfg!(target_os = "linux") {
-        "linux"
-    } else if cfg!(target_os = "windows") {
-        "win32"
-    } else {
-        "unknown"
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
     }
 }
 
+/// The host architecture under Node's names (`process.arch`).
 fn current_architecture() -> &'static str {
-    if cfg!(target_arch = "x86_64") {
-        "x64"
-    } else if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        "unknown"
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "ia32",
+        "arm" => "arm",
+        other => other,
     }
 }
 
@@ -204,15 +202,11 @@ pub(crate) fn chdir_error(
     destination: &str,
     error: std::io::Error,
 ) -> ChdirError {
-    let (code, errno) = crate::modules::fs_error_codes::code_for(&error);
-    let message = format!(
-        "{code}: {}, chdir '{}' -> '{destination}'",
-        crate::modules::fs_error_codes::strerror(code),
-        previous.display(),
-    );
+    let failure = crate::modules::fs_error_codes::IoFailure::from_io(&error);
+    let message = failure.message(&format!("chdir '{}' -> '{destination}'", previous.display()));
     ChdirError {
-        code,
-        errno,
+        code: failure.code,
+        errno: failure.errno,
         path: previous.to_string_lossy().into_owned(),
         destination: destination.to_owned(),
         message,

@@ -2,7 +2,8 @@
 //! outcome, as Node's `ReqWrap::MakeCallback` does, and the guest values of an answer are built
 //! here.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::answers::{self, Answer, Field, Item, Reply, Status};
 use super::requests::Pending;
 use crate::modules::js::Context;
@@ -99,15 +100,7 @@ fn object(c: &mut Context<'_>, properties: answers::Object) -> Result<RootId, Ro
     for (name, value) in properties {
         let key = c.string_rooted(&name);
         let value = field(c, value)?;
-        install_members(
-            c,
-            object,
-            &[
-                Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(object)
 }
@@ -126,15 +119,7 @@ fn answer(c: &mut Context<'_>, answer: Answer) -> Result<RootId, RootedError> {
             Some(Item::Object(properties)) => object(c, properties)?,
         };
         let key = c.string_rooted(&index.to_string());
-        install_members(
-            c,
-            array,
-            &[
-                Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, array, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(array)
 }

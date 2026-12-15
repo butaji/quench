@@ -3,12 +3,13 @@
 //! where the interpreter's does.
 
 use super::wasm_instance_stage::value_kind;
+use super::wasm_memory_walk::{MemorySink, memory};
 use super::wasm_stage::infallible;
 use super::{
     Analysis, AnalysisState, CONTEXT_MEMORY_LENGTH, CallContext, Emitter, Kind, Region, Slot, Vm,
     refresh_memory_length,
 };
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{Lane, Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
@@ -160,44 +161,51 @@ impl Emitter<'_, '_> {
         self.operate(Binary::Add, Width::I64, host, offset)
     }
 
-    /// Lowers a linear-memory step. An access's address is a 32-bit index plus an offset plus
-    /// its width, which stays inside the guarded reservation.
+    /// Lowers a linear-memory step through the walk `wasm_memory_walk` makes.
     pub fn memory(&mut self, instruction: WideInstruction, step: Memory) {
-        let (a, c) = (instruction.register_a(), instruction.register_c());
-        match step {
-            Memory::Load(access) => {
-                let address = self.read(c, Kind::I32);
-                let index = self.memory_index(address);
-                let proof = self.reservation();
-                let value = infallible(load(self, access, index, instruction.imm(), proof));
-                self.write_typed(a, access.ty, value);
-            }
-            Memory::Store(access) => {
-                let value = self.read_typed(a, access.ty);
-                let address = self.read(c, Kind::I32);
-                let index = self.memory_index(address);
-                let proof = self.reservation();
-                infallible(store(self, access, index, instruction.imm(), value, proof));
-            }
-            Memory::Size => {
-                // Compiled memory is admitted only at the default page size
-                // (`supports_compiled_memory`, `needs_compiled_memory`), so this is the bound
-                // memory's page size.
-                let pages = size(self, WASM_PAGE_BITS);
-                self.write(a, Kind::I32, pages);
-            }
-            Memory::Grow => {
-                let pages = self.read(c, Kind::I32);
-                let before = self.memory_grow(pages);
-                self.write(a, Kind::I32, before);
-            }
-            Memory::Fill => self.memory_fill_step(instruction),
-            Memory::Copy => self.memory_copy_step(instruction),
-        }
+        memory(self, instruction, step);
+    }
+}
+
+/// The u-jit's linear-memory values: each step reads its operands and writes its result, the
+/// walk `wasm_memory_walk` makes.
+impl MemorySink for Emitter<'_, '_> {
+    type Out = ();
+
+    /// An access's address is a 32-bit index plus an offset plus its width, which stays inside
+    /// the guarded reservation.
+    fn load(&mut self, instruction: WideInstruction, access: Access) {
+        let address = self.read(instruction.register_c(), Kind::I32);
+        let index = self.memory_index(address);
+        let proof = self.reservation();
+        let value = infallible(load(self, access, index, instruction.imm(), proof));
+        self.write_typed(instruction.register_a(), access.ty, value);
+    }
+
+    fn store(&mut self, instruction: WideInstruction, access: Access) {
+        let value = self.read_typed(instruction.register_a(), access.ty);
+        let address = self.read(instruction.register_c(), Kind::I32);
+        let index = self.memory_index(address);
+        let proof = self.reservation();
+        infallible(store(self, access, index, instruction.imm(), value, proof));
+    }
+
+    fn size(&mut self, instruction: WideInstruction) {
+        // Compiled memory is admitted only at the default page size
+        // (`supports_compiled_memory`, `needs_compiled_memory`), so this is the bound
+        // memory's page size.
+        let pages = size(self, WASM_PAGE_BITS);
+        self.write(instruction.register_a(), Kind::I32, pages);
+    }
+
+    fn grow(&mut self, instruction: WideInstruction) {
+        let pages = self.read(instruction.register_c(), Kind::I32);
+        let before = self.memory_grow(pages);
+        self.write(instruction.register_a(), Kind::I32, before);
     }
 
     /// A fill of the linear memory: destination, byte and length registers.
-    fn memory_fill_step(&mut self, instruction: WideInstruction) {
+    fn fill(&mut self, instruction: WideInstruction) {
         let (destination, _) = instruction.register_pair();
         let destination = self.read(destination, Kind::I32);
         let byte = self.read(instruction.register_b(), Kind::I32);
@@ -206,7 +214,7 @@ impl Emitter<'_, '_> {
     }
 
     /// A copy within the linear memory: destination, source and length registers.
-    fn memory_copy_step(&mut self, instruction: WideInstruction) {
+    fn copy(&mut self, instruction: WideInstruction) {
         let (destination, source) = instruction.register_pair();
         let destination = self.read(destination, Kind::I32);
         let source = self.read(source, Kind::I32);

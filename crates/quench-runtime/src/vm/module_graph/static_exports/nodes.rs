@@ -13,7 +13,7 @@ impl Vm {
         if nodes.contains_key(&identity) {
             return Ok(true);
         }
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         if let Some(program) = self
             .realm
             .promise

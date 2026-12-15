@@ -33,7 +33,7 @@ fn generate_hmac(
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.hash = Some(hash);
     algorithm.length = Some(length);
-    let bytes = random_secret(c, length.div_ceil(BITS_PER_BYTE) as usize)?;
+    let bytes = random::secret_bytes(c, length.div_ceil(BITS_PER_BYTE) as usize)?;
     crypto_key(
         c,
         Arc::new(Key::Secret(Material::new(bytes))),
@@ -58,7 +58,7 @@ fn generate_aes(
     check_usages(c, kind, &usages, kind.usages().0)?;
     let mut algorithm = KeyAlgorithm::new(kind);
     algorithm.length = Some(length);
-    let bytes = random_secret(c, (length / BITS_PER_BYTE) as usize)?;
+    let bytes = random::secret_bytes(c, (length / BITS_PER_BYTE) as usize)?;
     crypto_key(
         c,
         Arc::new(Key::Secret(Material::new(bytes))),
@@ -66,12 +66,6 @@ fn generate_aes(
         extractable,
         usages,
     )
-}
-
-fn random_secret(c: &mut Context<'_>, length: usize) -> Result<Vec<u8>, RootedError> {
-    let mut bytes = vec![0; length];
-    random::fill(&mut bytes).map_err(|stack| errors::openssl(c, stack))?;
-    Ok(bytes)
 }
 
 fn generate_pair(

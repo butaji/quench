@@ -59,12 +59,12 @@ impl Vm {
             IteratorNative::GeneratorNext
             | IteratorNative::GeneratorReturn
             | IteratorNative::GeneratorThrow => {
-                self.generator_prototype_method(p, native.native(), this, args)
+                self.generator_prototype_method(p, crate::library_surface::Native::from(native), this, args)
             }
             IteratorNative::AsyncGeneratorNext
             | IteratorNative::AsyncGeneratorReturn
             | IteratorNative::AsyncGeneratorThrow => {
-                self.async_generator_method(p, native.native(), this, args)
+                self.async_generator_method(p, crate::library_surface::Native::from(native), this, args)
             }
         }
     }

@@ -12,7 +12,7 @@ use super::{
 };
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_runtime::Value;
 use quench_runtime::tier_surface::{Cell, TableWords};
 use quench_runtime::vm::tier_queries::WasmBindingArea;

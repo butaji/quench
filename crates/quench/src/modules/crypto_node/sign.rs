@@ -6,6 +6,7 @@ mod one_shot;
 
 pub(crate) use one_shot::{sign_message, sign_one_shot, verify_message, verify_one_shot};
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::keys::{asymmetric_key, key_error, Key, KeyUse};
 use super::{attach, construct_if_called, define_methods, with_variant, Class, Members, Native};
@@ -37,10 +38,10 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], class: Class) -
     let digest = Digest::from_sdk_name(&name)
         .map(Arc::new)
         .map_err(|_| errors::throw(c, CryptoError::InvalidDigest(None)))?;
-    let mut context = MdCtx::new().map_err(|stack| errors::openssl(c, stack))?;
+    let mut context = MdCtx::new().ossl(c)?;
     context
         .digest_init(digest.native_md())
-        .map_err(|stack| errors::openssl(c, stack))?;
+        .ossl(c)?;
     attach(
         c,
         this,
@@ -178,7 +179,7 @@ fn finish_digest(c: &mut Context<'_>, this: RootId) -> Result<(Vec<u8>, Arc<Dige
     let mut hashed = vec![0; digest.size()];
     let length = context
         .digest_final(&mut hashed)
-        .map_err(|stack| errors::openssl(c, stack))?;
+        .ossl(c)?;
     hashed.truncate(length);
     Ok((hashed, digest))
 }

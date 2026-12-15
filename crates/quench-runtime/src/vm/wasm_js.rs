@@ -79,7 +79,6 @@ impl Vm {
     }
 }
 
-#[path = "wasm_js/copy_shape.rs"]
 mod copy_shape;
 
 use super::call_arguments::INLINE_ARGUMENTS;

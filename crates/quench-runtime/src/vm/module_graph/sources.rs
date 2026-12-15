@@ -9,7 +9,7 @@ impl Vm {
         &mut self,
         native: crate::NativeJsProgram,
     ) -> Result<(), JsError> {
-        let key = module_cache_key(&native.residual().source_name, "javascript");
+        let key = javascript_cache_key(&native.residual().source_name);
         if self.realm.promise.modules.contains_key(&key) {
             return Err(JsError::validation(
                 "duplicate native module identity".into(),
@@ -118,7 +118,7 @@ impl Vm {
                 let value = self.json_parse(p, &[source])?;
                 self.module_namespace_default(value)
             }
-            "javascript" => self.evaluate_javascript_module(p, module),
+            JAVASCRIPT_MODULE_TYPE => self.evaluate_javascript_module(p, module),
             _ => Err(self.expected_error(p, Expected::UnsupportedDynamicImportType)),
         }
     }

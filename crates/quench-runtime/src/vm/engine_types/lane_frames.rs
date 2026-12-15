@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "lane_frames/walk.rs"]
 mod walk;
 pub use walk::{Walk, Walked};
 

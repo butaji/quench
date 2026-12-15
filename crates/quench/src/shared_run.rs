@@ -1,7 +1,8 @@
 //! Shared-VM entry execution used by the development CLI and inventory worker.
 
-use crate::host::shared_vm::typescript_files::TypeScriptFile;
 use crate::host::NodeHost;
+use crate::host::shared_vm::typescript_files::TypeScriptFile;
+pub use quench_runtime::native_link::ImageExit;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
 use std::{
     path::{Path, PathBuf},
@@ -40,7 +41,6 @@ const INLINE_SOURCE_OPTIONS: &[&str] = &["-e", "--eval", "-pe", "-ep", "-p", "--
 const PRINT_SWITCHES: &[&str] = &["-p", "--print"];
 /// The forms that carry the inline source after an equals sign.
 const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
-
 
 /// The process's memory policy. Every runtime the process starts (its entry's, a restore's
 /// replacement, its Workers') uses it: the pages a policy returns at collections
@@ -110,29 +110,6 @@ pub enum EntryGoal {
     Module,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SharedCompletion {
-    Completed,
-    PendingTopLevelAwait,
-    GuestExit { code: i32 },
-}
-
-impl SharedCompletion {
-    /// Process status shared by source and native executable entry points.
-    pub fn exit_code(self) -> ExitCode {
-        ExitCode::from(self.exit_status())
-    }
-
-    /// The process's exit status (`exit_code`).
-    pub fn exit_status(self) -> u8 {
-        match self {
-            Self::Completed => 0,
-            Self::PendingTopLevelAwait => quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT,
-            Self::GuestExit { code } => u8::try_from(code).unwrap_or(1),
-        }
-    }
-}
-
 /// One source form accepted by the shared Node execution path.
 pub enum SharedInput {
     Eval {
@@ -154,7 +131,7 @@ pub enum SharedInput {
 }
 
 /// Execute with the same default tier policy as the command line.
-pub fn execute_shared(input: SharedInput, argv: Vec<String>) -> Result<SharedCompletion, String> {
+pub fn execute_shared(input: SharedInput, argv: Vec<String>) -> Result<ImageExit, String> {
     let mode = quench_runtime::jit_mode::execution_mode(quench_runtime::DepthCap::default());
     execute_shared_with_execution_mode(input, argv, mode)
 }
@@ -165,7 +142,7 @@ pub fn execute_shared_with_execution_mode(
     input: SharedInput,
     argv: Vec<String>,
     mode: quench_runtime::ExecutionMode,
-) -> Result<SharedCompletion, String> {
+) -> Result<ImageExit, String> {
     execute_shared_with_teardown(input, argv, mode, Teardown::Free)
 }
 
@@ -177,7 +154,7 @@ fn execute_shared_with_teardown(
     argv: Vec<String>,
     mode: quench_runtime::ExecutionMode,
     teardown: Teardown,
-) -> Result<SharedCompletion, String> {
+) -> Result<ImageExit, String> {
     run_node_worker(move || {
         execute_shared_on_worker(
             input,
@@ -261,7 +238,7 @@ pub(crate) fn execute_worker(
     worker: crate::modules::worker_shared_vm::WorkerContext,
     mode: quench_runtime::ExecutionMode,
     capabilities: crate::host::HostCapabilities,
-) -> Result<SharedCompletion, String> {
+) -> Result<ImageExit, String> {
     execute_shared_on_worker(
         input,
         argv,

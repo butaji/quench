@@ -3,7 +3,6 @@
 //! and step, so the body is compiled once with no helper call.
 
 use super::Compiler;
-use super::loops_num_scan::static_range;
 use super::scope::{ScopeKind, VarStorage};
 use super::stmt::Flow;
 use crate::ast::{Block, Expr};
@@ -25,19 +24,18 @@ impl Compiler {
         self.compile_expr_single(start, window.counter());
         self.compile_expr_single(stop, window.limit());
         self.compile_loop_step(step, window.step());
-        let is_static = static_range(start, stop, step);
         let prep = self
             .fn_mut()
             .code
-            .emit_counted_loop_prep(window.counter(), is_static, 0);
+            .emit_counted_loop_prep(window.counter(), 0);
         let visible = self.fn_mut().alloc_reg();
         self.fn_mut().code.emit_move(visible, window.counter());
-        let loop_idx = self.push_loop();
+        self.push_loop();
         let head = self.fn_mut().code.pc();
         self.compile_counted_body(var, visible, window, body, head);
         let end_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(prep, end_pc);
-        self.pop_loop(loop_idx, end_pc);
+        self.pop_loop(end_pc);
         self.pop_scope();
     }
 

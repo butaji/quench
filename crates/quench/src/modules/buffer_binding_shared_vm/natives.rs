@@ -1,6 +1,7 @@
 //! The native table of `internalBinding('buffer')`: each binding key with its private
 //! operation and how node_buffer.cc registers it, and the binding object built from them.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 
@@ -212,28 +213,27 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     c.host_function_named_with_data(operation.id(), display, array_buffer)?;
                 {
                     let member_key = c.string_rooted(name);
-                    install_members(c, binding, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[function])?;
+                    define_data(
+                        c,
+                        binding,
+                        &[(Key::Rooted(member_key), function)],
+                        Attrs::ENUMERABLE,
+                    )?;
                 }
             }
             let max_length = c.number(MAX_LENGTH as f64);
-            install_members(
+            define_data(
                 c,
                 binding,
-                &[
-                    Member::Data(Key::Name("kMaxLength"), DataValue::Capture(0)),
-                ],
+                &[(Key::Name("kMaxLength"), max_length)],
                 Attrs::ENUMERABLE,
-                &[max_length],
             )?;
             let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-            install_members(
+            define_data(
                 c,
                 binding,
-                &[
-                    Member::Data(Key::Name("kStringMaxLength"), DataValue::Capture(0)),
-                ],
+                &[(Key::Name("kStringMaxLength"), max_string_length)],
                 Attrs::ENUMERABLE,
-                &[max_string_length],
             )?;
             Ok(binding)
         })

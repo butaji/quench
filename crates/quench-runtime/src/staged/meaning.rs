@@ -22,7 +22,7 @@ macro_rules! operation_variants {
         | Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. }
         | Operation::LogicalNot { .. } | Operation::TypeofIndex { .. }
         | Operation::TypeofTest { .. } | Operation::TypeofString { .. }
-        | Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. }
+        | Operation::IndexWrite { .. } | Operation::AddSite { .. }
         | Operation::InstanceOf { .. } | Operation::DirectArray { .. }
         | Operation::ArrayLength { .. } | Operation::TypedLength { .. }
         | Operation::ArrayAppend { .. } | Operation::Allocate { .. }
@@ -78,7 +78,6 @@ macro_rules! meaning_variants {
             | Meaning::InitializeTdz
             | Meaning::ArgumentGet
             | Meaning::ArgumentsLength
-            | Meaning::SetFunctionName
             | Meaning::Move
             | Meaning::Nop
             | Meaning::Jump
@@ -93,7 +92,6 @@ macro_rules! meaning_variants {
     };
 }
 
-#[path = "meaning/families.rs"]
 mod families;
 pub use families::*;
 
@@ -131,8 +129,6 @@ pub enum Meaning {
     ArgumentGet,
     /// An `arguments.length` read: the count the function's calls pass.
     ArgumentsLength,
-    /// `SetFunctionName`.
-    SetFunctionName,
     /// A register-to-register move.
     Move,
     /// An instruction that does nothing.
@@ -176,7 +172,6 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
         | Meaning::Call
         | Meaning::Construct
         | Meaning::Throw
-        | Meaning::SetFunctionName
         | Meaning::MethodCall => invocation_means(op, meaning),
         Meaning::NamedFieldAccess
         | Meaning::LoadLocal
@@ -222,7 +217,6 @@ fn invocation_means(op: Op, meaning: Meaning) -> bool {
         Meaning::Call => op.is_call(),
         Meaning::Construct => op.class() == Class::Construct,
         Meaning::Throw => op.is_throw(),
-        Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
         Meaning::MethodCall => op.class() == Class::CallMethod,
         meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
     }

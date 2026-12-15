@@ -81,7 +81,7 @@ impl Vm {
             .heap
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
         let source = self.heap.root_value(source_root).unwrap();
-        let buffer_source = matches!(self.heap.get(source), Some(Cell::ArrayBuffer { .. }));
+        let buffer_source = self.heap.get(source).is_some_and(Cell::is_array_buffer);
         let (offset, requested_length) = self.buffer_view_arguments(args, buffer_source);
         let new_target_root = new_target.map(|value| self.heap.root(value));
         let mut roots = ConstructRoots {

@@ -373,13 +373,6 @@ pub fn word_is<M: MachineScalar>(m: &mut M, word: M::Word, bits: i64) -> M::Word
     m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, bits)
 }
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
-#[cfg(not(stencil_build))]
-pub fn branch_on_nullish<M: MachineFlow>(m: &mut M, word: M::Word, present: M::Block, absent: M::Block) {
-    let nullish = m.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLessEqual, word, ValueLayout::UNDEFINED_WORD);
-    m.branch_if(Staged::WITNESS, nullish, (absent, &[]), (present, &[]));
-}
-
 /// The value of `table` at the word `index` (in its bounds), selected without a branch.
 pub fn chosen<M: MachineScalar>(m: &mut M, index: M::Word, table: &[M::Word]) -> M::Word {
     let (first, rest) = table.split_first().expect("a table with a value");
@@ -428,20 +421,6 @@ pub fn branch<M: MachineFlow>(m: &mut M, test: M::Word, then: M::Block, otherwis
 #[cfg(not(stencil_build))]
 pub fn ret<M: MachineFlow>(m: &mut M, values: &[M::Word]) {
     m.leave(Staged::WITNESS, values);
-}
-
-/// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its
-/// class, else to `last` (the set is exact, so the last class needs no test).
-#[cfg(not(stencil_build))]
-pub fn dispatch<M: MachineFlow>(m: &mut M, word: M::Word, cases: &[(u32, M::Block)], last: M::Block) {
-    for (class, arm) in cases {
-        let next = m.new_block(Staged::WITNESS);
-        let is = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, i64::from(*class));
-        m.branch_if(Staged::WITNESS, is, (*arm, &[]), (next, &[]));
-        // `next`'s only predecessor is the test just built, so it is entered sealed.
-        m.enter(Staged::WITNESS, next);
-    }
-    m.goto(Staged::WITNESS, last, &[]);
 }
 
 /// Goes on to `holds` where the edge's answer `asked` (0 or not) is `answer`, else to `differs`.

@@ -21,6 +21,30 @@ pub const MAX_FILE_LINES: usize = 500; // AUDIT(TOD-2537 #1 #9) open work order 
 /// What exceeds a law, by `rule subject`, with its measure.
 pub type Measures = BTreeMap<String, usize>;
 
+/// Records `measure subject` as `count` when it is nonzero: the one way a per-function count joins the measures.
+pub fn record(measures: &mut Measures, measure: &str, subject: &str, count: usize) {
+    if count > 0 {
+        measures.insert(format!("{measure} {subject}"), count);
+    }
+}
+
+/// Counts what `visitor` finds in a function's body and records it with [`record`], unless the subject
+/// is in a test path. `count` reads the total from the visitor once it has walked the body.
+pub fn count_block<V: for<'a> Visit<'a>>(
+    measure: &str,
+    subject: &str,
+    body: &syn::Block,
+    measures: &mut Measures,
+    mut visitor: V,
+    count: impl FnOnce(V) -> usize,
+) {
+    if crate::in_test_path(subject) {
+        return;
+    }
+    visitor.visit_block(body);
+    record(measures, measure, subject, count(visitor));
+}
+
 /// Records every file and function that exceeds a law.
 pub fn scan(
     file: &str,

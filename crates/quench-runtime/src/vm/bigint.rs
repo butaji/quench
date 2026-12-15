@@ -25,14 +25,7 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::BigInt), prototype);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.set_realm_bigint_methods(global, constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "BigInt")?;
         self.define_realm_bigint_global(p, global, constructor)

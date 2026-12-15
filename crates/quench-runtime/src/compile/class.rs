@@ -23,6 +23,46 @@ const CLASS_HERITAGE_CHECK: Op = the_op(Traits::CLASS_HERITAGE_CHECK);
 /// The op that makes a closure of a function id.
 const CLOSURE_MAKER: Op = the_op(Traits::MAKES_CLOSURE);
 use super::rewrite::JUMP;
+
+/// Which half of an accessor a definition makes: a getter or a setter.
+#[derive(Clone, Copy)]
+pub(in crate::compile) enum AccessorKind {
+    Get,
+    Set,
+}
+
+impl AccessorKind {
+    /// The word that names the half in a function name (`get x`) and in a source keyword.
+    pub(in crate::compile) fn name(self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Set => "set",
+        }
+    }
+
+    /// The function-name prefix a computed-key name stamps on the half's function.
+    pub(in crate::compile) fn name_prefix(self) -> u32 {
+        match self {
+            Self::Get => crate::bytecode::FUNCTION_NAME_PREFIX_GETTER,
+            Self::Set => crate::bytecode::FUNCTION_NAME_PREFIX_SETTER,
+        }
+    }
+
+    /// The property-definition mode of the half: a class's accessors are non-enumerable, an
+    /// object literal's are enumerable.
+    pub(in crate::compile) fn mode(
+        self,
+        enumerable: bool,
+    ) -> crate::bytecode::PropertyDefinitionMode {
+        use crate::bytecode::PropertyDefinitionMode as Mode;
+        match (self, enumerable) {
+            (Self::Get, false) => Mode::Getter,
+            (Self::Set, false) => Mode::Setter,
+            (Self::Get, true) => Mode::EnumerableGetter,
+            (Self::Set, true) => Mode::EnumerableSetter,
+        }
+    }
+}
 /// The op that converts a computed key to a property key.
 const PROPERTY_KEY_CONVERT: Op = the_op(Traits::PROPERTY_KEY_CONVERT);
 /// The op that sets a function name from a computed key.
@@ -119,16 +159,12 @@ impl FunctionCompiler<'_, '_> {
         function: Register,
         computed_key: Option<Register>,
         name: Option<&str>,
-        accessor: &str,
+        accessor: AccessorKind,
     ) {
         let key = computed_key.unwrap_or_else(|| {
             self.literal(Constant::String(name.expect("named class accessor").into()))
         });
-        let mode = match accessor {
-            "get" => crate::bytecode::PropertyDefinitionMode::Getter,
-            "set" => crate::bytecode::PropertyDefinitionMode::Setter,
-            _ => unreachable!("class accessor kind"),
-        };
+        let mode = accessor.mode(false);
         self.emit(PROPERTY_RECORD_DEFINE, function, target, key, mode.word());
     }
 

@@ -11,6 +11,10 @@
 
 use super::CONTEXT_MEMORY_LENGTH;
 use super::stitcher::{self, Behind};
+use super::wasm_gc_walk::gc;
+use super::wasm_memory_walk::memory;
+use super::wasm_numeric_walk::{NumericSink, numeric};
+use super::wasm_table_walk;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
@@ -18,12 +22,15 @@ use quench_bjit::{HOLES, Row, Stencil, padded_holes};
 use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::wasm::Width;
+use quench_runtime::staged::wasm_float::Float;
 use quench_runtime::staged::wasm_flow::Flow;
 use quench_runtime::staged::wasm_instance::Instance;
 use quench_runtime::staged::wasm_memory::{Access, Memory};
-use quench_runtime::staged::wasm_operation::{Operand, WasmOperation};
+use quench_runtime::staged::wasm_operation::{Form, Operand, WasmOperation};
 use quench_runtime::staged::wasm_step::Step;
-use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
+use quench_runtime::wasm::conversion::ScalarConversionOperator;
+use quench_runtime::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
+use quench_runtime::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 /// The high half of a 64-bit word, a 32-bit value packed above its low half.
 pub const HIGH_HALF_SHIFT: u32 = 32;
 /// The bit at which a request stores its immediate.
@@ -93,7 +100,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         operation: quench_runtime::staged::wasm_operation::WasmOperation,
     ) -> Self::Out {
-        numeric(instruction, operation)
+        Some(numeric(self, instruction, operation))
     }
 
     fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) -> Self::Out {
@@ -133,15 +140,8 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         }
     }
 
-    fn memory(
-        &mut self,
-        pc: usize,
-        instruction: WideInstruction,
-        step: quench_runtime::staged::wasm_memory::Memory,
-    ) -> Self::Out {
-        memory(instruction, step)
-            .or_else(|| bulk(instruction, step))
-            .or_else(|| instance_op(pc, instruction, step, self.world))
+    fn memory(&mut self, pc: usize, instruction: WideInstruction, step: Memory) -> Self::Out {
+        memory(self, instruction, step).or_else(|| instance_op(pc, instruction, step, self.world))
     }
 
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out {
@@ -208,7 +208,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_table_ops::TableOp,
     ) -> Self::Out {
-        wasm_stitch_table::table(pc, instruction, op, self.world)
+        wasm_table_walk::table(self, pc, instruction, op)
     }
 
     fn simd(
@@ -227,7 +227,12 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_gc::GcOp,
     ) -> Self::Out {
-        wasm_stitch_gc::gc(pc, instruction, op, self.world)
+        // The callouts run no Wasm code, but a row that calls a VM callout shares the memory gate
+        // of the others: the memory base must not move during one.
+        if !self.world.memory_stable {
+            return None;
+        }
+        gc(self, pc, instruction, op)
     }
 
     /// The b-jit has no rows for exception operations yet: such a function stays interpreted.
@@ -367,7 +372,6 @@ pub use assembly::{stitch, stitch_naming};
 
 #[path = "wasm_stitch_memory.rs"]
 pub mod wasm_stitch_memory;
-use self::wasm_stitch_memory::bulk;
 #[path = "wasm_stitch_gc.rs"]
 pub mod wasm_stitch_gc;
 #[path = "wasm_stitch_global.rs"]
@@ -388,3 +392,64 @@ use self::wasm_stitch_instance::instance_op;
 #[path = "wasm_stitch_indirect.rs"]
 pub mod indirect;
 
+/// The b-jit's numeric rows: each operation's planned rows, for the walk `wasm_numeric_walk` makes.
+impl NumericSink for Rows<'_, '_> {
+    type Out = Vec<Planned>;
+
+    fn binary(
+        &mut self,
+        instruction: WideInstruction,
+        operator: Binary,
+        width: Width,
+        form: Form,
+    ) -> Vec<Planned> {
+        binary_rows(instruction, operator, width, form)
+    }
+
+    fn unary(
+        &mut self,
+        instruction: WideInstruction,
+        operator: Unary,
+        width: Width,
+    ) -> Vec<Planned> {
+        vec![unary_row(instruction, operator, width)]
+    }
+
+    fn test(&mut self, instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
+        test_rows(instruction, nonzero)
+    }
+
+    fn add_branch(&mut self, instruction: WideInstruction) -> Vec<Planned> {
+        add_branch_rows(instruction)
+    }
+
+    fn bit_field(&mut self, instruction: WideInstruction) -> Vec<Planned> {
+        bit_field_rows(instruction)
+    }
+
+    fn float_binary(
+        &mut self,
+        instruction: WideInstruction,
+        operator: FloatBinary,
+        float: Float,
+    ) -> Vec<Planned> {
+        vec![float_binary_row(instruction, operator, float)]
+    }
+
+    fn float_unary(
+        &mut self,
+        instruction: WideInstruction,
+        operator: FloatUnary,
+        float: Float,
+    ) -> Vec<Planned> {
+        vec![float_unary_row(instruction, operator, float)]
+    }
+
+    fn convert(
+        &mut self,
+        instruction: WideInstruction,
+        operator: ScalarConversionOperator,
+    ) -> Vec<Planned> {
+        vec![convert_row(instruction, operator)]
+    }
+}

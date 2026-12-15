@@ -1,5 +1,6 @@
 //! Watch options normalization: copies the caller's options object and validates its fields.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn clone_options(
@@ -11,15 +12,7 @@ pub(super) fn clone_options(
         return Ok(options);
     }
     if context.string_text(value)?.is_some() {
-        install_members(
-            context,
-            options,
-            &[
-                Member::Data(Key::Name("encoding"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, options, &[(Key::Name("encoding"), value)], Attrs::ENUMERABLE)?;
         return Ok(options);
     }
     if !context.is_object_rooted(value)? {

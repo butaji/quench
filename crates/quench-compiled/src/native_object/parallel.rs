@@ -2,7 +2,7 @@
 //! the function, its symbol and the target, and the module takes the compiled bytes in the order they were given, so
 //! the object is the one a sequential compile writes.
 
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use super::Temperature;
 use cranelift_module::ModuleReloc;
 use quench_emit::jit_backend::code_sites::CodeSites;
@@ -10,8 +10,8 @@ use std::sync::Mutex;
 
 /// The ISAs a module's bodies compile for: the module's own, and the one `Temperature::Once` bodies compile for.
 pub(super) type Isas<'a> = (
-    &'a dyn cranelift_codegen::isa::TargetIsa,
-    &'a dyn cranelift_codegen::isa::TargetIsa,
+    &'a dyn quench_emit::codegen::isa::TargetIsa,
+    &'a dyn quench_emit::codegen::isa::TargetIsa,
 );
 
 /// A defined function to compile: its declaration index, name, symbol, IR and temperature.
@@ -27,7 +27,7 @@ pub(super) struct Compiled {
 }
 
 /// The ISA a body of `temperature` compiles for: the quick one for `Once`, the module's own for `Hot`.
-fn isa_for<'a>((hot, quick): Isas<'a>, temperature: Temperature) -> &'a dyn cranelift_codegen::isa::TargetIsa {
+fn isa_for<'a>((hot, quick): Isas<'a>, temperature: Temperature) -> &'a dyn quench_emit::codegen::isa::TargetIsa {
     match temperature {
         Temperature::Once => quick,
         Temperature::Hot => hot,
@@ -82,7 +82,7 @@ fn drain(
 
 /// One defined function's code, relocations and site table.
 fn compile(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     id: cranelift_module::FuncId,
     name: String,
     function: ir::Function,

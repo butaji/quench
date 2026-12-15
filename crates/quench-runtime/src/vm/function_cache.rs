@@ -226,15 +226,4 @@ impl Vm {
     }
 }
 
-impl std::ops::Deref for FunctionValues {
-    type Target = FxHashMap<(ProgramId, u32), Handles>;
-    fn deref(&self) -> &Self::Target {
-        &self.entries
-    }
-}
-
-impl std::ops::DerefMut for FunctionValues {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.entries
-    }
-}
+crate::delegate_deref!(mut FunctionValues => FxHashMap<(ProgramId, u32), Handles>, entries);

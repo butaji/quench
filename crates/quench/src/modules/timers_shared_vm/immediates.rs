@@ -1,5 +1,6 @@
 //! `setImmediate` and `clearImmediate`: the immediate queue and its guest handles.
 
+use crate::modules::host_members::define_data;
 use super::*;
 
 fn queued_guest_immediate_id(
@@ -68,16 +69,7 @@ fn init_immediate_handle(
     id: u64,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    install_members(
-        context,
-        handle,
-        &[Member::Data(
-            Key::Name(TIMER_DESTROYED),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[live],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     if !context.set_prototype_rooted(handle, api.immediate_prototype)? {
         return Err(RootedError::host("cannot install Immediate prototype"));
     }
@@ -141,15 +133,11 @@ pub(crate) fn clear_immediate(
     let id = queued_guest_immediate_id(context, handle)?;
     if let Some(id) = id {
         let destroyed = context.boolean(true);
-        install_members(
+        define_data(
             context,
             handle,
-            &[Member::Data(
-                Key::Name(TIMER_DESTROYED),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name(TIMER_DESTROYED), destroyed)],
             Attrs::ENUMERABLE,
-            &[destroyed],
         )?;
         let immediate = node_state(context)
             .borrow_mut()

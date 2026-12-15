@@ -13,8 +13,8 @@
 //!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
 //! - An **algebra** (`algebra`) is a tier as a functor over combinators: `map` folds a term through its images of the
 //!   rows and composition forms. Cost and trace are its two algebras; `Combinator::cost` and `trace` are `map`s.
-//! - A **projection** (`projection`) is a tier: the only input it takes is a combinator over rows plus the facts it
-//!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
+//! - A **projection** (`projection`) is a tier: a specializer (`spec`) of code on the snapshot's facts, whose residual
+//!   is its code. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
 //! - A **lifecycle** (`lifecycle`, `snapshot`, `registry`) is a specialization's life as types: `specialize` mints a
 //!   `Plan<D>` at the depth `D` it installs at, `install` mints an `Entry<D>` only while its generations hold,
@@ -63,6 +63,7 @@ pub mod rewrite;
 pub mod samples;
 pub mod session;
 pub mod snapshot;
+pub mod spec;
 pub mod specialization;
 pub mod stamps;
 pub mod trace;

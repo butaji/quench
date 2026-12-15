@@ -5,6 +5,7 @@
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
 use quench_edge::ArgFactBits;
+use quench_rows::lattice::rise;
 use std::ops::RangeInclusive;
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
@@ -100,7 +101,7 @@ impl Specializations {
         &mut self,
         specialization: &Specialization,
         leaf: RowRef,
-        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
+        build: impl FnOnce(&GuardedLeaf, Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
         let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
@@ -109,7 +110,7 @@ impl Specializations {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
                     let snapshot = Snapshot::single((*specialization).into());
-                    build(&request, &snapshot)
+                    build(&request, snapshot)
                 })
                 .ok()
                 .map(|entry| *entry.residual())
@@ -245,10 +246,15 @@ impl Vm {
         };
         let site = Site::Instr(instr);
         let previous = self.specializations().borrow().observed_call(site).and_then(args_of);
-        let next = previous.map_or(seen, |previous| previous.widen(seen));
-        if previous == Some(next) {
-            return false;
-        }
+        let next = match previous {
+            None => seen,
+            Some(mut held) => {
+                if !rise(&mut held, seen, |_, _| true).moved() {
+                    return false;
+                }
+                held
+            }
+        };
         let dependency = self.specializations().borrow_mut().call_site_dependency(site);
         if previous.is_some() {
             self.retire_dependency(dependency);

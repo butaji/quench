@@ -6,7 +6,7 @@ pub fn symbol_address(
     builder: &mut quench_emit::Builder<'_>,
     namespace: u32,
     key: u32,
-) -> cranelift_codegen::ir::Value {
-    let symbol = builder.user_symbol(cranelift_codegen::ir::UserExternalName::new(namespace, key), false);
+) -> quench_emit::codegen::ir::Value {
+    let symbol = builder.user_symbol(quench_emit::codegen::ir::UserExternalName::new(namespace, key), false);
     quench_runtime::staged::emitted_words::symbol_address(builder, symbol)
 }

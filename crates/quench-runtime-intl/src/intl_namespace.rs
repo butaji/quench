@@ -108,7 +108,7 @@ impl Vm {
     }
 
     /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
+    pub(crate) fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
@@ -302,6 +302,22 @@ impl Vm {
         let prototype_slot = Self::intl_constructor_prototype(constructor)
             .ok_or_else(|| JsError("invalid Intl constructor prototype request".into()))?;
         Ok(self.realm.intrinsics.intl(realm, prototype_slot).unwrap_or(fallback))
+    }
+
+    /// The frame every Intl constructor shares: `args` and `new_target` stay rooted while the
+    /// instance's prototype is read, then `build` runs with that prototype rooted.
+    pub(super) fn construct_intl_instance(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        new_target: Value,
+        constructor: Native,
+        build: impl FnOnce(&mut Self, Value) -> Result<Value, JsError>,
+    ) -> Result<Value, JsError> {
+        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
+            let prototype = vm.intl_instance_prototype(p, new_target, constructor)?;
+            vm.with_call_roots([prototype], |vm| build(vm, prototype))
+        })
     }
 
     pub(super) fn get_options_object(

@@ -2,8 +2,9 @@
 //! coercions every socket method shares, the binding's wrapper constructors and the
 //! method table that installs them on the native prototype.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
@@ -180,13 +181,7 @@ pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<
     let send_prototype = get(c, send, "prototype")?;
     let async_prototype = crate::modules::native_async_wrap::prototype(c)?;
     c.set_prototype_rooted(send_prototype, async_prototype)?;
-    install_members(
-        c,
-        binding,
-        &[Member::Data(Key::Name("SendWrap"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[send],
-    )?;
+    define_data(c, binding, &[(Key::Name("SendWrap"), send)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -206,23 +201,8 @@ pub(super) fn install_constants(c: &mut Context<'_>, binding: RootId) -> Result<
     ] {
         let v = c.number(f64::from(value));
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            constants,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[v],
-        )?;
+        define_data(c, constants, &[(Key::Rooted(install_key), v)], Attrs::ENUMERABLE)?;
     }
-    install_members(
-        c,
-        binding,
-        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[constants],
-    )?;
+    define_data(c, binding, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }

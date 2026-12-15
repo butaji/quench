@@ -6,7 +6,7 @@ use super::super::homes::{self, Reps};
 use super::super::module::Unit;
 use super::super::refusal::{Missing, Refused};
 use super::{catch, proven, source_of};
-use quench_compiled::compiled::base_region::repr::fixpoint::{RepFacts, fixpoint, raise};
+use quench_compiled::compiled::base_region::repr::fixpoint::{RepFacts, fixpoint, fixpoint_from, raise};
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction, instruction_successors};
 use quench_runtime::staged::demand::Wraps;
@@ -37,8 +37,9 @@ impl<'m> Closed<'m> {
         Ok(Self { module, index, source, code, entries, wrapping: Vec::new() })
     }
 
-    /// The parameters' entries, for a function its calls enter (the root is entered by the runtime).
-    fn parameters(&mut self) -> Result<(), Refused> {
+    /// Raises the parameters' representations into `reprs`, for a function its calls enter (the root is entered by the
+    /// runtime).
+    fn parameters(&self, reprs: &mut [Option<Reps>]) -> Result<(), Refused> {
         let module = self.module;
         if module.is_root(self.index) || !proven(module, |proofs| proofs.reached(self.index, 0)) {
             return Ok(());
@@ -48,7 +49,7 @@ impl<'m> Closed<'m> {
             let at = home.index();
             let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(self.index, 0, home)))
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
-            raise(&mut self.entries[at], rep.map(Reps::of))?;
+            raise(&mut reprs[at], rep.map(Reps::of))?;
         }
         Ok(())
     }
@@ -148,17 +149,19 @@ fn settled(reprs: Vec<Option<Reps>>) -> Vec<Reps> {
 
 /// The representations of reached function `index`'s registers, and its wrapping sums. The definitions and handlers
 /// settle first, which the wrapping sums' operands read; the parameters and the wrapping sums' `Int32` then join into
-/// the same fixpoint, which is the union of all of them.
+/// the same fixpoint. That second fixpoint starts from the first's settled state, since the first's facts are the
+/// second's joined with the parameters and its wrapping `Int32`: the step only raises, so it reaches the same fixed point.
 pub(super) fn representations(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let mut facts = Closed::new(module, index)?;
-    let before = settled(fixpoint(&facts)?);
+    let first = fixpoint(&facts)?;
     let wraps = match module.set.record(facts.source).handlers.is_empty() {
-        true => wrapped(module, index, &facts.code, &before),
+        true => wrapped(module, index, &facts.code, &settled(first.clone())),
         false => Wraps::default(),
     };
     facts.wrapping = wraps.wrapping_proofs().map(|proof| proof.pc()).collect();
-    facts.parameters()?;
-    Ok((settled(fixpoint(&facts)?), wraps))
+    let mut reprs = first;
+    facts.parameters(&mut reprs)?;
+    Ok((settled(fixpoint_from(&facts, reprs)?), wraps))
 }
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them

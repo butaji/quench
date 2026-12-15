@@ -1,8 +1,9 @@
 //! Socket addressing, queries and lifecycle controls that do not change ownership:
 //! connect, names, receive control, queue sizes, disconnect and open.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 
 fn connect(
@@ -60,29 +61,11 @@ fn name(
         Ok(a) => {
             let out = args.first().copied().unwrap_or_else(|| c.undefined());
             let ip = c.string_rooted(&crate::modules::udp_transport::display_ip(a));
-            install_members(
-                c,
-                out,
-                &[Member::Data(Key::Name("address"), DataValue::Capture(0))],
-                Attrs::ENUMERABLE,
-                &[ip],
-            )?;
+            define_data(c, out, &[(Key::Name("address"), ip)], Attrs::ENUMERABLE)?;
             let family = c.string_rooted(if a.is_ipv4() { "IPv4" } else { "IPv6" });
-            install_members(
-                c,
-                out,
-                &[Member::Data(Key::Name("family"), DataValue::Capture(0))],
-                Attrs::ENUMERABLE,
-                &[family],
-            )?;
+            define_data(c, out, &[(Key::Name("family"), family)], Attrs::ENUMERABLE)?;
             let port = c.number(f64::from(a.port()));
-            install_members(
-                c,
-                out,
-                &[Member::Data(Key::Name("port"), DataValue::Capture(0))],
-                Attrs::ENUMERABLE,
-                &[port],
-            )?;
+            define_data(c, out, &[(Key::Name("port"), port)], Attrs::ENUMERABLE)?;
             Ok(c.number(0.0))
         }
         Err(e) => Ok(status(c, Err(e))),

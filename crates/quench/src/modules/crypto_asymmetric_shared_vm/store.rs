@@ -1,6 +1,7 @@
 //! File-backed private key URLs: the STORE record Node's prepareAsymmetricKey() builds,
 //! read from its file as PEM.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Imports the private key a STORE `record` (`{ uri, properties }`, or a bare URI string)
 /// names. File URLs have already been converted to paths by fileURLToPath(), while provider
@@ -15,7 +16,7 @@ pub(super) fn import_store_uri(
     if kind != KeyKind::Private {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_TYPE,
             "Private key URL cannot be used as a public key",
         ));
@@ -24,7 +25,7 @@ pub(super) fn import_store_uri(
     let data = std::fs::read(path).map_err(|error| {
         throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             codes::CRYPTO_OPERATION_FAILED,
             &error.to_string(),
         )
@@ -56,7 +57,7 @@ fn store_import_error(c: &mut Context<'_>, error: KeyError, has_passphrase: bool
         error @ KeyError::MissingPassphrase => native_error(c, error),
         KeyError::OpenSsl(_) if !has_passphrase => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             codes::CRYPTO_OPERATION_FAILED,
             "Unable to load private key from store URI",
         ),
@@ -78,7 +79,7 @@ fn store_file_path(c: &mut Context<'_>, record: RootId) -> Result<std::path::Pat
     let Some(path) = path else {
         return Err(throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             codes::OSSL_OSSL_STORE_UNSUPPORTED,
             "No store loader is available for this key URI",
         ));
@@ -96,7 +97,7 @@ fn store_uri(c: &mut Context<'_>, record: RootId) -> Result<String, RootedError>
     c.string_text(uri)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_TYPE,
             "Key URL must be a string",
         )

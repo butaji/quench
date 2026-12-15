@@ -310,8 +310,8 @@ thread_local! {
 /// The machine code of `function` through the one compile step (`jit_backend::compile_function`), where
 /// it calls nothing outside itself: code that is placed anywhere as it is, with no relocation to patch.
 pub fn closed_code(
-    function: cranelift_codegen::ir::Function,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    function: quench_emit::codegen::ir::Function,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     ceiling: Option<usize>,
 ) -> Option<Vec<u8>> {
     use quench_emit::jit_backend::{NativeCompileRejection, compile_function};

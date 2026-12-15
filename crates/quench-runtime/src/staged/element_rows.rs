@@ -27,10 +27,8 @@ use crate::staged::CallKind;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
 
-#[path = "element_rows/host_steps.rs"]
 mod host_steps;
 use host_steps::read_host;
-#[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
 pub use write_steps::write_typed;

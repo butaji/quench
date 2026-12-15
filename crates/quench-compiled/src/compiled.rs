@@ -27,8 +27,8 @@ use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 use quench_emit::{Builder, Variable};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
@@ -72,6 +72,7 @@ pub mod lane_types;
 /// The lane's frame and context words, read and written by both, owned below both.
 #[path = "compiled/lane_words.rs"]
 pub mod lane_words;
+pub(crate) mod prelude;
 /// The lane methods the compiled tiers call that need only runtime types and `lane_types`, owned below both.
 #[path = "compiled/lane_methods.rs"]
 pub mod lane_methods;
@@ -159,6 +160,10 @@ pub mod wasm_growth;
 pub mod wasm_instance_stage;
 #[path = "compiled/wasm_stage.rs"]
 pub mod wasm_stage;
+mod wasm_numeric_walk;
+mod wasm_gc_walk;
+mod wasm_memory_walk;
+mod wasm_table_walk;
 pub use instance_context::{InstanceContext, InstanceRecord, NativeRoots};
 pub mod wasm_call_stage;
 pub mod wasm_flow_stage;
@@ -168,7 +173,6 @@ pub mod wasm_memory_stage;
 pub mod wasm_table_ops_stage;
 pub mod wasm_table_stage;
 use self::wasm_gc_allocate::allocating_reads;
-pub mod body_views;
 pub mod plan_report;
 pub mod wasm_catch;
 pub mod wasm_exception_stage;
@@ -209,7 +213,6 @@ pub use lane_body_run::{
 };
 #[path = "compiled/constructions.rs"]
 pub mod constructions;
-pub mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
 pub mod general_store;

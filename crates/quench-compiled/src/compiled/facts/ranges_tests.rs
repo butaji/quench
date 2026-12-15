@@ -1,6 +1,6 @@
 use quench_runtime::vm::operations::NumberRelation;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::facts::{operand_type, set};

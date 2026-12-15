@@ -1,6 +1,7 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
+use crate::modules::host_members::define_data;
 use super::net_shared_vm;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 use crate::modules::js::Context;
 use crate::modules::js::{get, node_state};
 use quench_runtime::{RootId, RootedError};
@@ -57,12 +58,11 @@ fn publish_listen_event(
     ] {
         if let Some(value) = value {
             let key = context.string_rooted(name);
-            install_members(
+            define_data(
                 context,
                 message,
-                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                &[(Key::Rooted(key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
     }

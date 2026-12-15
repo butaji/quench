@@ -28,7 +28,7 @@ pub struct Emitter<'a, 'b> {
     pub(super) callees: Vec<Option<ir::FuncRef>>,
     pub(super) callout_signature: Option<ir::SigRef>,
     pub(super) plans: &'a [Option<Plan>],
-    pub(super) call_conv: cranelift_codegen::isa::CallConv,
+    pub(super) call_conv: quench_emit::codegen::isa::CallConv,
     pub(super) instructions: &'a [WideInstruction],
     /// Registers some branch table dispatches on.
     pub(super) selectors: Vec<Register>,

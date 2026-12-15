@@ -1,5 +1,5 @@
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::native_object::leaves::LeafSplicer;
@@ -14,7 +14,7 @@ use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
     NativeFunctionAddress, Temperature, emit_native_module, emit_native_object,
 };
-use cranelift_codegen::ir::AbiParam;
+use quench_emit::codegen::ir::AbiParam;
 use quench_compiled::compiled::closed_code;
 
 const PROGRAM_EXIT_STATUS: i64 = 42;
@@ -129,7 +129,7 @@ fn object_links_and_loads_relocated_program_data() {
 }
 
 /// The function that loads a relocated data word and returns it: the data symbol's address, then its word.
-fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa, data: u32) -> ir::Function {
+fn program_loading_function(isa: &dyn quench_emit::codegen::isa::TargetIsa, data: u32) -> ir::Function {
     let mut main = ir::Function::with_name_signature(
         ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, 0),
         signature(),

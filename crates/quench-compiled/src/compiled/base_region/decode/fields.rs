@@ -242,7 +242,7 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
     if !known.stores
         || instruction.returns_from_frame()
         || instruction.writes_current_this()
-        || adds::of(known, instruction).is_some()
+        || adds::of(known, instruction, crate::compiled::decoded(instruction).as_ref()).is_some()
     {
         return None;
     }

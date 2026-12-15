@@ -14,26 +14,27 @@ pub(super) fn kept_in_lane(
 ) -> Option<WideInstruction> {
     // Any other instruction that returns its result splits as `unfold::into` splits it.
     let returning = super::super::super::osr_loop::inlined_returning(instruction);
-    Some(match () {
-        _ if returning && !site_field_read(instruction) => return None,
-        _ if is_exit_or_unreceivered_load(instruction) => WideInstruction::new(
+    if returning && !site_field_read(instruction) {
+        return None;
+    }
+    if is_exit_or_unreceivered_load(instruction) {
+        return Some(WideInstruction::new(
             instruction.op(),
             register(Register::from_raw(instruction.a())).raw(),
             instruction.b(),
             instruction.c(),
             instruction.imm(),
-        ),
-        _ if RowFacts::of(instruction).construct => {
-            super::super::super::meaning_compiled::construct_record(
-                register(Register::from_raw(instruction.a())),
-                register(Register::from_raw(instruction.b())).raw(),
-                register(Register::from_raw(instruction.c())).raw(),
-                instruction.imm(),
-            )
-        }
-        _ if site_field_read(instruction) => kept_field_read(instruction, register, returning),
-        _ => return None,
-    })
+        ));
+    }
+    if RowFacts::of(instruction).construct {
+        return Some(super::super::super::meaning_compiled::construct_record(
+            register(Register::from_raw(instruction.a())),
+            register(Register::from_raw(instruction.b())).raw(),
+            register(Register::from_raw(instruction.c())).raw(),
+            instruction.imm(),
+        ));
+    }
+    site_field_read(instruction).then(|| kept_field_read(instruction, register, returning))
 }
 
 /// Whether `instruction` is a throw or a `LoadName` without a receiver: an exit-only operation the lowering leaves at.

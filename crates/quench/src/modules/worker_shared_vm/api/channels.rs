@@ -1,10 +1,12 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The port id of `value`, when it is a MessagePort of this VM.
 pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>, RootedError> {
@@ -41,13 +43,7 @@ pub(crate) fn create_port(c: &mut Context<'_>, id: u64) -> Result<RootId, Rooted
     let hook = member(c, member::PORT_HOOK)?;
     let data = events_api(c)?;
     let key = get(c, data, events::LISTENER_HOOK_SLOT)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[hook],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), hook)], Attrs::HIDDEN)?;
     emit_init(c, object, PORT_RESOURCE)?;
     Ok(object)
 }
@@ -58,9 +54,9 @@ pub(crate) fn port_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(coded(
+    Err(throw_coded(
         c,
-        true,
+        ErrorClass::TypeError,
         crate::modules::codes::CONSTRUCT_CALL_INVALID,
         "Constructor cannot be called",
     ))
@@ -84,9 +80,9 @@ pub(super) fn transfer_list(
         }
     }
     if !is_iterable(c, list)? {
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "Optional transferList argument must be an iterable",
         ));
@@ -243,13 +239,7 @@ pub(crate) fn channel_constructor(
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            receiver,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[port],
-        )?;
+        define_data(c, receiver, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
     }
     Ok(receiver)
 }
@@ -262,9 +252,9 @@ pub(crate) fn receive_message_on_port(
 ) -> Result<RootId, RootedError> {
     let port = arg(c, args, 0);
     let Some(id) = port_id(c, port)? else {
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"port\" argument must be a MessagePort instance",
         ));

@@ -1,12 +1,12 @@
-//! The property-add, naming and `instanceof` operations of a staged frame, each over the frame's
+//! The property-add and `instanceof` operations of a staged frame, each over the frame's
 //! miss edge or its operand words.
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
 use op_kind::{split_admitted, admitted};
 
-/// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
-/// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
+/// The property-add site over the frame's miss edge: a hit defines the written word, a decline leaves
+/// the record to the VM (`add::site_add`).
 #[inline(always)]
 pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
@@ -15,10 +15,6 @@ pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 ) -> Step<S::Word, F::Control> {
     let operation = match split_admitted::<KIND, AddSite_, _, _>(operation) {
         Ok(fields) => return add_site_step(stage, frame, fields),
-        Err(operation) => operation,
-    };
-    let operation = match split_admitted::<KIND, NamingSite_, _, _>(operation) {
-        Ok(fields) => return naming_site_step(stage, frame, fields),
         Err(operation) => operation,
     };
     match admitted::<KIND, InstanceOf_, _, _>(operation) {
@@ -43,23 +39,6 @@ fn add_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     } = fields;
     let done = add::site_add(stage, object, (edge, link), form, value, frame.miss());
     defined_step(value, done)
-}
-
-/// A naming site: the defined word is the name.
-#[inline(always)]
-fn naming_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    fields: NamingSiteFields<S::Word>,
-) -> Step<S::Word, F::Control> {
-    let NamingSiteFields {
-        function,
-        naming,
-        form,
-        name,
-    } = fields;
-    let done = naming::site_name(stage, function, naming, form, name, frame.miss());
-    defined_step(name, done)
 }
 
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the

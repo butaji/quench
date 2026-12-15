@@ -1,7 +1,7 @@
 //! Effect-only branches of the specializer's stage (`Stage::effect_if`, `Stage::effect_if_both`).
 
 use super::Emit;
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::staged::emit_stage_rules;
 
 impl Emit<'_, '_> {

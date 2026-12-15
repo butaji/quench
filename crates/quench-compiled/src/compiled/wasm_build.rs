@@ -18,7 +18,7 @@ impl<'a> Analysis<'a> {
     /// a construct has no lowering.
     pub(super) fn build_function(
         &self,
-        isa: &dyn cranelift_codegen::isa::TargetIsa,
+        isa: &dyn quench_emit::codegen::isa::TargetIsa,
         index: usize,
         plan: &Plan,
         plans: &[Option<Plan>],
@@ -47,7 +47,7 @@ impl<'a> Analysis<'a> {
     /// compiled beside the body (`compile_built_functions`), as it reads nothing but these.
     pub(super) fn build_entry(
         &self,
-        isa: &dyn cranelift_codegen::isa::TargetIsa,
+        isa: &dyn quench_emit::codegen::isa::TargetIsa,
         index: usize,
         plan: &Plan,
         memory: MemoryArguments,
@@ -132,7 +132,7 @@ struct BodyRequest<'a> {
     fixed_base: Option<i32>,
     reference_site_ids: &'a [(usize, usize)],
     diagnostics: Diagnostics,
-    isa: &'a dyn cranelift_codegen::isa::TargetIsa,
+    isa: &'a dyn quench_emit::codegen::isa::TargetIsa,
 }
 
 /// The parts that an emitter of one function's body is built from.
@@ -150,7 +150,7 @@ struct BodyEmitterParts<'a, 'b> {
     length: Option<ir::Value>,
     grows: bool,
     memory: MemoryArguments,
-    call_conv: cranelift_codegen::isa::CallConv,
+    call_conv: quench_emit::codegen::isa::CallConv,
     instructions: &'a [WideInstruction],
     selectors: Vec<Register>,
     unrolled: Vec<Option<UnrolledLoop>>,
@@ -389,7 +389,7 @@ fn emit_instructions(
 fn finish_body(
     mut emitter: Emitter<'_, '_>,
     function: &Function,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
 ) {
     emitter.threading = false;
     for (block, thread) in std::mem::take(&mut emitter.pending) {

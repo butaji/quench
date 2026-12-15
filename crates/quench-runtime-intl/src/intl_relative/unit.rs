@@ -25,17 +25,10 @@ const RELATIVE_UNIT_WORDS: &[(&str, [&str; 2], [&str; 2])] = &[
 ];
 
 pub(super) fn normalize_relative_unit(unit: &str) -> Option<&'static str> {
-    match unit {
-        "second" | "seconds" => Some("second"),
-        "minute" | "minutes" => Some("minute"),
-        "hour" | "hours" => Some("hour"),
-        "day" | "days" => Some("day"),
-        "week" | "weeks" => Some("week"),
-        "month" | "months" => Some("month"),
-        "quarter" | "quarters" => Some("quarter"),
-        "year" | "years" => Some("year"),
-        _ => None,
-    }
+    RELATIVE_UNIT_WORDS
+        .iter()
+        .find(|(name, [singular, plural], _)| [*name, *singular, *plural].contains(&unit))
+        .map(|(name, _, _)| *name)
 }
 
 pub(super) fn relative_time_auto_phrase(value: f64, unit: &str) -> Option<&'static str> {

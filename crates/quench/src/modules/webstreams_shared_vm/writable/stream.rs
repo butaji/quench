@@ -1,11 +1,10 @@
 //! `WritableStream` and `WritableStreamDefaultWriter` state transitions: creation, abort
 //! and close, the in-flight requests, and the writer's write, release and close.
 
+use crate::modules::host_members::define_data;
 use super::controller::*;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// `createWritableStreamState()` on `object`.
 pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
@@ -21,31 +20,13 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     attach(c, object, Brand::WritableStream, stream)?;
     let holder = literal(c, &[PROMISE], &[closed])?;
     let symbol = intrinsic(c, key::IS_CLOSED)?;
-    install_members(
-        c,
-        object,
-        &[TableMember::Data(
-            Key::Rooted(symbol),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[holder],
-    )?;
+    define_data(c, object, &[(Key::Rooted(symbol), holder)], Attrs::ENUMERABLE)?;
     Ok(stream)
 }
 
 pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let symbol = intrinsic(c, key::ERROR_FUNCTION)?;
-    install_members(
-        c,
-        object,
-        &[TableMember::Data(
-            Key::Rooted(symbol),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[function],
-    )?;
+    define_data(c, object, &[(Key::Rooted(symbol), function)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

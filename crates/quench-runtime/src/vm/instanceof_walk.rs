@@ -54,7 +54,11 @@ impl Vm {
     /// What the steady case remembers of `constructor` (its layout, its prototype slot, the holder it inherits
     /// the native `@@hasInstance` from) where it has proved them: its record, the encoded link of its
     /// `prototype` and that property's slot.
-    fn proved_constructor(&self, constructor: Value) -> Option<(&crate::heap::Object, u32, SlotIndex)> {
+    #[inline(always)]
+    pub(super) fn proved_constructor(
+        &self,
+        constructor: Value,
+    ) -> Option<(&crate::heap::Object, ProtoLink, SlotIndex)> {
         let record = self.heap.function(constructor)?;
         let object = &record.object;
         if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
@@ -62,20 +66,19 @@ impl Vm {
         }
         let (shape, slot) =
             self.proof.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
-        let holder = object.proto();
         if shape != object.shape()
             || object.proto_link() != self.proof.instanceof_has_instance_link
-                && !self.remembers_inheriting_holder(holder)
+                && !self.remembers_inheriting_holder(object.proto())
         {
             return None;
         }
-        // SAFETY: as `steady_instanceof`: the memo names the slot of `prototype` in the shape it holds.
+        // SAFETY: the memo names the slot of `prototype` in the shape it holds, which is never a dictionary's.
         let prototype = unsafe { self.heap.property_get_shaped(object, slot.index()) }?;
-        Some((
-            object,
-            ProtoLink::object_record(prototype.direct_object_index()?)?.bits(),
-            slot,
-        ))
+        if prototype.is_deleted() {
+            return None;
+        }
+        let link = ProtoLink::object_record(prototype.direct_object_index()?)?;
+        Some((object, link, slot))
     }
 
     /// The facts a lowering may take of `instanceof constructor` as Stable, from what the steady case
@@ -86,7 +89,7 @@ impl Vm {
     ) -> Option<crate::code_dependencies::InstanceofFact> {
         let (object, link, slot) = self.proved_constructor(constructor)?;
         Some(crate::code_dependencies::InstanceofFact {
-            link,
+            link: link.bits(),
             shape: object.exact_shape(),
             slot: u16::try_from(slot.index()).ok()?,
             holder: self.heap.object(object.proto())?.exact_shape().raw(),

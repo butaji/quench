@@ -2,119 +2,103 @@ use std::sync::{Arc, Mutex};
 
 use quench_test262::{HarnessCache, Test262Host, Test262Runner, TestMetadata, Verdict};
 
-struct Probe;
+/// A fake host whose verdicts come from three predicates: scripts, modules, and harnessed
+/// scripts. A module verdict also answers a harnessed module.
+struct Probe {
+    script: fn(&str) -> Result<(), String>,
+    module: fn(&str) -> Result<(), String>,
+    harnessed: fn(&[&str], &str, bool) -> Result<(), String>,
+}
+
+fn accept(_source: &str) -> Result<(), String> {
+    Ok(())
+}
+
+fn pass_only(source: &str) -> Result<(), String> {
+    if source == "pass" {
+        Ok(())
+    } else {
+        Err("probe failure".into())
+    }
+}
+
+fn contains_pass(source: &str) -> Result<(), String> {
+    if source.contains("pass") {
+        Ok(())
+    } else {
+        Err("probe failure".into())
+    }
+}
+
+fn syntax_error(_source: &str) -> Result<(), String> {
+    Err("SyntaxError: invalid token".into())
+}
+
+fn wrong_error(_source: &str) -> Result<(), String> {
+    Err("TypeError: wrong error".into())
+}
+
+fn harness_composed(source: &str) -> Result<(), String> {
+    if source.contains("harness") && source.contains("\"use strict\";") {
+        Ok(())
+    } else {
+        Err("harness composition missing".into())
+    }
+}
+
+impl Probe {
+    /// Passes exactly the script `pass`.
+    const PASS: Self = Self {
+        script: pass_only,
+        module: accept,
+        harnessed: |_, source, _| pass_only(source),
+    };
+    /// Passes any script that mentions `pass`.
+    const SOURCE: Self = Self {
+        script: contains_pass,
+        module: contains_pass,
+        harnessed: |_, source, _| contains_pass(source),
+    };
+    /// Fails every script with a SyntaxError and every module with the wrong error.
+    const NEGATIVE: Self = Self {
+        script: syntax_error,
+        module: wrong_error,
+        harnessed: |_, source, _| syntax_error(source),
+    };
+    /// Passes only when the harness and the strictness are both composed in.
+    const HARNESS: Self = Self {
+        script: harness_composed,
+        module: accept,
+        harnessed: |harness, _, strict| {
+            if harness.iter().any(|source| source.contains("harness")) && strict {
+                Ok(())
+            } else {
+                Err("harness composition missing".into())
+            }
+        },
+    };
+}
 
 impl Test262Host for Probe {
     fn run_script(&mut self, source: &str) -> Result<(), String> {
-        if source == "pass" {
-            Ok(())
-        } else {
-            Err("probe failure".into())
-        }
-    }
-
-    fn run_module_script(&mut self, _source: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn run_harnessed_script(
-        &mut self,
-        _harness: &[&str],
-        source: &str,
-        _strict: bool,
-    ) -> Result<(), String> {
-        self.run_script(source)
-    }
-
-    fn run_harnessed_module(&mut self, _harness: &[&str], source: &str) -> Result<(), String> {
-        self.run_module_script(source)
-    }
-}
-
-struct SourceProbe;
-
-impl Test262Host for SourceProbe {
-    fn run_script(&mut self, source: &str) -> Result<(), String> {
-        if source.contains("pass") {
-            Ok(())
-        } else {
-            Err("probe failure".into())
-        }
+        (self.script)(source)
     }
 
     fn run_module_script(&mut self, source: &str) -> Result<(), String> {
-        self.run_script(source)
-    }
-
-    fn run_harnessed_script(
-        &mut self,
-        _harness: &[&str],
-        source: &str,
-        _strict: bool,
-    ) -> Result<(), String> {
-        self.run_script(source)
-    }
-
-    fn run_harnessed_module(&mut self, _harness: &[&str], source: &str) -> Result<(), String> {
-        self.run_module_script(source)
-    }
-}
-
-struct NegativeProbe;
-
-impl Test262Host for NegativeProbe {
-    fn run_script(&mut self, _source: &str) -> Result<(), String> {
-        Err("SyntaxError: invalid token".into())
-    }
-
-    fn run_module_script(&mut self, _source: &str) -> Result<(), String> {
-        Err("TypeError: wrong error".into())
-    }
-
-    fn run_harnessed_script(
-        &mut self,
-        _harness: &[&str],
-        source: &str,
-        _strict: bool,
-    ) -> Result<(), String> {
-        self.run_script(source)
-    }
-
-    fn run_harnessed_module(&mut self, _harness: &[&str], source: &str) -> Result<(), String> {
-        self.run_module_script(source)
-    }
-}
-
-struct HarnessProbe;
-
-impl Test262Host for HarnessProbe {
-    fn run_script(&mut self, source: &str) -> Result<(), String> {
-        if source.contains("harness") && source.contains("\"use strict\";") {
-            Ok(())
-        } else {
-            Err("harness composition missing".into())
-        }
-    }
-
-    fn run_module_script(&mut self, _source: &str) -> Result<(), String> {
-        Ok(())
+        (self.module)(source)
     }
 
     fn run_harnessed_script(
         &mut self,
         harness: &[&str],
-        _source: &str,
+        source: &str,
         strict: bool,
     ) -> Result<(), String> {
-        if harness.iter().any(|source| source.contains("harness")) && strict {
-            Ok(())
-        } else {
-            Err("harness composition missing".into())
-        }
+        (self.harnessed)(harness, source, strict)
     }
 
     fn run_harnessed_module(&mut self, _harness: &[&str], source: &str) -> Result<(), String> {
-        self.run_module_script(source)
+        (self.module)(source)
     }
 }
 
@@ -157,7 +141,7 @@ impl Test262Host for CaptureHost {
 
 #[test]
 fn runner_maps_engine_result_to_test_outcome() {
-    let mut runner = Test262Runner::new(Probe);
+    let mut runner = Test262Runner::new(Probe::PASS);
     assert_eq!(runner.run_script("pass"), Verdict::Pass);
     assert_eq!(
         runner.run_script("fail"),
@@ -199,28 +183,28 @@ includes: [assert.js, sta.js]
 #[test]
 fn runner_uses_frontmatter_to_select_module_dispatch() {
     let source = "/*---\nflags: [module]\n---*/\nexport default 1;";
-    let mut runner = Test262Runner::new(Probe);
+    let mut runner = Test262Runner::new(Probe::PASS);
     assert_eq!(runner.run_test(source).unwrap(), Verdict::Pass);
 }
 
 #[test]
 fn runner_accepts_expected_negative_error() {
     let source = "/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\ninvalid";
-    let mut runner = Test262Runner::new(NegativeProbe);
+    let mut runner = Test262Runner::new(Probe::NEGATIVE);
     assert_eq!(runner.run_test(source).unwrap(), Verdict::Pass);
 }
 
 #[test]
 fn runner_rejects_missing_or_wrong_negative_error() {
     let missing = "/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\nvalid";
-    let mut passing_runner = Test262Runner::new(Probe);
+    let mut passing_runner = Test262Runner::new(Probe::PASS);
     assert!(matches!(
         passing_runner.run_test(missing).unwrap(),
         Verdict::Fail { .. }
     ));
 
     let wrong = "/*---\nflags: [module]\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\nexport default 1;";
-    let mut wrong_runner = Test262Runner::new(NegativeProbe);
+    let mut wrong_runner = Test262Runner::new(Probe::NEGATIVE);
     assert!(matches!(
         wrong_runner.run_test(wrong).unwrap(),
         Verdict::Fail { .. }
@@ -230,7 +214,7 @@ fn runner_rejects_missing_or_wrong_negative_error() {
 #[test]
 fn runner_composes_includes_and_only_strict_before_dispatch() {
     let source = "/*---\nflags: [onlyStrict]\nincludes: [assert.js]\n---*/\npass";
-    let mut runner = Test262Runner::new(HarnessProbe);
+    let mut runner = Test262Runner::new(Probe::HARNESS);
     let outcome = runner
         .run_test_with_harness(source, |name| Ok(format!("// {name} harness")))
         .unwrap();
@@ -299,7 +283,7 @@ fn runner_loads_test_source_from_a_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("case.js");
     std::fs::write(&path, "pass").unwrap();
-    let mut runner = Test262Runner::new(SourceProbe);
+    let mut runner = Test262Runner::new(Probe::SOURCE);
     assert_eq!(runner.run_file(&path).unwrap(), Verdict::Pass);
 }
 
@@ -312,7 +296,7 @@ fn runner_loads_file_and_composes_its_harness() {
         "/*---\nflags: [onlyStrict]\nincludes: [assert.js]\n---*/\npass",
     )
     .unwrap();
-    let mut runner = Test262Runner::new(HarnessProbe);
+    let mut runner = Test262Runner::new(Probe::HARNESS);
     let outcome = runner
         .run_file_with_harness(&path, |name| Ok(format!("// {name} harness")))
         .unwrap();
@@ -348,7 +332,7 @@ fn runner_reports_batch_file_outcomes() {
     let failing = dir.path().join("fail.js");
     std::fs::write(&passing, "pass").unwrap();
     std::fs::write(&failing, "fail").unwrap();
-    let mut runner = Test262Runner::new(Probe);
+    let mut runner = Test262Runner::new(Probe::PASS);
     let report = runner.run_files([passing, failing]).unwrap();
     assert_eq!(report.total, 2);
     assert_eq!(report.passed, 1);
@@ -361,7 +345,7 @@ fn runner_reports_batch_file_read_failures_without_aborting() {
     let passing = dir.path().join("pass.js");
     let missing = dir.path().join("missing.js");
     std::fs::write(&passing, "pass").unwrap();
-    let mut runner = Test262Runner::new(Probe);
+    let mut runner = Test262Runner::new(Probe::PASS);
 
     let report = runner.run_files([passing, missing.clone()]).unwrap();
 
@@ -383,7 +367,7 @@ fn run_files_with_cache_limited_keeps_failure_samples_capped() {
     std::fs::write(&pass, source_pass).unwrap();
     std::fs::write(&fail_one, source_fail).unwrap();
     std::fs::write(&fail_two, source_fail).unwrap();
-    let mut runner = Test262Runner::new(SourceProbe);
+    let mut runner = Test262Runner::new(Probe::SOURCE);
     let mut cache = HarnessCache::new(dir.path().to_path_buf());
 
     let report = runner
@@ -407,7 +391,7 @@ fn runner_reports_harness_aware_batch_outcomes() {
     )
     .unwrap();
     std::fs::write(&failing, "fail").unwrap();
-    let mut runner = Test262Runner::new(HarnessProbe);
+    let mut runner = Test262Runner::new(Probe::HARNESS);
 
     let report = runner
         .run_files_with_harness([passing, failing], |name| Ok(format!("// {name} harness")))
@@ -447,7 +431,7 @@ fn discovers_js_files_recursively_in_sorted_order() {
 
 #[test]
 fn standalone_runner_exposes_only_host_facing_execution() {
-    let mut runner = Test262Runner::new(Probe);
+    let mut runner = Test262Runner::new(Probe::PASS);
     assert_eq!(runner.run_script("pass"), Verdict::Pass);
 }
 
@@ -457,7 +441,7 @@ fn selected_variant_rejects_undeclared_modes_before_harness_or_guest_execution()
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strict.js");
     std::fs::write(&path, "/*---\nflags: [onlyStrict]\n---*/\npass").unwrap();
-    let mut runner = Test262Runner::new(SourceProbe);
+    let mut runner = Test262Runner::new(Probe::SOURCE);
     let mut cache = HarnessCache::new(dir.path().join("missing-harness"));
     let error = runner
         .run_file_variant_with_cache(&path, &mut cache, TestVariant::Sloppy)

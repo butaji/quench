@@ -131,7 +131,6 @@ pub(crate) const fn conversion_operator(tag: u32) -> ScalarConversionOperator {
     }
 }
 
-#[path = "wasm_float/numerics.rs"]
 mod numerics;
 pub use numerics::*;
 

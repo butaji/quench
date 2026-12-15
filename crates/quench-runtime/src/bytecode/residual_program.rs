@@ -138,9 +138,3 @@ pub(super) fn local_loads_in_bounds(code: &[Instr], wide: &[WideInstruction], lo
     })
 }
 
-/// Project the original rows directly, preserving operands and function boundaries.
-impl<P: quench_rows::Projection<Program = Self>> quench_rows::lifecycle::Subject<P> for ResidualProgram {
-    fn project_on(&self, target: &mut P, facts: &quench_rows::snapshot::Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_program(self, facts)
-    }
-}

@@ -297,13 +297,7 @@ impl Scope {
     fn of(function: &BcFunction) -> Self {
         let parameters = parameter_storage(function);
         Self {
-            protected: protected_positions(
-                &function.code,
-                &function.wide,
-                &function.handlers,
-                function.parameter_end_pc,
-                &function.binding_sites,
-            ),
+            protected: function.protected_positions(),
             parameters,
         }
     }

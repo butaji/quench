@@ -1,7 +1,9 @@
 //! On-stack replacement: compiled OSR regions, their facts, exits, resume tables and diagnostics.
 
+use super::lane_methods::record_departures;
 use super::*;
 use quench_edge::ShapeId;
+use quench_rows::Dep;
 
 /// Where a body lives: its region and its byte offset there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,8 +205,8 @@ pub struct OsrFacts {
     /// through its lane view before execution can resume with remapped IDs.
     pub shape_dependencies: Vec<ShapeId>,
     /// Holder shapes: their layout is read without the receiver-shape guard, so their
-    /// departure discards the compile.
-    pub departure_shapes: Vec<ShapeId>,
+    /// departure discards the compile (`Dep::shape`).
+    pub departure_shapes: Vec<Dep>,
     pub slot_dependencies: Vec<crate::code_dependencies::SlotDependency>,
     /// The heap identities the code names (a call's callee), which its publication keeps alive.
     pub roots: crate::folded_roots::FoldedRoots,
@@ -313,9 +315,7 @@ impl OsrFacts {
         facts: &mut crate::vm::tier_queries::FactWatch<'_>,
         stamps: &mut quench_rows::Stamps,
     ) -> bool {
-        self.departure_shapes
-            .iter()
-            .all(|shape| stamps.admit(facts.record_shape(*shape)))
+        record_departures(&self.departure_shapes, facts, stamps)
             && self
                 .slot_dependencies
                 .iter()

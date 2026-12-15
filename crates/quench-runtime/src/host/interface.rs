@@ -50,8 +50,15 @@ pub enum HostIntrinsic {
     RestFrom,
     /// `len`, `byte`, `char` and `rep` have VM fast paths for flat ASCII text; the rest, and the
     /// `find`/`match`/`gmatch`/`gsub`/`format` calls, run their host function.
-    StringLen, StringByte, StringChar, StringRep,
-    StringFind, StringMatch, StringGmatch, StringGsub, StringFormat,
+    StringLen,
+    StringByte,
+    StringChar,
+    StringRep,
+    StringFind,
+    StringMatch,
+    StringGmatch,
+    StringGsub,
+    StringFormat,
     /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
     /// present metatable, or an argument of another type, is left to the host function.
     SetMetaDescriptor,
@@ -84,6 +91,14 @@ impl HostProfile {
             proper_tail_calls: true,
             nonextensible_applies_to_private: true,
             can_block: false,
+        }
+    }
+
+    /// The profile of a host whose tests exercise no lane behaviour (`runs_lane` off).
+    pub const fn without_lane() -> Self {
+        Self {
+            runs_lane: false,
+            ..Self::standard()
         }
     }
 }

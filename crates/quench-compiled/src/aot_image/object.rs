@@ -25,7 +25,7 @@ use crate::native_object::{
 /// functions are reached through the entry table, `entry_table`), so no body is known to run once and each lays out
 /// with the bodies that loop.
 const BODY_TEMPERATURE: Temperature = Temperature::Hot;
-use cranelift_codegen::{
+use quench_emit::codegen::{
     ir,
     isa::{CallConv, TargetIsa},
 };

@@ -24,6 +24,16 @@ impl<'a> Emit<'a> {
         self.allocator.alloc_str(text)
     }
 
+    /// A string literal of `value`, with its source text quoted.
+    pub(super) fn string_literal(&self, value: &str) -> Expression<'a> {
+        Expression::new_string_literal(
+            self.span,
+            self.text(value),
+            Some(self.text(&super::enums::quote(value)).into()),
+            &self.ast,
+        )
+    }
+
     /// `object.property`.
     pub(super) fn member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
         let property = IdentifierName::new(self.span, self.text(property), &self.ast);

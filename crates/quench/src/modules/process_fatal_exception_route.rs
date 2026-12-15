@@ -1,5 +1,6 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, node_state};
 use crate::modules::process_state::ProcessControl;
 use quench_runtime::{RootId, RootedError, Value};
@@ -40,13 +41,7 @@ pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), Rooted
         name,
     )?;
     let key = c.string_rooted("_fatalException");
-    install_members(
-        c,
-        process,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[function],
-    )?;
+    define_data(c, process, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 /// Every invocation observes the current public getter and callable. Exact false

@@ -18,7 +18,7 @@
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use crate::shape::Measures;
+use crate::shape::{Measures, count_block};
 
 /// Receivers whose elements are a function's instructions.
 const CODE: &[&str] = &["code", "instructions", "wide"];
@@ -35,14 +35,7 @@ const POSITIONAL_READS: &[&str] = &["function_instruction"];
 
 /// Records, by `fingerprint <subject>`, how many shape tests a function's body makes.
 pub fn scan(subject: &str, body: &syn::Block, measures: &mut Measures) {
-    if crate::in_test_path(subject) {
-        return;
-    }
-    let mut tests = Tests(0);
-    tests.visit_block(body);
-    if tests.0 > 0 {
-        measures.insert(format!("fingerprint {subject}"), tests.0);
-    }
+    count_block("fingerprint", subject, body, measures, Tests(0), |tests| tests.0);
 }
 
 struct Tests(usize);

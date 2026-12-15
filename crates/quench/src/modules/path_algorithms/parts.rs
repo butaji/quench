@@ -5,11 +5,24 @@ use super::common::{
     is_posix_separator,
 };
 
+/// What the reverse scan has seen around the extension dot (Node's `preDotState`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreDot {
+    /// No second dot-run and no stray character: the dot is a plain extension dot.
+    Clear,
+    /// A dot was met again after the extension dot.
+    Repeated,
+    /// A non-dot character sits between the extension dot and the end.
+    Other,
+}
+
 pub(crate) struct TailScan {
     pub start_part: usize,
-    pub start_dot: isize,
-    pub end: isize,
-    pub pre_dot_state: i32,
+    /// Index of the extension dot, once one is met.
+    pub start_dot: Option<usize>,
+    /// Exclusive end of the basename, once a non-separator is met.
+    pub end: Option<usize>,
+    pub pre_dot_state: PreDot,
 }
 
 #[derive(Default)]
@@ -40,8 +53,8 @@ pub(crate) fn parse_str(path: &str, windows: bool) -> PathParts {
         root: root.clone(),
         ..PathParts::default()
     };
-    if scan.end != -1 {
-        fill_base_parts(&chars, &scan, root_end, &mut parts);
+    if let Some(end) = scan.end {
+        fill_base_parts(&chars, &scan, end, root_end, &mut parts);
     }
     let dir_floor = if windows { root_end } else { 0 };
     parts.dir = if scan.start_part > dir_floor {
@@ -125,20 +138,25 @@ fn whole_path(path: &str) -> PathParts {
     }
 }
 
-fn fill_base_parts(chars: &[char], scan: &TailScan, root_end: usize, parts: &mut PathParts) {
-    let end = scan.end as usize;
+fn fill_base_parts(
+    chars: &[char],
+    scan: &TailScan,
+    end: usize,
+    root_end: usize,
+    parts: &mut PathParts,
+) {
     let start = if scan.start_part == 0 && root_end > 0 {
         root_end
     } else {
         scan.start_part
     };
     parts.base = chars[start..end].iter().collect();
-    if dotless(scan) {
-        parts.name = parts.base.clone();
-    } else {
-        let dot = scan.start_dot as usize;
-        parts.name = chars[start..dot].iter().collect();
-        parts.ext = chars[dot..end].iter().collect();
+    match scan.start_dot {
+        Some(dot) if !dotless(scan) => {
+            parts.name = chars[start..dot].iter().collect();
+            parts.ext = chars[dot..end].iter().collect();
+        }
+        _ => parts.name = parts.base.clone(),
     }
 }
 
@@ -152,49 +170,47 @@ pub(crate) fn scan_tail(chars: &[char], start: usize, initial: usize, windows: b
     };
     let mut scan = TailScan {
         start_part: initial,
-        start_dot: -1,
-        end: -1,
-        pre_dot_state: 0,
+        start_dot: None,
+        end: None,
+        pre_dot_state: PreDot::Clear,
     };
     let mut matched_slash = true;
-    let mut i = chars.len() as isize - 1;
-    while i >= start as isize {
-        let code = chars[i as usize];
+    for i in (start..chars.len()).rev() {
+        let code = chars[i];
         if is_sep(code) {
             if !matched_slash {
-                scan.start_part = i as usize + 1;
+                scan.start_part = i + 1;
                 break;
             }
         } else {
             scan_char(&mut scan, &mut matched_slash, i, code);
         }
-        i -= 1;
     }
     scan
 }
 
-pub(crate) fn scan_char(scan: &mut TailScan, matched_slash: &mut bool, i: isize, code: char) {
-    if scan.end == -1 {
+pub(crate) fn scan_char(scan: &mut TailScan, matched_slash: &mut bool, i: usize, code: char) {
+    if scan.end.is_none() {
         *matched_slash = false;
-        scan.end = i + 1;
+        scan.end = Some(i + 1);
     }
     if code == '.' {
-        if scan.start_dot == -1 {
-            scan.start_dot = i;
-        } else if scan.pre_dot_state != 1 {
-            scan.pre_dot_state = 1;
+        if scan.start_dot.is_none() {
+            scan.start_dot = Some(i);
+        } else if scan.pre_dot_state != PreDot::Repeated {
+            scan.pre_dot_state = PreDot::Repeated;
         }
-    } else if scan.start_dot != -1 {
-        scan.pre_dot_state = -1;
+    } else if scan.start_dot.is_some() {
+        scan.pre_dot_state = PreDot::Other;
     }
 }
 
 pub(crate) fn dotless(scan: &TailScan) -> bool {
-    scan.start_dot == -1
-        || scan.pre_dot_state == 0
-        || (scan.pre_dot_state == 1
-            && scan.start_dot == scan.end - 1
-            && scan.start_dot == scan.start_part as isize + 1)
+    scan.start_dot.is_none()
+        || scan.pre_dot_state == PreDot::Clear
+        || (scan.pre_dot_state == PreDot::Repeated
+            && scan.start_dot == scan.end.map(|end| end - 1)
+            && scan.start_dot == Some(scan.start_part + 1))
 }
 
 pub(crate) fn drive_offset(chars: &[char], windows: bool) -> usize {
@@ -225,7 +241,7 @@ pub(crate) fn basename_str(path: &str, suffix: Option<&str>, windows: bool) -> S
         }
         return basename_suffix(&chars, &suffix.chars().collect::<Vec<_>>(), start, is_sep);
     }
-    let mut end: isize = -1;
+    let mut end: Option<usize> = None;
     let mut matched_slash = true;
     for i in (start..chars.len()).rev() {
         if is_sep(chars[i]) {
@@ -233,15 +249,15 @@ pub(crate) fn basename_str(path: &str, suffix: Option<&str>, windows: bool) -> S
                 start = i + 1;
                 break;
             }
-        } else if end == -1 {
+        } else if end.is_none() {
             matched_slash = false;
-            end = i as isize + 1;
+            end = Some(i + 1);
         }
     }
-    if end == -1 {
+    let Some(end) = end else {
         return String::new();
-    }
-    chars[start..end as usize].iter().collect()
+    };
+    chars[start..end].iter().collect()
 }
 
 pub(crate) fn basename_suffix(
@@ -319,10 +335,8 @@ pub(crate) fn extname_str(path: &str, windows: bool) -> String {
         0
     };
     let scan = scan_tail(&chars, start, start, windows);
-    if scan.end == -1 || dotless(&scan) {
-        return String::new();
+    match (scan.start_dot, scan.end) {
+        (Some(dot), Some(end)) if !dotless(&scan) => chars[dot..end].iter().collect(),
+        _ => String::new(),
     }
-    chars[scan.start_dot as usize..scan.end as usize]
-        .iter()
-        .collect()
 }

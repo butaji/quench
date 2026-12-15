@@ -1,5 +1,7 @@
 //! Signatures own interpretation; VM slots preserve numeric bits and references.
 
+use crate::wasm::unsupported::WasmUnsupported;
+
 pub use crate::staged::wasm::V128_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,7 +281,7 @@ impl WasmSignatures {
         let (declaration, shape) = self.resolve(name, ty)?;
         self.interned(declaration, shape)
             .and_then(|index| u32::try_from(index).ok())
-            .ok_or_else(|| crate::Diagnostic::unsupported(name, "too many Wasm signature facts"))
+            .ok_or_else(|| crate::Diagnostic::unsupported(name, WasmUnsupported::TooManySignatureFacts))
     }
 
     /// `intern`'s answer for a type the pool already holds, from a pool that is finished:
@@ -293,7 +295,7 @@ impl WasmSignatures {
         self.find(declaration, &shape)
             .map(|index| index as u32)
             .ok_or_else(|| {
-                crate::Diagnostic::unsupported(name, "Wasm signature missing from a finished pool")
+                crate::Diagnostic::unsupported(name, WasmUnsupported::SignatureMissingFromFinishedPool)
             })
     }
 
@@ -312,7 +314,7 @@ impl WasmSignatures {
                 {
                     return Err(crate::Diagnostic::unsupported(
                         name,
-                        "embedded Wasm signature requires a declaration owner",
+                        WasmUnsupported::EmbeddedSignatureOwner,
                     ));
                 }
                 (None, shape)
@@ -332,7 +334,7 @@ impl WasmSignatures {
         let function = self.declarations.function(name, index as usize)?;
         let convert = |ty| {
             self.declarations.callable_value_type(ty).ok_or_else(|| {
-                crate::Diagnostic::unsupported(name, "unsupported Wasm callable value type")
+                crate::Diagnostic::unsupported(name, WasmUnsupported::UnsupportedCallableValueType)
             })
         };
         Ok(WasmSignature {

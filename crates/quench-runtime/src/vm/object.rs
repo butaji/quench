@@ -6,58 +6,37 @@ use super::property_key::PropertyKey;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
 use super::*;
 use crate::value::HeapReference;
-#[path = "object/accessor_field_cache.rs"]
 mod accessor_field_cache;
-#[path = "object/atom_shape_slots.rs"]
 mod atom_shape_slots;
-#[path = "object/cached_field_stores.rs"]
 mod cached_field_stores;
 mod field_add_cold;
-#[path = "object/field_add_fills.rs"]
 mod field_add_fills;
-#[path = "object/field_add_hits.rs"]
 mod field_add_hits;
-#[path = "object/field_cache_invalidation.rs"]
 mod field_cache_invalidation;
 mod field_cache_steps;
-#[path = "object/field_census.rs"]
 mod field_census;
-#[path = "object/field_miss_records.rs"]
 mod field_miss_records;
-#[path = "object/field_store_hits.rs"]
 mod field_store_hits;
-#[path = "object/holder_hints.rs"]
 mod holder_hints;
 mod index_proofs;
-#[path = "object/inherited_field_hits.rs"]
 mod inherited_field_hits;
-#[path = "object/inherited_field_records.rs"]
 mod inherited_field_records;
-#[path = "object/literal_and_own_reads.rs"]
 mod literal_and_own_reads;
 mod mru_chain;
-#[path = "object/native_field_loads.rs"]
 mod native_field_loads;
 mod nested_field_hits;
-#[path = "object/own_field_hits.rs"]
 mod own_field_hits;
-#[path = "object/polymorphic_field_lookup.rs"]
 mod polymorphic_field_lookup;
-#[path = "object/primitive_field_hits.rs"]
 mod primitive_field_hits;
 mod property_attributes;
 mod property_set;
-#[path = "object/property_set_entry.rs"]
 mod property_set_entry;
-#[path = "object/set_field_paths.rs"]
 mod set_field_paths;
 mod shape_edits;
 use super::field_entries::KEYED_ADD_INDEX_BITS;
 use super::shape_memo::shape_key_index;
 use field_census::{cached_holder_matches, declared_field_type, holder_layout_id};
-#[path = "object/shape_storage.rs"]
 mod shape_storage;
-#[path = "object/this_binding.rs"]
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
 use mru_chain::{MruEntry, mru_index_of, record_mru_entry};

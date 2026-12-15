@@ -1,5 +1,5 @@
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::tier_policy::{SPECULATION, Tiers};
@@ -12,8 +12,8 @@ fn evidence(hits: u32, misses: u32) -> SiteEvidence {
 }
 
 #[test]
-fn break_even_lies_between_certain_loss_and_certain_gain() {
-    assert!(break_even() > 0.5 && break_even() < 1.0);
+fn a_site_that_always_misses_does_not_speculate() {
+    assert!(!evidence(0, 400).speculates());
 }
 
 #[test]

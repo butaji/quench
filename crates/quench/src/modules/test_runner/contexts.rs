@@ -1,9 +1,8 @@
 //! The test and suite contexts (`t` and `suite`): their prototypes and members, and the
 //! methods a test body reaches through them: diagnostics, plan, subtests, hooks and `waitFor`.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The TestContext (or SuiteContext) of a node, made on first use.
 pub(super) fn context(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
@@ -79,21 +78,9 @@ fn class_prototype(
     )?;
     let prototype = c.object_rooted()?;
     let key = c.string_rooted("constructor");
-    install_members(
-        c,
-        prototype,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[constructor],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
     let key = c.string_rooted("prototype");
-    install_members(
-        c,
-        constructor,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, constructor, &[(Key::Rooted(key), prototype)], Attrs::of(&[]))?;
     for (name, operation, tag) in members {
         let data = c.string_rooted(tag);
         if operation.id() == GETTER.id() {
@@ -102,13 +89,7 @@ fn class_prototype(
         } else {
             let method = function(c, operation.id(), name, data)?;
             let key = c.string_rooted(name);
-            install_members(
-                c,
-                prototype,
-                &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-                Attrs::HIDDEN,
-                &[method],
-            )?;
+            define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::HIDDEN)?;
         }
     }
     c.retain(prototype)

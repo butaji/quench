@@ -210,7 +210,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<(IsoDate, IsoDate, CalendarId), JsError> {
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         let other_args = [args.first().copied().unwrap_or(Value::UNDEFINED)];
         let other = self.temporal_plain_date_from(p, constructor, &other_args)?;
         let this = self.temporal_plain_date_slots(p, this)?;

@@ -3,6 +3,7 @@
 use super::*;
 
 /// Direct and parameter eval state.
+#[derive(Default)]
 #[quench_macros::test_visible]
 pub struct EvalState {
     pub direct: bool,
@@ -11,17 +12,4 @@ pub struct EvalState {
     pub(super) direct_var_program: Option<ProgramId>,
     pub parameter: bool,
     pub(super) script_context: bool,
-}
-
-impl EvalState {
-    /// The state of a VM just made.
-    pub(super) fn new() -> Self {
-        Self {
-            direct: false,
-            callers: Vec::new(),
-            direct_var_program: None,
-            parameter: false,
-            script_context: false,
-        }
-    }
 }

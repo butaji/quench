@@ -1,8 +1,9 @@
 //! Starting a handle (`init`): builds its engine from the initialization arguments and binds
 //! the write state and callback the JavaScript side passed with them.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,
@@ -93,7 +94,7 @@ fn initialization_failure(
     };
     throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
         init_message,
     )
@@ -113,20 +114,8 @@ fn bind_callbacks(
     let callback = *args
         .get(callback_index)
         .ok_or_else(|| RootedError::host("compression callback missing"))?;
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("state"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[state],
-    )?;
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[callback],
-    )?;
+    define_data(c, data, &[(Key::Name("state"), state)], Attrs::ENUMERABLE)?;
+    define_data(c, data, &[(Key::Name("callback"), callback)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -139,7 +128,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "pledgedSrcSize must be a number",
         ));
@@ -154,7 +143,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         };
     Err(throw_plain_coded(
         c,
-        Plain::RangeError,
+        ErrorClass::RangeError,
         crate::modules::codes::OUT_OF_RANGE,
         message,
     ))
@@ -173,7 +162,7 @@ fn dictionary_bytes(
     }
     Err(throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "dictionary must be an ArrayBufferView if provided",
     ))

@@ -1,6 +1,7 @@
 //! Message delivery to the guest: `ipcDecode` turns a received payload into the message and
 //! its handle, and `ipcEmit`, `ipcComplete` and listener counting reach the channel's target.
 use super::*;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use std::cell::RefCell;
 
 const INTERNAL_MESSAGE_PREFIX: &str = "NODE_";
@@ -140,7 +141,7 @@ pub(crate) fn complete(
     let error = if failed {
         plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_CHANNEL_CLOSED,
             "Channel closed",
         )?

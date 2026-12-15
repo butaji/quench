@@ -1,6 +1,7 @@
 //! Array lowering: element access, constructors, segment initializers, bulk fill and copy, and
 //! length. Each operator checks its declaration first, then emits when the code is reachable.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 use crate::staged::wasm_gc::ArrayConstruction;
 
@@ -41,7 +42,7 @@ impl Lowering<'_> {
             .array_field(index)
             .filter(|field| access.supports(*field))
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "invalid Wasm array element access")
+                Diagnostic::unsupported(self.name, WasmUnsupported::InvalidArrayElementAccess)
             })?;
         if let StorageType::Val(ty) = field.element_type
             && self
@@ -52,7 +53,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported Wasm array element",
+                WasmUnsupported::UnsupportedArrayElement,
             ));
         }
         if self.path == Reachability::Live {
@@ -147,7 +148,7 @@ impl Lowering<'_> {
             .declarations
             .array_field(index)
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "unsupported Wasm array declaration")
+                Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedArrayDeclaration)
             })?;
         if let StorageType::Val(ty) = field.element_type
             && (self
@@ -159,7 +160,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported Wasm array element",
+                WasmUnsupported::UnsupportedArrayElement,
             ));
         }
         Ok(())
@@ -177,7 +178,7 @@ impl Lowering<'_> {
                 let count = u16::try_from(count).map_err(|_| {
                     Diagnostic::unsupported(
                         self.name,
-                        "Wasm fixed array window exceeds register layout",
+                        WasmUnsupported::FixedArrayWindowOverflow,
                     )
                 })?;
                 let base = self
@@ -186,7 +187,7 @@ impl Lowering<'_> {
                     .filter(|&base| base >= self.control_base().raw())
                     .map(Register::from_raw)
                     .ok_or_else(|| {
-                        Diagnostic::unsupported(self.name, "missing Wasm fixed array elements")
+                        Diagnostic::unsupported(self.name, WasmUnsupported::MissingFixedArrayElements)
                     })?;
                 self.depth = base.raw();
                 Ok((base, Register::from_raw(count)))
@@ -243,7 +244,7 @@ impl Lowering<'_> {
                 ) {
                     return Err(Diagnostic::unsupported(
                         self.name,
-                        "incompatible Wasm array element segment",
+                        WasmUnsupported::IncompatibleArrayElementSegment,
                     ));
                 }
                 Ok(slot)
@@ -264,7 +265,7 @@ impl Lowering<'_> {
             .array_field(index)
             .filter(|field| (construct || field.mutable) && kind.accepts(field.element_type))
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "invalid Wasm array segment storage")
+                Diagnostic::unsupported(self.name, WasmUnsupported::InvalidArraySegmentStorage)
             })?;
         let slot = self.segment_slot(kind, field.element_type, segment)?;
         if self.path == Reachability::Live {
@@ -344,16 +345,16 @@ impl Lowering<'_> {
             .array_field(destination)
             .filter(|field| field.mutable)
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "invalid Wasm array bulk destination")
+                Diagnostic::unsupported(self.name, WasmUnsupported::InvalidArrayBulkDestination)
             })?;
         if let Some(source) = source {
             let source = owner.array_field(source).ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "invalid Wasm array bulk source")
+                Diagnostic::unsupported(self.name, WasmUnsupported::InvalidArrayBulkSource)
             })?;
             if !storage_subtype(source.element_type, owner, destination.element_type, owner) {
                 return Err(Diagnostic::unsupported(
                     self.name,
-                    "incompatible Wasm array copy storage",
+                    WasmUnsupported::IncompatibleArrayCopyStorage,
                 ));
             }
         } else if let StorageType::Val(ty) = destination.element_type
@@ -361,7 +362,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported Wasm array fill storage",
+                WasmUnsupported::UnsupportedArrayFillStorage,
             ));
         }
         Ok(())

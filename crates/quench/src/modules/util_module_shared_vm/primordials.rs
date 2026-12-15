@@ -1,10 +1,9 @@
 //! The primordials table and the inspect decorations: `inspect.custom`, `defaultOptions`,
 //! colors and styles.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
 /// The original values the formatter reads and the inspect tables, before the module.
 pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -28,15 +27,11 @@ fn define_primordial_globals(c: &mut Context<'_>, primordials: RootId) -> Result
                 value = get(c, value, segment)?;
             }
             let install_key = c.string_rooted(name);
-            install_members(
+            define_data(
                 c,
                 primordials,
-                &[Member::Data(
-                    Key::Rooted(install_key),
-                    DataValue::Capture(0),
-                )],
+                &[(Key::Rooted(install_key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
         Ok(())
@@ -54,28 +49,15 @@ fn define_symbols(c: &mut Context<'_>, primordials: RootId) -> Result<(), Rooted
         let key = c.string_rooted(key);
         let symbol = c.call_rooted(symbol_for, undefined, &[key])?;
         let install_key = c.string_rooted(name);
-        install_members(
+        define_data(
             c,
             primordials,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), symbol)],
             Attrs::ENUMERABLE,
-            &[symbol],
         )?;
     }
     let arguments = c.symbol_rooted(Some("customPromisifyArgs"));
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(
-            Key::Name("promisifyArgs"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[arguments],
-    )
+    define_data(c, primordials, &[(Key::Name("promisifyArgs"), arguments)], Attrs::ENUMERABLE)
 }
 
 /// `defaultOptions`: a frozen object of the formatter's defaults.
@@ -87,25 +69,15 @@ fn define_default_options(c: &mut Context<'_>, primordials: RootId) -> Result<()
             DefaultOption::Number(value) => c.number(value),
         };
         let key = c.string_rooted(name);
-        install_members(
+        define_data(
             c,
             defaults,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            &[(Key::Rooted(key), value)],
             Attrs::of(&[Attr::Writable, Attr::Enumerable]),
-            &[value],
         )?;
     }
     c.prevent_extensions_rooted(defaults)?;
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(
-            Key::Name("defaultOptions"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[defaults],
-    )
+    define_data(c, primordials, &[(Key::Name("defaultOptions"), defaults)], Attrs::ENUMERABLE)
 }
 
 /// `colors`: each color's `[open, close]` pair, then the aliases that read through to it.
@@ -116,27 +88,12 @@ fn define_colors(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
         let close = c.number(f64::from(close));
         let pair = c.array_rooted(&[open, close])?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            colors,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[pair],
-        )?;
+        define_data(c, colors, &[(Key::Rooted(install_key), pair)], Attrs::ENUMERABLE)?;
     }
     for &(alias, target) in inspect::COLOR_ALIASES {
         define_color_alias(c, colors, alias, target)?;
     }
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(Key::Name("colors"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[colors],
-    )
+    define_data(c, primordials, &[(Key::Name("colors"), colors)], Attrs::ENUMERABLE)
 }
 
 /// One color alias: an accessor that reads and writes `this[target]`.
@@ -180,59 +137,23 @@ fn define_styles(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
     for &(name, color) in inspect::STYLES {
         let color = c.string_rooted(color);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            styles,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[color],
-        )?;
+        define_data(c, styles, &[(Key::Rooted(install_key), color)], Attrs::ENUMERABLE)?;
     }
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(Key::Name("styles"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[styles],
-    )
+    define_data(c, primordials, &[(Key::Name("styles"), styles)], Attrs::ENUMERABLE)
 }
 
 /// `codesWarned`, `debugImpls` and the formatter `inspect` function.
 fn define_inspect_state(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedError> {
     let warned = c.null_object_rooted()?;
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(
-            Key::Name("codesWarned"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[warned],
-    )?;
+    define_data(c, primordials, &[(Key::Name("codesWarned"), warned)], Attrs::ENUMERABLE)?;
     let debug = c.null_object_rooted()?;
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(Key::Name("debugImpls"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[debug],
-    )?;
+    define_data(c, primordials, &[(Key::Name("debugImpls"), debug)], Attrs::ENUMERABLE)?;
     let inspect_function = function(
         c,
         crate::host::shared_vm::operation!("utilInspect"),
         "inspect",
     )?;
-    install_members(
-        c,
-        primordials,
-        &[Member::Data(Key::Name("inspect"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[inspect_function],
-    )
+    define_data(c, primordials, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)
 }
 
 /// `inspect.custom`, `inspect.defaultOptions`, `inspect.colors` and `inspect.styles`. Returns
@@ -243,26 +164,16 @@ pub(super) fn decorate_inspect(
 ) -> Result<RootId, RootedError> {
     let inspect_function = get(c, primordials, "inspect")?;
     let custom = get(c, primordials, "custom")?;
-    install_members(
-        c,
-        inspect_function,
-        &[Member::Data(Key::Name("custom"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[custom],
-    )?;
+    define_data(c, inspect_function, &[(Key::Name("custom"), custom)], Attrs::ENUMERABLE)?;
     define_defaults_accessor(c, inspect_function)?;
     for name in ["colors", "styles"] {
         let table = get(c, primordials, name)?;
         let install_key = c.string_rooted(name);
-        install_members(
+        define_data(
             c,
             inspect_function,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), table)],
             Attrs::ENUMERABLE,
-            &[table],
         )?;
     }
     Ok(inspect_function)

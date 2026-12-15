@@ -48,8 +48,7 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
 
 /// The program of chunk `block`, parsed from `input`: its main function, then what it encloses.
 fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, LuaError> {
-    let mut compiler = Compiler::new(source_name);
-    compiler.prog.set_source_text(lossless_line_text(input));
+    let mut compiler = Compiler::for_input(input, source_name);
     let (main_id, draft) = compiler.compile_main(block)?;
     compiler.prog.define_function(main_id, draft);
     compiler.finish_program()
@@ -62,8 +61,7 @@ pub fn compile_chunk_with_custom_env(
 ) -> Result<ResidualProgram, LuaError> {
     let block = parse_chunk(input)?;
     let scan = capture_scan::scan_block(&block);
-    let mut compiler = Compiler::new(source_name);
-    compiler.prog.set_source_text(lossless_line_text(input));
+    let mut compiler = Compiler::for_input(input, source_name);
     let wrapper_id = compiler.prog.reserve_function();
     let chunk_id = compiler.prog.reserve_function();
 
@@ -103,9 +101,12 @@ fn lossless_line_text(input: &[u8]) -> String {
 }
 
 impl Compiler {
-    fn new(source_name: &str) -> Self {
+    /// A compiler for chunk `input`, with its source text recorded for diagnostics.
+    fn for_input(input: &[u8], source_name: &str) -> Self {
+        let mut prog = ProgramBuilder::new(KeyRule::TypedValue, source_name);
+        prog.set_source_text(lossless_line_text(input));
         Self {
-            prog: ProgramBuilder::new(KeyRule::TypedValue, source_name),
+            prog,
             fn_stack: Vec::new(),
             error: None,
             literal_chunks: Vec::new(),

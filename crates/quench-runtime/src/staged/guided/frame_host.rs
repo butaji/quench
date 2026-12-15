@@ -14,13 +14,27 @@ use crate::staged::{
 use crate::typed_ir::Type;
 
 impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn activation_bytes(
-        &mut self,
-        stage: &mut Guided<S>,
-        proof: crate::staged::lifetime::Region,
-        bytes: u32,
-    ) -> Option<GuidedWord<S>> {
-        self.inner.activation_bytes(stage.inner(), proof, bytes).map(top::<S>)
+    forward_stage! {
+        to self.inner;
+        via Guided::<S>::inner;
+        lower inner::<S>, super::words::inner_cond::<S>;
+        lift top::<S>, super::words::top_cond::<S>;
+        mut {
+            fn activation_bytes(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                proof: crate::staged::lifetime::Region,
+                bytes: u32,
+            ) -> Option<GuidedWord<S>> => opt_word;
+            fn define_element(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word array: GuidedWord<S>,
+                index: u32,
+                @word value: GuidedWord<S>,
+            ) -> Option<()> => pass;
+        }
+        shared {}
     }
 
     fn allocate_value(
@@ -36,22 +50,39 @@ impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame
         self.define_slot(destination);
         word.map(top::<S>)
     }
-    fn define_element(
-        &mut self,
-        stage: &mut Guided<S>,
-        array: GuidedWord<S>,
-        index: u32,
-        value: GuidedWord<S>,
-    ) -> Option<()> {
-        self.inner
-            .define_element(stage.inner(), inner::<S>(array), index, inner::<S>(value))
-    }
 }
 
 impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn global_binding(&mut self, proof: &S::Proof) -> GlobalBinding {
-        self.inner.global_binding(proof)
+    forward_stage! {
+        to self.inner;
+        via Guided::<S>::inner;
+        lower inner::<S>, super::words::inner_cond::<S>;
+        lift top::<S>, super::words::top_cond::<S>;
+        mut {
+            fn global_binding(&mut self, proof: &S::Proof) -> GlobalBinding => pass;
+            fn global_lexical_declared(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                declaration: u32,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn global_lexical_assign(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                declaration: u32,
+                source: Register,
+            ) -> Option<GuidedWord<S>> => opt_word;
+            fn global_write(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                source: Register,
+                site: u16,
+                @word value: GuidedWord<S>,
+                initialize: bool,
+            ) -> Option<()> => pass;
+        }
+        shared {}
     }
+
     fn global_unbound(
         &mut self,
         stage: &mut Guided<S>,
@@ -86,26 +117,6 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
             .global_lexical(stage.inner(), destination, address, proof);
         self.define_slot(destination);
         done
-    }
-    fn global_lexical_declared(
-        &mut self,
-        stage: &mut Guided<S>,
-        declaration: u32,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(
-            self.inner
-                .global_lexical_declared(stage.inner(), declaration),
-        )
-    }
-    fn global_lexical_assign(
-        &mut self,
-        stage: &mut Guided<S>,
-        declaration: u32,
-        source: Register,
-    ) -> Option<GuidedWord<S>> {
-        self.inner
-            .global_lexical_assign(stage.inner(), declaration, source)
-            .map(top::<S>)
     }
     fn global_held(
         &mut self,
@@ -151,17 +162,6 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
         self.define_slot(destination);
         done
     }
-    fn global_write(
-        &mut self,
-        stage: &mut Guided<S>,
-        source: Register,
-        site: u16,
-        value: GuidedWord<S>,
-        initialize: bool,
-    ) -> Option<()> {
-        self.inner
-            .global_write(stage.inner(), source, site, inner::<S>(value), initialize)
-    }
     fn global_typeof(
         &mut self,
         stage: &mut Guided<S>,
@@ -178,50 +178,59 @@ impl<S: Stage, F: GlobalFrame<S>> GlobalFrame<Guided<S>> for GuidedFrame<'_, F> 
 }
 
 impl<S: Stage, F: EnvironmentFrame<S>> EnvironmentFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn environment(&mut self, stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.environment(stage.inner()))
+    forward_stage! {
+        to self.inner;
+        via Guided::<S>::inner;
+        lower inner::<S>, super::words::inner_cond::<S>;
+        lift top::<S>, super::words::top_cond::<S>;
+        mut {
+            fn environment(&mut self, @stage stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn environment_write(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                @word value: GuidedWord<S>,
+                initialize: bool,
+            ) -> Option<()> => pass;
+            #[cfg(not(stencil_build))]
+            fn environment_copy(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                source: Register,
+            ) -> Option<()> => pass;
+            fn arguments_length(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn argument(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                @word index: GuidedWord<S>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn arguments_binding(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn scoped_store(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                atom: Atom,
+                @word value: GuidedWord<S>,
+            ) -> Option<()> => pass;
+            fn scoped_local_store(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                @word value: GuidedWord<S>,
+            ) -> Option<()> => pass;
+        }
+        shared {}
     }
-    fn environment_write(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        value: GuidedWord<S>,
-        initialize: bool,
-    ) -> Option<()> {
-        self.inner
-            .environment_write(stage.inner(), slot, inner::<S>(value), initialize)
-    }
-    #[cfg(not(stencil_build))]
-    fn environment_copy(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        source: Register,
-    ) -> Option<()> {
-        self.inner.environment_copy(stage.inner(), slot, source)
-    }
-    fn arguments_length(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.arguments_length(stage.inner(), slot))
-    }
-    fn argument(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        index: GuidedWord<S>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.argument(stage.inner(), slot, inner::<S>(index)))
-    }
-    fn arguments_binding(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.arguments_binding(stage.inner(), slot))
-    }
+
     fn scoped_name(
         &mut self,
         stage: &mut Guided<S>,
@@ -235,43 +244,58 @@ impl<S: Stage, F: EnvironmentFrame<S>> EnvironmentFrame<Guided<S>> for GuidedFra
         self.define_slot(destination);
         done
     }
-    fn scoped_store(
-        &mut self,
-        stage: &mut Guided<S>,
-        atom: Atom,
-        value: GuidedWord<S>,
-    ) -> Option<()> {
-        self.inner
-            .scoped_store(stage.inner(), atom, inner::<S>(value))
-    }
-    fn scoped_local_store(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        value: GuidedWord<S>,
-    ) -> Option<()> {
-        self.inner
-            .scoped_local_store(stage.inner(), slot, inner::<S>(value))
-    }
 }
 
 impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_, F> {
-    fn protocol(
-        &mut self,
-        stage: &mut Guided<S>,
-        step: Protocol,
-        operands: [Option<Register>; 2],
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.protocol(stage.inner(), step, operands))
+    forward_stage! {
+        to self.inner;
+        via Guided::<S>::inner;
+        lower inner::<S>, super::words::inner_cond::<S>;
+        lift top::<S>, super::words::top_cond::<S>;
+        mut {
+            fn protocol(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                step: Protocol,
+                operands: [Option<Register>; 2],
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn global_name(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                name: GlobalName,
+                source: Option<Register>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn local_step(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                step: LocalStep,
+                operand: Option<Register>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn gathered_call(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                call: GatheredCall,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn enumerated_get(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                base: Register,
+                key: Register,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn for_in_next(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                state: Register,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn property_key(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                source: Register,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+        }
+        shared {}
     }
-    fn global_name(
-        &mut self,
-        stage: &mut Guided<S>,
-        name: GlobalName,
-        source: Option<Register>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.global_name(stage.inner(), name, source))
-    }
+
     fn name_call(
         &mut self,
         stage: &mut Guided<S>,
@@ -282,29 +306,6 @@ impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_,
             .name_call(stage.inner(), atom, site)
             .map(|pair| pair.map(|(word, fact)| (top::<S>(word), fact)))
     }
-    fn local_step(
-        &mut self,
-        stage: &mut Guided<S>,
-        step: LocalStep,
-        operand: Option<Register>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.local_step(stage.inner(), step, operand))
-    }
-    fn gathered_call(
-        &mut self,
-        stage: &mut Guided<S>,
-        call: GatheredCall,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.gathered_call(stage.inner(), call))
-    }
-    fn enumerated_get(
-        &mut self,
-        stage: &mut Guided<S>,
-        base: Register,
-        key: Register,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.enumerated_get(stage.inner(), base, key))
-    }
     fn delete_reference<T: Strictness>(
         &mut self,
         stage: &mut Guided<S>,
@@ -312,19 +313,5 @@ impl<S: Stage, F: HostStepFrame<S>> HostStepFrame<Guided<S>> for GuidedFrame<'_,
         key: Register,
     ) -> Option<(GuidedWord<S>, Self::Fact)> {
         top_fact::<S, _>(self.inner.delete_reference::<T>(stage.inner(), base, key))
-    }
-    fn for_in_next(
-        &mut self,
-        stage: &mut Guided<S>,
-        state: Register,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.for_in_next(stage.inner(), state))
-    }
-    fn property_key(
-        &mut self,
-        stage: &mut Guided<S>,
-        source: Register,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        top_fact::<S, _>(self.inner.property_key(stage.inner(), source))
     }
 }

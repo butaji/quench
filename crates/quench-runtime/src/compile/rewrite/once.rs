@@ -18,7 +18,7 @@ pub(super) fn rewrite_super_window(
     if !SUPER_RULES.iter().any(matches_rule) {
         return false;
     }
-    let protected = protected_of(function);
+    let protected = function.protected_positions();
     let mut changed = false;
     let mut at = 0;
     while at < live.len() {
@@ -94,7 +94,7 @@ pub(super) fn rewrite_once(
     ) else {
         return false;
     };
-    let protected = protected_of(function);
+    let protected = function.protected_positions();
     let rewritten = rewrite_pairs(function, field_sites, superinstructions, &protected, &facts);
     if rewritten.is_empty() {
         *current = Some(CodeFacts::Live(facts));
@@ -110,17 +110,6 @@ pub(super) fn rewrite_once(
         scratch,
     ));
     true
-}
-
-/// The pcs a pass may not fuse across or into: the protected positions of `function`.
-pub(super) fn protected_of(function: &BcFunction) -> crate::bitset::BitSet {
-    protected_positions(
-        &function.code,
-        &function.wide,
-        &function.handlers,
-        function.parameter_end_pc,
-        &function.binding_sites,
-    )
 }
 
 /// The facts of the code once pair rewrites changed the pcs `rewritten`: the transfers follow the

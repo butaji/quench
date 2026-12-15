@@ -1,4 +1,5 @@
 //! WebIDL ByteString conversion and HTTP header-field checks, in Rust.
+use crate::modules::http_protocol::is_tchar;
 use crate::modules::js::Context;
 use quench_runtime::{IntactBuiltin, RootId, RootedError};
 
@@ -35,13 +36,6 @@ const HEADER_STEP_BUILTINS: [IntactBuiltin; 4] = [
     IntactBuiltin::RegExpTest,
     IntactBuiltin::RegExpExec,
 ];
-
-/// Whether `unit` is an HTTP token character (RFC 9110, "tchar"): the set undici's
-/// `validTokenChars` and `tokenRegExp` accept in a header name.
-fn is_token_unit(unit: u16) -> bool {
-    u8::try_from(unit)
-        .is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
-}
 
 /// Whether `unit` is HTTP whitespace (Fetch, "HTTP whitespace"), which undici's
 /// `headerValueNormalize` strips from a value's ends.
@@ -83,7 +77,7 @@ fn header_name_kept(c: &mut Context<'_>, name: Option<RootId>) -> Result<bool, R
     let mut nonempty = false;
     let tokens = c.string_units_all(name, |_, unit, _| {
         nonempty = true;
-        is_token_unit(unit)
+        is_tchar(unit)
     })?;
     Ok(tokens == Some(true) && nonempty)
 }

@@ -1,5 +1,6 @@
 //! Delivery of connections, data and end-of-stream to the guest.
 use super::*;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 
 /// Argument slots of the queued deliveries, named by what each one carries.
 const CALLBACK_ARGS_FROM: usize = 2;
@@ -155,7 +156,7 @@ pub(crate) fn write_after_fin(
     };
     let error = plain_text_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         "EPIPE",
         "This socket has been ended by the other party",
     )?;

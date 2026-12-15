@@ -33,12 +33,6 @@ struct Section {
     size: u64,
 }
 
-/// Both lld and Lackey print addresses in hexadecimal without a prefix.
-fn hex(word: &str) -> Option<u64> {
-    const HEXADECIMAL: u32 = 16;
-    u64::from_str_radix(word, HEXADECIMAL).ok()
-}
-
 /// lld map rows are VMA, LMA, size, alignment and archive(member):(section).
 /// The linker's own merged string and constant pools have no input selector.
 fn input(line: &str) -> Option<(u64, Section)> {
@@ -55,8 +49,8 @@ fn input(line: &str) -> Option<(u64, Section)> {
             .is_some_and(|s| s.starts_with('.'))
     })?;
     let mut columns = prefix.split_ascii_whitespace();
-    let start = hex(columns.next()?)?;
-    let size = hex(columns.nth(1)?)?;
+    let start = quench_symbols::hex(columns.next()?)?;
+    let size = quench_symbols::hex(columns.nth(1)?)?;
     (size != 0).then(|| {
         (
             start,
@@ -74,7 +68,7 @@ fn address(line: &str) -> Option<u64> {
     let access = line
         .strip_prefix(" L ")
         .or_else(|| line.strip_prefix(" M "))?;
-    hex(access.split_once(',')?.0)
+    quench_symbols::hex(access.split_once(',')?.0)
 }
 
 fn order(map: impl BufRead, trace: impl BufRead, mut output: impl Write) -> io::Result<()> {

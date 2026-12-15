@@ -4,13 +4,9 @@
 //! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
 use crate::staged::op_kind::{KindGroup, admitted, kind_types::{CompareJumpFields, CompareJump_}};
-#[path = "compare/equality.rs"]
 mod equality;
-#[path = "compare/instanceof.rs"]
 mod instanceof;
-#[path = "compare/nullish.rs"]
 mod nullish;
-#[path = "compare/absent.rs"]
 mod absent;
 #[path = "compare/pair.rs"]
 mod pair;

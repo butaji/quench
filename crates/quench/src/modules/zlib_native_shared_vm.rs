@@ -6,15 +6,16 @@ mod init;
 #[path = "zlib_native_shared_vm/transfer.rs"]
 mod transfer;
 
+use crate::modules::host_members::define_data;
 pub(crate) use init::initialize;
 pub(crate) use transfer::{poll, write, write_sync};
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, get, node_state, remove_dead};
+use crate::modules::js::{Context, get, memo, node_state, remove_dead};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -80,18 +81,7 @@ fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, R
     c.weak_map_get_rooted(map, handle)
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(c);
-    if let Some(v) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
-        return Ok(v);
-    }
-    let binding = c.with_startup_intrinsics(binding_objects::build)?;
-    let root = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.into(), root);
-    Ok(binding)
+    memo(c, CACHE, |c| c.with_startup_intrinsics(binding_objects::build))
 }
 pub(crate) fn create(
     c: &mut Context<'_>,
@@ -168,20 +158,8 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     let entry = shared.borrow_mut().native.zlib.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("state"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[undefined],
-    )?;
-    install_members(
-        c,
-        data,
-        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[undefined],
-    )?;
+    define_data(c, data, &[(Key::Name("state"), undefined)], Attrs::ENUMERABLE)?;
+    define_data(c, data, &[(Key::Name("callback"), undefined)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 pub(crate) fn close(

@@ -8,10 +8,11 @@ use quench_edge::{Observed, SiteFact, prove_site};
 
 use crate::algebra::{Algebra, map};
 use crate::binding::{Dep, Generation, Stable, Stamp, Static};
-use crate::projection::{Facts, Projection};
+use crate::projection::Projection;
 use crate::combinator::{Test, Trip};
 use crate::region::{FunctionId, Program, Region};
-use crate::snapshot::{Proof, ProvenFact, Snapshot};
+use crate::snapshot::{Proof, Snapshot};
+use crate::spec::{Extends, Spec, Staged};
 use crate::{Combinator, Ir, Effects, RowRef, RowTable, Tier};
 
 /// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
@@ -38,15 +39,6 @@ impl RowTable for Table {
 
 pub fn leaf(op: u16) -> Combinator {
     Combinator::leaf(RowRef::new(op, 0))
-}
-
-/// A facts source that proves nothing.
-pub struct NoFacts;
-
-impl Facts for NoFacts {
-    fn holds(&self, _: ProvenFact) -> bool {
-        false
-    }
 }
 
 /// A one-function program whose only region is `rows`.
@@ -96,34 +88,30 @@ fn relabel_region(region: &Region) -> Region {
     Region { blocks: region.blocks.iter().map(relabel).collect(), edges: region.edges.clone() }
 }
 
-/// The projection under test: residuals are whole programs, so every entry point has one type to return.
+/// The projection under test: it takes whole programs and makes whole programs, so every entry point has one type.
 pub struct Relabel;
 
 quench_stack::projection!(Relabel => Concrete);
 
-impl Projection for Relabel {
-    type Program = Program;
-    const TIER: Tier = Tier::Interp;
-    type Residual = Program;
+impl<'p> Spec<&'p Program, Snapshot> for Relabel {
+    type Code = Program;
+    type Facts = Snapshot;
     type Refusal = Infallible;
 
-    fn project(&mut self, rows: &Combinator, _: &impl Facts) -> Result<Program, Infallible> {
-        Ok(program(relabel(rows)))
-    }
-    fn project_region(&mut self, region: &Region, _: &impl Facts) -> Result<Program, Infallible> {
-        Ok(Program { regions: vec![relabel_region(region)], entry: FunctionId::from_raw(0) })
-    }
-    fn project_program(&mut self, program: &Program, _: &impl Facts) -> Result<Program, Infallible> {
-        let regions = program.regions.iter().map(relabel_region).collect();
-        Ok(Program { regions, entry: program.entry })
+    fn spec(&mut self, input: Staged<&'p Program, Snapshot>) -> Result<Staged<Program, Snapshot>, Infallible> {
+        let regions = input.code.regions.iter().map(relabel_region).collect();
+        Ok(Staged::new(Program { regions, entry: input.code.entry }, input.facts))
     }
 }
 
-/// `rows` projected by `Relabel`, then its body.
+impl Projection<&Program> for Relabel {
+    const TIER: Tier = Tier::Interp;
+}
+
+/// `rows` projected by `Relabel` as the one-function program it is, then its body.
 pub fn project(rows: &Combinator) -> Combinator {
-    let mut relabel = Relabel;
-    let Ok(residual) = relabel.project(rows, &NoFacts);
-    body(&residual)
+    let Ok(staged) = Relabel.spec(Staged::new(&program(rows.clone()), <Snapshot as Extends<()>>::embed(())));
+    body(&staged.code)
 }
 
 /// A plan the cost model admits: hot enough to pay for its compile and crossings.

@@ -31,13 +31,14 @@ mod promises;
 #[path = "validation.rs"]
 mod validation;
 
+use crate::modules::host_members::define_data;
 pub(crate) use buffers::*;
 pub(crate) use class_build::*;
 pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, Done, Outcome, arg, get, is_nullish, is_undefined, put};
 use crate::{
     modules::host_members::{self, Members},
@@ -332,13 +333,7 @@ fn build_async_iterator(c: &mut Context<'_>) -> Outcome {
     let undefined = c.undefined();
     for name in ["next", "return"] {
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            async_iterator,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[undefined],
-        )?;
+        define_data(c, async_iterator, &[(Key::Rooted(key), undefined)], Attrs::ENUMERABLE)?;
     }
     Ok(async_iterator)
 }
@@ -359,13 +354,7 @@ pub(crate) fn attach(c: &mut Context<'_>, object: RootId, brand: Brand, state: R
     let brand = c.number(brand.index());
     put(c, state, BRAND, brand)?;
     let key = intrinsic(c, key::STATE)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[state],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), state)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -444,13 +433,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     for brand in EXPORTS {
         let class = get(c, classes, brand.name())?;
         let key = c.string_rooted(brand.name());
-        install_members(
-            c,
-            module,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[class],
-        )?;
+        define_data(c, module, &[(Key::Rooted(key), class)], Attrs::ENUMERABLE)?;
     }
     Ok(module)
 }
@@ -462,13 +445,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
     for brand in Brand::ALL {
         let class = get(c, classes, brand.name())?;
         let key = c.string_rooted(brand.name());
-        install_members(
-            c,
-            global,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::HIDDEN,
-            &[class],
-        )?;
+        define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }

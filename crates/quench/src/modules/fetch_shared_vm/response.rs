@@ -113,17 +113,6 @@ pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
     }
 }
 
-fn consume(c: &mut Context<'_>, this: RootId, kind: Consume) -> Outcome {
-    let Some(state) = private_slot::read(c, this, Slot::Response)? else {
-        let error = super::illegal_invocation(c);
-        let error = web::caught(error)?;
-        return web::rejected(c, error);
-    };
-    let body = get(c, state, BODY)?;
-    let headers_state = get(c, state, HEADERS_STATE)?;
-    body::consume(c, body, headers_state, kind)
-}
-
 /// The response URL: the last of its URL list, without a fragment.
 fn url(c: &mut Context<'_>, state: RootId) -> Result<String, RootedError> {
     let list = get(c, state, URL_LIST)?;
@@ -462,12 +451,12 @@ fn operation_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::Blob => consume(c, this, Consume::Blob),
-        Member::ArrayBuffer => consume(c, this, Consume::ArrayBuffer),
-        Member::Text => consume(c, this, Consume::Text),
-        Member::Json => consume(c, this, Consume::Json),
-        Member::FormData => consume(c, this, Consume::FormData),
-        Member::Bytes => consume(c, this, Consume::Bytes),
+        Member::Blob => body::consume_slot(c, this, Slot::Response, Consume::Blob),
+        Member::ArrayBuffer => body::consume_slot(c, this, Slot::Response, Consume::ArrayBuffer),
+        Member::Text => body::consume_slot(c, this, Slot::Response, Consume::Text),
+        Member::Json => body::consume_slot(c, this, Slot::Response, Consume::Json),
+        Member::FormData => body::consume_slot(c, this, Slot::Response, Consume::FormData),
+        Member::Bytes => body::consume_slot(c, this, Slot::Response, Consume::Bytes),
         Member::Construct
         | Member::Type
         | Member::Url

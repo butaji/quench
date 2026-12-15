@@ -1,4 +1,5 @@
 //! The worker life of a crypto job: `run` starts it, `poll` and `complete` deliver its outcome.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::encode::encode_output;
 use super::errors::{exception, native_error};
@@ -16,15 +17,7 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
     let mode = uint(c, mode)?;
     let work = take_work(c, job, record, mode)?;
     let yes = c.boolean(true);
-    install_members(
-        c,
-        record,
-        &[
-            Member::Data(Key::Name("started"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(c, record, &[(Key::Name("started"), yes)], Attrs::ENUMERABLE)?;
     if mode == SYNC {
         return run_sync(c, record, mode, work);
     }
@@ -264,15 +257,7 @@ fn resolve_webcrypto(
     // Suppress inherited then hooks during intrinsic promise
     // resolution for object results (CryptoKeys and byte arrays).
     let then = c.string_rooted("then");
-    install_members(
-        c,
-        key,
-        &[
-            Member::Data(Key::Rooted(then), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[undefined],
-    )?;
+    define_data(c, key, &[(Key::Rooted(then), undefined)], Attrs::HIDDEN)?;
     let settled = c.call_rooted(resolve, undefined, &[key]);
     let api = api(c)?;
     let delete = get(c, api, "delete")?;

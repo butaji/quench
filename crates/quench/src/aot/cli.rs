@@ -21,11 +21,38 @@ const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Node host support",
 ];
 
-#[derive(Clone, Copy)]
-enum SourceSupport {
-    Automatic,
-    Dynamic,
-    Static,
+/// The compile profiles `--profile` names; `release` when none is given.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Profile {
+    Experiment,
+    #[default]
+    Release,
+    Iteration,
+    AotCompact,
+}
+
+impl Profile {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Experiment => "experiment",
+            Self::Release => "release",
+            Self::Iteration => "iteration",
+            Self::AotCompact => "aot-compact",
+        }
+    }
+}
+
+impl std::str::FromStr for Profile {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        [Self::Experiment, Self::Release, Self::Iteration, Self::AotCompact]
+            .into_iter()
+            .find(|profile| profile.as_str() == name)
+            .ok_or_else(|| {
+                "compile profile must be experiment, release, iteration or aot-compact".into()
+            })
+    }
 }
 
 struct Options {
@@ -33,8 +60,9 @@ struct Options {
     output: PathBuf,
     report: Option<PathBuf>,
     sdk_report: Option<PathBuf>,
-    profile: String,
-    support: SourceSupport,
+    profile: Profile,
+    /// The runtime support the image links; `None` lets the program's demands decide.
+    support: Option<NativeImageSupport>,
     target: NativeTarget,
     /// `--engine-for-dynamic-code`: a program that runs dynamic code (`residual::dynamic_code`) builds its
     /// engine image instead of being refused. Nothing else builds one.
@@ -57,7 +85,7 @@ struct RawOptions {
     report: Option<PathBuf>,
     sdk_report: Option<PathBuf>,
     profile: Option<String>,
-    support: Option<SourceSupport>,
+    support: Option<NativeImageSupport>,
     target_cpu: Option<String>,
     target_triple: Option<String>,
     engine_for_dynamic_code: bool,
@@ -125,14 +153,17 @@ impl RawOptions {
 impl Options {
     fn parse(arguments: Vec<String>) -> Result<Self, String> {
         let raw = RawOptions::collect(arguments)?;
-        let profile = checked_profile(raw.profile)?;
+        let profile = match raw.profile {
+            Some(name) => name.parse()?,
+            None => Profile::default(),
+        };
         Ok(Self {
             entry: raw.entry.ok_or(USAGE)?,
             output: raw.output.ok_or("compile requires -o BINARY")?,
             report: raw.report,
             sdk_report: raw.sdk_report,
             profile,
-            support: raw.support.unwrap_or(SourceSupport::Automatic),
+            support: raw.support,
             target: NativeTarget::from_names(
                 raw.target_cpu.as_deref(),
                 raw.target_triple.as_deref(),
@@ -153,24 +184,12 @@ fn option_value(
 }
 
 /// The source-support choice a `--dynamic-source` or `--static-source` flag names.
-fn source_support_flag(argument: &str) -> SourceSupport {
+fn source_support_flag(argument: &str) -> NativeImageSupport {
     if argument == "--dynamic-source" {
-        SourceSupport::Dynamic
+        NativeImageSupport::DynamicSource
     } else {
-        SourceSupport::Static
+        NativeImageSupport::Static
     }
-}
-
-/// The compile profile: `profile`, or `release` when none was given, if it is a known one.
-fn checked_profile(profile: Option<String>) -> Result<String, String> {
-    let profile = profile.unwrap_or_else(|| "release".to_owned());
-    if !matches!(
-        profile.as_str(),
-        "experiment" | "release" | "iteration" | "aot-compact"
-    ) {
-        return Err("compile profile must be experiment, release, iteration or aot-compact".into());
-    }
-    Ok(profile)
 }
 
 enum Work {
@@ -294,17 +313,6 @@ fn report_destination(options: &Options) -> Result<Option<PathBuf>, String> {
     Ok(report_path)
 }
 
-/// The image variant of a compile: the explicit choice wins; otherwise the runtime's source
-/// demands decide.
-fn select_variant(options: &Options, graph: &DependencyGraph) -> variant::Variant {
-    let explicit = match options.support {
-        SourceSupport::Dynamic => Some(NativeImageSupport::DynamicSource),
-        SourceSupport::Static => Some(NativeImageSupport::Static),
-        SourceSupport::Automatic => None,
-    };
-    variant::select(explicit, graph)
-}
-
 fn compile(options: Options) -> Result<(), String> {
     quench_runtime::jit_mode::set_process(quench_runtime::DepthCap::COMPILE);
     // A compile is a throughput run: its analysis clones and frees small values by the million.
@@ -312,7 +320,7 @@ fn compile(options: Options) -> Result<(), String> {
     let (entry, output) = destinations(&options)?;
     let mut manifest = SourceManifest::default();
     let graph = manifest.add_module_graph(&entry)?;
-    let variant = select_variant(&options, &graph);
+    let variant = variant::select(options.support, &graph);
     let support = variant.image_support();
     let report_path = report_destination(&options)?;
     check_destinations(

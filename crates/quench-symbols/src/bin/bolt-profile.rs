@@ -35,7 +35,7 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
-use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX};
+use quench_symbols::{CodeTable, HEX_RADIX, RUST_SYMBOL_PREFIX, USAGE_EXIT, write_lines};
 
 #[path = "bolt-profile/counts.rs"]
 mod counts;
@@ -46,12 +46,6 @@ const NO_LBR_HEADER: &str = "no_lbr";
 
 /// The count of an instruction only `--late` profiles execute: the least BOLT reads as executed.
 const LATE_SAMPLE_COUNT: u64 = 1;
-
-/// The radix of the hexadecimal addresses `nm` and `objdump` print.
-const HEX_RADIX: u32 = 16;
-
-/// The exit status of a usage error.
-const USAGE_EXIT_STATUS: u8 = 2;
 
 /// A code symbol of the binary.
 struct Symbol {
@@ -308,8 +302,7 @@ fn write_skip(out: &str, symbols: &[Symbol]) -> Result<(), String> {
         .filter(|symbol| !symbol.name.starts_with(RUST_SYMBOL_PREFIX))
         .map(|symbol| symbol.bolt_name.as_str())
         .collect();
-    fs::write(format!("{out}/skip.funcs"), skip.join("\n") + "\n")
-        .map_err(|error| error.to_string())
+    write_lines(&format!("{out}/skip.funcs"), &skip).map_err(|error| error.to_string())
 }
 
 /// `function.order`: the names in `order`, each as the BOLT names of its symbols.
@@ -395,12 +388,12 @@ fn main() -> ExitCode {
         eprintln!(
             "usage: bolt-profile <binary> <out-dir> [--order FILE] [--dense PATTERN]... <callgrind.out>... [--late <callgrind.out>...]"
         );
-        return ExitCode::from(USAGE_EXIT_STATUS);
+        return ExitCode::from(USAGE_EXIT);
     };
     let invocation = parse_invocation(rest);
     if invocation.branches && !invocation.late.is_empty() {
         eprintln!("--late takes basic samples; it does not combine with --branches");
-        return ExitCode::from(USAGE_EXIT_STATUS);
+        return ExitCode::from(USAGE_EXIT);
     }
     match run(
         binary,

@@ -213,8 +213,8 @@ impl MemoryArguments {
 /// (`build_entry`) keeps the default convention and calls its body with this one; the callouts
 /// into the VM keep the default, as they call Rust. With `unwind_info` on (the u-jit's setting),
 /// `Tail` saves the SystemV callee-saved registers, so a SystemV caller of a body is unaffected.
-pub(super) const BODY_CALL_CONV: cranelift_codegen::isa::CallConv =
-    cranelift_codegen::isa::CallConv::Tail;
+pub(super) const BODY_CALL_CONV: quench_emit::codegen::isa::CallConv =
+    quench_emit::codegen::isa::CallConv::Tail;
 
 /// The internal signature of a compiled function: the context, the memory
 /// arguments, then the Wasm parameters.
@@ -222,7 +222,7 @@ pub(super) fn internal_signature(
     memory: MemoryArguments,
     plan_params: &[quench_runtime::WasmType],
     result: Option<quench_runtime::WasmType>,
-    call_conv: cranelift_codegen::isa::CallConv,
+    call_conv: quench_emit::codegen::isa::CallConv,
 ) -> Signature {
     let params = (0..1 + memory.count())
         .map(|_| types::I64)
