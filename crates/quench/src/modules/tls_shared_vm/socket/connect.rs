@@ -1,6 +1,7 @@
 //! `tls.connect`: option normalization and validation, then the client TLS socket.
 use super::*;
 use crate::modules::js::THIRD_ARGUMENT;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The default `minDHSize` of a client TLS connection, in bits.
 const DEFAULT_MIN_DH_SIZE: f64 = 1024.0;
@@ -193,7 +194,7 @@ fn validate_min_dh_size(
         let received = crate::modules::util_shared_vm::range_error_received(context, min_dh_size)?;
         return Err(throw_plain_coded(
             context,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::OUT_OF_RANGE,
             &format!(
                 "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"

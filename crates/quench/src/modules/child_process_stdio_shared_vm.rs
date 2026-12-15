@@ -1,7 +1,7 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
     modules::js::{is_nullish, node_state},
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
@@ -170,7 +170,7 @@ fn check_ipc(
     if synchronous {
         return Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_SYNC_FORK,
             "IPC cannot be used with synchronous forks",
         ));
@@ -178,7 +178,7 @@ fn check_ipc(
     if *ipc {
         return Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_ONE_PIPE,
             "Child process can have only one IPC pipe",
         ));
@@ -429,7 +429,12 @@ fn invalid(
             format!("The argument 'stdio' is invalid. Received {text}"),
         ),
     };
-    Ok(throw_plain_coded(context, Plain::TypeError, code, &message))
+    Ok(throw_plain_coded(
+        context,
+        ErrorClass::TypeError,
+        code,
+        &message,
+    ))
 }
 
 #[path = "child_process_stdio_shared_vm/descriptors.rs"]

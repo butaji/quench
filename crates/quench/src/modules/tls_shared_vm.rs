@@ -3,7 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -143,7 +143,7 @@ fn pfx_pass_phrase(context: &mut NativeContext<'_>, pass: RootId) -> Result<Vec<
     } else {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "Pass phrase must be a buffer",
         ));
@@ -165,7 +165,7 @@ fn require_pfx_member(
     }
     Err(throw_plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::CRYPTO_OPERATION_FAILED,
         message,
     ))
@@ -197,7 +197,7 @@ fn pfx_bytes(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<u8>, 
     context.view_bytes_rooted(value).ok_or_else(|| {
         throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             "Unable to load PFX certificate",
         )

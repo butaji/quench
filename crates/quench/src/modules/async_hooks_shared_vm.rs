@@ -8,9 +8,10 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};
@@ -313,8 +314,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     }
 
     let api = super::async_hook_registry_shared_vm::initialize(context)?;
-    let module = context
-        .with_startup_intrinsics(|context| public::build(context, api))?;
+    let module = context.with_startup_intrinsics(|context| public::build(context, api))?;
     let queue_destroy = context.host_function(crate::host::shared_vm::operation!(
         "asyncQueueDestroyAsyncId",
     ))?;
@@ -376,7 +376,7 @@ pub(super) fn invalid_function(
 ) -> Result<RootId, RootedError> {
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         &format!("The \"{name}\" argument must be a function"),
     ))

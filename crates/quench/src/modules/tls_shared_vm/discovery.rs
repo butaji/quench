@@ -1,7 +1,7 @@
 //! Cipher discovery follows the active OpenSSL provider and Node TLS policy.
 use crate::{
     modules::js::node_state,
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslContextBuilder, SslMethod};
@@ -280,7 +280,7 @@ fn push_default_ca_pems(
         Ok(_) | Err(_) if certificates.is_empty() => {
             return Err(throw_plain_coded(
                 context,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::CRYPTO_OPERATION_FAILED,
                 "No valid certificates found in the provided array",
             ));

@@ -2,6 +2,7 @@
 //! the buffers they are kept in, with the leak warning past the buffer's warning size.
 use super::entries::create_entry;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `getMark(name)`: a timestamp, a `nodeTiming` milestone, or the named mark's start.
 fn mark_time(c: &mut Context<'_>, value: RootId) -> Result<Option<f64>, RootedError> {

@@ -4,7 +4,7 @@ use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
-use crate::modules::node_errors_shared_vm::{Plain, throw_out_of_range, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -89,7 +89,7 @@ fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError>
     if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "argument must be a buffer",
         ));
@@ -115,7 +115,7 @@ fn string_units(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedEr
 fn not_a_string(c: &mut Context<'_>) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "argument must be a string",
     )
@@ -322,7 +322,7 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     if offset > length {
         return Err(throw_plain_coded(
             c,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
             "\"offset\" is outside of buffer bounds",
         ));

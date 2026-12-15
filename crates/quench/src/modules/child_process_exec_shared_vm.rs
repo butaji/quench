@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{THIRD_ARGUMENT, call_method, is_nullish, number_option};
 
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;
@@ -49,7 +49,13 @@ pub(crate) fn install_promisified(
             )
             .with_function_name(FunctionName::Runtime(1)),
         );
-        install_members(context, original, &[promisified], Attrs::of(&[]), &[data, name])?;
+        install_members(
+            context,
+            original,
+            &[promisified],
+            Attrs::of(&[]),
+            &[data, name],
+        )?;
     }
     Ok(())
 }
@@ -161,7 +167,7 @@ fn reject_null_bytes(
     let received = context.to_string(received)?;
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_VALUE,
         &format!("The argument 'command' must be a string without null bytes. Received {received}"),
     ))
@@ -318,7 +324,7 @@ pub(crate) fn validate_limit(
         let received = super::util_shared_vm::range_error_received(context, value)?;
         return Err(throw_plain_coded(
             context,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::OUT_OF_RANGE,
             &format!(
                 "The value of \"{name}\" is out of range. It must be {range}. Received {received}"

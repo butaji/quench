@@ -4,6 +4,7 @@
 use super::*;
 use crate::modules::http_protocol::{is_tchar, valid_header_unit};
 use crate::modules::keys::CRLF;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The header mutators: `_storeHeader`, the `setHeader` family, `appendHeader`,
 /// `removeHeader`, `addTrailers`, `_renderHeaders` and `_implicitHeader`.
@@ -193,12 +194,8 @@ fn headers_object(c: &mut Context<'_>, this: RootId) -> Outcome {
 
 /// `checkIsHttpToken(name)` over a string.
 pub(crate) fn is_token(c: &mut Context<'_>, name: RootId) -> Result<bool, RootedError> {
-    Ok(c.string_code_units(name)?.is_some_and(|units| {
-        !units.is_empty()
-            && units
-                .iter()
-                .all(|&unit| is_tchar(unit))
-    }))
+    Ok(c.string_code_units(name)?
+        .is_some_and(|units| !units.is_empty() && units.iter().all(|&unit| is_tchar(unit))))
 }
 
 /// `checkInvalidHeaderChar(value)`: the value as a string holds a byte no field may.

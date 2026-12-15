@@ -2,6 +2,7 @@
 //! and the list-editing methods (`append`, `set`, `sort`, ...).
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::RootedIterator;
 
 /// `application/x-www-form-urlencoded` parsing.
@@ -45,11 +46,12 @@ fn load_pairs(c: &mut Context<'_>, list: RootId) -> Result<Pairs, RootedError> {
 fn this_list(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError> {
     match slots::read(c, this, LIST_SLOT)? {
         Some(list) => Ok(list),
-        None => Err(coded_type_error(
+        None => Err(throw_coded(
             c,
-            "Value of \"this\" must be of type URLSearchParams",
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_THIS,
-        )?),
+            "Value of \"this\" must be of type URLSearchParams",
+        )),
     }
 }
 
@@ -123,11 +125,12 @@ pub(super) fn refresh_query(c: &mut Context<'_>, owner: RootId) -> Result<Url, R
 }
 
 fn invalid_tuple(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
-    coded_type_error(
+    Ok(throw_coded(
         c,
-        "Each query pair must be an iterable [name, value] tuple",
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_TUPLE,
-    )
+        "Each query pair must be an iterable [name, value] tuple",
+    ))
 }
 
 /// Whether `value` is a URLSearchParams.
@@ -178,11 +181,12 @@ fn iterable_pairs(
     iterator_key: RootId,
 ) -> Result<Pairs, RootedError> {
     if !c.is_callable_rooted(method)? {
-        return Err(coded_type_error(
+        return Err(throw_coded(
             c,
-            "Query pairs must be iterable",
+            ErrorClass::TypeError,
             crate::modules::codes::ARG_NOT_ITERABLE,
-        )?);
+            "Query pairs must be iterable",
+        ));
     }
     let iterator = c.iterator_rooted(init)?;
     let mut pairs = Pairs::new();

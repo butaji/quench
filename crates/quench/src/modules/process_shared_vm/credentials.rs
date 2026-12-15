@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{
-    Plain, throw_plain_coded, throw_plain_text_coded, throw_with_code,
+    ErrorClass, throw_plain_coded, throw_plain_text_coded, throw_with_code,
 };
 
 /// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
@@ -216,7 +216,7 @@ fn apply_credential(
     };
     Err(throw_plain_text_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         code,
         &format!("{code}, {message}"),
     ))
@@ -295,9 +295,9 @@ pub(super) fn throw_process_error(
     Ok(throw_plain_coded(
         context,
         if type_error {
-            Plain::TypeError
+            ErrorClass::TypeError
         } else {
-            Plain::Error
+            ErrorClass::Error
         },
         code,
         message,

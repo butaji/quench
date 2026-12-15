@@ -4,6 +4,7 @@ use super::*;
 use crate::modules::crypto_asymmetric::KeyError;
 #[cfg(quench_openssl_provider)]
 use crate::modules::crypto_digest::DigestError;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The message a signature failure reports, by the first OpenSSL reason it carries.
 #[cfg(quench_openssl_provider)]
@@ -115,7 +116,7 @@ fn key_operation_error(
     };
     throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::CRYPTO_OPERATION_FAILED,
         message,
     )
@@ -144,7 +145,7 @@ fn key_pair_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
         }
         KeyError::Unsupported("unknown cipher") => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
             "Unknown cipher",
         ),
@@ -170,7 +171,7 @@ fn kem_error(c: &mut Context<'_>, decapsulation: bool) -> RootedError {
     };
     throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::CRYPTO_OPERATION_FAILED,
         message,
     )

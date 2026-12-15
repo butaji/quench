@@ -3,6 +3,7 @@
 use super::channel::IpcChannel;
 use super::handles::{close_transferred_socket_handle, duplicate_native_handle};
 use super::*;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use crate::modules::node_errors_shared_vm::throw_plain_coded;
 use std::cell::RefCell;
 
@@ -42,7 +43,7 @@ fn report_closed(
 ) -> Result<RootId, RootedError> {
     let error = plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::IPC_CHANNEL_CLOSED,
         "Channel closed",
     )?;
@@ -75,7 +76,7 @@ fn message_argument(
     if value.is_undefined() {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::MISSING_ARGS,
             "The \"message\" argument must be specified",
         ));
@@ -125,7 +126,7 @@ fn handle_argument(
     if descriptor.is_none() {
         let error = plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::INVALID_HANDLE_TYPE,
             "This handle type cannot be sent",
         )?;
@@ -141,7 +142,7 @@ fn reject_handle(context: &mut NativeContext<'_>, args: &[RootId]) -> Result<(),
         if context.truthy_rooted(handle)? && !context.is_callable_rooted(handle)? {
             let error = plain_coded(
                 context,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;

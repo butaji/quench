@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
-use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `new BroadcastChannel(name)`.
 pub(crate) fn broadcast_constructor(
@@ -39,9 +39,9 @@ pub(super) fn broadcast_record(
     let channel = member(c, member::BROADCAST_CHANNEL)?;
     match record {
         Some(record) if c.instance_of_rooted(receiver, channel)? => Ok(record),
-        _ => Err(coded(
+        _ => Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_THIS,
             "Value of \"this\" must be of type BroadcastChannel",
         )),

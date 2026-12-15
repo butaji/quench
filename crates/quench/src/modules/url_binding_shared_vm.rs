@@ -4,7 +4,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
 
@@ -232,7 +232,7 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
     let build = |c: &mut Context<'_>| -> Result<RootedError, RootedError> {
         let error = plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_URL,
             "Invalid URL",
         )?;

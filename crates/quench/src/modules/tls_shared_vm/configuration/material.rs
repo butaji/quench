@@ -1,5 +1,6 @@
 //! Certificate, private key, PKCS#12 and engine-backed key operations of a `SecureContext`.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use foreign_types::ForeignTypeRef;
 
 /// `setClientCertEngine` and `setEngineKey`: selects an engine-backed client certificate or key.
@@ -49,7 +50,7 @@ pub(super) fn set_certificate_chain(
     let cert = chain.next().ok_or_else(|| {
         throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             "Failed to parse certificate",
         )

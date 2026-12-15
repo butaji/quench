@@ -5,6 +5,8 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The largest count of RSA "oth" primes a JWK may carry.
 const MAX_OTHER_PRIMES: f64 = 8.0;
@@ -66,7 +68,7 @@ pub(super) fn import_jwk(
     if kind == KeyKind::Private && !has_private_material(&jwk) {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             "JWK does not contain private key material",
         ));
@@ -82,7 +84,7 @@ fn jwk_header(c: &mut Context<'_>, object: RootId) -> Result<Jwk, RootedError> {
     let kty = c.string_text(kty)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             "Invalid JWK key",
         )
@@ -97,7 +99,7 @@ fn jwk_header(c: &mut Context<'_>, object: RootId) -> Result<Jwk, RootedError> {
     if key_type(&jwk.kty).is_none() {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             &format!("{} is not a supported JWK key type", jwk.kty),
         ));
@@ -140,7 +142,7 @@ fn read_jwk_member(
         // present component of the wrong type is malformed JWK data.
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             &format!("Invalid JWK {} key", jwk.kty),
         ));
@@ -204,7 +206,7 @@ fn read_prime_components(c: &mut Context<'_>, item: RootId) -> Result<[Vec<u8>; 
 fn invalid_rsa_jwk(c: &mut Context<'_>) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         codes::CRYPTO_INVALID_JWK,
         "Invalid JWK RSA key",
     )
@@ -216,7 +218,7 @@ fn jwk_import_error(c: &mut Context<'_>, kty: &str, error: KeyError) -> RootedEr
     let text = key_type(kty).map_or("Invalid JWK key", |row| row.invalid_message);
     match error {
         KeyError::InvalidJwk => {
-            throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_JWK, text)
+            throw_plain_coded(c, ErrorClass::TypeError, codes::CRYPTO_INVALID_JWK, text)
         }
         error => native_error(c, error),
     }

@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, node_state, set, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn emit(
     context: &mut NativeContext<'_>,
@@ -99,7 +99,7 @@ fn report_accept_error(
         .and_then(|value| value.as_number())
         .unwrap_or(0.0);
     let code = super::util_system_error_shared_vm::system_error_name(errno);
-    let exception = plain_text_coded(context, Plain::Error, &code, &format!("accept {code}"))?;
+    let exception = plain_text_coded(context, ErrorClass::Error, &code, &format!("accept {code}"))?;
     set(context, exception, "errno", error)?;
     let syscall = context.string_rooted("accept");
     set(context, exception, "syscall", syscall)?;

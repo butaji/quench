@@ -2,6 +2,7 @@
 use super::digests::named_digest;
 use super::requests::{Argon2Request, HkdfRequest, Pbkdf2Request};
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Argon2id, the largest Argon2 variant type a job may name.
 pub(super) const ARGON2_ID: u32 = 2;
@@ -96,7 +97,7 @@ fn hkdf_length(
     if length > super::super::crypto_hkdf::maximum(digest) {
         return Err(throw_plain_coded(
             c,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::CRYPTO_INVALID_KEYLEN,
             "Invalid key length",
         ));
@@ -219,7 +220,10 @@ fn check_pbkdf2_sizes(c: &mut Context<'_>, sizes: [(&str, usize); 2]) -> Result<
 fn check_pbkdf2_counts(c: &mut Context<'_>, counts: [(&str, u32); 2]) -> Result<(), RootedError> {
     for (name, value) in counts {
         if value > i32::MAX as u32 {
-            return Err(throw_out_of_range(c, &format!("{name} must be <= {}", i32::MAX)));
+            return Err(throw_out_of_range(
+                c,
+                &format!("{name} must be <= {}", i32::MAX),
+            ));
         }
     }
     Ok(())

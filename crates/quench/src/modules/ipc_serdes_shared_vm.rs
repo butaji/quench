@@ -3,10 +3,11 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
-use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::{functions, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, functions};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{
     DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate, SharedWireInput,
     ValueDeserializer, ValueSerializer, WireInput, WireOutput,
@@ -45,7 +46,7 @@ impl SerializerDelegate for IpcSerializer {
         if !super::serdes_shared_vm::write_view(c, output, object)? {
             return Err(throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::INVALID_STATE,
                 "Unserializable host object",
             ));
@@ -89,7 +90,7 @@ impl DeserializerDelegate for IpcDeserializer {
             Some(_) => {
                 return Err(throw_plain_coded(
                     c,
-                    Plain::Error,
+                    ErrorClass::Error,
                     crate::modules::codes::INVALID_STATE,
                     "Invalid host object tag",
                 ));
@@ -100,7 +101,7 @@ impl DeserializerDelegate for IpcDeserializer {
             Some(view) => Ok(HostObjectRead::Object(view)),
             None => Err(throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::INVALID_STATE,
                 "Invalid host object type index",
             )),

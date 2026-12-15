@@ -11,9 +11,11 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::state;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::js::{arg, call_method, get, node_state, put, Context};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attr, MethodData};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{Context, arg, call_method, get, node_state, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -136,26 +138,6 @@ fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
 
 fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
     kind(c, value).is_nullish()
-}
-
-fn coded(c: &mut Context<'_>, type_error: bool, code: Code, message: &str) -> RootedError {
-    let error = if type_error {
-        c.type_error_rooted(message)
-    } else {
-        c.error_rooted(message)
-    };
-    let error = error.and_then(|error| {
-        if type_error {
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?;
-        } else {
-            crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?;
-        }
-        Ok(error)
-    });
-    match error {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
 }
 
 /// Methods and accessors on `prototype`: `(name, operation, data)` methods are enumerable

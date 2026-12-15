@@ -5,11 +5,12 @@ use super::options::{require_timeout_delay, retain_promise_options};
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{arg, is_undefined};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::plain_coded;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
@@ -141,7 +142,7 @@ pub(crate) fn scheduler_constructor(
 ) -> Result<RootId, RootedError> {
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::ILLEGAL_CONSTRUCTOR,
         "Illegal constructor",
     ))
@@ -424,7 +425,7 @@ fn type_error(
     message: &str,
     code: Code,
 ) -> Result<RootId, RootedError> {
-    let error = plain_coded(context, Plain::TypeError, code, message)?;
+    let error = plain_coded(context, ErrorClass::TypeError, code, message)?;
     Ok(error)
 }
 

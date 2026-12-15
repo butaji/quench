@@ -79,7 +79,6 @@ pub(in crate::modules) fn illegal_constructor(c: &mut Context<'_>) -> RootedErro
     )
 }
 
-
 pub(in crate::modules) fn type_error_arg(
     c: &mut Context<'_>,
     value: RootId,
@@ -90,7 +89,6 @@ pub(in crate::modules) fn type_error_arg(
         Ok(error) | Err(error) => error,
     }
 }
-
 
 /// `${value}`, a symbol throwing.
 pub(in crate::modules) fn to_text(

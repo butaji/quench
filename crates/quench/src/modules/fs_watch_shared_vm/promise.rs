@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
@@ -73,8 +73,14 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
     };
     if let Some(rule) = max_queue_rule(number) {
         let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
-        let message = format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}");
-        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
+        let message = format!(
+            "The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}"
+        );
+        return Err(crate::modules::util_shared_vm::out_of_range_message(
+            context,
+            &message,
+            crate::modules::util_shared_vm::Decoration::Hidden,
+        ));
     }
     Ok(())
 }
@@ -373,7 +379,10 @@ pub(crate) fn event(
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let kind = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let filename = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
+    let filename = args
+        .get(THIRD_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let matcher = get(context, data, "matcher")?;
     if is_ignored(context, matcher, filename)? {
         return Ok(context.undefined());
@@ -443,7 +452,7 @@ fn overflow(
     clear_queue(context, queue)?;
     let error = plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
         &format!("fs.watch() queued more than {capacity} events"),
     )?;

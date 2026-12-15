@@ -3,7 +3,9 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::stored::stored_key_method;
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The index of `KeyObjectHandle.init`'s format argument.
 const INIT_FORMAT_ARGUMENT: usize = 2;
@@ -293,7 +295,7 @@ fn invalid_this(c: &mut Context<'_>, op: &str) -> RootedError {
     let message = format!("Value of \"this\" must be of type {kind}");
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_THIS,
         &message,
     )

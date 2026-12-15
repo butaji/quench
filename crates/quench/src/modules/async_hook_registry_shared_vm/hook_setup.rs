@@ -1,6 +1,7 @@
 //! Validation and installation of the hook callbacks a `setHooks` call supplies.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn initialize_hook(
     context: &mut NativeContext<'_>,
@@ -47,7 +48,7 @@ fn check_hook_callbacks(
         {
             return Err(throw_plain_coded(
                 context,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 crate::modules::codes::ASYNC_CALLBACK,
                 &format!("hook.{} must be a function", kind.name()),
             ));
@@ -81,7 +82,7 @@ fn check_no_promise_resolve(
     if no_promise && context.is_callable_rooted(promise)? {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false",
         ));

@@ -3,8 +3,9 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
 #[path = "async_hook_registry_shared_vm/hook_setup.rs"]
@@ -421,8 +422,8 @@ impl Registry {
         &self,
         writer: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
         use crate::host::startup_snapshot::require_quiescent;
+        use quench_runtime::snapshot::Snap;
         let Self {
             api,
             counts,

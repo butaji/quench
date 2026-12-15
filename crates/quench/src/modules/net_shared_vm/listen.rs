@@ -2,9 +2,9 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
-use super::*;
 
 mod bind;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use bind::bind_listener;
 
 pub(crate) fn listen_with_reuse_port(
@@ -391,7 +391,7 @@ pub(super) fn queue_listen_error(
         .to_lowercase();
     let error = plain_text_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         &code,
         &format!("listen {code}: {reason} {path}"),
     )?;

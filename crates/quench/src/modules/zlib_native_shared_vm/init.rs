@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, ErrorClass};
 
 pub(crate) fn initialize(
     c: &mut Context<'_>,
@@ -94,7 +94,7 @@ fn initialization_failure(
     };
     throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
         init_message,
     )
@@ -128,7 +128,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "pledgedSrcSize must be a number",
         ));
@@ -143,7 +143,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         };
     Err(throw_plain_coded(
         c,
-        Plain::RangeError,
+        ErrorClass::RangeError,
         crate::modules::codes::OUT_OF_RANGE,
         message,
     ))
@@ -162,7 +162,7 @@ fn dictionary_bytes(
     }
     Err(throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "dictionary must be an ArrayBufferView if provided",
     ))

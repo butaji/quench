@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn normalize(
@@ -272,11 +272,15 @@ fn port_error(
     operation: Operation,
 ) -> Result<RootedError, RootedError> {
     let detail = super::util_shared_vm::argument_type_description(context, value)?;
-    let name = if operation.connects() { "Port" } else { "options.port" };
+    let name = if operation.connects() {
+        "Port"
+    } else {
+        "options.port"
+    };
     let limit = u32::from(u16::MAX) + 1;
     Ok(throw_plain_coded(
         context,
-        Plain::RangeError,
+        ErrorClass::RangeError,
         crate::modules::codes::SOCKET_BAD_PORT,
         &format!("{name} should be >= 0 and < {limit}. Received {detail}."),
     ))
@@ -314,7 +318,7 @@ fn invalid_options(
     };
     Ok(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_VALUE,
         &format!("The argument 'options' {condition}. Received {detail}"),
     ))

@@ -1,7 +1,7 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -46,11 +46,11 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
     matches_wildcard(host[0], subdomain, pattern.len(), wildcards)
 }
 
-use crate::modules::js::{get};
+use crate::modules::js::get;
 fn format_error(context: &mut NativeContext<'_>) -> RootedError {
     throw_plain_coded(
         context,
-        Plain::SyntaxError,
+        ErrorClass::SyntaxError,
         crate::modules::codes::TLS_CERT_ALTNAME_FORMAT,
         "Invalid subject alternative name string",
     )
@@ -333,7 +333,7 @@ fn name_mismatch_error(
 ) -> Result<RootId, RootedError> {
     let error = plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::TLS_CERT_ALTNAME_INVALID,
         &format!("Hostname/IP does not match certificate's altnames: {reason}"),
     )?;

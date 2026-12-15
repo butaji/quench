@@ -5,7 +5,7 @@ pub(crate) mod codes;
 use crate::modules::host_members::define_data;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
+    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::event_target_shared_vm::Attr;
 use crate::modules::js::{get, node_state};
@@ -209,6 +209,18 @@ pub(crate) fn code_named(text: &str) -> Option<Code> {
     Code::ALL.iter().copied().find(|code| code.as_str() == text)
 }
 
+/// A Node error of `class` carrying `code`, not thrown.
+pub(crate) fn build_coded(
+    context: &mut NativeContext<'_>,
+    class: ErrorClass,
+    code: Code,
+    message: &str,
+) -> Result<RootId, RootedError> {
+    let error = class.create(context, message)?;
+    decorate_coded_error(context, error, code, class, &[])?;
+    Ok(error)
+}
+
 /// A thrown Node error of `class` carrying `code`.
 pub(crate) fn throw_coded(
     context: &mut NativeContext<'_>,
@@ -216,10 +228,7 @@ pub(crate) fn throw_coded(
     code: Code,
     message: &str,
 ) -> RootedError {
-    match class.create(context, message).and_then(|error| {
-        decorate_coded_error(context, error, code, class, &[])?;
-        Ok(error)
-    }) {
+    match build_coded(context, class, code, message) {
         Ok(error) => context.throw(error),
         Err(failure) => failure,
     }
@@ -387,10 +396,11 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 }
 
 /// `ErrorClass` and `ErrorPresentation` tags, in declaration order.
-const ERROR_CLASSES: [ErrorClass; 3] = [
+const ERROR_CLASSES: [ErrorClass; 4] = [
     ErrorClass::Error,
     ErrorClass::TypeError,
     ErrorClass::RangeError,
+    ErrorClass::SyntaxError,
 ];
 const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::Direct,
@@ -477,20 +487,11 @@ pub(crate) fn brand(
     Ok(context.boolean(true))
 }
 
-/// The constructor a plain coded error is made with.
-#[derive(Clone, Copy)]
-pub(crate) enum Plain {
-    Error,
-    TypeError,
-    RangeError,
-    SyntaxError,
-}
-
 /// An error of `class` saying `message` whose own enumerable `code` is `code`, the shape
 /// `Object.assign(new class(message), { code })` makes; further fields may follow.
 pub(crate) fn plain_coded(
     context: &mut NativeContext<'_>,
-    class: Plain,
+    class: ErrorClass,
     code: Code,
     message: &str,
 ) -> Result<RootId, RootedError> {
@@ -500,16 +501,11 @@ pub(crate) fn plain_coded(
 /// `plain_coded` for a code that is not a Node `Code`, such as an errno name.
 pub(crate) fn plain_text_coded(
     context: &mut NativeContext<'_>,
-    class: Plain,
+    class: ErrorClass,
     code: &str,
     message: &str,
 ) -> Result<RootId, RootedError> {
-    let error = match class {
-        Plain::Error => context.error_rooted(message),
-        Plain::TypeError => context.type_error_rooted(message),
-        Plain::RangeError => context.range_error_rooted(message),
-        Plain::SyntaxError => context.syntax_error_rooted(message),
-    }?;
+    let error = class.create(context, message)?;
     let code = context.string_rooted(code);
     define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
     Ok(error)
@@ -518,7 +514,7 @@ pub(crate) fn plain_text_coded(
 /// `plain_coded`, thrown.
 pub(crate) fn throw_plain_coded(
     context: &mut NativeContext<'_>,
-    class: Plain,
+    class: ErrorClass,
     code: Code,
     message: &str,
 ) -> RootedError {
@@ -527,13 +523,18 @@ pub(crate) fn throw_plain_coded(
 
 /// A plain `RangeError` carrying `ERR_OUT_OF_RANGE`, thrown.
 pub(crate) fn throw_out_of_range(context: &mut NativeContext<'_>, message: &str) -> RootedError {
-    throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, message)
+    throw_plain_coded(
+        context,
+        ErrorClass::RangeError,
+        crate::modules::codes::OUT_OF_RANGE,
+        message,
+    )
 }
 
 /// `plain_text_coded`, thrown.
 pub(crate) fn throw_plain_text_coded(
     context: &mut NativeContext<'_>,
-    class: Plain,
+    class: ErrorClass,
     code: &str,
     message: &str,
 ) -> RootedError {

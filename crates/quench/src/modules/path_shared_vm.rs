@@ -1,7 +1,7 @@
 //! Shared-VM adapter for the canonical Node Path string algorithms.
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "path_shared_vm/object_format.rs"]
@@ -153,7 +153,10 @@ impl StringMethod {
 
     /// Whether the method needs its path argument: `undefined` there throws.
     fn requires_path(self) -> bool {
-        matches!(self, Self::Basename | Self::Dirname | Self::Extname | Self::Normalize)
+        matches!(
+            self,
+            Self::Basename | Self::Dirname | Self::Extname | Self::Normalize
+        )
     }
 }
 
@@ -193,9 +196,21 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
             let data = context.string_rooted(flavor.name());
             let operation = method.operation_name().id();
             let function = context.host_function_with_data(operation, data)?;
-            set_checked(context, namespace, method.name(), function, "install Path property ")?;
+            set_checked(
+                context,
+                namespace,
+                method.name(),
+                function,
+                "install Path property ",
+            )?;
             if matches!(method, Method::ToNamespacedPath) {
-                set_checked(context, namespace, "_makeLong", function, "install Path property ")?;
+                set_checked(
+                    context,
+                    namespace,
+                    "_makeLong",
+                    function,
+                    "install Path property ",
+                )?;
             }
         }
         set_text(context, namespace, "sep", flavor.separator())?;
@@ -357,10 +372,14 @@ fn apply(
             Flavor::Win32 => operations::win32_resolve_operation(context, args),
         },
         Route::IsAbsolute => operations::is_absolute(context, args, flavor),
-        Route::Algorithm(method) => operations::string_path_operation(context, args, flavor, method),
+        Route::Algorithm(method) => {
+            operations::string_path_operation(context, args, flavor, method)
+        }
         Route::ToNamespacedPath => operations::to_namespaced_path(context, args, flavor),
         Route::Parse => operations::parse_object(context, args, flavor),
-        Route::Format => object_format::format_operation_result(context, args.first().copied(), flavor),
+        Route::Format => {
+            object_format::format_operation_result(context, args.first().copied(), flavor)
+        }
         Route::MatchesGlob => operations::matches_glob(context, args, flavor),
     }
 }
@@ -411,7 +430,7 @@ fn path_type_error(
 ) -> Result<RootedError, RootedError> {
     Ok(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         &format!("The \"{name}\" argument must be of type string. Received {received}"),
     ))

@@ -7,13 +7,13 @@
 //! children hold the helpers, `Performance`, the timing entries and `timerify`.
 use crate::modules::host_members::define_data;
 use super::event_target_shared_vm::missing_args;
-use super::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::js::node_state;
-use crate::modules::js::{
-    THIRD_ARGUMENT, Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put,
-};
+
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, Key, Method, MethodData,
+};
+use crate::modules::js::node_state;
+use crate::modules::js::{
+    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 

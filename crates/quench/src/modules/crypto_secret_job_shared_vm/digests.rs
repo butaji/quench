@@ -1,8 +1,10 @@
 //! Hash jobs and the digest inventory: the constructor and the names `getHashes` reports.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::errors::native_error;
 use super::requests::HashRequest;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use std::sync::Arc;
 
 /// The argument index at which a hash job's cSHAKE options begin.
@@ -118,7 +120,7 @@ fn check_hash_options(c: &mut Context<'_>, args: &[RootId]) -> Result<(), Rooted
 fn digest_type_error(c: &mut Context<'_>, message: &str) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::CRYPTO_INVALID_DIGEST,
         message,
     )

@@ -18,8 +18,12 @@ use super::{
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
-use crate::modules::js::{Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, get};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, get,
+};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 pub(crate) use ec_pkcs8::export_ec_private_pkcs8;
 use errors::native_error;
 use jwk::import_jwk;
@@ -66,7 +70,7 @@ fn live_key(c: &mut Context<'_>, handle: RootId) -> Result<Arc<OwnedKey>, Rooted
     key(c, handle)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
             "Uninitialized asymmetric key",
         )
@@ -88,7 +92,7 @@ pub(crate) fn initialize(
         _ => {
             return Err(throw_plain_coded(
                 c,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 codes::INVALID_ARG_VALUE,
                 "Invalid asymmetric key type",
             ));
@@ -127,7 +131,7 @@ pub(crate) fn import_input(
     let bytes = optional_bytes(c, arg(1)).ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_TYPE,
             "Key material must be a BufferSource",
         )
@@ -158,7 +162,7 @@ fn reuse_key(
         (KeyKind::Private, KeyKind::Private) => Ok(old),
         _ => Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
             "Invalid key object type public, expected private.",
         )),
@@ -179,7 +183,7 @@ fn import_encoded(
     let format = serialization_format(format).ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_VALUE,
             "Unsupported key format",
         )
@@ -217,7 +221,7 @@ pub(crate) fn export(
     let format = serialization_format(number(c, arg(0))?).ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_VALUE,
             "Unsupported key format",
         )
@@ -225,7 +229,7 @@ pub(crate) fn export(
     let enc = encoding(number(c, arg(1))?).ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_VALUE,
             "Unsupported key encoding",
         )
@@ -257,7 +261,7 @@ pub(crate) fn key_detail(
     ) {
         return Err(throw_plain_coded(
             c,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             codes::CRYPTO_INVALID_KEYTYPE,
             "Invalid key type",
         ));
@@ -338,7 +342,7 @@ pub(crate) fn raw(
     if matches!(key.key_type(), Some("rsa" | "rsa-pss" | "dsa" | "dh")) {
         return Err(throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             "The selected key encoding is incompatible with the key type",
         ));
@@ -362,7 +366,7 @@ pub(crate) fn raw_seed(c: &mut Context<'_>, handle: RootId) -> Result<RootId, Ro
     {
         return Err(throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             "The selected key encoding is incompatible with the key type",
         ));

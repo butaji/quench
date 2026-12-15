@@ -1,4 +1,4 @@
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn structured_clone(
@@ -9,7 +9,7 @@ pub(crate) fn structured_clone(
     let Some(value) = args.first().copied() else {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::MISSING_ARGS,
             "The \"The value argument must be specified\" argument must be specified",
         ));
@@ -70,7 +70,7 @@ fn reject_file_backed_blob(
     }
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_STATE,
         "Invalid state: File-backed Blobs are not cloneable",
     ))
@@ -133,7 +133,7 @@ fn conversion_error(context: &mut NativeContext<'_>, message: &str) -> RootedErr
     };
     throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         &message,
     )

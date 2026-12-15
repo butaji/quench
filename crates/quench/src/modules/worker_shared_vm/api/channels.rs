@@ -6,6 +6,11 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::RefState;
+use crate::modules::handle_state::RefState;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The port id of `value`, when it is a MessagePort of this VM.
 pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>, RootedError> {
@@ -53,9 +58,9 @@ pub(crate) fn port_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(coded(
+    Err(throw_coded(
         c,
-        true,
+        ErrorClass::TypeError,
         crate::modules::codes::CONSTRUCT_CALL_INVALID,
         "Constructor cannot be called",
     ))
@@ -79,9 +84,9 @@ pub(super) fn transfer_list(
         }
     }
     if !is_iterable(c, list)? {
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "Optional transferList argument must be an iterable",
         ));
@@ -251,9 +256,9 @@ pub(crate) fn receive_message_on_port(
 ) -> Result<RootId, RootedError> {
     let port = arg(c, args, 0);
     let Some(id) = port_id(c, port)? else {
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"port\" argument must be a MessagePort instance",
         ));

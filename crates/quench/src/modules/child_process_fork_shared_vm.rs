@@ -2,7 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.
@@ -28,7 +28,7 @@ fn null_check(
         let text = context.to_string(value)?;
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             &format!(
                 "The argument '{name}' must be a string without null bytes. Received {}",
@@ -271,7 +271,7 @@ fn stdio_mode(context: &mut NativeContext<'_>, value: String) -> Result<String, 
         "pipe" | "overlapped" | "inherit" | "ignore" => Ok(value),
         _ => Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             &format!("The argument 'stdio' is invalid. Received '{value}'"),
         )),
@@ -288,7 +288,7 @@ fn require_ipc(context: &mut NativeContext<'_>, stdio: RootId) -> Result<(), Roo
     } else {
         Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CHILD_PROCESS_IPC_REQUIRED,
             "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio",
         ))

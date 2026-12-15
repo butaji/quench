@@ -2,6 +2,7 @@
 //! `util.inspect` renderings of a params object and of its iterators.
 use super::params::this_pairs;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// What an iterator over search params yields (`'key'`, `'value'`, `'key+value'`).
 #[derive(Clone, Copy)]
@@ -51,11 +52,12 @@ fn iterator_state(
     this: RootId,
 ) -> Result<(RootId, Kind, usize, RootId), RootedError> {
     let Some(state) = slots::read(c, this, ITERATOR_SLOT)? else {
-        return Err(coded_type_error(
+        return Err(throw_coded(
             c,
-            "Value of \"this\" must be of type URLSearchParamsIterator",
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_THIS,
-        )?);
+            "Value of \"this\" must be of type URLSearchParamsIterator",
+        ));
     };
     let params = get(c, state, "0")?;
     let kind = get(c, state, "1")?;

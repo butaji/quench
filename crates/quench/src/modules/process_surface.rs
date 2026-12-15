@@ -29,9 +29,11 @@ mod node_flags;
 pub(crate) use node_flags::NODE_FLAGS;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{Context, get, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{
+    ErrorClass, throw_plain_coded, throw_plain_text_coded,
+};
 use crate::modules::util_system_error_shared_vm::system_error_entry;
 use quench_runtime::{RootId, RootedError};
 
@@ -252,7 +254,7 @@ pub(crate) fn proto_access(
 ) -> Result<RootId, RootedError> {
     Err(throw_plain_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         PROTO_ACCESS_CODE,
         PROTO_ACCESS_MESSAGE,
     ))
@@ -340,7 +342,7 @@ fn portable_signal_number(c: &mut Context<'_>, signal: RootId) -> Result<f64, Ro
         Some((_, number)) => Ok(*number),
         None => Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::UNKNOWN_SIGNAL,
             &format!("Unknown signal: {name}"),
         )),
@@ -356,5 +358,5 @@ fn kill_failure(c: &mut Context<'_>, result: RootId) -> RootedError {
     // `_kill` reports a failure as the errno, signed either way by platform; libuv names the
     // negative form.
     let name = system_error_entry(-errno.abs()).map_or("UNKNOWN", |(name, _)| name);
-    throw_plain_text_coded(c, Plain::Error, name, &format!("kill {name}"))
+    throw_plain_text_coded(c, ErrorClass::Error, name, &format!("kill {name}"))
 }

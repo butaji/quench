@@ -3,7 +3,9 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::get;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Records a timer's async-begin trace event while the `node.async_hooks` category is enabled.
 fn trace_timeout_init(state: &RefCell<crate::host::SharedNodeState>, async_id: u64, trigger: i64) {
@@ -211,7 +213,7 @@ fn checked_trigger(context: &mut NativeContext<'_>, trigger: RootId) -> Result<i
         let received = crate::modules::util_shared_vm::range_error_received(context, trigger)?;
         return Err(throw_plain_coded(
             context,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::INVALID_ASYNC_ID,
             &format!("Invalid triggerAsyncId value: {received}"),
         ));
@@ -253,7 +255,7 @@ fn check_resource_type(
     {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::ASYNC_TYPE,
             "Invalid name for async \"type\": ",
         ));

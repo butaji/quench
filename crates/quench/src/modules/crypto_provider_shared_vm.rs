@@ -5,7 +5,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
@@ -85,7 +85,7 @@ fn timing_safe_equal(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, Roo
     if left.len() != right.len() {
         return Err(throw_plain_coded(
             c,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
             "Input buffers must have the same byte length",
         ));
@@ -106,7 +106,7 @@ fn view_argument_bytes(
     if !c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             &format!(
                 "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
@@ -122,7 +122,7 @@ fn secure_buffer(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedE
     if native::secure_heap_initialized() {
         return Err(throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::OPERATION_FAILED,
             "Active OpenSSL secure heap requires native backing-store adoption",
         ));
