@@ -14,6 +14,7 @@ mod proof;
 mod prove;
 mod read;
 mod site;
+mod value;
 mod world;
 
 #[allow(dead_code)]
@@ -24,13 +25,12 @@ mod float_layout;
 mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
-pub use fact::{Function, Int32, Number, Object, Str};
+pub use fact::{Any, Function, Implies, Int32, Number, Object, Str, Word};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use proof::{Fact, Proven};
-pub use prove::{
-    prove_closed_world, prove_function, prove_int32, prove_number, prove_object, prove_site, prove_string,
-};
+pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};
 pub use site::{Observed, SiteFact};
+pub use value::{Narrowed, Value, narrow};
 pub use world::ClosedWorld;

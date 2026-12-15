@@ -7,7 +7,7 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
+/// A fact about a non-word subject: a site's shape, the closed world. Word facts are `Word`s, carried by `Value<F>`.
 pub trait Fact: sealed::Sealed + Copy {
     /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
     type Subject: Clone;
@@ -45,12 +45,12 @@ impl<F: Fact> Proven<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fact::Int32;
+    use crate::world::ClosedWorld;
 
     #[test]
     fn a_proof_exists_only_where_the_fact_holds() {
-        let proof = check(Int32, 3).expect("3 is an int32");
-        assert_eq!(*proof.subject(), 3);
-        assert!(check(Int32, 0.5f64.to_bits()).is_none());
+        let proof = check(ClosedWorld, None).expect("a closed program");
+        assert_eq!(*proof.subject(), None);
+        assert!(check(ClosedWorld, Some("eval")).is_none());
     }
 }

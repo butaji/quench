@@ -1,9 +1,14 @@
-//! The value facts: each marker is a `Fact` over the raw word, and its `holds` is the predicate that decides it.
-//! The markers and their checks live here, so a core crate names a `Proven<Int32>` and never runs the check.
+//! The word facts: each marker is a `Word` fact over the raw word, and its `holds` is the predicate that decides it.
+//! A word fact is carried by `Value<F>` (`value.rs`), never by `Proven`: a word has one representation, its value.
+//! The markers, their checks and the widening table live here, so a core crate names a `Value<Int32>` and never runs
+//! the check.
 
 use crate::predicate;
-use crate::proof::{Fact, Holds, sealed::Sealed};
+use crate::proof::sealed::Sealed;
 
+/// The top fact: every word has it. The edge's entry type (`Value::from_raw`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Any;
 /// The word is an int32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Int32;
@@ -20,19 +25,47 @@ pub struct Object;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Function;
 
-/// Each value marker is a fact over the raw word: its `Holds` is the one predicate that decides it.
+/// A fact over the raw word. Sealed to this crate: the `holds` below is the only decision of each word fact.
+pub trait Word: Sealed + Copy {
+    /// Whether `raw` has this fact.
+    fn holds(raw: u64) -> bool;
+}
+
+/// Each word fact is decided by one predicate of this crate.
 macro_rules! word_fact {
     ($($marker:ident => $predicate:ident),* $(,)?) => {$(
         impl Sealed for $marker {}
-        impl Fact for $marker {
-            type Subject = u64;
-        }
-        impl Holds for $marker {
-            fn holds(self, raw: &u64) -> bool {
-                predicate::$predicate(*raw)
+        impl Word for $marker {
+            #[inline(always)]
+            fn holds(raw: u64) -> bool {
+                predicate::$predicate(raw)
             }
         }
     )*};
 }
 
 word_fact!(Int32 => int32, Number => number, Str => string, Object => object, Function => function);
+
+impl Sealed for Any {}
+impl Word for Any {
+    #[inline(always)]
+    fn holds(_raw: u64) -> bool {
+        true
+    }
+}
+
+/// The widening relation: every word with fact `F` has fact `G`. Sealed, and listed here as data: the table is the
+/// whole set of widenings, and `Value`'s `From` impl is the one function that uses it.
+pub trait Implies<G: Word>: Word {}
+
+macro_rules! implies {
+    ($($from:ident => [$($to:ident),*]);* $(;)?) => {$($(impl Implies<$to> for $from {})*)*};
+}
+
+implies! {
+    Int32 => [Number, Any];
+    Number => [Any];
+    Str => [Any];
+    Object => [Any];
+    Function => [Any];
+}
