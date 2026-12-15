@@ -434,12 +434,10 @@ impl FunctionCompiler<'_, '_> {
 
     fn catch_slot(&mut self, handler: &CatchClause<'_>) -> (Option<u16>, Option<Atom>) {
         match &handler.param {
-            Some(parameter)
-                if matches!(&parameter.pattern, BindingPattern::BindingIdentifier(_)) =>
-            {
-                let BindingPattern::BindingIdentifier(_) = &parameter.pattern else {
-                    unreachable!()
-                };
+            Some(CatchParameter {
+                pattern: BindingPattern::BindingIdentifier(_),
+                ..
+            }) => {
                 let binding = self.frame_temporary("catch-binding");
                 (self.local_slot(binding), Some(binding))
             }

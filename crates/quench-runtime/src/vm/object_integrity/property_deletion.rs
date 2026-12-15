@@ -175,7 +175,7 @@ impl Vm {
         {
             return Some(Value::FALSE);
         }
-        if matches!(self.heap.get(target), Some(Cell::TypedArray { .. }))
+        if self.heap.get(target).is_some_and(Cell::is_typed_array)
             && let Some(answer) = self.typed_array_delete_answer(target, name)
         {
             return Some(answer);

@@ -179,7 +179,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return self.stepped_store(stage, step, store.place, stored);
         }
         let index = match store.grow {
-            Some(grow) => staged::closed_access::narrowed_index(stage.builder, grow.key),
+            Some(grow) => staged::emitted_words::narrow(stage.builder, grow.key),
             None => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
                     return None;

@@ -1,11 +1,11 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
-use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::js::{put, Context};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -59,12 +59,8 @@ fn system_error(
     error: &std::io::Error,
     call: Syscall<'_>,
 ) -> Result<RootedError, RootedError> {
-    let (code, errno) = crate::modules::fs_error_codes::code_for(error);
-    let mut message = format!(
-        "{code}: {}, {}",
-        crate::modules::fs_error_codes::strerror(code),
-        call.name
-    );
+    let failure = crate::modules::fs_error_codes::IoFailure::from_io(error);
+    let mut message = failure.message(call.name);
     if let Some(path) = call.path {
         message.push_str(&format!(" '{path}'"));
     }
@@ -72,9 +68,9 @@ fn system_error(
         message.push_str(&format!(" -> '{dest}'"));
     }
     let exception = c.error_rooted(&message)?;
-    let errno = c.number(f64::from(errno));
+    let errno = c.number(f64::from(failure.errno));
     put(c, exception, "errno", errno)?;
-    let code = c.string_rooted(code);
+    let code = c.string_rooted(failure.code);
     put(c, exception, "code", code)?;
     let syscall = c.string_rooted(call.name);
     put(c, exception, "syscall", syscall)?;
@@ -213,11 +209,15 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
     }
 }
 
-
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = plain_text_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
+        let error = plain_text_coded(
+            c,
+            ErrorClass::Error,
+            "ABORT_ERR",
+            "The operation was aborted",
+        )?;
         let name = c.string_rooted("AbortError");
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;

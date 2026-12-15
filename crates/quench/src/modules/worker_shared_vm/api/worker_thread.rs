@@ -3,6 +3,7 @@
 
 use super::channels::*;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 pub(super) fn worker_record(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
     let class = member(c, member::WORKER)?;
@@ -40,9 +41,9 @@ pub(crate) fn worker_not_running(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let error = coded(
+    let error = throw_coded(
         c,
-        false,
+        ErrorClass::Error,
         crate::modules::codes::WORKER_NOT_RUNNING,
         "Worker instance not running",
     );
@@ -87,9 +88,9 @@ pub(super) fn file_url_entry(
 ) -> Result<String, RootedError> {
     let protocol = get(c, filename, "protocol")?;
     if c.string_text(protocol)?.as_deref() != Some(crate::host::shared_vm::FILE_SCHEME) {
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::WORKER_UNSUPPORTED_OPERATION,
             "Unsupported Worker URL protocol",
         ));
@@ -111,7 +112,12 @@ pub(super) fn path_entry(c: &mut Context<'_>, text: &str) -> Result<String, Root
         let message = format!(
             "The worker script or module filename must be an absolute path or a relative path starting with './' or '../'. Received \"{text}\""
         );
-        return Err(coded(c, true, crate::modules::codes::WORKER_PATH, &message));
+        return Err(throw_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::WORKER_PATH,
+            &message,
+        ));
     }
     let text_root = c.string_rooted(text);
     let resolved = call_method(c, path, "resolve", &[text_root])?;
@@ -170,9 +176,9 @@ pub(super) fn worker_env(
         let message = format!(
             "The \"options.env\" property must be of type object or one of undefined, null, or worker_threads.SHARE_ENV. Received {received}"
         );
-        return Err(coded(
+        return Err(throw_coded(
             c,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             &message,
         ));

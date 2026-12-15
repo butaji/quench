@@ -27,17 +27,6 @@ impl Vm {
         )
     }
 
-    /// Makes the `prototype` property of `target` fixed: neither writable, enumerable nor
-    /// configurable.
-    fn seal_prototype_slot(&mut self, target: Value) {
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            target,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-    }
-
     pub(super) fn install_finalization_registry(
         &mut self,
         program: &ResidualProgram,
@@ -46,9 +35,7 @@ impl Vm {
         self.set_builtin_function_name(registry, "FinalizationRegistry")?;
         let prototype = self.object();
         self.proto.finalization_registry = prototype;
-        self.set_builtin_value_named(registry, "prototype", prototype)?;
-        self.seal_prototype_slot(registry);
-        self.set_builtin_value_named(prototype, "constructor", registry)?;
+        self.link_frozen_constructor(registry, prototype)?;
         self.install_builtin_to_string_tag(prototype, "FinalizationRegistry")?;
         for (name, native) in REGISTRY_METHODS {
             self.set_builtin_named(program, prototype, name, native)?;
@@ -66,9 +53,7 @@ impl Vm {
         let constructor = self.native_with_realm(Native::FinalizationRegistry, global, global);
         let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_function_name(constructor, "FinalizationRegistry")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.seal_prototype_slot(constructor);
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "FinalizationRegistry")?;
         self.install_realm_registry_methods(global, prototype)?;
         let name = self.intern_atom("FinalizationRegistry");

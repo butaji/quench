@@ -47,7 +47,7 @@ fn install_console_global(context: &mut Context<'_>, global: RootId) -> Result<(
 /// a private global key so ESM does not acquire a user-visible global `require`.
 fn install_bootstrap_require(context: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let bootstrap_filename =
-        inline_directory(context)?.join(node_host(context).inline_source.label());
+        inline_directory(context)?.join(node_host(context).input.inline_source().label());
     let bootstrap_require = create_require(context, &bootstrap_filename)?;
     set(context, global, BOOTSTRAP_REQUIRE, bootstrap_require)?;
     context.release_root(bootstrap_require);
@@ -92,9 +92,9 @@ fn finish_or_build_snapshot(context: &mut Context<'_>) -> Result<(), RootedError
 /// The module record, globals and printing of an inline entry (`-e`, `-p`), as Node's
 /// `evalScript` binds them (a source route: `HostSourceRoutes::inline_entry`).
 pub(crate) fn install_inline_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let filename = inline_directory(context)?.join(node_host(context).inline_source.label());
+    let filename = inline_directory(context)?.join(node_host(context).input.inline_source().label());
     let module = module_record(context, &filename, None, false)?;
-    let label = node_host(context).inline_source.label();
+    let label = node_host(context).input.inline_source().label();
     let label = context.string_rooted(label);
     set(context, module, "id", label)?;
     let global = context.global_root()?;
@@ -107,11 +107,11 @@ pub(crate) fn install_inline_entry(context: &mut Context<'_>) -> Result<(), Root
     let dirname = context.string_rooted(".");
     set(context, global, "__dirname", dirname)?;
     #[cfg(quench_openssl_provider)]
-    if node_host(context).eval_crypto {
+    if node_host(context).input.binds_crypto() {
         crate::modules::eval_globals_shared_vm::bind_crypto(context)?;
     }
     if let Some(source) = node_host(context).eval_print.take() {
-        let name = node_host(context).inline_source.compilation_name();
+        let name = node_host(context).input.inline_source().compilation_name();
         crate::modules::eval_globals_shared_vm::print(context, &source, name)?;
     }
     Ok(())
@@ -148,7 +148,7 @@ pub(in crate::host::shared_vm) fn finish_initialize(
     initialize_process_services(context)?;
     start_interactive_if_requested(context)?;
     context.scoped(preload_modules)?;
-    if node_host(context).eval_builtin_globals {
+    if node_host(context).input.is_eval() {
         let install = super::super::source_route(|routes| routes.eval_globals)
             .ok_or_else(|| RootedError::host("this binary evaluates no source"))?;
         context.scoped(install)?;

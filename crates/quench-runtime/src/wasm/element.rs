@@ -1,5 +1,6 @@
 //! Static element facts and the available/dropped instance transition.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::{Lowering, Reachability, WasmReferenceInitializer};
 use crate::{Diagnostic, staged::wasm_emit};
 use std::rc::Rc;
@@ -72,7 +73,7 @@ impl From<Vec<WasmReferenceInitializer>> for WasmElementItems {
 impl Lowering<'_> {
     pub(super) fn element_slot(&self, index: u32) -> Result<u16, Diagnostic> {
         self.elements.get(index as usize).ok_or_else(|| {
-            Diagnostic::unsupported(self.name, "Wasm element index out of bounds")
+            Diagnostic::unsupported(self.name, WasmUnsupported::ElementIndexOutOfBounds)
         })?;
         Ok((self.globals.len()
             + self.memories.len()
@@ -107,7 +108,7 @@ impl Lowering<'_> {
                 ) {
                     return Err(Diagnostic::unsupported(
                         self.name,
-                        "incompatible Wasm element and table types",
+                        WasmUnsupported::IncompatibleElementTableTypes,
                     ));
                 }
                 if self.path == Reachability::Live {

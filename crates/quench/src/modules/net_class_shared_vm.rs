@@ -5,10 +5,10 @@
 
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData,
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{
-    arg, call_method, get, is_undefined, set, Context, Outcome, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
 };
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
@@ -179,12 +179,6 @@ fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Ou
     let mut arguments = vec![event];
     arguments.extend_from_slice(args);
     call_method(c, target, "emit", &arguments)
-}
-
-fn coded(c: &mut Context<'_>, code: Code, message: &str) -> Outcome {
-    let error = c.error_rooted(message)?;
-    super::node_errors_shared_vm::decorate_error(c, error, code)?;
-    Ok(error)
 }
 
 /// A method of a class table: named `name`, dispatching on the table (its function data).

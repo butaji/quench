@@ -147,7 +147,7 @@ pub(super) fn copy_view_bytes(
             bytes[start * width..(start + count) * width].to_vec()
         })
         .unwrap_or_default();
-    from_bytes(c, copied)
+    crate::modules::buffer_shared_vm::from_vec(c, copied)
 }
 
 /// The `(start, count)` of the elements `copyBytesFrom`'s `offset` and `length` select from a view of

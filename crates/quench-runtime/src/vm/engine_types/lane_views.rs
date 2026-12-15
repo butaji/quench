@@ -121,9 +121,6 @@ pub struct RecordHint {
 
 impl crate::code_dependencies::DependentCode for RecordHint {
     /// Published while its view holds it: the view drops it with the records it resets.
-    fn is_published(&self) -> bool {
-        true
-    }
     fn retire(&self) {
         // SAFETY: the view owns this hint, and the table reaches the hint only through a strong count
         // (`Weak::upgrade`), so the view is live.

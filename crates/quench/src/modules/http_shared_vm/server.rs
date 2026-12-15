@@ -44,11 +44,11 @@ use super::outgoing::{self, has_token};
 use super::parser::{HeadOutcome, Kind};
 use super::parsing::{self, Executed, HEADER_LINES_PER_PAIR};
 use super::{
-    captured, class, coded, connection_reset, constructor, current, format, function, get_slot,
-    methods, put_slot, throw_coded, Class, ErrorClass, Module, Slot, MAX_SAFE_INTEGER,
+    Class, MAX_SAFE_INTEGER, Module, Slot, captured, class, connection_reset, constructor, current,
+    format, function, get_slot, methods, put_slot,
 };
 use crate::modules::js::{
-    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
 };
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, put_number, remove_listener,
@@ -201,7 +201,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// The `ServerResponse` members.
-fn response_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ResponseMember) -> Outcome {
+fn response_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ResponseMember,
+) -> Outcome {
     match member {
         ResponseMember::ResponseConstruct => unit(c, |c| construct_response(c, this, args)),
         ResponseMember::ResponseFinish => unit(c, |c| emit(c, this, "prefinish", &[]).map(drop)),
@@ -216,7 +221,12 @@ fn response_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: R
 }
 
 /// The `Server` members.
-fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ServerMember) -> Outcome {
+fn server_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ServerMember,
+) -> Outcome {
     match member {
         ServerMember::ServerConstruct => construct_server(c, this, args),
         ServerMember::Close => close_server(c, this, args),
@@ -231,7 +241,12 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Ser
 }
 
 /// The connection's socket members.
-fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: SocketMember) -> Outcome {
+fn socket_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: SocketMember,
+) -> Outcome {
     match member {
         SocketMember::OnResponseClose => unit(c, |c| response_closed(c, this)),
         SocketMember::EmitClose => unit(c, emit_captured_close),

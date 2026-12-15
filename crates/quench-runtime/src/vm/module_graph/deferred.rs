@@ -50,7 +50,7 @@ impl Vm {
         else {
             return Ok(namespace);
         };
-        let cache_key = module_cache_key(&module.name, "javascript");
+        let cache_key = javascript_cache_key(&module.name);
         if let Some(namespace) = self.settled_deferred_namespace(p, namespace, &cache_key)? {
             return Ok(namespace);
         }
@@ -159,11 +159,11 @@ impl Vm {
         module: &ModuleSource,
         module_type: &str,
     ) -> Result<(), JsError> {
-        if module_type != "javascript" {
+        if module_type != JAVASCRIPT_MODULE_TYPE {
             self.deferred_synthetic_module_namespace(p, module, module_type)?;
             return Ok(());
         }
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let record = self.realm.promise.modules.get(&key);
         if record.and_then(ModuleRecord::deferred_namespace).is_some() {
             return Ok(());
@@ -196,10 +196,10 @@ impl Vm {
         module_type: &str,
     ) -> Result<(), JsError> {
         self.link_deferred_module_request(p, &module, module_type)?;
-        if module_type != "javascript" {
+        if module_type != JAVASCRIPT_MODULE_TYPE {
             return Ok(());
         }
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let mut seen = FxHashSet::default();
         let mut asynchronous = Vec::new();
         self.gather_async_transitive_dependencies(p, &module, &mut seen, &mut asynchronous)?;

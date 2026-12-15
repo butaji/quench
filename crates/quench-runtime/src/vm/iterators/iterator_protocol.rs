@@ -160,7 +160,7 @@ impl Vm {
         source: Value,
     ) -> Result<Value, JsError> {
         let kind = if self.heap.array(source).is_some()
-            || matches!(self.heap.get(source), Some(Cell::TypedArray { .. }))
+            || self.heap.get(source).is_some_and(Cell::is_typed_array)
         {
             IteratorKind::Array
         } else if self.heap.is_string(source) {

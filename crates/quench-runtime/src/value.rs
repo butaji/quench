@@ -7,9 +7,7 @@ mod word;
 pub use word::Value;
 
 mod distinct_heap;
-#[path = "value/heap_handles.rs"]
 mod heap_handles;
-#[path = "value/numbers.rs"]
 mod numbers;
 mod rep_words;
 pub use rep_words::WordEncoding;

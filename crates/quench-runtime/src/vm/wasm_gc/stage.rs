@@ -25,15 +25,7 @@ crate::projection!(HeapStage<'_> => Concrete);
 impl MachineStage for HeapStage<'_> {
     type Exit = JsError;
 
-    crate::staged::wasm_concrete::scalar_operators! {}
-
-    fn trap_when(&mut self, flag: u64, trap: crate::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 {
-            Ok(())
-        } else {
-            Err(JsError::wasm_trap_error(trap))
-        }
-    }
+    crate::staged::wasm_concrete::js_exit_operators! {}
 }
 
 impl WasmGc for HeapStage<'_> {
@@ -207,14 +199,7 @@ impl WasmGc for HeapStage<'_> {
         u64::from(valid)
     }
 
-    #[inline(always)]
-    fn reject_when(&mut self, flag: u64, reason: &'static str) -> Result<(), JsError> {
-        if flag == 0 {
-            Ok(())
-        } else {
-            Err(JsError::validation(reason.into()))
-        }
-    }
+    crate::staged::wasm_concrete::js_reject_when! {}
 }
 
 impl HeapStage<'_> {

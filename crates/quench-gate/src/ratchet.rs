@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, fs, io, path::Path};
 
-use crate::{owners, runtime_tests::Tally, step::Verdict};
+use crate::{ledger, owners, runtime_tests::Tally, step::Verdict};
 
 /// Starts a comment line in every ledger file the gate reads.
 pub const COMMENT: char = '#';
@@ -13,12 +13,7 @@ pub const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 
 /// The tests listed in `path`, one name per line.
 fn listed(path: &Path) -> io::Result<BTreeSet<String>> {
-    Ok(fs::read_to_string(path)?
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect())
+    Ok(ledger::names(&fs::read_to_string(path)?))
 }
 
 /// Holds `tally` to the list at `path`, removing the listed tests it saw pass; `what` names the run.

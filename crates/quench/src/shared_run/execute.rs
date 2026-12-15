@@ -5,22 +5,13 @@ use super::entry::{EntryPoint, entry_point};
 use super::*;
 use std::cell::RefCell;
 
-/// What the entry's input tells its host: whether it is an eval with source, whether it binds
-/// `crypto`, and where its inline source comes from.
-struct InputFlags {
-    eval_builtin_globals: bool,
-    eval_source_nonempty: bool,
-    eval_crypto: bool,
-    inline_source: crate::host::node_host::InlineSource,
-}
-
 /// What every runtime of one entry boots its host from: the process's arguments and
 /// capabilities, and the entry's flags and file.
 struct HostSeed {
     argv: Vec<String>,
     capabilities: crate::host::HostCapabilities,
     exec_argv: Vec<String>,
-    flags: InputFlags,
+    input: crate::host::node_host::InputKind,
     eval_print: Option<String>,
     commonjs_entry: Option<PathBuf>,
     entry_goal: EntryGoal,
@@ -79,22 +70,15 @@ pub(super) fn execute_shared_on_worker(
 }
 
 /// What the entry's input tells its host.
-fn input_flags(input: &SharedInput) -> InputFlags {
-    InputFlags {
-        eval_builtin_globals: matches!(input, SharedInput::Eval { .. }),
-        eval_source_nonempty: matches!(input, SharedInput::Eval { source, .. } if !source.is_empty()),
-        eval_crypto: matches!(
-            input,
-            SharedInput::Eval {
-                source,
-                goal: EntryGoal::Node | EntryGoal::CommonJs,
-                ..
-            } if crate::modules::eval_globals_shared_vm::binds_crypto(source)
-        ),
-        inline_source: match input {
-            SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
-            SharedInput::Eval { .. }
-            | SharedInput::File { .. } => crate::host::node_host::InlineSource::Eval,
+fn input_kind(input: &SharedInput) -> crate::host::node_host::InputKind {
+    use crate::host::node_host::InputKind;
+    match input {
+        SharedInput::Stdin { .. } => InputKind::Stdin,
+        SharedInput::File { .. } => InputKind::File,
+        SharedInput::Eval { source, goal, .. } => InputKind::Eval {
+            nonempty: !source.is_empty(),
+            crypto: matches!(goal, EntryGoal::Node | EntryGoal::CommonJs)
+                && crate::modules::eval_globals_shared_vm::binds_crypto(source),
         },
     }
 }
@@ -105,9 +89,9 @@ fn prepare_entry(
     argv: Vec<String>,
     capabilities: crate::host::HostCapabilities,
 ) -> Result<PreparedEntry, String> {
-    let flags = input_flags(&input);
+    let entry_input = input_kind(&input);
     enable_loading_frontends();
-    let (entry, eval_print) = entry_point(input, flags.inline_source)?;
+    let (entry, eval_print) = entry_point(input, entry_input.inline_source())?;
     let EntryPoint {
         source,
         name,
@@ -121,7 +105,7 @@ fn prepare_entry(
         argv,
         capabilities,
         exec_argv,
-        flags,
+        input: entry_input,
         eval_print,
         commonjs_entry,
         entry_goal,
@@ -142,11 +126,8 @@ fn entry_host(
 ) -> Result<NodeHost, String> {
     let mut host = NodeHost::with_capabilities(seed.argv.clone(), seed.capabilities)
         .with_exec_argv(seed.exec_argv.clone())?;
-    host.inline_source = seed.flags.inline_source;
-    host.eval_builtin_globals = seed.flags.eval_builtin_globals;
-    host.eval_source_nonempty = seed.flags.eval_source_nonempty;
+    host.input = seed.input;
     host.eval_print.clone_from(&seed.eval_print);
-    host.eval_crypto = seed.flags.eval_crypto;
     let host = match seed.commonjs_entry.clone() {
         Some(path) => host.with_commonjs_entry_goal(path, seed.entry_goal),
         None => host,

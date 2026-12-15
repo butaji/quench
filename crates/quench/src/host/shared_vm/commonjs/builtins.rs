@@ -2,73 +2,78 @@
 
 use super::*;
 
+/// How a builtin is kept: under a shared cache key, built fresh under its own key, built fresh
+/// under the key its specifier names it by, or neither cached nor keyed.
 #[derive(Clone, Copy)]
-pub(super) enum BuiltinModule {
-    Internal(&'static str),
-    Process,
-    Assert,
-    AssertStrict,
-    Path,
-    PathPosix,
-    PathWin32,
-    Fs,
-    FsPromises,
-    Net,
-    Http,
-    Os,
-    Buffer,
-    Stream,
-    StreamPromises,
-    WebStreams,
-    StringDecoder,
-    WorkerThreads,
-    Util,
-    /// `sys`, the deprecated alias of `util`.
-    Sys,
-    UtilTypes,
-    Timers,
-    TimersPromises,
-    NodeTest,
-    NodeTestReporters,
-    ChildProcess,
-    InternalChildProcess,
-    Url,
-    Querystring,
-    Readline,
-    StreamConsumers,
-    Events,
-    Console,
-    Tty,
-    Crypto,
-    Domain,
-    Tls,
-    V8,
-    Module,
-    AsyncHooks,
-    DiagnosticsChannel,
-    Dns,
-    Dgram,
-    InternalDgram,
-    InternalUrl,
-    InternalTimers,
-    InternalBlockList,
-    InternalSocketAddress,
-    Https,
-    Http2,
-    DnsPromises,
-    Vm,
-    Inspector,
-    Repl,
-    Sea,
-    Sqlite,
-    Cluster,
-    Wasi,
-    TraceEvents,
-    PerfHooks,
-    Zlib,
+enum Keying {
+    Shared(&'static str),
+    Uncached(&'static str),
+    BySpecifier(fn(&str) -> &'static str),
+    Neither,
 }
 
+impl Keying {
+    fn cache_key(self) -> Option<&'static str> {
+        match self {
+            Self::Shared(key) => Some(key),
+            Self::Uncached(_) | Self::BySpecifier(_) | Self::Neither => None,
+        }
+    }
+
+    fn uncached_key(self, specifier: &str) -> Option<&'static str> {
+        match self {
+            Self::Uncached(key) => Some(key),
+            Self::BySpecifier(key_of) => Some(key_of(specifier)),
+            Self::Shared(_) | Self::Neither => None,
+        }
+    }
+}
+
+/// One fixed builtin: its variant and how it is kept.
+struct BuiltinRow {
+    module: BuiltinModule,
+    keying: Keying,
+}
+
+/// The builtin table. Each fixed builtin is one row: its variant, the bare specifier that names
+/// it, and its `Keying`. `aliases` add a second specifier naming a fixed builtin, and `internal`
+/// lists the internal modules, each an `Internal` variant under its name. The macro emits the
+/// enum, the rows and the specifier table, so every lookup reads one of them.
+macro_rules! builtin_table {
+    (
+        $( $variant:ident = $name:literal => $keying:ident $( ( $($arg:tt)* ) )? ; )*
+        aliases { $( $alias:literal => $alias_of:ident , )* }
+        internal { $( $internal_name:literal => $internal_key:literal , )* }
+    ) => {
+        #[derive(Clone, Copy, PartialEq)]
+        pub(super) enum BuiltinModule {
+            Internal(&'static str),
+            $( $variant, )*
+        }
+
+        const BUILTIN_ROWS: &[BuiltinRow] = &[
+            $( BuiltinRow {
+                module: BuiltinModule::$variant,
+                keying: Keying::$keying $( ( $($arg)* ) )?,
+            }, )*
+        ];
+
+        /// Each specifier that names a builtin, with the builtin it names; the first match wins.
+        const BUILTIN_SPECIFIERS: &[(&str, BuiltinModule)] = &[
+            $( ($name, BuiltinModule::$variant), )*
+            $( ($alias, BuiltinModule::$alias_of), )*
+            $( ($internal_name, BuiltinModule::Internal($internal_key)), )*
+        ];
+    };
+}
+
+
 impl BuiltinModule {
+    /// The fixed row of this builtin; `None` for an `Internal` module, which is keyed by its name.
+    fn row(self) -> Option<&'static BuiltinRow> {
+        BUILTIN_ROWS.iter().find(|row| row.module == self)
+    }
+
     /// The module a specifier names: a listed name, or `node:` plus a public builtin's name
     /// (`module_shared_vm::BUILTIN_MODULES`), so no public module is listed twice.
     fn from_specifier(specifier: &str) -> Option<Self> {
@@ -89,546 +94,125 @@ impl BuiltinModule {
     /// The builder key of a builtin with no shared cache entry (`uncached_builtin`), as
     /// `specifier` names it.
     pub(super) fn uncached_key(self, specifier: &str) -> Option<&'static str> {
-        match self {
-            Self::AsyncHooks => Some(async_hooks_key(specifier)),
-            Self::Internal(..)
-            | Self::Process
-            | Self::Assert
-            | Self::AssertStrict
-            | Self::Path
-            | Self::PathPosix
-            | Self::PathWin32
-            | Self::Fs
-            | Self::FsPromises
-            | Self::Net
-            | Self::Http
-            | Self::Os
-            | Self::Buffer
-            | Self::Stream
-            | Self::StreamPromises
-            | Self::WebStreams
-            | Self::StringDecoder
-            | Self::WorkerThreads
-            | Self::Util
-            | Self::Sys
-            | Self::UtilTypes
-            | Self::Timers
-            | Self::TimersPromises
-            | Self::NodeTest
-            | Self::NodeTestReporters
-            | Self::ChildProcess
-            | Self::InternalChildProcess
-            | Self::Url
-            | Self::Querystring
-            | Self::Readline
-            | Self::StreamConsumers
-            | Self::Events
-            | Self::Console
-            | Self::Tty
-            | Self::Crypto
-            | Self::Domain
-            | Self::Tls
-            | Self::V8
-            | Self::Module
-            | Self::DiagnosticsChannel
-            | Self::Dns
-            | Self::Dgram
-            | Self::InternalDgram
-            | Self::InternalUrl
-            | Self::InternalTimers
-            | Self::InternalBlockList
-            | Self::InternalSocketAddress
-            | Self::Https
-            | Self::Http2
-            | Self::DnsPromises
-            | Self::Vm
-            | Self::Inspector
-            | Self::Repl
-            | Self::Sea
-            | Self::Sqlite
-            | Self::Cluster
-            | Self::Wasi
-            | Self::TraceEvents
-            | Self::PerfHooks
-            | Self::Zlib => uncached_fixed_key(self),
-        }
+        self.row()?.keying.uncached_key(specifier)
     }
 
     fn cache_key(self) -> Option<&'static str> {
         match self {
             Self::Internal(name) => Some(name),
-            Self::Process
-            | Self::Assert
-            | Self::AssertStrict
-            | Self::Path
-            | Self::PathPosix
-            | Self::PathWin32
-            | Self::Fs
-            | Self::FsPromises
-            | Self::Net
-            | Self::Http
-            | Self::Os
-            | Self::Buffer
-            | Self::Stream
-            | Self::StreamPromises
-            | Self::WebStreams
-            | Self::StringDecoder
-            | Self::WorkerThreads
-            | Self::Util
-            | Self::Sys
-            | Self::UtilTypes
-            | Self::Timers
-            | Self::TimersPromises
-            | Self::NodeTest
-            | Self::NodeTestReporters
-            | Self::ChildProcess
-            | Self::InternalChildProcess
-            | Self::Url
-            | Self::Querystring
-            | Self::Readline
-            | Self::StreamConsumers
-            | Self::Events
-            | Self::Console
-            | Self::Tty
-            | Self::Crypto
-            | Self::Domain
-            | Self::Tls
-            | Self::V8
-            | Self::Module
-            | Self::AsyncHooks
-            | Self::DiagnosticsChannel
-            | Self::Dns
-            | Self::Dgram
-            | Self::InternalDgram
-            | Self::InternalUrl
-            | Self::InternalTimers
-            | Self::InternalBlockList
-            | Self::InternalSocketAddress
-            | Self::Https
-            | Self::Http2
-            | Self::DnsPromises
-            | Self::Vm
-            | Self::Inspector
-            | Self::Repl
-            | Self::Sea
-            | Self::Sqlite
-            | Self::Cluster
-            | Self::Wasi
-            | Self::TraceEvents
-            | Self::PerfHooks
-            | Self::Zlib => io_cache_key(self)
-                .or_else(|| text_and_timer_cache_key(self))
-                .or_else(|| test_and_child_cache_key(self))
-                .or_else(|| runtime_cache_key(self))
-                .or_else(|| server_cache_key(self))
-                .or_else(|| trace_cache_key(self)),
+            module => module.row()?.keying.cache_key(),
         }
     }
 }
 
-/// The cache key of a file, stream or buffer builtin.
-fn io_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::Fs => "fs",
-        BuiltinModule::FsPromises => "fs/promises",
-        BuiltinModule::Net => "net",
-        BuiltinModule::Http => "http",
-        BuiltinModule::Os => "os",
-        BuiltinModule::Buffer => "buffer",
-        BuiltinModule::Stream => "stream",
-        BuiltinModule::StreamPromises => "stream/promises",
-        BuiltinModule::WebStreams => "stream/web",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Https
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
+builtin_table! {
+    Process = "process" => Neither;
+    Assert = "assert" => Uncached("assert");
+    AssertStrict = "assert/strict" => Uncached("assert/strict");
+    Path = "path" => Uncached("path");
+    PathPosix = "path/posix" => Uncached("path/posix");
+    PathWin32 = "path/win32" => Uncached("path/win32");
+    Fs = "fs" => Shared("fs");
+    FsPromises = "fs/promises" => Shared("fs/promises");
+    Net = "net" => Shared("net");
+    Http = "http" => Shared("http");
+    Os = "os" => Shared("os");
+    Buffer = "buffer" => Shared("buffer");
+    Stream = "stream" => Shared("stream");
+    StreamPromises = "stream/promises" => Shared("stream/promises");
+    WebStreams = "stream/web" => Shared("stream/web");
+    StringDecoder = "string_decoder" => Shared("string_decoder");
+    WorkerThreads = "worker_threads" => Shared("worker_threads");
+    Util = "util" => Shared("util");
+    Sys = "sys" => Shared("sys");
+    UtilTypes = "util/types" => Shared("util/types");
+    Timers = "timers" => Shared("timers");
+    TimersPromises = "timers/promises" => Shared("timers/promises");
+    NodeTest = "node:test" => Shared("node:test");
+    NodeTestReporters = "node:test/reporters" => Shared("node:test/reporters");
+    ChildProcess = "child_process" => Shared("child_process");
+    InternalChildProcess = "internal/child_process" => Shared("internal/child_process");
+    Url = "url" => Shared("url");
+    Querystring = "querystring" => Shared("querystring");
+    Readline = "readline" => Shared("readline");
+    StreamConsumers = "stream/consumers" => Shared("stream/consumers");
+    Events = "events" => Shared("events");
+    Console = "console" => Shared("console");
+    Tty = "tty" => Shared("tty");
+    Crypto = "crypto" => Shared("crypto");
+    Domain = "domain" => Shared("domain");
+    Tls = "tls" => Shared("tls");
+    V8 = "v8" => Shared("v8");
+    Module = "module" => Shared("module");
+    AsyncHooks = "async_hooks" => BySpecifier(async_hooks_key);
+    DiagnosticsChannel = "diagnostics_channel" => Uncached("diagnostics_channel");
+    Dns = "dns" => Shared("dns");
+    Dgram = "dgram" => Shared("dgram");
+    InternalDgram = "internal/dgram" => Uncached("internal/dgram");
+    InternalUrl = "internal/url" => Shared("internal/url");
+    InternalTimers = "internal/timers" => Shared("internal/timers");
+    InternalBlockList = "internal/blocklist" => Uncached("internal/blocklist");
+    InternalSocketAddress = "internal/socketaddress" => Uncached("internal/socketaddress");
+    Https = "https" => Shared("https");
+    Http2 = "http2" => Shared("http2");
+    DnsPromises = "dns/promises" => Shared("dns/promises");
+    Vm = "vm" => Shared("vm");
+    Inspector = "inspector" => Shared("inspector");
+    Repl = "repl" => Shared("repl");
+    Sea = "node:sea" => Shared("sea");
+    Sqlite = "node:sqlite" => Shared("sqlite");
+    Cluster = "cluster" => Shared("cluster");
+    Wasi = "wasi" => Shared("wasi");
+    TraceEvents = "trace_events" => Shared("trace_events");
+    PerfHooks = "perf_hooks" => Shared("perf_hooks");
+    Zlib = "zlib" => Shared("zlib");
+    aliases {
+        "internal/async_hooks" => AsyncHooks,
+    }
+    internal {
+        "_stream_duplex" => "internal/streams/duplex",
+        "_stream_passthrough" => "internal/streams/passthrough",
+        "_stream_readable" => "internal/streams/readable",
+        "_stream_transform" => "internal/streams/transform",
+        "_stream_wrap" => "_stream_wrap",
+        "_stream_writable" => "internal/streams/writable",
+        "internal/options" => "internal/options",
+        "node:internal/options" => "internal/options",
+        "internal/source_map/source_map_cache" => "internal/source_map/source_map_cache",
+        "internal/histogram" => "internal/histogram",
+        "internal/process/task_queues" => "internal/process/task_queues",
+        "internal/crypto/keys" => "internal/crypto/keys",
+        "internal/abort_controller" => "internal/abort_controller",
+        "internal/worker/io" => "internal/worker/io",
+        "internal/worker" => "internal/worker",
+        "internal/streams/readable" => "internal/streams/readable",
+        "internal/streams/writable" => "internal/streams/writable",
+        "internal/streams/duplex" => "internal/streams/duplex",
+        "internal/streams/transform" => "internal/streams/transform",
+        "internal/streams/passthrough" => "internal/streams/passthrough",
+        "internal/streams/end-of-stream" => "internal/streams/end-of-stream",
+        "internal/streams/legacy" => "internal/streams/legacy",
+        "internal/streams/state" => "internal/streams/state",
+        "internal/streams/utils" => "internal/streams/utils",
+        "internal/streams/destroy" => "internal/streams/destroy",
+        "internal/streams/pipeline" => "internal/streams/pipeline",
+        "internal/streams/add-abort-signal" => "internal/streams/add-abort-signal",
+        "internal/net" => "internal/net",
+        "constants" => "constants",
+        "inspector/promises" => "inspector/promises",
+        "punycode" => "punycode",
+        "readline/promises" => "readline/promises",
+        "_http_agent" => "_http_agent",
+        "_http_client" => "_http_client",
+        "_http_common" => "_http_common",
+        "_http_incoming" => "_http_incoming",
+        "_http_outgoing" => "_http_outgoing",
+        "_http_server" => "_http_server",
+        "_tls_common" => "_tls_common",
+        "_tls_wrap" => "_tls_wrap",
+    }
 }
 
-/// The cache key of a text, utility or timer builtin.
-fn text_and_timer_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::StringDecoder => "string_decoder",
-        BuiltinModule::WorkerThreads => "worker_threads",
-        BuiltinModule::Util => "util",
-        BuiltinModule::Sys => "sys",
-        BuiltinModule::UtilTypes => "util/types",
-        BuiltinModule::Timers => "timers",
-        BuiltinModule::InternalTimers => "internal/timers",
-        BuiltinModule::TimersPromises => "timers/promises",
-        BuiltinModule::NodeTest => "node:test",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Https
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
-}
-
-/// The cache key of a test, child process or URL or stream-consumer builtin.
-fn test_and_child_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::NodeTestReporters => "node:test/reporters",
-        BuiltinModule::ChildProcess => "child_process",
-        BuiltinModule::InternalChildProcess => "internal/child_process",
-        BuiltinModule::Url => "url",
-        BuiltinModule::Querystring => "querystring",
-        BuiltinModule::Readline => "readline",
-        BuiltinModule::StreamConsumers => "stream/consumers",
-        BuiltinModule::Events => "events",
-        BuiltinModule::Console => "console",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Https
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
-}
-
-/// The cache key of a runtime, TLS or name-resolution builtin.
-fn runtime_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::Tty => "tty",
-        BuiltinModule::Crypto => "crypto",
-        BuiltinModule::Domain => "domain",
-        BuiltinModule::Tls => "tls",
-        BuiltinModule::V8 => "v8",
-        BuiltinModule::Module => "module",
-        BuiltinModule::Dns => "dns",
-        BuiltinModule::Dgram => "dgram",
-        BuiltinModule::Https => "https",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
-}
-
-/// The cache key of an HTTP/2, server or sandbox builtin.
-fn server_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::Http2 => "http2",
-        BuiltinModule::DnsPromises => "dns/promises",
-        BuiltinModule::Vm => "vm",
-        BuiltinModule::Inspector => "inspector",
-        BuiltinModule::Repl => "repl",
-        BuiltinModule::Sea => "sea",
-        BuiltinModule::Sqlite => "sqlite",
-        BuiltinModule::Cluster => "cluster",
-        BuiltinModule::Wasi => "wasi",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Https
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
-}
-
-/// The cache key of a tracing, performance or compression builtin.
-fn trace_cache_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::TraceEvents => "trace_events",
-        BuiltinModule::PerfHooks => "perf_hooks",
-        BuiltinModule::Zlib => "zlib",
-        BuiltinModule::InternalUrl => "internal/url",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Assert
-        | BuiltinModule::AssertStrict
-        | BuiltinModule::Path
-        | BuiltinModule::PathPosix
-        | BuiltinModule::PathWin32
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::DiagnosticsChannel
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalDgram
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::InternalBlockList
-        | BuiltinModule::InternalSocketAddress
-        | BuiltinModule::Https
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi => return None,
-    })
-}
-
-/// Whether scripts can require Node's internal modules (`--expose-internals`).
 /// The key of the async hooks builtin: its internal module when `specifier` names that one.
 pub(super) fn async_hooks_key(specifier: &str) -> &'static str {
     if specifier.trim_start_matches("node:") == "internal/async_hooks" {
@@ -638,73 +222,7 @@ pub(super) fn async_hooks_key(specifier: &str) -> &'static str {
     }
 }
 
-/// The key of a builtin whose key does not depend on its specifier, `None` for one that is cached.
-pub(super) fn uncached_fixed_key(module: BuiltinModule) -> Option<&'static str> {
-    Some(match module {
-        BuiltinModule::Assert => "assert",
-        BuiltinModule::AssertStrict => "assert/strict",
-        BuiltinModule::Path => "path",
-        BuiltinModule::PathPosix => "path/posix",
-        BuiltinModule::PathWin32 => "path/win32",
-        BuiltinModule::DiagnosticsChannel => "diagnostics_channel",
-        BuiltinModule::InternalDgram => "internal/dgram",
-        BuiltinModule::InternalBlockList => "internal/blocklist",
-        BuiltinModule::InternalSocketAddress => "internal/socketaddress",
-        BuiltinModule::Internal(..)
-        | BuiltinModule::Process
-        | BuiltinModule::Fs
-        | BuiltinModule::FsPromises
-        | BuiltinModule::Net
-        | BuiltinModule::Http
-        | BuiltinModule::Os
-        | BuiltinModule::Buffer
-        | BuiltinModule::Stream
-        | BuiltinModule::StreamPromises
-        | BuiltinModule::WebStreams
-        | BuiltinModule::StringDecoder
-        | BuiltinModule::WorkerThreads
-        | BuiltinModule::Util
-        | BuiltinModule::Sys
-        | BuiltinModule::UtilTypes
-        | BuiltinModule::Timers
-        | BuiltinModule::TimersPromises
-        | BuiltinModule::NodeTest
-        | BuiltinModule::NodeTestReporters
-        | BuiltinModule::ChildProcess
-        | BuiltinModule::InternalChildProcess
-        | BuiltinModule::Url
-        | BuiltinModule::Querystring
-        | BuiltinModule::Readline
-        | BuiltinModule::StreamConsumers
-        | BuiltinModule::Events
-        | BuiltinModule::Console
-        | BuiltinModule::Tty
-        | BuiltinModule::Crypto
-        | BuiltinModule::Domain
-        | BuiltinModule::Tls
-        | BuiltinModule::V8
-        | BuiltinModule::Module
-        | BuiltinModule::AsyncHooks
-        | BuiltinModule::Dns
-        | BuiltinModule::Dgram
-        | BuiltinModule::InternalUrl
-        | BuiltinModule::InternalTimers
-        | BuiltinModule::Https
-        | BuiltinModule::Http2
-        | BuiltinModule::DnsPromises
-        | BuiltinModule::Vm
-        | BuiltinModule::Inspector
-        | BuiltinModule::Repl
-        | BuiltinModule::Sea
-        | BuiltinModule::Sqlite
-        | BuiltinModule::Cluster
-        | BuiltinModule::Wasi
-        | BuiltinModule::TraceEvents
-        | BuiltinModule::PerfHooks
-        | BuiltinModule::Zlib => return None,
-    })
-}
-
+/// Whether scripts can require Node's internal modules (`--expose-internals`).
 pub(super) fn internals_exposed(context: &mut Context<'_>) -> bool {
     node_state(context)
         .borrow()

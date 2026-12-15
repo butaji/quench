@@ -17,6 +17,7 @@ test-support = []
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-macros = { path = "../quench-macros" }
 quench-intl = { path = "../quench-intl" }
+quench-layout = { path = "../quench-layout" }
 quench-temporal = { path = "../quench-temporal" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"

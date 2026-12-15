@@ -1,9 +1,10 @@
 //! The REPL's error reports: the `Recoverable` class of a syntax error more input can
 //! complete, and the `Uncaught` report an error is written as.
+use crate::modules::host_members::define_data;
 use super::input::set_buffered;
 use super::prompt::display_prompt;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -94,13 +95,7 @@ fn decorate_stack(
     }
     let stack = c.string_rooted(&stack);
     let key = c.string_rooted("stack");
-    install_members(
-        c,
-        shown,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[stack],
-    )?;
+    define_data(c, shown, &[(Key::Rooted(key), stack)], Attrs::HIDDEN)?;
     Ok(())
 }
 

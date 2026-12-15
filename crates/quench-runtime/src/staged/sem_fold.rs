@@ -4,9 +4,7 @@
 //! each row's declaration (its loads, stores, calls, allocations, guards) is read by both from one run. A condition's
 //! arms join (`Summary::either`); the statements around them follow (`Summary::then`).
 
-#[path = "sem_fold/numeric.rs"]
 mod numeric;
-#[path = "sem_fold/stage.rs"]
 mod stage;
 
 use super::abstract_stage::{Abstract, AbstractValue};

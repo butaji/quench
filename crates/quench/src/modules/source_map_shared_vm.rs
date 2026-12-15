@@ -1,9 +1,10 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use crate::modules::event_target_shared_vm::{
-    Attr, AttrUpdate, Attrs, DataValue, DescriptorSlots, Key, Member, install_members,
+    Attr, AttrUpdate, Attrs, DescriptorSlots, Key, Member, install_members,
 };
 use super::util_shared_vm::{validate_boolean, validate_object};
 use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
@@ -98,13 +99,7 @@ pub(crate) fn get_support(
     ] {
         let value = c.boolean(value);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            object,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     c.prevent_extensions_rooted(object)?;
     let read_only = ["enabled", "nodeModules", "generatedCode"].map(|name| Member::Descriptor {
@@ -115,13 +110,7 @@ pub(crate) fn get_support(
         )),
     });
     install_members(c, object, &read_only, Attrs::ENUMERABLE, &[])?;
-    install_members(
-        c,
-        cell,
-        &[Member::Data(Key::Name("0"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[object],
-    )?;
+    define_data(c, cell, &[(Key::Name("0"), object)], Attrs::ENUMERABLE)?;
     Ok(object)
 }
 
@@ -199,13 +188,7 @@ pub(crate) fn class_export(
     let data = c.host_function_data()?;
     let target = get(c, data, "target")?;
     let class = source_map_class(c)?;
-    install_members(
-        c,
-        target,
-        &[Member::Data(Key::Name("SourceMap"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[class],
-    )?;
+    define_data(c, target, &[(Key::Name("SourceMap"), class)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -341,33 +324,15 @@ pub(crate) fn maybe_cache(
         .map(|length| c.number(length))
         .collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
-    install_members(
-        c,
-        entry,
-        &[Member::Data(Key::Name("lineLengths"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[lengths],
-    )?;
+    define_data(c, entry, &[(Key::Name("lineLengths"), lengths)], Attrs::ENUMERABLE)?;
     let data = match source_map_data(&module_url, map_url) {
         Some(json) => c.parse_json_rooted(&json)?,
         None => c.null(),
     };
-    install_members(
-        c,
-        entry,
-        &[Member::Data(Key::Name("data"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[data],
-    )?;
+    define_data(c, entry, &[(Key::Name("data"), data)], Attrs::ENUMERABLE)?;
     let cache = commonjs::cached_native_binding(c, MODULE_CACHE, |c| c.null_object_rooted())?;
     let install_key = c.string_rooted(module_url.as_str());
-    install_members(
-        c,
-        cache,
-        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[entry],
-    )
+    define_data(c, cache, &[(Key::Rooted(install_key), entry)], Attrs::ENUMERABLE)
 }
 
 /// `module.findSourceMap(path)`: the `SourceMap` of the loaded module at `path` (a path or
@@ -422,22 +387,10 @@ fn entry_source_map(
     }
     let options = c.null_object_rooted()?;
     let lengths = get(c, entry, "lineLengths")?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("lineLengths"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[lengths],
-    )?;
+    define_data(c, options, &[(Key::Name("lineLengths"), lengths)], Attrs::ENUMERABLE)?;
     let constructor = source_map_class(c)?;
     let made = c.construct_rooted(constructor, constructor, &[data, options])?;
-    install_members(
-        c,
-        entry,
-        &[Member::Data(Key::Name("sourceMap"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[made],
-    )?;
+    define_data(c, entry, &[(Key::Name("sourceMap"), made)], Attrs::ENUMERABLE)?;
     Ok(made)
 }
 
@@ -456,36 +409,12 @@ pub(crate) fn find_origin(
     let Some(origin) = origin_at(c, this, line - 1.0, column - 1.0)? else {
         return Ok(result);
     };
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[origin.name],
-    )?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("fileName"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[origin.source],
-    )?;
+    define_data(c, result, &[(Key::Name("name"), origin.name)], Attrs::ENUMERABLE)?;
+    define_data(c, result, &[(Key::Name("fileName"), origin.source)], Attrs::ENUMERABLE)?;
     let line = c.number(origin.original[0] + (line - origin.generated[0]));
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("lineNumber"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[line],
-    )?;
+    define_data(c, result, &[(Key::Name("lineNumber"), line)], Attrs::ENUMERABLE)?;
     let column = c.number(origin.original[1] + (column - origin.generated[1]));
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("columnNumber"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[column],
-    )?;
+    define_data(c, result, &[(Key::Name("columnNumber"), column)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 
@@ -539,13 +468,7 @@ fn clone_payload(c: &mut Context<'_>, payload: RootId) -> Result<RootId, RootedE
             let values = c.array_like_values_rooted(value)?;
             value = c.array_rooted(&values)?;
         }
-        install_members(
-            c,
-            clone,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, clone, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(clone)
 }

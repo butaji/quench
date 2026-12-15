@@ -5,7 +5,7 @@
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, number_option};
 use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -62,10 +62,6 @@ const COMPARE_OPERANDS: usize = 2;
 const RANGE_ENDS: usize = 2;
 const COMPARE_RANGE_NAMES: [[&str; RANGE_ENDS]; COMPARE_OPERANDS] =
     [["targetStart", "targetEnd"], ["sourceStart", "sourceEnd"]];
-
-fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
-}
 
 fn is_uint8_array(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
     c.has_builtin_brand_rooted(value, BuiltinBrand::Uint8Array)
@@ -188,10 +184,6 @@ fn zeroed(c: &mut Context<'_>, size: usize) -> Result<RootId, RootedError> {
     super::buffer_shared_vm::from_vec(c, vec![0; size])
 }
 
-fn from_bytes(c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, RootedError> {
-    super::buffer_shared_vm::from_vec(c, bytes)
-}
-
 /// `validateNumber(size, 'size', 0, kMaxLength)`.
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
@@ -232,7 +224,7 @@ pub(crate) fn constructor(
 ) -> Result<RootId, RootedError> {
     show_flagged_deprecation(c)?;
     let first = arg(c, args, 0);
-    if number_of(c, first).is_some() {
+    if number_option(c, first).is_some() {
         let second = arg(c, args, 1);
         if c.string_text(second)?.is_some() {
             return Err(super::util_shared_vm::argument_type_error(
@@ -428,7 +420,7 @@ pub(crate) fn numeric(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
-    let spec = accessors::ACCESSORS[number_of(c, data).unwrap_or_default() as usize];
+    let spec = accessors::ACCESSORS[number_option(c, data).unwrap_or_default() as usize];
     let length = length_of(c, this);
     let (value, offset, width_arg) = if spec.write {
         (

@@ -1,6 +1,10 @@
 //! Interpreter-as-oracle: every program of the corpus (the fixtures, the primitives, the V8 suite) run under each tier must
 //! observe what `--no-jit` observes: its output, in order, and its return or thrown error. Every disagreement is shrunk
 //! to a minimal program, and all of them are reported together.
+#[path = "support/aot_compile.rs"]
+mod aot_compile;
+
+use aot_compile::compile_experiment;
 use quench_rows::Tier;
 use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ, shrink};
 use std::collections::hash_map::DefaultHasher;
@@ -196,15 +200,7 @@ fn run_aot(source: Source<'_>) -> Observation {
     let path = source_path("aot", source);
     std::fs::write(&path, source.text).expect("write program");
     let binary = path.with_extension("bin");
-    let built = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&path)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "experiment"])
-        .env_remove("NODE_OPTIONS")
-        .output()
-        .expect("run quench compile");
+    let built = compile_experiment(&path, &binary);
     let stderr = String::from_utf8_lossy(&built.stderr);
     if !built.status.success() {
         return Observation {

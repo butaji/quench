@@ -176,6 +176,23 @@ impl Vm {
         Ok(())
     }
 
+    /// Links a builtin constructor to its prototype: the constructor's `prototype` slot becomes
+    /// the frozen `prototype`, and the prototype's `constructor` is the constructor.
+    pub(in crate::vm) fn link_frozen_constructor(
+        &mut self,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
+        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        let prototype_atom = self.prototype_atom();
+        self.set_property_attributes(
+            constructor,
+            PropertyKey::string(prototype_atom),
+            PropertyAttributes::FROZEN,
+        );
+        self.set_builtin_value_named(prototype, "constructor", constructor)
+    }
+
     pub fn install_builtin_to_string_tag(
         &mut self,
         object: Value,

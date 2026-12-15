@@ -280,18 +280,15 @@ fn store_number<S: NumericStage>(
 }
 
 #[cfg(not(stencil_build))]
-#[path = "typed_elements/bits.rs"]
 mod bits;
 #[cfg(not(stencil_build))]
 pub use bits::Bits;
 
-#[path = "typed_elements/access.rs"]
 mod access;
 pub use access::typed_read_integer;
 pub(crate) use access::{typed_read, typed_read_value, typed_write, typed_write_int};
 
 #[cfg(not(stencil_build))]
-#[path = "typed_elements/bytes.rs"]
 mod bytes;
 #[cfg(not(stencil_build))]
 pub use bytes::*;

@@ -164,10 +164,8 @@ fn promise_constructor_intrinsics_survive_guest_binding_and_prototype_mutation()
 }
 
 fn assert_promise_constructor_survives(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
-    let invalid_atom = vm.intern_atom("invalid");
-    let invalid = vm.own_property(vm.realm.globals, invalid_atom).unwrap();
-    let foreign_atom = vm.intern_atom("foreign");
-    let foreign = vm.own_property(vm.realm.globals, foreign_atom).unwrap();
+    let invalid = global_binding(vm, "invalid");
+    let foreign = global_binding(vm, "foreign");
     vm.switch_realm_global(foreign);
     let constructor = vm.realm.intrinsics.promise_constructors[&foreign];
     let weak = vm.heap.weak_handle(constructor).unwrap();

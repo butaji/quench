@@ -16,9 +16,9 @@ const RANK_TAGGED: u8 = 3;
 /// projection of the slot owner's type (`SlotType::rep`), not a fact stored apart from it. A specializer that proved
 /// the owner's type under a dependency reads and writes the word in this representation with no tag test.
 ///
-/// The word form of each variant is defined once, in `value/rep_words.rs` (`encode` and `decode`). The numeric
-/// variants have a `numeric_rank`, and the wider of two is the one that holds both (`widest`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// The word form of each variant is defined once, in `value/rep_words.rs` (`encode` and `decode`). The variants are
+/// declared narrowest first, so their derived order is the order of width: the wider of two holds both (`join`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Rep {
     /// An int32 value. Its machine word holds the low 32 bits of the value; the closed encoding sign-extends them to
     /// 64 bits (`rep_words`).
@@ -44,16 +44,6 @@ impl Rep {
             || (self == Self::Float64 && matches!(source, Self::Int32 | Self::Int64))
     }
 
-    /// The rank of a numeric representation, narrowest first: `Int32` 0, `Int64` 1, `Float64` 2, `Tagged` 3.
-    pub fn numeric_rank(self) -> u8 {
-        match self {
-            Self::Int32 => RANK_INT32,
-            Self::Int64 => RANK_INT64,
-            Self::Float64 => RANK_FLOAT64,
-            Self::Tagged => RANK_TAGGED,
-        }
-    }
-
     pub fn accepts(self, ty: Type) -> bool {
         ty != Type::NEVER
             && match self {
@@ -70,7 +60,7 @@ impl Rep {
     /// numeric words nest: an int32 and an int64 give `Int64`, either and a binary64 give `Float64`, and `Tagged`
     /// absorbs them all. No conversion is invented.
     pub fn join(a: Self, b: Self) -> Self {
-        if b.numeric_rank() > a.numeric_rank() { b } else { a }
+        a.max(b)
     }
 }
 

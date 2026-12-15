@@ -5,7 +5,7 @@ use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    node_state, remove_dead, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, memo, node_state, remove_dead,
 };
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
@@ -41,11 +41,10 @@ fn define_host_function(
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    const CACHE: &str = "\0binding:icu";
-    let shared = node_state(c);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
-        return Ok(value);
-    }
+    memo(c, "\0binding:icu", build_binding)
+}
+
+fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for (name, op) in [
         (
@@ -68,11 +67,6 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     ] {
         define_host_function(c, result, name, op)?;
     }
-    let retained = c.retain(result)?;
-    shared
-        .borrow_mut()
-        .builtin_cache
-        .insert(CACHE.into(), retained);
     Ok(result)
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {

@@ -1,5 +1,6 @@
 //! Actual X509 data supplies TLS peer-certificate projections.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use openssl::x509::{X509NameEntryRef, X509NameRef, X509Ref};
 use quench_runtime::{NativeContext, RootId, RootedError};
 /// The key of one name entry: its short name, or its OID text when unnamed.
@@ -59,13 +60,7 @@ fn define_name_field(
         context.array_rooted(&values)?
     };
     let key = context.string_rooted(key);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -331,13 +326,7 @@ pub(crate) fn legacy(
         openssl_sys::X509_get_extension_flags(cert.as_ptr()) & openssl_sys::EXFLAG_CA != 0
     };
     let value = context.boolean(ca);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("ca"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Name("ca"), value)], Attrs::ENUMERABLE)?;
     public_key_properties(context, object, cert)?;
     validity_properties(context, object, cert)?;
     fingerprint_properties(context, object, cert)?;
@@ -353,21 +342,9 @@ fn name_properties(
 ) -> Result<(), RootedError> {
     let subject = name_object(context, cert.subject_name())?;
     let key = context.string_rooted("subject");
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[subject],
-    )?;
+    define_data(context, object, &[(Key::Rooted(key), subject)], Attrs::ENUMERABLE)?;
     let issuer = name_object(context, cert.issuer_name())?;
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("issuer"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[issuer],
-    )
+    define_data(context, object, &[(Key::Name("issuer"), issuer)], Attrs::ENUMERABLE)
 }
 
 /// `modulus`, `bits`, `exponent` and `pubkey` of an RSA public key.
@@ -396,44 +373,20 @@ fn rsa_properties(
         .to_hex_str()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&modulus);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("modulus"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Name("modulus"), value)], Attrs::ENUMERABLE)?;
     let value = context.number(f64::from(rsa.n().num_bits()));
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("bits"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Name("bits"), value)], Attrs::ENUMERABLE)?;
     let exponent = rsa
         .e()
         .to_hex_str()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&format!("0x{}", exponent.trim_start_matches('0')));
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("exponent"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Name("exponent"), value)], Attrs::ENUMERABLE)?;
     let bytes = key
         .public_key_to_der()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("pubkey"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(context, object, &[(Key::Name("pubkey"), value)], Attrs::ENUMERABLE)
 }
 
 /// `valid_from` and `valid_to`.
@@ -448,15 +401,11 @@ fn validity_properties(
     ] {
         let value = context.string_rooted(&text);
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             object,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     }
     Ok(())
@@ -483,15 +432,11 @@ fn fingerprint_properties(
             .join(":");
         let value = context.string_rooted(&text);
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             object,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     }
     Ok(())
@@ -509,25 +454,10 @@ fn serial_and_der_properties(
         .and_then(|value| value.to_hex_str())
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&serial);
-    install_members(
-        context,
-        object,
-        &[Member::Data(
-            Key::Name("serialNumber"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, object, &[(Key::Name("serialNumber"), value)], Attrs::ENUMERABLE)?;
     let bytes = cert
         .to_der()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("raw"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(context, object, &[(Key::Name("raw"), value)], Attrs::ENUMERABLE)
 }

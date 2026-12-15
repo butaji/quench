@@ -7,7 +7,7 @@ impl Vm {
         if !p.is_module() {
             return Ok(false);
         }
-        let key = module_cache_key(&p.source_name, "javascript");
+        let key = javascript_cache_key(&p.source_name);
         let record = self
             .realm
             .promise
@@ -65,7 +65,7 @@ impl Vm {
         if !seen.insert(identity) {
             return Ok(());
         }
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         if self.realm.promise.modules.get(&key).is_some_and(|record| {
             !matches!(
                 record.phase(),
@@ -102,7 +102,7 @@ impl Vm {
             .modules
             .get(cache_key)?
             .async_cycle_root()?;
-        let root_key = module_cache_key(&cycle_root.text(), "javascript");
+        let root_key = javascript_cache_key(&cycle_root.text());
         match self.realm.promise.modules.get(&root_key)?.outcome {
             ModuleOutcome::Errored(reason) => Some(reason),
             ModuleOutcome::Pending(_)
@@ -119,7 +119,7 @@ impl Vm {
         if let Some(cycle) = active.cycle_to(dependency) {
             return Some((cycle.first()?.clone(), cycle.to_vec()));
         }
-        let key = module_cache_key(&dependency.text(), "javascript");
+        let key = javascript_cache_key(&dependency.text());
         let dependency_root = self
             .realm
             .promise
@@ -128,7 +128,7 @@ impl Vm {
             .async_cycle_root()?
             .clone();
         let start = active.members().iter().position(|member| {
-            let key = module_cache_key(&member.text(), "javascript");
+            let key = javascript_cache_key(&member.text());
             self.realm
                 .promise
                 .modules
@@ -138,7 +138,7 @@ impl Vm {
         })?;
         let cycle = active.members()[start..].to_vec();
         let extends_component = cycle.iter().any(|member| {
-            let key = module_cache_key(&member.text(), "javascript");
+            let key = javascript_cache_key(&member.text());
             self.realm
                 .promise
                 .modules
@@ -157,7 +157,7 @@ impl Vm {
         let previous_roots = cycle
             .iter()
             .filter_map(|member| {
-                let key = module_cache_key(&member.text(), "javascript");
+                let key = javascript_cache_key(&member.text());
                 self.realm
                     .promise
                     .modules
@@ -176,7 +176,7 @@ impl Vm {
             }
         }
         for member in cycle {
-            let key = module_cache_key(&member.text(), "javascript");
+            let key = javascript_cache_key(&member.text());
             if let Some(record) = self.realm.promise.modules.get_mut(&key) {
                 record.set_async_cycle_root(root.clone());
             }
@@ -318,14 +318,14 @@ impl Vm {
             };
             for request in plan.requests.iter().filter(|request| {
                 request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-                    && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
+                    && request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) == JAVASCRIPT_MODULE_TYPE
             }) {
                 let dependency = self
                     .resolve_module_request(p, &parent.name, request)?
                     .ok_or_else(|| {
                         self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                     })?;
-                if module_cache_key(&dependency.name, "javascript") == dependency_key {
+                if javascript_cache_key(&dependency.name) == dependency_key {
                     return Ok(true);
                 }
             }
@@ -441,7 +441,7 @@ impl Vm {
             .iter()
             .filter(|request| request.phase == crate::bytecode::ModuleRequestPhase::Evaluation)
         {
-            if request.module_type.as_deref().unwrap_or("javascript") != "javascript" {
+            if request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) != JAVASCRIPT_MODULE_TYPE {
                 continue;
             }
             let dependency = self
@@ -462,7 +462,7 @@ impl Vm {
         module: &ModuleSource,
         dependency: &ModuleSource,
     ) -> bool {
-        let dependency_key = module_cache_key(&dependency.name, "javascript");
+        let dependency_key = javascript_cache_key(&dependency.name);
         let module_identity = crate::module_identity::normalize(std::path::Path::new(&module.name));
         let dependency_state = self
             .realm
@@ -488,7 +488,7 @@ impl Vm {
                 self.realm
                     .promise
                     .modules
-                    .get(&module_cache_key(&root.text(), "javascript"))
+                    .get(&javascript_cache_key(&root.text()))
             })
             .map(ModuleRecord::phase);
         matches!(

@@ -137,20 +137,7 @@ pub struct MemoryView {
     pub reach: Slot<isize>,
 }
 
-impl std::ops::Deref for InstanceRecord {
-    type Target = InstanceContext;
-    #[inline]
-    fn deref(&self) -> &InstanceContext {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for InstanceRecord {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut InstanceContext {
-        &mut self.0
-    }
-}
+crate::delegate_deref!(mut InstanceRecord => InstanceContext, 0);
 
 impl Clone for InstanceRecord {
     fn clone(&self) -> Self {

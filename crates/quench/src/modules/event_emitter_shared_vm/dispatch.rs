@@ -1,7 +1,7 @@
 //! EventEmitter dispatch: `emit` over the canonical listener store, and the unhandled-error
 //! path of `error` events.
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 
 /// Dispatch from the canonical store: `target.emit(event, ...arguments)`.
 pub(crate) fn emit(
@@ -135,7 +135,7 @@ fn unhandled_error(
         crate::modules::console_format_shared_vm::inspect(context, error, Default::default())?;
     let unhandled = plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::UNHANDLED_ERROR,
         &format!("Unhandled error. ({detail})"),
     )?;

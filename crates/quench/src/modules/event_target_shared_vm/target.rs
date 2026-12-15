@@ -1,6 +1,7 @@
 //! An EventTarget object: its constructor, the brand `isEventTarget` reads, access to its
 //! listener table, and its inspection.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::class::{custom_inspect, Shallow};
 use super::*;
 
@@ -15,26 +16,10 @@ pub(in crate::modules) fn initialize_target(
     attach_slot(c, target, TARGET_SLOT, table)?;
     let data = api(c)?;
     let max_key = get(c, data, "maxKey")?;
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Rooted(max_key), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[maximum],
-    )?;
+    define_data(c, target, &[(Key::Rooted(max_key), maximum)], Attrs::ENUMERABLE)?;
     let warned_key = get(c, data, "warnedKey")?;
     let no = c.boolean(false);
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Rooted(warned_key), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
+    define_data(c, target, &[(Key::Rooted(warned_key), no)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

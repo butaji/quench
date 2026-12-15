@@ -35,6 +35,8 @@ const COLD_BASE: u64 = 1 << 30;
 #[cfg(test)]
 const REL32_ADDEND: i32 = -(REL32_BYTES as i32);
 const JMP_LEN: usize = 1 + REL32_BYTES;
+/// The new offset iced's encoder reports for an instruction it places no unique offset for.
+const NO_NEW_OFFSET: u32 = u32::MAX;
 const JCC_ESCAPE: u8 = 0x0f;
 const JCC_NEAR_BASE: u8 = 0x80;
 const CONDITION_MASK: u8 = 0x0f;
@@ -289,9 +291,7 @@ fn assemble(ops: &[Op], parts: [Vec<usize>; 2]) -> Option<Layout> {
     let mut code = Vec::new();
     for (indexes, block) in parts.iter().zip(blocks) {
         for (&k, offset) in indexes.iter().zip(block.new_instruction_offsets) {
-            if offset == u32::MAX {
-                return None;
-            }
+            let offset = (offset != NO_NEW_OFFSET).then_some(offset)?;
             address[k] = code.len() + usize::try_from(offset).ok()?;
         }
         if code.is_empty() {

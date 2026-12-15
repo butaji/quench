@@ -1,9 +1,9 @@
 //! The session's commands: `ping`, `settings`, `goaway`, `altsvc`, `origin`, and the stream id and
 //! window setters, with the submissions each makes to the connection.
 
-use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::delivery::drive_object;
 use super::*;
+use crate::modules::util_shared_vm::{Decoration, out_of_range};
 
 /// `session.ping([payload, ]callback)`.
 pub(super) fn ping(
@@ -272,7 +272,9 @@ fn altsvc_stream_id(
             c,
             "originOrStream",
             "> 0 && < 4294967296",
-            origin_or_stream, Decoration::Shown));
+            origin_or_stream,
+            Decoration::Shown,
+        ));
     }
     Ok(number as u32)
 }
@@ -320,9 +322,9 @@ fn check_altsvc_alt(
         .all(|ch| matches!(ch, '\t' | ' '..='[' | ']'..='~' | '\u{80}'..='\u{ff}'));
     if !quoted {
         let message = "The argument 'alt' is invalid";
-        return Err(crate::modules::http_shared_vm::throw_coded(
+        return Err(crate::modules::node_errors_shared_vm::throw_coded(
             c,
-            crate::modules::http_shared_vm::ErrorClass::TypeError,
+            crate::modules::node_errors_shared_vm::ErrorClass::TypeError,
             crate::modules::codes::INVALID_CHAR,
             message,
         ));

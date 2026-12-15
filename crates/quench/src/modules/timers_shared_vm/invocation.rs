@@ -1,5 +1,6 @@
 //! Timeout callback invocation, repeat delay and `refresh` of a live timer.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use quench_runtime::NativeArithmetic;
 use std::time::Duration;
@@ -48,12 +49,11 @@ pub(crate) fn repeat_delay(
         let inactive = context.number(-1.0);
         if !context.same_value_rooted(delay, inactive)? {
             let repeat = get(context, receiver, TIMER_REPEAT)?;
-            install_members(
+            define_data(
                 context,
                 receiver,
-                &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
+                &[(Key::Name(TIMER_DELAY), repeat)],
                 Attrs::ENUMERABLE,
-                &[repeat],
             )?;
             let delay = get(context, receiver, TIMER_DELAY)?;
             let one = context.number(1.0);
@@ -63,22 +63,17 @@ pub(crate) fn repeat_delay(
     let destroyed = get(context, receiver, TIMER_DESTROYED)?;
     if context.truthy_rooted(destroyed)? {
         let undefined = context.undefined();
-        install_members(
+        define_data(
             context,
             receiver,
-            &[Member::Data(
-                Key::Name(TIMER_CALLBACK),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name(TIMER_CALLBACK), undefined)],
             Attrs::ENUMERABLE,
-            &[undefined],
         )?;
-        install_members(
+        define_data(
             context,
             receiver,
-            &[Member::Data(Key::Name(TIMER_ARGS), DataValue::Capture(0))],
+            &[(Key::Name(TIMER_ARGS), undefined)],
             Attrs::ENUMERABLE,
-            &[undefined],
         )?;
     }
     Ok(context.undefined())
@@ -158,16 +153,7 @@ fn initialize_refreshed_timer(
     receiver: RootId,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    install_members(
-        context,
-        receiver,
-        &[Member::Data(
-            Key::Name(TIMER_DESTROYED),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[live],
-    )?;
+    define_data(context, receiver, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let value = context.number(async_id as f64);
     context.set_property_rooted(receiver, api.async_id_key, value, receiver)?;

@@ -1,28 +1,11 @@
 //! Errors and the pending exception.
 
 use super::abi::node_api;
-use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
-
-/// The error constructors Node-API creates, each an intrinsic of the current realm.
-#[derive(Clone, Copy)]
-pub(super) enum Kind {
-    Error,
-    TypeError,
-    RangeError,
-    SyntaxError,
-}
-
-fn construct(c: &mut Context<'_>, kind: Kind, message: &str) -> Result<RootId, RootedError> {
-    match kind {
-        Kind::Error => c.error_rooted(message),
-        Kind::TypeError => c.type_error_rooted(message),
-        Kind::RangeError => c.range_error_rooted(message),
-        Kind::SyntaxError => c.syntax_error_rooted(message),
-    }
-}
 
 fn set_code(c: &mut Context<'_>, error: RootId, code: RootId) -> Result<(), RootedError> {
     let key = c.string_rooted("code");
@@ -32,7 +15,7 @@ fn set_code(c: &mut Context<'_>, error: RootId, code: RootId) -> Result<(), Root
 /// A host error carrying Node's `code` property, as C++ `THROW_ERR_*` creates it.
 pub(super) fn coded_error(c: &mut Context<'_>, code: Code, message: &str) -> RootedError {
     let code = code.as_str();
-    let built = construct(c, Kind::Error, message).and_then(|error| {
+    let built = ErrorClass::Error.create(c, message).and_then(|error| {
         let code = c.string_rooted(code);
         set_code(c, error, code)?;
         Ok(error)
@@ -47,11 +30,11 @@ pub(super) fn coded_error(c: &mut Context<'_>, code: Code, message: &str) -> Roo
 pub(super) fn throw_coded(
     env: &Env,
     c: &mut Context<'_>,
-    kind: Kind,
+    kind: ErrorClass,
     code: Option<&str>,
     message: &str,
 ) -> Status {
-    let built = construct(c, kind, message).and_then(|error| {
+    let built = kind.create(c, message).and_then(|error| {
         if let Some(code) = code {
             let code = c.string_rooted(code);
             set_code(c, error, code)?;
@@ -70,10 +53,10 @@ pub(super) fn throw_range_error(
     code: Code,
     message: &str,
 ) -> Status {
-    throw_coded(env, c, Kind::RangeError, Some(code.as_str()), message)
+    throw_coded(env, c, ErrorClass::RangeError, Some(code.as_str()), message)
 }
 
-fn throw(env: *mut Env, kind: Kind, code: *const c_char, message: *const c_char) -> Status {
+fn throw(env: *mut Env, kind: ErrorClass, code: *const c_char, message: *const c_char) -> Status {
     js_api(env, |env, c| {
         let message = c_text(message, super::AUTO_LENGTH)?;
         let code = if code.is_null() {
@@ -90,7 +73,7 @@ fn throw(env: *mut Env, kind: Kind, code: *const c_char, message: *const c_char)
 
 fn create(
     env: *mut Env,
-    kind: Kind,
+    kind: ErrorClass,
     code: NapiValue,
     message: NapiValue,
     result: *mut NapiValue,
@@ -102,7 +85,7 @@ fn create(
             .ok()
             .flatten()
             .ok_or(Status::StringExpected)?;
-        let error = construct(c, kind, &message).napi(env, c)?;
+        let error = kind.create(c, &message).napi(env, c)?;
         if !code.is_null() {
             let code = env.value(code)?;
             if c.value_type_rooted(code) != Some(ValueType::String) {
@@ -124,35 +107,35 @@ node_api! {
     }
 
     fn napi_throw_error(env: *mut Env, code: *const c_char, message: *const c_char) -> Status {
-        throw(env, Kind::Error, code, message)
+        throw(env, ErrorClass::Error, code, message)
     }
 
     fn napi_throw_type_error(env: *mut Env, code: *const c_char, message: *const c_char) -> Status {
-        throw(env, Kind::TypeError, code, message)
+        throw(env, ErrorClass::TypeError, code, message)
     }
 
     fn napi_throw_range_error(env: *mut Env, code: *const c_char, message: *const c_char) -> Status {
-        throw(env, Kind::RangeError, code, message)
+        throw(env, ErrorClass::RangeError, code, message)
     }
 
     fn node_api_throw_syntax_error(env: *mut Env, code: *const c_char, message: *const c_char) -> Status {
-        throw(env, Kind::SyntaxError, code, message)
+        throw(env, ErrorClass::SyntaxError, code, message)
     }
 
     fn napi_create_error(env: *mut Env, code: NapiValue, message: NapiValue, result: *mut NapiValue) -> Status {
-        create(env, Kind::Error, code, message, result)
+        create(env, ErrorClass::Error, code, message, result)
     }
 
     fn napi_create_type_error(env: *mut Env, code: NapiValue, message: NapiValue, result: *mut NapiValue) -> Status {
-        create(env, Kind::TypeError, code, message, result)
+        create(env, ErrorClass::TypeError, code, message, result)
     }
 
     fn napi_create_range_error(env: *mut Env, code: NapiValue, message: NapiValue, result: *mut NapiValue) -> Status {
-        create(env, Kind::RangeError, code, message, result)
+        create(env, ErrorClass::RangeError, code, message, result)
     }
 
     fn node_api_create_syntax_error(env: *mut Env, code: NapiValue, message: NapiValue, result: *mut NapiValue) -> Status {
-        create(env, Kind::SyntaxError, code, message, result)
+        create(env, ErrorClass::SyntaxError, code, message, result)
     }
 
     fn napi_is_error(env: *mut Env, value: NapiValue, result: *mut bool) -> Status {

@@ -13,7 +13,6 @@ use crate::staged::LoadCell;
 use crate::staged::Resolve;
 use crate::staged::StoreCell;
 use crate::staged::stage::choose_decided;
-#[path = "abstract_stage/operate.rs"]
 mod operate;
 
 use quench_edge::ShapeId;
@@ -371,10 +370,7 @@ impl Stage for Abstract {
     }
     fn number_truthy(&mut self, bits: AbstractValue) -> AbstractCond {
         match bits.word.as_constant() {
-            Some(bits) => AbstractCond::of(crate::vm::operations::number_truthiness(
-                &mut crate::vm::operations::NumberF64Stage,
-                f64::from_bits(bits),
-            )),
+            Some(bits) => AbstractCond::of(crate::staged::word_ops::number_truthy_bits(bits)),
             None => AbstractCond::Unknown,
         }
     }

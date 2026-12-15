@@ -1,4 +1,5 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::{closed, method, operation};
 use crate::modules::js::{get, is_nullish, node_state};
@@ -7,15 +8,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     let yes = context.boolean(true);
-    install_members(
-        context,
-        result,
-        &[
-            Member::Data(Key::Name("done"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(context, result, &[(Key::Name("done"), yes)], Attrs::ENUMERABLE)?;
     Ok(result)
 }
 pub(crate) fn iterate(
@@ -106,28 +99,12 @@ fn watch_abort(
     data: RootId,
     signal: RootId,
 ) -> Result<Option<RootId>, RootedError> {
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("signal"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[signal],
-    )?;
+    define_data(context, data, &[(Key::Name("signal"), signal)], Attrs::ENUMERABLE)?;
     let abort = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
         data,
     )?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("abort"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[abort],
-    )?;
+    define_data(context, data, &[(Key::Name("abort"), abort)], Attrs::ENUMERABLE)?;
     let aborted = get(context, signal, "aborted")?;
     if context.truthy_rooted(aborted)? {
         let undefined = context.undefined();
@@ -172,15 +149,7 @@ pub(crate) fn change(
         &[kind, filename],
     )?;
     let result = context.null_object_rooted()?;
-    install_members(
-        context,
-        result,
-        &[
-            Member::Data(Key::Name("value"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, result, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
     let resolve = get(context, data, "resolve")?;
     let undefined = context.undefined();
     context.call_rooted(resolve, undefined, &[result])

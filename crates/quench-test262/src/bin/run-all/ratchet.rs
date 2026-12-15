@@ -9,19 +9,17 @@ use std::{
 };
 
 use quench_test262::ratchet::{
-    relative_test_path as report_path, PassSet, DEFAULT_RATCHET, RATCHET_ENGINE,
+    ratchet_path, relative_test_path as report_path, PassSet, RATCHET_ENGINE,
     RATCHET_SCHEMA_VERSION,
 };
 use quench_test262::{worker_jobs, StageReport};
 
 use super::report::{source_provenance, write_json};
-use super::RatchetResult;
+use super::{RatchetResult, RatchetVerdict};
 
 // Explicit planning assumption: no case processes or observed outcomes are created.
 pub(super) fn freeze_expected_pass_set(root: &Path, files: &[PathBuf]) -> Result<(), String> {
-    let path = env::var_os("TEST262_RATCHET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET));
+    let path = ratchet_path();
     if path.exists() || files.is_empty() {
         return Err(
             "expected pass set requires a nonempty inventory and a new ratchet path".into(),
@@ -63,9 +61,7 @@ pub(super) fn update_ratchet(
     timeout: Duration,
     full_inventory: bool,
 ) -> Result<RatchetResult, String> {
-    let path = env::var_os("TEST262_RATCHET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET));
+    let path = ratchet_path();
     let accepted = report.failures.is_empty();
     let test_root = root.join("test");
     let waived = report
@@ -102,7 +98,7 @@ pub(super) fn update_ratchet_at(
 ) -> Result<RatchetResult, String> {
     if !full_inventory {
         return Ok(RatchetResult {
-            verdict: "skipped_partial",
+            verdict: RatchetVerdict::SkippedPartial,
             regressions: Vec::new(),
         });
     }
@@ -181,16 +177,16 @@ fn write_observed_baseline(
     write_json(path.to_path_buf(), &baseline)
 }
 
-fn ratchet_verdict(regressed: bool, clean: bool, had_baseline: bool) -> &'static str {
+fn ratchet_verdict(regressed: bool, clean: bool, had_baseline: bool) -> RatchetVerdict {
     if regressed {
-        "regressed"
+        RatchetVerdict::Regressed
     } else if clean && had_baseline {
-        "clean"
+        RatchetVerdict::Clean
     } else if clean {
-        "baseline_created"
+        RatchetVerdict::BaselineCreated
     } else if had_baseline {
-        "incomplete"
+        RatchetVerdict::Incomplete
     } else {
-        "awaiting_baseline"
+        RatchetVerdict::AwaitingBaseline
     }
 }

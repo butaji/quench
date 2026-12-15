@@ -47,9 +47,7 @@ fn property_copy_operands_source(phase: &str) -> String {
 
 fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
     let operands = call_global(vm, program, "operands", &[]);
-    vm.heap
-        .array_values(operands)
-        .expect("operands")
+    vm.heap.array_values(operands).expect("operands")
 }
 
 fn copy_kind(create: bool) -> super::super::object_symbols::PropertyCopyKind {
@@ -306,16 +304,4 @@ fn object_assign_sees_prototype_setters_added_after_a_memoized_copy() {
     ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
-}
-
-fn call_global(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    name: &str,
-    args: &[Value],
-) -> Value {
-    let atom = vm.intern_atom(name);
-    let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.call_value(program, function, Value::UNDEFINED, args)
-        .unwrap()
 }

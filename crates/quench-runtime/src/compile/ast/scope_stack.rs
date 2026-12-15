@@ -388,35 +388,18 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// Binds each name `pattern` binds in the innermost scope to a block binding of its own,
     /// keeping a name's first binding.
     fn map_pattern_lexicals(&mut self, pattern: &BindingPattern<'_>) {
-        match pattern {
-            BindingPattern::BindingIdentifier(identifier) => {
-                let atom = self.owner.atom(identifier.name.as_str());
-                if self.innermost_scope_binding(atom).is_none() {
-                    let target = self.hidden_local(&format!(
-                        "{}{}",
-                        crate::bytecode::BLOCK_BINDING_MARKER,
-                        identifier.name
-                    ));
-                    self.add_lexical_binding(atom, target, LexicalBindingKind::Mutable);
-                }
+        let mut names = Vec::new();
+        super::super::early::pattern_names(pattern, &mut |name| names.push(name));
+        for name in names {
+            let atom = self.owner.atom(name);
+            if self.innermost_scope_binding(atom).is_none() {
+                let target = self.hidden_local(&format!(
+                    "{}{}",
+                    crate::bytecode::BLOCK_BINDING_MARKER,
+                    name
+                ));
+                self.add_lexical_binding(atom, target, LexicalBindingKind::Mutable);
             }
-            BindingPattern::ObjectPattern(pattern) => {
-                for property in &pattern.properties {
-                    self.map_pattern_lexicals(&property.value);
-                }
-                if let Some(rest) = &pattern.rest {
-                    self.map_pattern_lexicals(&rest.argument);
-                }
-            }
-            BindingPattern::ArrayPattern(pattern) => {
-                for element in pattern.elements.iter().flatten() {
-                    self.map_pattern_lexicals(element);
-                }
-                if let Some(rest) = &pattern.rest {
-                    self.map_pattern_lexicals(&rest.argument);
-                }
-            }
-            BindingPattern::AssignmentPattern(pattern) => self.map_pattern_lexicals(&pattern.left),
         }
     }
 }

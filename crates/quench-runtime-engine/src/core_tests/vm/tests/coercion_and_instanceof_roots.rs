@@ -19,18 +19,6 @@ fn compile_for(specialized: bool, source: &str, name: &str) -> quench_runtime::R
     .unwrap()
 }
 
-/// Calls the global factory `name` with no arguments and returns the value it makes.
-fn call_global_factory(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    name: &str,
-) -> Value {
-    let atom = vm.intern_atom(name);
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-    vm.call_value(program, factory, Value::UNDEFINED, &[])
-        .unwrap()
-}
-
 /// The two elements of the array `array`.
 fn array_pair(vm: &Vm, array: Value) -> (Value, Value) {
     vm.heap
@@ -122,7 +110,7 @@ fn check_coerced_binary_case(
     let source = coerced_operands_script(kind, phase);
     let program = compile_for(specialized, &source, "binary-coercion-roots.js");
     vm.execute(&program).unwrap();
-    let values = call_global_factory(&mut vm, &program, "operands");
+    let values = call_global(&mut vm, &program, "operands", &[]);
     let (left, right) = array_pair(&vm, values);
     let handles = [left, right].map(|value| vm.heap.weak_handle(value).unwrap());
     let marks = call_marks(&vm);
@@ -219,7 +207,7 @@ fn check_equality_coercion_case(specialized: bool, bigint: bool, reversed: bool,
     let source = equality_operand_script(bigint, throws);
     let program = compile_for(specialized, &source, "equality-coercion-roots.js");
     vm.execute(&program).unwrap();
-    let object = call_global_factory(&mut vm, &program, "operand");
+    let object = call_global(&mut vm, &program, "operand", &[]);
     let primitive = equality_primitive(&mut vm, bigint);
     let handles = [object, primitive].map(|value| vm.heap.weak_handle(value).unwrap());
     let marks = call_marks(&vm);
@@ -290,7 +278,7 @@ fn check_instanceof_fresh_case(specialized: bool, ordinary: bool, phase: &str) {
     let source = instanceof_fresh_operands_script(phase);
     let program = compile_for(specialized, &source, "instanceof-roots.js");
     vm.execute(&program).unwrap();
-    let values = call_global_factory(&mut vm, &program, "operands");
+    let values = call_global(&mut vm, &program, "operands", &[]);
     let (value, constructor) = array_pair(&vm, values);
     let handles = [value, constructor].map(|v| vm.heap.weak_handle(v).unwrap());
     let marks = call_marks(&vm);
@@ -355,7 +343,7 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
     let source = instanceof_detached_operands_script(throws);
     let program = compile_for(specialized, &source, "instanceof-detached-prototype.js");
     vm.execute(&program).unwrap();
-    let operands = call_global_factory(&mut vm, &program, "operands");
+    let operands = call_global(&mut vm, &program, "operands", &[]);
     let values = vm
         .heap
         .array_values(operands)

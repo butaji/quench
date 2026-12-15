@@ -206,14 +206,12 @@ fn compare_node_file_source_with_args(source: &str, flags: &[&str]) {
     let directory = tempfile::tempdir().unwrap();
     let fixture = directory.path().join("test.cjs");
     std::fs::write(&fixture, source).unwrap();
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(flags).arg(&fixture);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(15)).unwrap()
-    });
+    let observations = observe_node_pair(
+        |command| {
+            command.args(flags).arg(&fixture);
+        },
+        Duration::from_secs(15),
+    );
     assert_node_pair_matches(&observations);
 }
 

@@ -11,7 +11,7 @@
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use crate::shape::Measures;
+use crate::shape::{Measures, count_block};
 
 /// Expressions that read a name out of the guest program's code. A built-in's dispatch on a
 /// property key it defines reads the key at run time instead, and is not counted.
@@ -48,18 +48,11 @@ const LANGUAGE_NAMES: &[&str] = &[
 ];
 
 /// The measure every guest-name test is recorded under, by subject.
-pub const MEASURE: &str = "guest-name ";
+pub const MEASURE: &str = "guest-name";
 
 /// Records, by `guest-name <subject>`, how often a function tests a guest name.
 pub fn scan(subject: &str, body: &syn::Block, measures: &mut Measures) {
-    if crate::in_test_path(subject) {
-        return;
-    }
-    let mut tests = Tests(0);
-    tests.visit_block(body);
-    if tests.0 > 0 {
-        measures.insert(format!("{MEASURE}{subject}"), tests.0);
-    }
+    count_block(MEASURE, subject, body, measures, Tests(0), |tests| tests.0);
 }
 
 struct Tests(usize);

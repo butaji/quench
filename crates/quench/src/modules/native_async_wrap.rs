@@ -1,6 +1,7 @@
 //! Shared native AsyncWrap base. Views come from actual wrapper/IO owners;
 //! uninitialized request shells and detached wrappers own no async resource.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime};
@@ -142,19 +143,17 @@ pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     ),
                 ],
             )?;
-            install_members(
+            define_data(
                 c,
                 owner,
-                &[Member::Data(Key::Name("constructor"), DataValue::Capture(0))],
+                &[(Key::Name("constructor"), constructor)],
                 Attrs::ENUMERABLE,
-                &[constructor],
             )?;
-            install_members(
+            define_data(
                 c,
                 owner,
-                &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+                &[(Key::Name("prototype"), prototype)],
                 Attrs::ENUMERABLE,
-                &[prototype],
             )?;
             Ok(owner)
         })?;

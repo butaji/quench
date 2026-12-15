@@ -67,6 +67,13 @@ pub(crate) fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId 
     }
 }
 
+/// The first `N` arguments of a call, `undefined` where the call gave fewer.
+#[inline]
+pub(crate) fn first_args<const N: usize>(c: &mut Context<'_>, args: &[RootId]) -> [RootId; N] {
+    let undefined = c.undefined();
+    std::array::from_fn(|index| args.get(index).copied().unwrap_or(undefined))
+}
+
 /// `object[name]`.
 #[inline]
 pub(crate) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
@@ -222,6 +229,23 @@ pub(crate) fn call_method(
 ) -> Outcome {
     let method = get(c, object, name)?;
     c.call_rooted(method, object, args)
+}
+
+/// The realm's `builtin_cache` entry under `key`, or `build`'s value retained under it: the one
+/// memo every binding shares, built at most once per realm.
+pub(crate) fn memo(
+    c: &mut Context<'_>,
+    key: &str,
+    build: impl FnOnce(&mut Context<'_>) -> Outcome,
+) -> Outcome {
+    let state = node_state(c);
+    if let Some(value) = state.borrow().apis.builtin_cache.get(key).copied() {
+        return Ok(value);
+    }
+    let value = build(c)?;
+    let value = c.retain(value)?;
+    state.borrow_mut().apis.builtin_cache.insert(key.into(), value);
+    Ok(value)
 }
 
 /// A captured-class constructor called without `new` on a receiver that is not its instance:

@@ -1,5 +1,6 @@
 //! Watch handle identity, reference counting and the FSWatcher close protocol.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn handle_id(
@@ -139,15 +140,7 @@ pub(crate) fn close(
     }
     handle_close(context, handle, &[handle])?;
     let null = context.null();
-    install_members(
-        context,
-        watcher,
-        &[
-            Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[null],
-    )?;
+    define_data(context, watcher, &[(Key::Name("_handle"), null)], Attrs::ENUMERABLE)?;
     let callback = context.host_function(crate::host::shared_vm::operation!("fsWatchCloseNT"))?;
     let undefined = context.undefined();
     super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;

@@ -1,6 +1,7 @@
 //! indexed array builtins: element access.
 
 use super::*;
+use crate::vm::array_copy::CopyingNative;
 use crate::staged::Strict;
 
 impl Vm {
@@ -16,7 +17,7 @@ impl Vm {
             Native::ArrayLastIndexOf => self.array_last_index_of_native(p, this, args),
             Native::ArrayIndexOf => self.array_index_of_native(p, this, args),
             Native::ArrayCopyWithin => self.array_copy_within_native(p, this, args),
-            Native::ArrayWith => self.array_copy_native(p, native, this, args),
+            Native::ArrayWith => self.array_copy_native(p, CopyingNative::With, this, args),
             native if native.is_array_callback() => {
                 self.array_callback_native(p, native, this, args)
             }

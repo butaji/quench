@@ -57,15 +57,6 @@ pub(super) fn constant<'a>(allocator: &'a Allocator, span: Span, value: &Value) 
 }
 
 impl<'a> Emit<'a> {
-    fn string(&self, value: &str) -> Expression<'a> {
-        Expression::new_string_literal(
-            self.span,
-            self.text(value),
-            Some(self.text(&enums::quote(value)).into()),
-            &self.ast,
-        )
-    }
-
     fn key(&self, value: &str) -> PropertyKey<'a> {
         PropertyKey::new_string_literal(
             self.span,
@@ -112,7 +103,7 @@ impl<'a> Emit<'a> {
     fn value(&self, value: &Value) -> Expression<'a> {
         match value {
             Value::Number(number) => self.number(*number),
-            Value::String(text) => self.string(text),
+            Value::String(text) => self.string_literal(text),
         }
     }
 
@@ -129,7 +120,7 @@ impl<'a> Emit<'a> {
         Expression::new_computed_member_expression(
             self.span,
             self.identifier(name),
-            self.string(member),
+            self.string_literal(member),
             false,
             &self.ast,
         )
@@ -139,7 +130,7 @@ impl<'a> Emit<'a> {
         AssignmentTarget::new_computed_member_expression(
             self.span,
             object,
-            self.string(member),
+            self.string_literal(member),
             false,
             &self.ast,
         )
@@ -179,7 +170,7 @@ impl<'a> Emit<'a> {
             let text = enums::display(value)?;
             properties.push(self.field(member, self.value(value)));
             if let Value::Number(_) = value {
-                properties.push(self.field(&text, self.string(member)));
+                properties.push(self.field(&text, self.string_literal(member)));
             }
         }
         Some(Expression::new_object_expression(
@@ -232,7 +223,7 @@ impl<'a> Emit<'a> {
         match value {
             Member::Constant(Value::String(text)) => self.assign(
                 self.member_target(self.identifier(name), member),
-                self.string(text),
+                self.string_literal(text),
             ),
             Member::Constant(Value::Number(number)) => {
                 self.reverse(name, member, self.number(*number))
@@ -266,6 +257,6 @@ impl<'a> Emit<'a> {
             false,
             &self.ast,
         );
-        self.assign(target, self.string(member))
+        self.assign(target, self.string_literal(member))
     }
 }

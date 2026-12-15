@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "vm_setup/global_declarations.rs"]
 mod global_declarations;
 
 impl Vm {

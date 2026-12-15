@@ -4,17 +4,11 @@
 
 use quench_edge::ShapeId;
 
-#[path = "stage/arena.rs"]
 mod arena;
-#[path = "stage/cells.rs"]
 mod cells;
-#[path = "stage/table.rs"]
 mod table;
-#[path = "stage/window.rs"]
 mod window;
-#[path = "stage/words.rs"]
 mod words;
-#[path = "stage/kinds.rs"]
 mod kinds;
 
 pub use kinds::{AllocKind, CallKind};
@@ -410,12 +404,13 @@ pub trait Stage: Machine + crate::projection::Sealed {
         fill_by_rows(self, top, undefined, prefix, passed, registers);
     }
 
-    /// The first index at or after `from` (at most the text's length) where `needle` occurs in
-    /// `text`, and whether one does: a span primitive (`spans`). A stage with a tuned search runs it
-    /// instead of the rows (`Concrete`).
+    /// The first place `needle` occurs in `text` at or after `from` (`Forward`), or the last at or
+    /// before `from` (`Backward`, clamped to the last start that fits), and whether one does: a span
+    /// primitive (`spans`). A stage with a tuned search runs it instead of the rows (`Concrete`).
     #[inline(always)]
-    fn find_span(
+    fn search_span(
         &mut self,
+        direction: super::spans::Direction,
         text: super::spans::UnitSpan<Self::Word>,
         needle: super::spans::UnitSpan<Self::Word>,
         from: Self::Word,
@@ -423,22 +418,10 @@ pub trait Stage: Machine + crate::projection::Sealed {
     where
         Self: Sized,
     {
-        super::spans::find_by_rows(self, text, needle, from)
-    }
-
-    /// The last index at or before `from` (clamped to the last start that fits) where `needle` occurs
-    /// in `text`, and whether one does: a span primitive (`spans`).
-    #[inline(always)]
-    fn rfind_span(
-        &mut self,
-        text: super::spans::UnitSpan<Self::Word>,
-        needle: super::spans::UnitSpan<Self::Word>,
-        from: Self::Word,
-    ) -> (Self::Cond, Self::Word)
-    where
-        Self: Sized,
-    {
-        super::spans::rfind_by_rows(self, text, needle, from)
+        match direction {
+            super::spans::Direction::Forward => super::spans::find_by_rows(self, text, needle, from),
+            super::spans::Direction::Backward => super::spans::rfind_by_rows(self, text, needle, from),
+        }
     }
 
     /// Whether `needle`'s units are `text`'s from `start`, which the caller proves leaves room for

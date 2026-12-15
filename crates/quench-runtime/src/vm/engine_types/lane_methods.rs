@@ -6,10 +6,7 @@ use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Unit};
 use quench_rows::Dep;
 
-#[path = "lane_methods/inputs.rs"]
 mod inputs;
-pub(super) use inputs::record_departures;
-#[path = "lane_methods/leaves.rs"]
 mod leaves;
 pub use leaves::LaneLeaves;
 

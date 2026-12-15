@@ -18,9 +18,7 @@ use crate::typed_ir::Rep;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
-#[path = "ic/concrete.rs"]
 mod concrete;
-#[path = "ic/ops.rs"]
 mod ops;
 
 use ops::run_op;

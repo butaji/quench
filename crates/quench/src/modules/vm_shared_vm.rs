@@ -16,6 +16,7 @@ mod run;
 #[path = "vm_shared_vm/script.rs"]
 mod script;
 
+use crate::modules::host_members::define_data;
 pub(crate) use compile::compile_function;
 pub(crate) use context::{create_context, is_context};
 pub(crate) use memory::measure_memory;
@@ -24,7 +25,7 @@ pub(crate) use script::{
     script, script_run_in_context, script_run_in_new_context, script_run_in_this_context,
 };
 
-use crate::modules::event_target_shared_vm::{Attrs, Attr, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::host::shared_vm::operation;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -49,12 +50,11 @@ fn constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ] {
             let symbol = c.symbol_rooted(Some(description));
             let key = c.string_rooted(name);
-            install_members(
+            define_data(
                 c,
                 constants,
-                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                &[(Key::Rooted(key), symbol)],
                 Attrs::of(&[Attr::Enumerable]),
-                &[symbol],
             )?;
         }
         c.prevent_extensions_rooted(constants)?;

@@ -128,7 +128,6 @@ pub trait WasmGc: MachineStage {
     fn reject_when(&mut self, flag: Self::Word, reason: &'static str) -> Result<(), Self::Exit>;
 }
 
-#[path = "wasm_gc/rules.rs"]
 mod rules;
 pub use rules::*;
 

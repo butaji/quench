@@ -21,33 +21,62 @@ pub enum Verdict {
     Unclassified,
 }
 
-/// One value of every kind, with empty payloads: the label table's rows.
-static KINDS: [Verdict; 7] = [
-    Verdict::Pass,
-    Verdict::Fail {
-        reason: String::new(),
-    },
-    Verdict::Skip {
-        reason: String::new(),
-    },
-    Verdict::GuestExit { code: 0 },
-    Verdict::Timeout,
-    Verdict::Crash,
-    Verdict::Unclassified,
-];
+/// The kind of a verdict, without its payload: the index of its count in a [`Tally`], and its label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Pass,
+    Fail,
+    Skip,
+    GuestExit,
+    Timeout,
+    Crash,
+    Unclassified,
+}
+
+impl Kind {
+    pub const COUNT: usize = 7;
+    /// Every kind, in the order of the label table and of [`Tally`].
+    pub const ALL: [Kind; Self::COUNT] = [
+        Kind::Pass,
+        Kind::Fail,
+        Kind::Skip,
+        Kind::GuestExit,
+        Kind::Timeout,
+        Kind::Crash,
+        Kind::Unclassified,
+    ];
+    /// The one string vocabulary for a verdict kind, used by reports and worker results.
+    const LABELS: [&'static str; Self::COUNT] = [
+        "pass",
+        "fail",
+        "skip",
+        "guestexit",
+        "timeout",
+        "crash",
+        "unclassified",
+    ];
+
+    pub const fn label(self) -> &'static str {
+        Self::LABELS[self as usize]
+    }
+}
 
 impl Verdict {
+    pub const fn kind(&self) -> Kind {
+        match self {
+            Self::Pass => Kind::Pass,
+            Self::Fail { .. } => Kind::Fail,
+            Self::Skip { .. } => Kind::Skip,
+            Self::GuestExit { .. } => Kind::GuestExit,
+            Self::Timeout => Kind::Timeout,
+            Self::Crash => Kind::Crash,
+            Self::Unclassified => Kind::Unclassified,
+        }
+    }
+
     /// The one string vocabulary for a verdict, used by reports and worker results.
     pub const fn label(&self) -> &'static str {
-        match self {
-            Self::Pass => "pass",
-            Self::Fail { .. } => "fail",
-            Self::Skip { .. } => "skip",
-            Self::GuestExit { .. } => "guestexit",
-            Self::Timeout => "timeout",
-            Self::Crash => "crash",
-            Self::Unclassified => "unclassified",
-        }
+        self.kind().label()
     }
 
     /// The failure or skip reason, when this verdict carries one.
@@ -64,17 +93,17 @@ impl Verdict {
 
     /// The verdict named by `label`, with the payload fields it carries; `None` for an unknown label.
     pub fn from_label(label: &str, reason: Option<String>, code: Option<i32>) -> Option<Self> {
-        let kind = KINDS.iter().find(|kind| kind.label() == label)?;
+        let kind = Kind::ALL.into_iter().find(|kind| kind.label() == label)?;
         let reason = reason.unwrap_or_default();
         let code = code.unwrap_or_default();
         Some(match kind {
-            Self::Pass => Self::Pass,
-            Self::Fail { .. } => Self::Fail { reason },
-            Self::Skip { .. } => Self::Skip { reason },
-            Self::GuestExit { .. } => Self::GuestExit { code },
-            Self::Timeout => Self::Timeout,
-            Self::Crash => Self::Crash,
-            Self::Unclassified => Self::Unclassified,
+            Kind::Pass => Self::Pass,
+            Kind::Fail => Self::Fail { reason },
+            Kind::Skip => Self::Skip { reason },
+            Kind::GuestExit => Self::GuestExit { code },
+            Kind::Timeout => Self::Timeout,
+            Kind::Crash => Self::Crash,
+            Kind::Unclassified => Self::Unclassified,
         })
     }
 }
@@ -110,49 +139,23 @@ impl<'de> Deserialize<'de> for Verdict {
     }
 }
 
-/// How many cases of a run reached each verdict kind.
+/// How many cases of a run reached each verdict kind, indexed by [`Kind`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tally {
-    pub pass: usize,
-    pub fail: usize,
-    pub skip: usize,
-    pub guest_exit: usize,
-    pub timeout: usize,
-    pub crash: usize,
-    pub unclassified: usize,
-}
+pub struct Tally([usize; Kind::COUNT]);
 
 impl Tally {
     /// Counts one verdict; a payload does not change its kind.
     pub fn record(&mut self, verdict: &Verdict) {
-        let count = match verdict {
-            Verdict::Pass => &mut self.pass,
-            Verdict::Fail { .. } => &mut self.fail,
-            Verdict::Skip { .. } => &mut self.skip,
-            Verdict::GuestExit { .. } => &mut self.guest_exit,
-            Verdict::Timeout => &mut self.timeout,
-            Verdict::Crash => &mut self.crash,
-            Verdict::Unclassified => &mut self.unclassified,
-        };
-        *count += 1;
+        self.0[verdict.kind() as usize] += 1;
+    }
+
+    /// How many cases reached `kind`.
+    pub fn get(&self, kind: Kind) -> usize {
+        self.0[kind as usize]
     }
 
     /// The count of every verdict kind, labelled, in the label table's order.
     pub fn rows(&self) -> impl Iterator<Item = (&'static str, usize)> + '_ {
-        KINDS
-            .iter()
-            .map(|kind| (kind.label(), self.count(kind)))
-    }
-
-    fn count(&self, kind: &Verdict) -> usize {
-        match kind {
-            Verdict::Pass => self.pass,
-            Verdict::Fail { .. } => self.fail,
-            Verdict::Skip { .. } => self.skip,
-            Verdict::GuestExit { .. } => self.guest_exit,
-            Verdict::Timeout => self.timeout,
-            Verdict::Crash => self.crash,
-            Verdict::Unclassified => self.unclassified,
-        }
+        Kind::ALL.into_iter().map(|kind| (kind.label(), self.get(kind)))
     }
 }

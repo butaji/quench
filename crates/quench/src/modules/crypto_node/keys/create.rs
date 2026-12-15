@@ -90,8 +90,7 @@ fn secret_key_length(
 }
 
 fn random_secret(c: &mut Context<'_>, length: usize) -> Outcome {
-    let mut bytes = vec![0; length];
-    random::fill(&mut bytes).map_err(|stack| errors::openssl(c, stack))?;
+    let bytes = random::secret_bytes(c, length)?;
     key_object(c, Arc::new(Key::Secret(Material::new(bytes))))
 }
 

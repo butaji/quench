@@ -1,8 +1,9 @@
 //! Hash jobs and the digest inventory: the constructor and the names `getHashes` reports.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::errors::native_error;
 use super::requests::HashRequest;
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use std::sync::Arc;
 
 /// The argument index at which a hash job's cSHAKE options begin.
@@ -15,12 +16,8 @@ pub(crate) fn create_hash(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, name_arg, input_arg, length_arg]: [RootId; 4] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    let [mode_arg, name_arg, input_arg, length_arg]: [RootId; 4] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let request = hash_request(c, mode, name_arg, input_arg, length_arg, args)?;
     // Async/WebCrypto native jobs own the constructor-time snapshot. Sync jobs
     // retain their original BufferSource and read it when run synchronously.
@@ -122,7 +119,7 @@ fn check_hash_options(c: &mut Context<'_>, args: &[RootId]) -> Result<(), Rooted
 fn digest_type_error(c: &mut Context<'_>, message: &str) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::CRYPTO_INVALID_DIGEST,
         message,
     )

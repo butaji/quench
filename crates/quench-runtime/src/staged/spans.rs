@@ -1,5 +1,5 @@
 //! The span primitives the string rows call: the first and the last place a run of units occurs in
-//! another (`Stage::find_span`, `Stage::rfind_span`) and whether a run occurs at a given place
+//! another (`Stage::search_span`, forward or backward) and whether a run occurs at a given place
 //! (`Stage::span_equal_at`). Each is a leaf a row names, like a libm function: the bodies here, by
 //! rows over the units one at a time, are what a specializer emits by default, and a stage with a
 //! tuned search runs that instead (`Concrete`: memchr, memmem and the block filter of
@@ -23,6 +23,13 @@ pub enum SpanForm {
     Ascii,
     Latin1,
     Wide,
+}
+
+/// Which way a span search runs: `Forward` finds the first place a needle occurs, `Backward` the last.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Direction {
+    Forward,
+    Backward,
 }
 
 impl SpanForm {

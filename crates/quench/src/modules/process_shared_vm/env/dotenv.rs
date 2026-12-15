@@ -1,7 +1,7 @@
 //! `process.env.loadEnvFile`: reading a dotenv file under the permission model into `process.env`.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{plain_coded, plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, plain_text_coded};
 
 pub(crate) fn load_env_file(
     context: &mut NativeContext<'_>,
@@ -120,7 +120,7 @@ fn dotenv_permission_error(context: &mut NativeContext<'_>, path: &str) -> Roote
         "Access to this API has been restricted. Use --allow-fs-read to manage permissions.";
     let error = match plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::ACCESS_DENIED,
         message,
     ) {
@@ -168,10 +168,11 @@ fn dotenv_file_error(
     error: std::io::Error,
 ) -> RootedError {
     let details = crate::modules::fs_error_details::error_details("open", Some(path), &error);
-    let error_root = match plain_text_coded(context, Plain::Error, details.code, &details.message) {
-        Ok(error) => error,
-        Err(error) => return error,
-    };
+    let error_root =
+        match plain_text_coded(context, ErrorClass::Error, details.code, &details.message) {
+            Ok(error) => error,
+            Err(error) => return error,
+        };
     if let Err(error) = set_text(context, error_root, "syscall", &details.syscall) {
         return error;
     }

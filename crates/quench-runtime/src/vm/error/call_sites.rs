@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[path = "call_sites/names.rs"]
 mod names;
-#[path = "call_sites/source.rs"]
 mod source;
 
 impl Vm {

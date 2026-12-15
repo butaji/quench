@@ -1,9 +1,9 @@
 //! Compiled-tier regressions, by domain.
-use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
 use crate::compiled::CallContext;
+use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
 
-use crate::compiled::*;
 use crate::compiled::native_js_operation_entry;
+use crate::compiled::*;
 use crate::compiled_ext_traits::*;
 use crate::compiled_prelude::*;
 
@@ -11,12 +11,8 @@ use crate::compiled_prelude::*;
 pub(crate) mod entries;
 #[path = "compiled_tests/isa_lowering.rs"]
 mod isa_lowering;
-#[path = "compiled_tests/loop_carried.rs"]
-mod loop_carried;
 #[path = "compiled_tests/loop_induction.rs"]
 mod loop_induction;
-#[path = "compiled_tests/native_arithmetic.rs"]
-mod native_arithmetic;
 #[path = "compiled_tests/slots.rs"]
 mod slots;
 

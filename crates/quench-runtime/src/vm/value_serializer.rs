@@ -8,6 +8,7 @@
 use super::*;
 use crate::heap::BufferState;
 use crate::shared_backing::SharedBacking;
+use quench_layout::leb128;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -91,11 +92,6 @@ const BIGINT_SIGN_BIT: u32 = 1;
 const BIGINT_LENGTH_SHIFT: u32 = 1;
 const BIGINT_DIGIT_BYTES: usize = 8;
 
-/// Base-128 varints: seven payload bits per byte, high bit continues.
-const VARINT_PAYLOAD_BITS: u32 = 7;
-const VARINT_PAYLOAD_MASK: u8 = 0x7F;
-const VARINT_CONTINUATION: u8 = 0x80;
-
 pub const DESERIALIZATION_ERROR: &str = "Unable to deserialize cloned data.";
 const VERSION_ERROR: &str =
     "Unable to deserialize cloned data due to invalid or unsupported version.";
@@ -104,26 +100,8 @@ const DETACHED_MESSAGE: &str = "An ArrayBuffer is detached and could not be clon
 /// Bytes a serializer appends to. Embedder host-object hooks write to the same output.
 pub type WireOutput = Rc<RefCell<Vec<u8>>>;
 
-fn put_varint(output: &WireOutput, mut value: u64) {
-    let mut output = output.borrow_mut();
-    loop {
-        let byte = (value as u8) & VARINT_PAYLOAD_MASK;
-        value >>= VARINT_PAYLOAD_BITS;
-        if value == 0 {
-            output.push(byte);
-            return;
-        }
-        output.push(byte | VARINT_CONTINUATION);
-    }
-}
-
-fn varint_len(mut value: u64) -> usize {
-    let mut length = 1;
-    while value >> VARINT_PAYLOAD_BITS != 0 {
-        value >>= VARINT_PAYLOAD_BITS;
-        length += 1;
-    }
-    length
+fn put_varint(output: &WireOutput, value: u64) {
+    leb128::put_uleb(&mut output.borrow_mut(), value);
 }
 
 fn put_tag(output: &WireOutput, tag: u8) {
@@ -191,7 +169,7 @@ fn put_string(output: &WireOutput, units: crate::vm::wtf16::Units<'_>) {
     }
     let byte_length = units.len() * std::mem::size_of::<u16>();
     let start = output.borrow().len();
-    if (start + 1 + varint_len(byte_length as u64)) & 1 != 0 {
+    if (start + 1 + leb128::uleb_len(byte_length as u64)) & 1 != 0 {
         put_tag(output, tag::PADDING);
     }
     put_tag(output, tag::TWO_BYTE_STRING);
@@ -267,10 +245,10 @@ impl WireInput {
             if shift >= width_bits {
                 return Some(value);
             }
-            value |= u64::from(byte & VARINT_PAYLOAD_MASK) << shift;
-            shift += VARINT_PAYLOAD_BITS;
+            value |= u64::from(byte & leb128::PAYLOAD_MASK) << shift;
+            shift += leb128::PAYLOAD_BITS;
             self.position += 1;
-            if byte & VARINT_CONTINUATION == 0 {
+            if byte & leb128::CONTINUATION == 0 {
                 return Some(value);
             }
         }

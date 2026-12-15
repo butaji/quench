@@ -1,12 +1,12 @@
 //! Applying a `RequestInit` to a request's state: the input's fields or the URL's defaults,
 //! then each validated member (undici's `Request` constructor).
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::{usv_or_byte_string, usv_string};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{is_undefined, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 
 /// The enumerations a RequestInit member must be one of, with their defaults.
 const ENUMS: [(&str, &[&str], &str); 6] = [
@@ -302,7 +302,7 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
     let Ok(url) = url::Url::parse(input) else {
         let cause = plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_URL,
             "Invalid URL",
         )?;

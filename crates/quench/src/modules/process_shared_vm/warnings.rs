@@ -1,9 +1,8 @@
 //! Process events and warnings: emitting process events, the warning policy and rejection warnings.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
-};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
 
 fn call_process_event(
@@ -225,12 +224,11 @@ fn apply_warning_flag_defaults(
         if value {
             let key = context.string_rooted(name);
             let yes = context.boolean(true);
-            install_members(
+            define_data(
                 context,
                 process,
-                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                &[(Key::Rooted(key), yes)],
                 Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-                &[yes],
             )?;
         }
     }
@@ -340,13 +338,7 @@ pub(crate) fn initialize_emit_warning(
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit_warning = crate::modules::process_warning_shared_vm::emit_warning(context)?;
     let key = context.string_rooted("emitWarning");
-    install_members(
-        context,
-        process,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[emit_warning],
-    )?;
+    define_data(context, process, &[(Key::Rooted(key), emit_warning)], Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }
 
@@ -369,12 +361,6 @@ pub(crate) fn initialize_warning_listener(
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;
     let key = context.string_rooted(WARNING_EVENT);
-    install_members(
-        context,
-        events,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[listener],
-    )?;
+    define_data(context, events, &[(Key::Rooted(key), listener)], Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }

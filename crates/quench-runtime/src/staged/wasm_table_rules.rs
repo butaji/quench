@@ -9,6 +9,7 @@ use super::machine::{
     CallTarget, EntrySource, Lane, MachineAccess, MachineFlow, MachineStage, MachineTail, MachineVector, SlowPath,
     Staged,
 };
+pub use super::emitted_words::{branch_if, call_leaf, goto, load_word, slot_address, store_word};
 use super::wasm::Width;
 use super::wasm_memory::Access;
 use super::wasm_simd::{Lanes, Native};
@@ -18,43 +19,6 @@ use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator as Conversion;
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 use crate::wasm::simd::SimdKernel;
-
-/// Continues at `then` where `flag` is nonzero, else at `otherwise`, each with its arguments.
-pub fn branch<M: MachineFlow>(
-    machine: &mut M,
-    flag: M::Word,
-    then: (M::Block, &[M::Word]),
-    otherwise: (M::Block, &[M::Word]),
-) {
-    machine.branch_if(Staged::WITNESS, flag, then, otherwise);
-}
-
-/// Continues at `block` with `arguments` as its parameters.
-pub fn jump<M: MachineFlow>(machine: &mut M, block: M::Block, arguments: &[M::Word]) {
-    machine.goto(Staged::WITNESS, block, arguments);
-}
-
-/// The `width` word `offset` bytes from `base`.
-pub fn load_word<M: MachineAccess>(
-    machine: &mut M,
-    width: Width,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> M::Word {
-    machine.load_word(Staged::WITNESS, width, flags, base, offset)
-}
-
-/// Stores `value`, a word of its own lane, `offset` bytes from `base`.
-pub fn store_word<M: MachineAccess>(
-    machine: &mut M,
-    flags: M::Flags,
-    value: M::Word,
-    base: M::Word,
-    offset: i32,
-) {
-    machine.store_word(Staged::WITNESS, flags, value, base, offset);
-}
 
 /// The lane `lane` loaded `offset` bytes from `base`, unextended.
 pub fn raw_load<M: MachineAccess>(
@@ -86,16 +50,6 @@ pub fn store_access<M: MachineAccess>(
     value: M::Word,
 ) {
     machine.store_access(Staged::WITNESS, access, flags, address, value);
-}
-
-/// The address `offset` bytes into `slot`.
-pub fn slot_address<M: MachineAccess>(machine: &mut M, slot: M::Slot, offset: i32) -> M::Word {
-    machine.slot_address(Staged::WITNESS, slot, offset)
-}
-
-/// A call of the slow path `leaf` on word `arguments`: its word.
-pub fn call_leaf<M: MachineAccess>(machine: &mut M, leaf: impl SlowPath, arguments: &[M::Word]) -> M::Word {
-    machine.call_leaf(Staged::WITNESS, leaf, arguments)
 }
 
 /// A call of the code at `target` on word `arguments`: its word.

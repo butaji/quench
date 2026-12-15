@@ -1,6 +1,7 @@
 //! Raw key import: a key given as its bare bytes, with the algorithm it is of.
 use super::super::crypto_asymmetric::RawFormat;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The native format codes of raw key bytes: the public, private and seed encodings.
 const RAW_PUBLIC: u32 = 3;
@@ -69,7 +70,7 @@ fn raw_algorithm(c: &mut Context<'_>, value: RootId) -> Result<String, RootedErr
     let algorithm = optional_string(c, value)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_TYPE,
             "Raw key type must be a string",
         )
@@ -78,7 +79,7 @@ fn raw_algorithm(c: &mut Context<'_>, value: RootId) -> Result<String, RootedErr
         let received = algorithm.split('\0').next().unwrap_or(&algorithm);
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::INVALID_ARG_VALUE,
             &format!("Invalid asymmetricKeyType: {received}"),
         ));

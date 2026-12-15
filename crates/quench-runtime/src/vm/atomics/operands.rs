@@ -102,7 +102,7 @@ impl Vm {
 
     /// The waiter count `Atomics.notify` reads from its count argument; every waiter when the
     /// argument is absent or undefined.
-    fn atomic_notify_count_arg(
+    pub(super) fn atomic_notify_count_arg(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],

@@ -1,4 +1,5 @@
 //! Validation and recording of a `timers/promises` call's `options` (`signal`, `ref`).
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::js::is_undefined;
 
@@ -31,26 +32,13 @@ pub(super) fn retain_promise_options(
         check_timer_options(context, options)?;
     }
     let signal = optional_property(context, options, "signal")?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_SIGNAL),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[signal],
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_SIGNAL), signal)], Attrs::ENUMERABLE)?;
     let referenced = refed_option(context, options)?;
-    install_members(
+    define_data(
         context,
         operation,
-        &[Member::Data(
-            Key::Name(PROMISE_REFED),
-            DataValue::Capture(0),
-        )],
+        &[(Key::Name(PROMISE_REFED), referenced)],
         Attrs::ENUMERABLE,
-        &[referenced],
     )?;
     Ok(signal)
 }

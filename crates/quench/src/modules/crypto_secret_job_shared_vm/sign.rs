@@ -12,7 +12,6 @@ pub(crate) fn create_sign(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         operation_arg,
@@ -28,7 +27,7 @@ pub(crate) fn create_sign(
         encoding_arg,
         context_arg,
         signature_arg,
-    ]: [RootId; 14] = arguments(args, missing);
+    ]: [RootId; 14] = first_args(c, args);
     let mode = uint(c, mode_arg)?;
     let verify =
         uint(c, operation_arg)? == super::super::crypto_signature_request::Mode::Verify as u32;
@@ -178,7 +177,7 @@ fn sign_context(
     if context.as_ref().is_some_and(|bytes| {
         bytes.len() > super::super::crypto_signature_request::MAX_CONTEXT_STRING_BYTES
     }) {
-        return Err(out_of_range(c, "context string must be at most 255 bytes"));
+        return Err(throw_out_of_range(c, "context string must be at most 255 bytes"));
     }
     Ok(context.filter(|_| mode != SYNC))
 }

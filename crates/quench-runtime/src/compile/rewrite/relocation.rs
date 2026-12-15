@@ -1,20 +1,22 @@
 use super::*;
 
-pub(in crate::compile) fn protected_positions(
-    code: &[Instr],
-    wide: &[WideInstruction],
-    handlers: &[crate::bytecode::Handler],
-    parameter_end_pc: u32,
-    binding_sites: &[crate::bytecode::BindingSite],
-) -> crate::bitset::BitSet {
-    let mut protected = region_boundaries(code.len(), handlers, parameter_end_pc, binding_sites);
-    for instruction in code {
-        let instruction = widen(*instruction, wide);
-        if let Some(target) = instruction.immediate_as(ImmediateRole::JumpTarget) {
-            protected.insert(target as usize);
+impl BcFunction {
+    /// The pcs a pass may not fuse across or into: the region boundaries and every jump target.
+    pub(in crate::compile) fn protected_positions(&self) -> crate::bitset::BitSet {
+        let mut protected = region_boundaries(
+            self.code.len(),
+            &self.handlers,
+            self.parameter_end_pc,
+            &self.binding_sites,
+        );
+        for instruction in &self.code {
+            let instruction = widen(*instruction, &self.wide);
+            if let Some(target) = instruction.immediate_as(ImmediateRole::JumpTarget) {
+                protected.insert(target as usize);
+            }
         }
+        protected
     }
-    protected
 }
 
 /// Positions that open or close a handler or parameter region, or resume a binding site.

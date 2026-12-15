@@ -187,6 +187,16 @@ impl Cell {
         matches!(self, Self::TypedArray { .. } | Self::DataView { .. })
     }
 
+    /// Whether this cell is a typed array.
+    pub(crate) fn is_typed_array(&self) -> bool {
+        matches!(self, Self::TypedArray { .. })
+    }
+
+    /// Whether this cell is an `ArrayBuffer`, shared or not.
+    pub(crate) fn is_array_buffer(&self) -> bool {
+        matches!(self, Self::ArrayBuffer { .. })
+    }
+
     /// The built-in class this cell's object is, by its kind alone: the one table behind
     /// inspection, embedder diagnostics and the structured-clone error text. Map and Set
     /// live outside `Cell` (`Heap::is_map` / `is_set`); callers check them, and keep their

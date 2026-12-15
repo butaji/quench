@@ -1,7 +1,8 @@
 //! The native TCP prototypes: the methods each one defines, and the accessors they carry.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
 /// The native prototype a method of the binding is defined on.
 #[derive(Clone, Copy)]
@@ -127,16 +128,7 @@ fn define_native_methods(
         };
         let f = c.host_function_named(operation.id(), name)?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            target,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[f],
-        )?;
+        define_data(c, target, &[(Key::Rooted(install_key), f)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

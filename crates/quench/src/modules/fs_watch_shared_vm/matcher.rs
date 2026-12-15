@@ -1,5 +1,6 @@
 //! The `ignore` option compiled into a native matcher.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn ignore_matcher(
@@ -99,35 +100,11 @@ fn compile_ignore_pattern(
     let flags = context.string_rooted("u");
     let regexp = context.construct_rooted(constructor, constructor, &[source, flags])?;
     let data = context.object_rooted()?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("regexp"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[regexp],
-    )?;
+    define_data(context, data, &[(Key::Name("regexp"), regexp)], Attrs::ENUMERABLE)?;
     let basename = context.boolean(!pattern.contains('/'));
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("basename"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[basename],
-    )?;
+    define_data(context, data, &[(Key::Name("basename"), basename)], Attrs::ENUMERABLE)?;
     let dot = context.boolean(pattern.starts_with('.'));
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("dot"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[dot],
-    )?;
+    define_data(context, data, &[(Key::Name("dot"), dot)], Attrs::ENUMERABLE)?;
     context.host_function_with_data(
         crate::host::shared_vm::operation!("fsWatchIgnorePattern"),
         data,

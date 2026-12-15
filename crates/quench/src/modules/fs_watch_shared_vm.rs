@@ -1,4 +1,5 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::NodeHost;
 use crate::modules::handle_state::RefState;
@@ -195,15 +196,7 @@ pub(crate) fn promise_watch_function(
     )?;
     let key = context.string_rooted("length");
     let length = context.number(1.0);
-    install_members(
-        context,
-        watch,
-        &[
-            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
+    define_data(context, watch, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
     Ok(watch)
 }
 
@@ -214,15 +207,7 @@ pub(crate) fn event_binding(context: &mut NativeContext<'_>) -> Result<RootId, R
     };
     let constructor = get(context, api, "FSEvent")?;
     let binding = context.object_rooted()?;
-    install_members(
-        context,
-        binding,
-        &[
-            Member::Data(Key::Name("FSEvent"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[constructor],
-    )?;
+    define_data(context, binding, &[(Key::Name("FSEvent"), constructor)], Attrs::ENUMERABLE)?;
     Ok(binding)
 }
 pub(super) fn path(
@@ -265,26 +250,10 @@ fn watch_error(
     let exception = context.error_rooted(&format!("{code}: {message}, watch '{display}'"))?;
     if let Some(errno) = errno {
         let errno = context.number(errno);
-        install_members(
-            context,
-            exception,
-            &[
-                Member::Data(Key::Name("errno"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[errno],
-        )?;
+        define_data(context, exception, &[(Key::Name("errno"), errno)], Attrs::ENUMERABLE)?;
     }
     let syscall = context.string_rooted("watch");
-    install_members(
-        context,
-        exception,
-        &[
-            Member::Data(Key::Name("syscall"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[syscall],
-    )?;
+    define_data(context, exception, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
     let code = context.string_rooted(&code);
     install_members(
         context,
@@ -381,7 +350,12 @@ fn default_watch_options(
             let value = context.boolean(default);
             {
                 let member_key = context.string_rooted(name);
-                install_members(context, options, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+                define_data(
+                    context,
+                    options,
+                    &[(Key::Rooted(member_key), value)],
+                    Attrs::ENUMERABLE,
+                )?;
             }
         }
     }
@@ -410,36 +384,12 @@ fn new_watcher(
         .ok_or_else(|| RootedError::host("filesystem watcher API missing"))?;
     let constructor = get(context, api, "FSWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
-    install_members(
-        context,
-        watcher,
-        &[
-            Member::Data(Key::Name("_ignoreMatcher"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[matcher],
-    )?;
+    define_data(context, watcher, &[(Key::Name("_ignoreMatcher"), matcher)], Attrs::ENUMERABLE)?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
     let undefined = context.undefined();
-    install_members(
-        context,
-        handle,
-        &[
-            Member::Data(Key::Name("onchange"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[undefined],
-    )?;
-    install_members(
-        context,
-        watcher,
-        &[
-            Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[handle],
-    )?;
+    define_data(context, handle, &[(Key::Name("onchange"), undefined)], Attrs::ENUMERABLE)?;
+    define_data(context, watcher, &[(Key::Name("_handle"), handle)], Attrs::ENUMERABLE)?;
     Ok((watcher, handle))
 }
 
@@ -460,15 +410,7 @@ pub(super) fn raw_watch(
         .ok_or_else(|| RootedError::host("watch API missing"))?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
-    install_members(
-        context,
-        handle,
-        &[
-            Member::Data(Key::Name("onchange"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[callback],
-    )?;
+    define_data(context, handle, &[(Key::Name("onchange"), callback)], Attrs::ENUMERABLE)?;
     register(
         context,
         handle,
@@ -506,14 +448,11 @@ fn attach_signal(
             let resist = get(context, events, "resistKey")?;
             let options = context.null_object_rooted()?;
             let yes = context.boolean(true);
-            install_members(
+            define_data(
                 context,
                 options,
-                &[
-                    Member::Data(Key::Rooted(resist), DataValue::Capture(0)),
-                ],
+                &[(Key::Rooted(resist), yes)],
                 Attrs::ENUMERABLE,
-                &[yes],
             )?;
             context.call_rooted(add, signal, &[event, abort, options])?;
             let data = context.object_rooted()?;

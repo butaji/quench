@@ -1,5 +1,6 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::boolean_option;
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish};
@@ -111,15 +112,7 @@ pub(crate) fn initialize(
     let api = api(context)?;
     let constructor = get(context, api, "MapConstructor")?;
     let map = context.construct_rooted(constructor, constructor, &[])?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("files"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[map],
-    )?;
+    define_data(context, data, &[(Key::Name("files"), map)], Attrs::ENUMERABLE)?;
     let no = context.boolean(false);
     install_members(
         context,
@@ -133,15 +126,7 @@ pub(crate) fn initialize(
     )?;
     let undefined = context.undefined();
     let root = operation(context, "resolve", undefined, &[])?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("rootPath"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[root],
-    )?;
+    define_data(context, data, &[(Key::Name("rootPath"), root)], Attrs::ENUMERABLE)?;
     Ok(data)
 }
 
@@ -160,7 +145,12 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
         let value = get(context, options, name)?;
         {
             let member_key = context.string_rooted(name);
-            install_members(context, saved, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+            define_data(
+                context,
+                saved,
+                &[(Key::Rooted(member_key), value)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     for name in ["recursive", "persistent"] {
@@ -173,14 +163,11 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
     boolean_option(context, throw, "options.throwIfNoEntry", true)?;
     if is_nullish(context, throw) {
         let yes = context.boolean(true);
-        install_members(
+        define_data(
             context,
             saved,
-            &[
-                Member::Data(Key::Name("throwIfNoEntry"), DataValue::Capture(0)),
-            ],
+            &[(Key::Name("throwIfNoEntry"), yes)],
             Attrs::ENUMERABLE,
-            &[yes],
         )?;
     }
     validate_encoding_option(context, saved)?;
@@ -315,14 +302,11 @@ pub(crate) fn start(
             let throw = get(context, options, "throwIfNoEntry")?;
             if context.truthy_rooted(throw)? || !is_enoent(context, &error)? {
                 if let Some(exception) = error.exception {
-                    install_members(
+                    define_data(
                         context,
                         exception,
-                        &[
-                            Member::Data(Key::Name("filename"), DataValue::Capture(0)),
-                        ],
+                        &[(Key::Name("filename"), filename)],
                         Attrs::ENUMERABLE,
-                        &[filename],
                     )?;
                 }
                 let undefined = context.undefined();
@@ -343,35 +327,11 @@ fn scan_root(
     filename: RootId,
 ) -> Result<RootId, RootedError> {
     let stat = fs_call(context, "statSync", &[filename])?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("rootPath"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[filename],
-    )?;
+    define_data(context, data, &[(Key::Name("rootPath"), filename)], Attrs::ENUMERABLE)?;
     let no = context.boolean(false);
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("closed"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
+    define_data(context, data, &[(Key::Name("closed"), no)], Attrs::ENUMERABLE)?;
     let file = method(context, stat, "isFile")?;
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("watchingFile"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[file],
-    )?;
+    define_data(context, data, &[(Key::Name("watchingFile"), file)], Attrs::ENUMERABLE)?;
     watch_file(context, watcher, data, filename, false)?;
     let directory = method(context, stat, "isDirectory")?;
     if context.truthy_rooted(directory)? {
@@ -391,15 +351,7 @@ pub(crate) fn close(
         return Ok(context.undefined());
     }
     let yes = context.boolean(true);
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("closed"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(context, data, &[(Key::Name("closed"), yes)], Attrs::ENUMERABLE)?;
     for (key, record) in files(context, data)? {
         close_child(context, record)?;
         map_delete(context, data, key)?;

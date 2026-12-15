@@ -22,15 +22,7 @@ impl Vm {
         ] {
             self.set_builtin_named(p, now, name, native)?;
         }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self.allocate_string("Temporal.Now".into());
-            self.set_symbol_property(now, symbol, tag)?;
-            self.set_property_attributes(
-                now,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes::READ_ONLY,
-            );
-        }
+        self.install_temporal_to_string_tag(now, "Now")?;
         self.set_builtin_value_named(temporal, "Now", now)
     }
 
@@ -44,17 +36,17 @@ impl Vm {
             NowNative::TemporalNowTimeZoneId => Ok(self.allocate_string("UTC".into())),
             NowNative::TemporalNowInstant => {
                 let epoch_nanoseconds = self.current_epoch_nanoseconds(p)?;
-                let constructor = self.temporal_instant_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "Instant")?;
                 self.make_temporal_instant(p, epoch_nanoseconds, constructor)
             }
             NowNative::TemporalNowPlainDateISO => {
                 let (_, _, fields) = self.temporal_now_reading(p, args)?;
-                let constructor = self.temporal_plain_date_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "PlainDate")?;
                 self.temporal_plain_date_construct(p, &date_args(fields), constructor)
             }
             NowNative::TemporalNowPlainDateTimeISO => {
                 let (_, _, fields) = self.temporal_now_reading(p, args)?;
-                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
                 let args: Vec<Value> = date_args(fields)
                     .iter()
                     .chain(&time_args(fields))
@@ -106,10 +98,7 @@ impl Vm {
         epoch_nanoseconds: i128,
         timezone: String,
     ) -> Result<Value, JsError> {
-        let temporal_key = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_key)?;
-        let constructor_key = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_key)?;
+        let constructor = self.temporal_intrinsic(p, "ZonedDateTime")?;
         let args = [
             self.allocate_cell(Cell::bigint(epoch_nanoseconds.into())),
             self.allocate_string(timezone.into()),

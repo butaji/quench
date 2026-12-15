@@ -44,7 +44,7 @@ pub fn step(
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
     let miss = plans
         .trap
-        .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
+        .map_or_else(|| miss_block(builder), |trap| (trap, None));
     let (step, called) = run_row(builder, &mut *homes, (&plans, facts), miss, context, operation, emitters)?;
     settle(builder, homes, &plans, instruction, step, called)
 }
@@ -88,7 +88,7 @@ fn run_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     (plans, facts): (&ClosedPlans, &Facts),
-    miss: (ir::Block, usize),
+    miss: (ir::Block, Option<usize>),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
     emitters: Emitters<'_>,

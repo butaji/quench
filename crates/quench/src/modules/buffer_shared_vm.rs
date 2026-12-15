@@ -4,7 +4,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
 use crate::modules::js::{Context, get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 const FAST_BUFFER_CACHE: &str = "\0builtin:buffer/FastBuffer";
@@ -189,8 +189,7 @@ pub(crate) fn allocate_before_library(
 fn allocate_pooled(c: &mut Context<'_>, fast: RootId, size: usize) -> Result<RootId, RootedError> {
     let state = match node_state(c).borrow().modules.buffer_pool {
         PoolOwner::Host(state) => Some(state),
-        PoolOwner::Unborn
-        | PoolOwner::Library => None,
+        PoolOwner::Unborn | PoolOwner::Library => None,
     };
     let mut state = match state {
         Some(state) => state,
@@ -335,7 +334,7 @@ pub(crate) fn encode_bytes(
     let Some(units) = c.string_code_units(input)? else {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"string\" argument must be of type string",
         ));
@@ -344,7 +343,7 @@ pub(crate) fn encode_bytes(
     let Some(canonical) = super::buffer_codec::canonical_encoding(&name) else {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::UNKNOWN_ENCODING,
             &format!("Unknown encoding: {name}"),
         ));
@@ -364,7 +363,7 @@ fn encoding_name(c: &mut Context<'_>, encoding: Option<RootId>) -> Result<String
         Some(name) => Ok(name),
         None => Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"encoding\" argument must be of type string",
         )),

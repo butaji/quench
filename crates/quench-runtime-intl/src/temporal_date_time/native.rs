@@ -28,7 +28,7 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (date, _, calendar) = self.temporal_plain_date_time_slots(p, this)?;
-        let constructor = self.temporal_plain_date_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDate")?;
         self.make_temporal_plain_date(p, date, calendar, constructor)
     }
 

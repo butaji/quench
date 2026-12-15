@@ -1,5 +1,6 @@
 //! Socket option requests and their cached Node-visible transitions.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 
 pub(crate) use quench_runtime::units::MILLISECONDS_PER_SECOND;
@@ -101,13 +102,7 @@ pub(crate) fn install(
         // breaks lookups such as tls.connect() option forwarding.
         let symbol_key = context.string_rooted(description);
         let symbol = context.get_property_rooted(internal_net, symbol_key)?;
-        install_members(
-            context,
-            data,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::of(&[]),
-            &[symbol],
-        )?;
+        define_data(context, data, &[(Key::Rooted(key), symbol)], Attrs::of(&[]))?;
     }
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().net.socket_option_keys = Some(retained);
@@ -324,13 +319,7 @@ pub(crate) fn accepted_options(
     ] {
         let value = get(context, server, source)?;
         let key = context.string_rooted(name);
-        install_members(
-            context,
-            options,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(options)
 }

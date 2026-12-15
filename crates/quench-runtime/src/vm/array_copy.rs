@@ -22,6 +22,14 @@ enum ArrayCopyElement {
     Inserted(Option<RootId>),
 }
 
+/// The natives that make a copy of an array, each by the copy it makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CopyingNative {
+    ToReversed,
+    With,
+    ToSpliced,
+}
+
 impl ArrayCopyPlan<'_> {
     fn element(&self, index: usize, source_length: usize) -> ArrayCopyElement {
         match *self {
@@ -49,12 +57,12 @@ impl Vm {
     pub(super) fn array_copy_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        copy: CopyingNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         // The dense body of `with` (`plain_array_with`) first, unless the in-place attempt declined it.
-        if native == Native::ArrayWith
+        if copy == CopyingNative::With
             && self.call.declined_fast.take() != Some(Native::ArrayWith)
             && let Some(with) = self
                 .prove_dense(this)
@@ -64,12 +72,12 @@ impl Vm {
         }
         let source = self.box_object_or_type_error(p, this)?;
         let source = self.heap.root(source);
-        let arguments = self.root_copy_arguments(native, args);
+        let arguments = self.root_copy_arguments(copy, args);
         let mut target = None;
         let outcome = (|| {
             let source_value = self.heap.root_value(source).unwrap();
             let length = self.array_like_length(p, source_value)?;
-            let (plan, result_length) = self.copy_plan(p, native, &arguments, length)?;
+            let (plan, result_length) = self.copy_plan(p, copy, &arguments, length)?;
             if result_length > MAX_ARRAY_LENGTH {
                 return Err(self.range_error(p, "invalid array length".into()));
             }
@@ -85,12 +93,11 @@ impl Vm {
 
     /// The arguments a copying native reads, rooted for the copy: `with` reads its first two,
     /// `toSpliced` all of them.
-    fn root_copy_arguments(&mut self, native: Native, args: &[Value]) -> Vec<RootId> {
-        let used_arguments = match native {
-            Native::ArrayToReversed => &[][..],
-            Native::ArrayWith => &args[..args.len().min(WITH_ARGUMENT_COUNT)],
-            Native::ArrayToSpliced => args,
-            _ => unreachable!("non-copying native routed to array copy dispatch"),
+    fn root_copy_arguments(&mut self, copy: CopyingNative, args: &[Value]) -> Vec<RootId> {
+        let used_arguments = match copy {
+            CopyingNative::ToReversed => &[][..],
+            CopyingNative::With => &args[..args.len().min(WITH_ARGUMENT_COUNT)],
+            CopyingNative::ToSpliced => args,
         };
         used_arguments
             .iter()
@@ -102,15 +109,14 @@ impl Vm {
     fn copy_plan<'a>(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        copy: CopyingNative,
         arguments: &'a [RootId],
         length: usize,
     ) -> Result<(ArrayCopyPlan<'a>, usize), JsError> {
-        match native {
-            Native::ArrayToReversed => Ok((ArrayCopyPlan::Reversed, length)),
-            Native::ArrayWith => self.with_copy_plan(p, arguments, length),
-            Native::ArrayToSpliced => self.spliced_copy_plan(p, arguments, length),
-            _ => unreachable!("non-copying native routed to array copy dispatch"),
+        match copy {
+            CopyingNative::ToReversed => Ok((ArrayCopyPlan::Reversed, length)),
+            CopyingNative::With => self.with_copy_plan(p, arguments, length),
+            CopyingNative::ToSpliced => self.spliced_copy_plan(p, arguments, length),
         }
     }
 

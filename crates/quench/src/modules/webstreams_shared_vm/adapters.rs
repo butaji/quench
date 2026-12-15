@@ -2,6 +2,7 @@
 //! `Readable.toWeb`/`fromWeb`, `Writable.toWeb`/`fromWeb`, `Duplex.toWeb`/`fromWeb` and the
 //! readable/writable pair a compression stream wraps around a zlib stream.
 
+use crate::modules::host_members::define_data;
 use super::readable::field::{CLOSED, CONTROLLER, PROMISE};
 use super::readable::{self, new_request, ReadSteps};
 use super::writable::{self, field::READY};
@@ -10,9 +11,7 @@ use super::{
     resolved_undefined, settle_undefined, slots, state_of, then, throw, Brand, Context, Done,
     Outcome, WebError,
 };
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::stream_shared_vm::{destroy::destroyer, utils};
 use quench_runtime::{RootId, RootedError};
@@ -296,13 +295,7 @@ pub(crate) fn install(
             let method = function(c, member, name, &[])?;
             super::set_length(c, method, length)?;
             let key = c.string_rooted(name);
-            install_members(
-                c,
-                class,
-                &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-                Attrs::ENUMERABLE,
-                &[method],
-            )?;
+            define_data(c, class, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
         }
     }
     Ok(())

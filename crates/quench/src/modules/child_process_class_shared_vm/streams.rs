@@ -1,6 +1,7 @@
 //! A child's stdio streams: its stdout, stderr and stdin, its extra duplex pipes, and the
 //! stream events the host pushes onto them.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::WRITE_CALLBACK_ARG;
 
@@ -216,15 +217,7 @@ fn input(c: &mut Context<'_>, id: RootId) -> Outcome {
     let stream = c.construct_rooted(writable, writable, &[options])?;
     let key = c.string_rooted("readable");
     let no = c.boolean(false);
-    install_members(
-        c,
-        stream,
-        &[
-            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[no],
-    )?;
+    define_data(c, stream, &[(Key::Rooted(key), no)], Attrs::HIDDEN)?;
     Ok(stream)
 }
 

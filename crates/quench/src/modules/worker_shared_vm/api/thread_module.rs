@@ -2,6 +2,7 @@
 
 use super::worker_thread::*;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `setEnvironmentData(key, value)`: undefined removes the key.
 pub(crate) fn set_environment_data(
@@ -41,9 +42,9 @@ pub(crate) fn move_message_port_to_context(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(coded(
+    Err(throw_coded(
         c,
-        false,
+        ErrorClass::Error,
         crate::modules::codes::METHOD_NOT_IMPLEMENTED,
         "The moveMessagePortToContext() method is not implemented",
     ))
@@ -55,9 +56,9 @@ pub(crate) fn post_message_to_thread(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let error = coded(
+    let error = throw_coded(
         c,
-        false,
+        ErrorClass::Error,
         crate::modules::codes::WORKER_MESSAGING_FAILED,
         "Cannot find the destination thread or listener",
     );

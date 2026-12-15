@@ -45,19 +45,17 @@ const record=[child.stdin===null,child.stdout===null,child.stderr===null,child.s
 child.stdout?.on('data',chunk=>output+=chunk);if(child.stdin)child.stdin.end('piped');
 child.on('error',error=>{throw error});child.on('close',(code,signal)=>{record.push(code,signal,output);results.push(record);next()});}next();
 "#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
-        std::io::Write::write_all(&mut writer, b"inherited").unwrap();
-        drop(writer);
-        let input: std::os::fd::OwnedFd = reader.into();
-        command.stdin(std::process::Stdio::from(input));
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+    let observations = observe_node_pair(
+        |command| {
+            command.args(["-e", source]);
+            let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+            std::io::Write::write_all(&mut writer, b"inherited").unwrap();
+            drop(writer);
+            let input: std::os::fd::OwnedFd = reader.into();
+            command.stdin(std::process::Stdio::from(input));
+        },
+        Duration::from_secs(10),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(

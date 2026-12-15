@@ -189,6 +189,65 @@ pub(super) fn numeric_local_target_in_bounds(
             .is_none_or(|target| register_in_bounds(target.register, bounds.registers, 0))
 }
 
+/// Whether a WebAssembly immediate names a valid operator, tag, field or index. Each operator
+/// role checks its own tag table; the index roles are bounded by the attached graph or by the
+/// function's own checks, which the immediate alone does not tell.
+#[cfg(feature = "wasm")]
+pub(super) fn wasm_immediate_in_bounds(instruction: super::super::WideInstruction) -> bool {
+    use super::super::ImmediateRole as R;
+    match instruction.op().immediate_role() {
+        R::WasmSimdOperator => {
+            crate::wasm::simd::SimdOperator::from_selector(instruction.imm()).is_some()
+        }
+        R::WasmAtomicOperator => {
+            crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmMemoryLoadOperator => {
+            crate::wasm::memory::MemoryLoad::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmMemoryStoreOperator => {
+            crate::wasm::memory::MemoryStore::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmI64BinaryOperator => {
+            crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmI64UnaryOperator => {
+            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmScalarConversionOperator => {
+            crate::wasm::conversion::ScalarConversionOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmF32BinaryOperator => {
+            crate::wasm::float::F32BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmF32UnaryOperator => {
+            crate::wasm::float::F32UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmF64BinaryOperator => {
+            crate::wasm::float::F64BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmF64UnaryOperator => {
+            crate::wasm::float::F64UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmGcField => crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some(),
+        R::WasmGcTypeIndex | R::WasmExceptionFieldIndex => true, // The attached graph owns this index domain.
+        R::WasmNonNullCheck => {
+            crate::wasm::reference::NonNullCheck::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmReferenceTarget => {
+            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmExternalConversion => {
+            crate::wasm::reference::ExternalConversion::from_tag(instruction.imm()).is_some()
+        }
+        R::WasmI31Operator => crate::wasm::i31::I31Operator::from_tag(instruction.imm()).is_some(),
+        R::WasmI32UnaryOperator => {
+            crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        R::LayoutEncoded | R::Unused | R::ConstantIndex | R::EnvironmentCloneIndex | R::ClosureFunctionIndex | R::ArrayLength | R::IntCaseMinimum | R::AtomIndex | R::LocalSlot | R::GlobalLexicalIndex | R::FunctionNamePrefix | R::PropertyDefinitionMode | R::BooleanFlag | R::ArrayIndex | R::BinaryOperator | R::AdditionOperator | R::MultiplicationOperator | R::UnaryOperator | R::WasmSignatureIndex | R::WasmFunctionIndex | R::WasmMemoryOffset | R::WasmInstanceSlot | R::WasmI32Immediate | R::TemplateSiteIndex | R::RegExpLiteralSiteIndex | R::LiteralTemplateIndex | R::JumpTarget | R::BranchTableCases | R::MethodSiteIndex | R::ObjectSiteIndex | R::SuperinstructionIndex | R::FieldLookup | R::WideInstructionIndex => true,
+    }
+}
+
 /// Whether a unary operator code names a unary operator, or a test or pattern operation the
 /// residual compiler emits in its place.
 pub(super) fn unary_operator_in_bounds(operator: u32) -> bool {

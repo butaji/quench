@@ -1,6 +1,7 @@
 //! Exception lowering: try regions, legacy try/catch/delegate, throws and the values a catch
 //! binds. Handlers are recorded against the lexical region they protect.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl Lowering<'_> {
@@ -12,7 +13,7 @@ impl Lowering<'_> {
             .declarations
             .function(self.name, tag.ty as usize)?;
         u16::try_from(ty.params().len())
-            .map_err(|_| self.control_error("too many Wasm exception values"))
+            .map_err(|_| self.control_error(WasmUnsupported::TooManyExceptionValues))
     }
 
     /// The payload type of each of tag `index`'s params, in order; a vector param is unsupported.
@@ -32,7 +33,7 @@ impl Lowering<'_> {
                     .declarations
                     .callable_value_type(*param)
                     .and_then(crate::staged::wasm_exception::PayloadType::of)
-                    .ok_or_else(|| self.control_error("unsupported Wasm exception value type"))
+                    .ok_or_else(|| self.control_error(WasmUnsupported::UnsupportedExceptionValueType))
             })
             .collect()
     }
@@ -60,7 +61,7 @@ impl Lowering<'_> {
                 .unwrap_or(0);
             params
                 .checked_add(u16::from(reference))
-                .ok_or_else(|| self.control_error("too many Wasm catch values"))?;
+                .ok_or_else(|| self.control_error(WasmUnsupported::TooManyCatchValues))?;
         }
         if table.catches.is_empty() || self.path == Reachability::Dead {
             return self.begin(Kind::Block, table.ty);
@@ -80,12 +81,12 @@ impl Lowering<'_> {
         let slot = self
             .temporary_base
             .checked_add(self.temporary_locals)
-            .ok_or_else(|| self.control_error("too many Wasm exception locals"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyExceptionLocals))?;
         self.temporary_locals = self
             .temporary_locals
             .checked_add(1)
             .filter(|temporary| self.temporary_base.checked_add(*temporary).is_some())
-            .ok_or_else(|| self.control_error("too many Wasm exception locals"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyExceptionLocals))?;
         Ok(slot)
     }
 
@@ -272,10 +273,10 @@ impl Lowering<'_> {
             .checked_sub(params)
             .filter(|base| *base >= self.control_base().raw())
             .map(Register::from_raw)
-            .ok_or_else(|| self.control_error("missing Wasm exception values"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::MissingExceptionValues))?;
         let count = params
             .checked_add(super::super::tag::ExceptionInput::MIN_COUNT)
-            .ok_or_else(|| self.control_error("too many Wasm exception values"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyExceptionValues))?;
         self.push()?;
         // Shift upward in reverse before inserting the tag at the window's head.
         for offset in (0..params).rev() {
@@ -341,11 +342,11 @@ impl Lowering<'_> {
             .unwrap_or(0);
         let count = params
             .checked_add(u16::from(reference))
-            .ok_or_else(|| self.control_error("too many Wasm catch values"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyCatchValues))?;
         self.depth = base
             .raw()
             .checked_add(count)
-            .ok_or_else(|| self.control_error("too many Wasm catch registers"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyCatchRegisters))?;
         let exception = self.push()?;
         self.emit_emission(wasm_emit::load_local(exception, slot))?;
         let next = tag
@@ -402,11 +403,11 @@ impl Lowering<'_> {
         }
         self.handlers.push(crate::bytecode::Handler {
             start: u32::try_from(start)
-                .map_err(|_| self.control_error("Wasm handler start out of bounds"))?,
+                .map_err(|_| self.control_error(WasmUnsupported::HandlerStartOutOfBounds))?,
             end: u32::try_from(end)
-                .map_err(|_| self.control_error("Wasm handler end out of bounds"))?,
+                .map_err(|_| self.control_error(WasmUnsupported::HandlerEndOutOfBounds))?,
             target: u32::try_from(target)
-                .map_err(|_| self.control_error("Wasm handler target out of bounds"))?,
+                .map_err(|_| self.control_error(WasmUnsupported::HandlerTargetOutOfBounds))?,
             slot: Some(crate::bytecode::ThrownValueSlot::Local(slot)),
             return_target: None,
             return_slot: None,
@@ -416,7 +417,7 @@ impl Lowering<'_> {
     }
 
     #[inline]
-    pub(super) fn control_error(&self, message: &str) -> Diagnostic {
+    pub(super) fn control_error(&self, message: WasmUnsupported) -> Diagnostic {
         Diagnostic::unsupported(self.name, message)
     }
 }

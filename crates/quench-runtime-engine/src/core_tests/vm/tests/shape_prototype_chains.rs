@@ -45,8 +45,7 @@ fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
         let program = compile(source, "prototype-change.js").unwrap();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), [expected.as_str()], "{mode}");
-        let atom = vm.intern_atom("x");
-        let x = vm.own_property(vm.realm.globals, atom).unwrap();
+        let x = global_binding(vm, "x");
         let shape = vm.object_data(x).unwrap().shape();
         assert!(
             !vm.shape_is_dictionary(shape),
@@ -151,7 +150,7 @@ const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
 #[test]
 fn a_prototype_change_retires_only_the_chains_that_hold_it() {
     let (program, mut vm, protos) = prototype_fixture();
-    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name);
+    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name, &[]);
     let cells = |vm: &mut Vm| chain_cells(vm, protos);
 
     let [a, b, c] = cells(&mut vm);
@@ -182,7 +181,7 @@ fn retire_chains_below_b(
     protos: [Value; 3],
 ) {
     let [a, b, c] = chain_cells(vm, protos);
-    call_global(vm, program, "addToC");
+    call_global(vm, program, "addToC", &[]);
     assert!(
         a.holds() && b.holds(),
         "a change below A.prototype keeps A's chain"
@@ -190,7 +189,7 @@ fn retire_chains_below_b(
     assert!(!c.holds());
 
     let [a, b, c] = chain_cells(vm, protos);
-    call_global(vm, program, "addToA");
+    call_global(vm, program, "addToA", &[]);
     assert!(b.holds(), "a change to A.prototype keeps B's chain");
     assert!(
         !a.holds() && !c.holds(),
@@ -205,7 +204,7 @@ fn retire_b_chain_changes(
 ) {
     for change in ["deleteFromB", "defineOnB", "relinkB", "freezeB"] {
         let [a, b, c] = chain_cells(vm, protos);
-        call_global(vm, program, change);
+        call_global(vm, program, change, &[]);
         assert!(
             a.holds() && c.holds(),
             "{change} keeps the chains without B.prototype"
@@ -217,7 +216,7 @@ fn retire_b_chain_changes(
 #[test]
 fn prototype_writes_and_retirement_reach_only_the_chains_through_them() {
     let (program, mut vm, protos) = prototype_fixture();
-    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name);
+    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name, &[]);
     let cells = |vm: &mut Vm| chain_cells(vm, protos);
 
     let [a, b, c] = cells(&mut vm);
@@ -251,23 +250,10 @@ fn prototype_fixture() -> (quench_runtime::ResidualProgram, Vm, [Value; 3]) {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let protos = ["a", "b", "c"].map(|name| {
-        let object = global_value(&mut vm, name);
+        let object = global_binding(&mut vm, name);
         vm.heap.object(object).unwrap().proto()
     });
     (program, vm, protos)
-}
-
-/// The global `name` of `vm`.
-fn global_value(vm: &mut Vm, name: &str) -> Value {
-    let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
-}
-
-/// Calls the global function `name` of `program` in `vm`.
-fn call_global(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) {
-    let function = global_value(vm, name);
-    vm.call_value(program, function, Value::UNDEFINED, &[])
-        .unwrap();
 }
 
 /// The chain cell of each of `protos`, an ordinary chain's.

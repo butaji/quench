@@ -429,7 +429,6 @@ pub(super) use fast::fast_extended_i32;
 use fast::{exact_int64_binary, fast_extended_f64};
 
 #[cfg(test)]
-#[path = "exact_int/tests.rs"]
 mod tests;
 
 /// Whether inline number `other` equals `exact` mathematically; a non-number never does.

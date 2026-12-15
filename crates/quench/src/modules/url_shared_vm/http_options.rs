@@ -1,6 +1,7 @@
 //! `url.urlToHttpOptions` (lib/url.js): a WHATWG URL as the options object `http.request` takes.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The `URL` fields `urlToHttpOptions` reads, in the order it reads them.
 const HTTP_FIELDS: [&str; 9] = [
@@ -41,13 +42,7 @@ fn copy_own_properties(
 ) -> Result<(), RootedError> {
     for key in c.enumerable_own_keys_rooted(url, true, true)? {
         let value = c.get_property_rooted(url, key)?;
-        install_members(
-            c,
-            options,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -66,57 +61,15 @@ fn define_location(
     options: RootId,
     [protocol, hostname, hash, search, pathname, href]: [RootId; 6],
 ) -> Result<(), RootedError> {
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("protocol"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[protocol],
-    )?;
+    define_data(c, options, &[(Key::Name("protocol"), protocol)], Attrs::ENUMERABLE)?;
     let hostname = unbracketed_hostname(c, hostname)?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("hostname"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[hostname],
-    )?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("hash"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[hash],
-    )?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("search"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[search],
-    )?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("pathname"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[pathname],
-    )?;
+    define_data(c, options, &[(Key::Name("hostname"), hostname)], Attrs::ENUMERABLE)?;
+    define_data(c, options, &[(Key::Name("hash"), hash)], Attrs::ENUMERABLE)?;
+    define_data(c, options, &[(Key::Name("search"), search)], Attrs::ENUMERABLE)?;
+    define_data(c, options, &[(Key::Name("pathname"), pathname)], Attrs::ENUMERABLE)?;
     let path = path_text(c, pathname, search)?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("path"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[path],
-    )?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("href"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[href],
-    )
+    define_data(c, options, &[(Key::Name("path"), path)], Attrs::ENUMERABLE)?;
+    define_data(c, options, &[(Key::Name("href"), href)], Attrs::ENUMERABLE)
 }
 
 /// The hostname without the brackets of an IPv6 literal.
@@ -152,13 +105,7 @@ fn define_port(c: &mut Context<'_>, options: RootId, port: RootId) -> Result<(),
     if c.string_text(port)?.as_deref() != Some("") {
         let number = c.to_number(port)?;
         let number = c.number(number);
-        install_members(
-            c,
-            options,
-            &[Member::Data(Key::Name("port"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[number],
-        )?;
+        define_data(c, options, &[(Key::Name("port"), number)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -181,11 +128,5 @@ fn define_auth(
         decode_uri_component(c, &password)?
     );
     let auth = c.string_rooted(&auth);
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("auth"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[auth],
-    )
+    define_data(c, options, &[(Key::Name("auth"), auth)], Attrs::ENUMERABLE)
 }

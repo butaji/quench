@@ -72,6 +72,7 @@ pub mod lane_types;
 /// The lane's frame and context words, read and written by both, owned below both.
 #[path = "compiled/lane_words.rs"]
 pub mod lane_words;
+pub(crate) mod prelude;
 /// The lane methods the compiled tiers call that need only runtime types and `lane_types`, owned below both.
 #[path = "compiled/lane_methods.rs"]
 pub mod lane_methods;
@@ -172,7 +173,6 @@ pub mod wasm_memory_stage;
 pub mod wasm_table_ops_stage;
 pub mod wasm_table_stage;
 use self::wasm_gc_allocate::allocating_reads;
-pub mod body_views;
 pub mod plan_report;
 pub mod wasm_catch;
 pub mod wasm_exception_stage;
@@ -213,7 +213,6 @@ pub use lane_body_run::{
 };
 #[path = "compiled/constructions.rs"]
 pub mod constructions;
-pub mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
 pub mod general_store;

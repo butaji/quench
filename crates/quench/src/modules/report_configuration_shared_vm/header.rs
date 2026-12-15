@@ -1,6 +1,7 @@
 //! The report's `header`: what made the report and when, the process that wrote it, the
 //! software it ran with, and the host, CPUs and network interfaces it ran on.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
@@ -107,13 +108,7 @@ fn header_event(
         Some(name) => context.string_rooted(name),
         None => context.null(),
     };
-    install_members(
-        context,
-        header,
-        &[Member::Data(Key::Name("filename"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[filename],
-    )?;
+    define_data(context, header, &[(Key::Name("filename"), filename)], Attrs::ENUMERABLE)?;
     let time = LocalTime::now();
     let stamp = format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -139,13 +134,7 @@ fn header_process(context: &mut Context<'_>, header: RootId) -> Result<(), Roote
         .map(|argument| context.string_rooted(&argument))
         .collect();
     let command_line = context.array_rooted(&command_line)?;
-    install_members(
-        context,
-        header,
-        &[Member::Data(Key::Name("commandLine"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[command_line],
-    )?;
+    define_data(context, header, &[(Key::Name("commandLine"), command_line)], Attrs::ENUMERABLE)?;
     string(
         context,
         header,
@@ -176,12 +165,11 @@ fn header_software(context: &mut Context<'_>, header: RootId) -> Result<(), Root
     for (name, version) in crate::modules::process_state::version_facts() {
         string(context, versions, name, version)?;
     }
-    install_members(
+    define_data(
         context,
         header,
-        &[Member::Data(Key::Name("componentVersions"), DataValue::Capture(0))],
+        &[(Key::Name("componentVersions"), versions)],
         Attrs::ENUMERABLE,
-        &[versions],
     )?;
     let release = context.object_rooted()?;
     for member in RELEASE_ORDER {
@@ -191,13 +179,7 @@ fn header_software(context: &mut Context<'_>, header: RootId) -> Result<(), Root
             .expect("listed release member");
         string(context, release, name, value)?;
     }
-    install_members(
-        context,
-        header,
-        &[Member::Data(Key::Name("release"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[release],
-    )
+    define_data(context, header, &[(Key::Name("release"), release)], Attrs::ENUMERABLE)
 }
 
 /// The host: the OS members, the CPUs, the network interfaces and the host name.
@@ -210,30 +192,22 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
     for (name, index) in UNAME_MEMBERS {
         let value = context.get_named_property_rooted(uname, &index.to_string())?;
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             header,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            &[(Key::Rooted(install_key), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     }
     let cpus = cpus(context)?;
-    install_members(
-        context,
-        header,
-        &[Member::Data(Key::Name("cpus"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[cpus],
-    )?;
+    define_data(context, header, &[(Key::Name("cpus"), cpus)], Attrs::ENUMERABLE)?;
     if !flag(context, Flag::ExcludeNetwork) {
         let interfaces = network_interfaces(context)?;
-        install_members(
+        define_data(
             context,
             header,
-            &[Member::Data(Key::Name("networkInterfaces"), DataValue::Capture(0))],
+            &[(Key::Name("networkInterfaces"), interfaces)],
             Attrs::ENUMERABLE,
-            &[interfaces],
         )?;
     }
     let host = crate::modules::os_shared_vm::checked(
@@ -241,13 +215,7 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
         crate::modules::os_binding_shared_vm::hostname,
         &[],
     )?;
-    install_members(
-        context,
-        header,
-        &[Member::Data(Key::Name("host"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[host],
-    )
+    define_data(context, header, &[(Key::Name("host"), host)], Attrs::ENUMERABLE)
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -305,21 +273,19 @@ fn network_interfaces(context: &mut Context<'_>) -> Result<RootId, RootedError> 
             ("family", *family),
         ] {
             let install_key = context.string_rooted(key);
-            install_members(
+            define_data(
                 context,
                 record,
-                &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                &[(Key::Rooted(install_key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
         if context.to_number(*scope)? != crate::modules::os_shared_vm::NO_SCOPE {
-            install_members(
+            define_data(
                 context,
                 record,
-                &[Member::Data(Key::Name("scopeid"), DataValue::Capture(0))],
+                &[(Key::Name("scopeid"), *scope)],
                 Attrs::ENUMERABLE,
-                &[*scope],
             )?;
         }
         records.push(record);

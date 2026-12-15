@@ -1,6 +1,7 @@
 //! The iterative JSON parser: containers, keys, literals and strings over any unit form.
 
 use super::*;
+use crate::units::hex_value;
 
 mod number;
 use number::JsonNumber;
@@ -388,7 +389,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
     pub(super) fn hex_escape(&mut self) -> Result<u16, JsonParseError> {
         let mut value = 0;
         for _ in 0..JSON_HEX_ESCAPE_DIGITS {
-            let Some(digit) = self.peek().and_then(hex_digit) else {
+            let Some(digit) = self.peek().and_then(hex_value).map(u16::from) else {
                 return Err(self.error(JsonSyntax::BadUnicodeEscape));
             };
             self.index += 1;
@@ -451,17 +452,4 @@ fn simple_escape(unit: u16) -> Option<u16> {
         .iter()
         .find(|(letter, _)| u16::from(*letter) == unit)
         .map(|&(_, escaped)| escaped)
-}
-
-fn hex_digit(unit: u16) -> Option<u16> {
-    match unit {
-        value if (b'0' as u16..=b'9' as u16).contains(&value) => Some(value - b'0' as u16),
-        value if (b'a' as u16..=b'f' as u16).contains(&value) => {
-            Some(value - b'a' as u16 + JSON_HEX_LETTER_VALUE_START)
-        }
-        value if (b'A' as u16..=b'F' as u16).contains(&value) => {
-            Some(value - b'A' as u16 + JSON_HEX_LETTER_VALUE_START)
-        }
-        _ => None,
-    }
 }

@@ -1,11 +1,12 @@
 //! The report document: the report object and its members, the JavaScript stack and heap
 //! of the error it describes, and the environment and resource members.
+use crate::modules::host_members::define_data;
 use super::header::{header, Trigger};
 use super::resources::{
     cpu_usage, environment, resource_usage, rusage, shared_objects, user_limits,
 };
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
@@ -37,119 +38,50 @@ pub(super) fn document(
 ) -> Result<RootId, RootedError> {
     let report = context.object_rooted()?;
     let header = header(context, event, trigger, filename)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(Key::Name("header"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[header],
-    )?;
+    define_data(context, report, &[(Key::Name("header"), header)], Attrs::ENUMERABLE)?;
     let stack = javascript_stack(context, error)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(
-            Key::Name("javascriptStack"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[stack],
-    )?;
+    define_data(context, report, &[(Key::Name("javascriptStack"), stack)], Attrs::ENUMERABLE)?;
     let heap = javascript_heap(context)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(
-            Key::Name("javascriptHeap"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[heap],
-    )?;
+    define_data(context, report, &[(Key::Name("javascriptHeap"), heap)], Attrs::ENUMERABLE)?;
     let native_stack = context.array_rooted(&[])?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(
-            Key::Name("nativeStack"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[native_stack],
-    )?;
+    define_data(context, report, &[(Key::Name("nativeStack"), native_stack)], Attrs::ENUMERABLE)?;
     let usage = resource_usage(context)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(
-            Key::Name("resourceUsage"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[usage],
-    )?;
+    define_data(context, report, &[(Key::Name("resourceUsage"), usage)], Attrs::ENUMERABLE)?;
     let thread = rusage(crate::modules::process_metrics_shared_vm::thread_rusage())?;
     let thread = cpu_usage(context, &thread)?;
-    install_members(
+    define_data(
         context,
         report,
-        &[Member::Data(
-            Key::Name("uvthreadResourceUsage"),
-            DataValue::Capture(0),
-        )],
+        &[(Key::Name("uvthreadResourceUsage"), thread)],
         Attrs::ENUMERABLE,
-        &[thread],
     )?;
     for name in ["libuv", "workers"] {
         let empty = context.array_rooted(&[])?;
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             report,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), empty)],
             Attrs::ENUMERABLE,
-            &[empty],
         )?;
     }
     if !flag(context, Flag::ExcludeEnv) {
         let environment = environment(context)?;
-        install_members(
+        define_data(
             context,
             report,
-            &[Member::Data(
-                Key::Name("environmentVariables"),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name("environmentVariables"), environment)],
             Attrs::ENUMERABLE,
-            &[environment],
         )?;
     }
     let limits = user_limits(context)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(Key::Name("userLimits"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[limits],
-    )?;
+    define_data(context, report, &[(Key::Name("userLimits"), limits)], Attrs::ENUMERABLE)?;
     let names: Vec<RootId> = shared_objects()
         .iter()
         .map(|name| context.string_rooted(name))
         .collect();
     let objects = context.array_rooted(&names)?;
-    install_members(
-        context,
-        report,
-        &[Member::Data(
-            Key::Name("sharedObjects"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[objects],
-    )?;
+    define_data(context, report, &[(Key::Name("sharedObjects"), objects)], Attrs::ENUMERABLE)?;
     Ok(report)
 }
 
@@ -169,15 +101,11 @@ fn javascript_stack(
         .filter(|stack| !stack.is_empty());
     stack_members(context, result, stack)?;
     let properties = error_properties(context, error)?;
-    install_members(
+    define_data(
         context,
         result,
-        &[Member::Data(
-            Key::Name("errorProperties"),
-            DataValue::Capture(0),
-        )],
+        &[(Key::Name("errorProperties"), properties)],
         Attrs::ENUMERABLE,
-        &[properties],
     )?;
     Ok(result)
 }
@@ -194,12 +122,11 @@ fn stack_members(
             string(context, result, "message", "No stack.")?;
             let unavailable = context.string_rooted("Unavailable.");
             let lines = context.array_rooted(&[unavailable])?;
-            install_members(
+            define_data(
                 context,
                 result,
-                &[Member::Data(Key::Name("stack"), DataValue::Capture(0))],
+                &[(Key::Name("stack"), lines)],
                 Attrs::ENUMERABLE,
-                &[lines],
             )?;
         }
         Some(stack) => match stack.split_once('\n') {
@@ -213,12 +140,11 @@ fn stack_members(
                     rest = next;
                 }
                 let lines = context.array_rooted(&lines)?;
-                install_members(
+                define_data(
                     context,
                     result,
-                    &[Member::Data(Key::Name("stack"), DataValue::Capture(0))],
+                    &[(Key::Name("stack"), lines)],
                     Attrs::ENUMERABLE,
-                    &[lines],
                 )?;
             }
         },
@@ -253,16 +179,7 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     for (member, statistic) in HEAP_MEMBERS {
         let value = context.get_named_property_rooted(statistics, statistic)?;
         let install_key = context.string_rooted(member);
-        install_members(
-            context,
-            heap,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, heap, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     let spaces = crate::modules::v8_shared_vm::get_heap_space_statistics(context, undefined, &[])?;
     let report_spaces = context.object_rooted()?;
@@ -292,23 +209,13 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         let name = context.get_named_property_rooted(space, "space_name")?;
         let name = context.to_string(name)?;
         let install_key = context.string_rooted(&name);
-        install_members(
+        define_data(
             context,
             report_spaces,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), record)],
             Attrs::ENUMERABLE,
-            &[record],
         )?;
     }
-    install_members(
-        context,
-        heap,
-        &[Member::Data(Key::Name("heapSpaces"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[report_spaces],
-    )?;
+    define_data(context, heap, &[(Key::Name("heapSpaces"), report_spaces)], Attrs::ENUMERABLE)?;
     Ok(heap)
 }

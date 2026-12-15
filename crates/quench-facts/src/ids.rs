@@ -34,26 +34,4 @@ impl ConstantId {
     }
 }
 
-impl quench_edge::DenseKey for TextId {
-    #[inline]
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    #[inline]
-    fn from_index(index: usize) -> Self {
-        Self::new(index as u32)
-    }
-}
-
-impl quench_edge::DenseKey for ConstantId {
-    #[inline]
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    #[inline]
-    fn from_index(index: usize) -> Self {
-        Self::new(index as u32)
-    }
-}
+quench_edge::dense_key!(TextId(u32), ConstantId(u32));

@@ -1,12 +1,55 @@
 //! JSON Web Key import and export: the members of RSA, EC, OKP and AKP keys.
 //! JWK strings are transient projections; decoded private components are owned by `Jwk`
 //! and scrubbed as soon as they are no longer needed.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::crypto_asymmetric::Jwk;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The largest count of RSA "oth" primes a JWK may carry.
 const MAX_OTHER_PRIMES: f64 = 8.0;
+
+/// One JWK key type: the members its import reads (in read order), the members its export
+/// defines (in definition order), and the message of its invalid-key error.
+struct KeyTypeRow {
+    kty: &'static str,
+    import_members: &'static [&'static str],
+    export_members: &'static [&'static str],
+    invalid_message: &'static str,
+}
+
+/// Every key type a JWK may name. A `kty` outside this table is not a supported JWK.
+const KEY_TYPES: [KeyTypeRow; 4] = [
+    KeyTypeRow {
+        kty: "RSA",
+        import_members: &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
+        export_members: &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
+        invalid_message: "Invalid JWK RSA key",
+    },
+    KeyTypeRow {
+        kty: "EC",
+        import_members: &["x", "y", "d"],
+        export_members: &["x", "y", "crv", "d"],
+        invalid_message: "Invalid JWK EC key",
+    },
+    KeyTypeRow {
+        kty: "OKP",
+        import_members: &["x", "d"],
+        export_members: &["crv", "x", "d"],
+        invalid_message: "Invalid JWK OKP key",
+    },
+    KeyTypeRow {
+        kty: "AKP",
+        import_members: &["pub", "priv"],
+        export_members: &["pub", "priv"],
+        invalid_message: "Invalid JWK AKP key",
+    },
+];
+
+fn key_type(kty: &str) -> Option<&'static KeyTypeRow> {
+    KEY_TYPES.iter().find(|row| row.kty == kty)
+}
 
 /// Imports a JWK object as a key of `kind`.
 pub(super) fn import_jwk(
@@ -15,7 +58,7 @@ pub(super) fn import_jwk(
     kind: KeyKind,
 ) -> Result<Arc<OwnedKey>, RootedError> {
     let mut jwk = jwk_header(c, object)?;
-    for name in jwk_member_names(&jwk.kty) {
+    for name in key_type(&jwk.kty).map_or(&[][..], |row| row.import_members) {
         read_jwk_member(c, object, name, &mut jwk)?;
     }
     if jwk.kty == "RSA" {
@@ -24,7 +67,7 @@ pub(super) fn import_jwk(
     if kind == KeyKind::Private && !has_private_material(&jwk) {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             "JWK does not contain private key material",
         ));
@@ -40,7 +83,7 @@ fn jwk_header(c: &mut Context<'_>, object: RootId) -> Result<Jwk, RootedError> {
     let kty = c.string_text(kty)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             "Invalid JWK key",
         )
@@ -52,10 +95,10 @@ fn jwk_header(c: &mut Context<'_>, object: RootId) -> Result<Jwk, RootedError> {
         fields: Default::default(),
         oth: Vec::new(),
     };
-    if !matches!(jwk.kty.as_str(), "RSA" | "EC" | "OKP" | "AKP") {
+    if key_type(&jwk.kty).is_none() {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             &format!("{} is not a supported JWK key type", jwk.kty),
         ));
@@ -71,16 +114,6 @@ fn jwk_header(c: &mut Context<'_>, object: RootId) -> Result<Jwk, RootedError> {
         jwk.crv = c.string_text(crv)?;
     }
     Ok(jwk)
-}
-
-/// The members a key type reads, in the order the import reads them.
-fn jwk_member_names(kty: &str) -> &'static [&'static str] {
-    match kty {
-        "RSA" => &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
-        "EC" => &["x", "y", "d"],
-        "AKP" => &["pub", "priv"],
-        _ => &["x", "d"],
-    }
 }
 
 /// Reads one member, decoding its base64url text into `jwk`. The CRT primes are read only
@@ -108,7 +141,7 @@ fn read_jwk_member(
         // present component of the wrong type is malformed JWK data.
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INVALID_JWK,
             &format!("Invalid JWK {} key", jwk.kty),
         ));
@@ -172,7 +205,7 @@ fn read_prime_components(c: &mut Context<'_>, item: RootId) -> Result<[Vec<u8>; 
 fn invalid_rsa_jwk(c: &mut Context<'_>) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         codes::CRYPTO_INVALID_JWK,
         "Invalid JWK RSA key",
     )
@@ -181,16 +214,10 @@ fn invalid_rsa_jwk(c: &mut Context<'_>) -> RootedError {
 /// The error a rejected JWK reports: its key type's invalid-JWK message for an invalid key,
 /// or the native error otherwise.
 fn jwk_import_error(c: &mut Context<'_>, kty: &str, error: KeyError) -> RootedError {
-    let text = match kty {
-        "RSA" => "Invalid JWK RSA key",
-        "EC" => "Invalid JWK EC key",
-        "OKP" => "Invalid JWK OKP key",
-        "AKP" => "Invalid JWK AKP key",
-        _ => "Invalid JWK key",
-    };
+    let text = key_type(kty).map_or("Invalid JWK key", |row| row.invalid_message);
     match error {
         KeyError::InvalidJwk => {
-            throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_JWK, text)
+            throw_plain_coded(c, ErrorClass::TypeError, codes::CRYPTO_INVALID_JWK, text)
         }
         error => native_error(c, error),
     }
@@ -219,34 +246,23 @@ pub(crate) fn export_owned_jwk(
         .export_jwk_with_flags(allow_rsa_pss)
         .map_err(|e| native_error(c, e))?;
     let value = c.string_rooted(&jwk.kty);
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Name("kty"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, target, &[(Key::Name("kty"), value)], Attrs::ENUMERABLE)?;
     if let Some(alg) = &jwk.alg {
         let value = c.string_rooted(alg);
-        install_members(
-            c,
-            target,
-            &[
-                Member::Data(Key::Name("alg"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, target, &[(Key::Name("alg"), value)], Attrs::ENUMERABLE)?;
     }
-    for name in jwk_export_member_names(&jwk.kty) {
+    for name in key_type(&jwk.kty).map_or(&[][..], |row| row.export_members) {
         if *name == "crv" {
             if let Some(crv) = &jwk.crv {
                 let value = c.string_rooted(crv);
                 {
                     let member_key = c.string_rooted(name);
-                    install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+                    define_data(
+                        c,
+                        target,
+                        &[(Key::Rooted(member_key), value)],
+                        Attrs::ENUMERABLE,
+                    )?;
                 }
             }
         } else if let Some(bytes) = jwk.fields.get(*name) {
@@ -257,17 +273,6 @@ pub(crate) fn export_owned_jwk(
         define_other_primes(c, target, &jwk.oth)?;
     }
     Ok(target)
-}
-
-/// The members a key type exports, in the order Node defines them.
-fn jwk_export_member_names(kty: &str) -> &'static [&'static str] {
-    match kty {
-        "RSA" => &["n", "e", "d", "p", "q", "dp", "dq", "qi"],
-        "EC" => &["x", "y", "crv", "d"],
-        "OKP" => &["crv", "x", "d"],
-        "AKP" => &["pub", "priv"],
-        _ => &[],
-    }
 }
 
 /// Defines `bytes` as base64url text on `target` under `name`.
@@ -282,7 +287,7 @@ fn define_base64_member(
     crate::modules::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
     {
         let member_key = c.string_rooted(name);
-        install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])
+        define_data(c, target, &[(Key::Rooted(member_key), value)], Attrs::ENUMERABLE)
     }
 }
 
@@ -301,13 +306,5 @@ fn define_other_primes(
         values.push(item);
     }
     let value = c.array_rooted(&values)?;
-    install_members(
-        c,
-        target,
-        &[
-            Member::Data(Key::Name("oth"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(c, target, &[(Key::Name("oth"), value)], Attrs::ENUMERABLE)
 }

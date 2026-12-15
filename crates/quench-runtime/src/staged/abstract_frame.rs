@@ -14,9 +14,7 @@ use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Lattice, Reals, Type};
 use std::rc::Rc;
 
-#[path = "abstract_frame/edges.rs"]
 mod edges;
-#[path = "abstract_frame/slots.rs"]
 mod slots;
 mod copies;
 mod registers;

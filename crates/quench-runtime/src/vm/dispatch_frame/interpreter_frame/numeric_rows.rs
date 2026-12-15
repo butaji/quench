@@ -22,8 +22,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         let vm = self.vm();
         let operand = vm.owner_register(owner, source);
         let result = vm.unary(program, operator, operand);
-        crate::vm::call_out::stash_raise(&mut self.raised, result)
-            .map(|value| (value.to_bits(), InterpreterFact::Value))
+        crate::vm::call_out::stash_value(&mut self.raised, result, InterpreterFact::Value)
     }
 
     /// The VM's binary operator at the frame's site, its operands read there. A raise is stashed for the runner.
@@ -35,8 +34,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let result = self.vm().general_binary(program, owner, binary);
-        crate::vm::call_out::stash_raise(&mut self.raised, result)
-            .map(|value| (value.to_bits(), InterpreterFact::Value))
+        crate::vm::call_out::stash_value(&mut self.raised, result, InterpreterFact::Value)
     }
 
     /// The truth of the VM's binary operator at the frame's site, its operands read there. A raise is stashed for
@@ -49,8 +47,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
         let result = self.vm().general_decision(program, owner, binary);
-        crate::vm::call_out::stash_raise(&mut self.raised, result)
-            .map(|holds| (Value::boolean(holds).to_bits(), InterpreterFact::Value))
+        crate::vm::call_out::stash_truth(&mut self.raised, result, InterpreterFact::Value)
     }
 
     /// The VM's numeric update of the register `source` at the frame's site. A raise is stashed for the runner.
@@ -65,8 +62,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         let vm = self.vm();
         let operand = vm.owner_register(owner, source);
         let result = vm.numeric_update_of(program, update, operand);
-        crate::vm::call_out::stash_raise(&mut self.raised, result)
-            .map(|value| (value.to_bits(), InterpreterFact::Value))
+        crate::vm::call_out::stash_value(&mut self.raised, result, InterpreterFact::Value)
     }
 
     /// An int32 operand's word, from its register's tagged word.

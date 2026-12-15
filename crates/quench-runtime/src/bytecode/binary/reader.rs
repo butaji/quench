@@ -2,6 +2,7 @@
 //! reader's atom ids for an encoding that is not the program's own.
 
 use super::*;
+use quench_layout::leb128;
 
 /// A field site's source word, read as its optional offset (`FieldSite::sources`): an offset
 /// of `FieldSite::NO_SOURCE` names no source, so an encoding that stores one is invalid.
@@ -151,7 +152,7 @@ impl<'a> BinaryReader<'a> {
     pub(crate) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(u32::from_le_bytes(self.array()?)) } }
     #[inline(always)]
     pub(crate) fn leb(&mut self) -> Result<u32, String> {
-        if let Some(&byte) = self.bytes.get(self.cursor) && byte < PACKED_CONTINUATION {
+        if let Some(&byte) = self.bytes.get(self.cursor) && byte < leb128::CONTINUATION {
             self.cursor += 1;
             return Ok(u32::from(byte));
         }
@@ -160,10 +161,10 @@ impl<'a> BinaryReader<'a> {
     #[inline]
     pub(crate) fn leb_long(&mut self) -> Result<u32, String> {
         let mut value = 0u32;
-        for shift in (0..PACKED_MAX_BITS).step_by(PACKED_PAYLOAD_BITS) {
+        for shift in (0..PACKED_MAX_BITS).step_by(leb128::PAYLOAD_BITS as usize) {
             let byte = self.u8()?;
-            value |= u32::from(byte & PACKED_PAYLOAD_MASK) << shift;
-            if byte & PACKED_CONTINUATION == 0 { return Ok(value); }
+            value |= u32::from(byte & leb128::PAYLOAD_MASK) << shift;
+            if byte & leb128::CONTINUATION == 0 { return Ok(value); }
         }
         Err("invalid packed integer".into())
     }

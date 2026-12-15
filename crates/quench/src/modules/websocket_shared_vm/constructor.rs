@@ -3,14 +3,8 @@
 
 use super::handshake::connect;
 use super::*;
+use crate::modules::http_protocol::is_token;
 use crate::modules::webstreams_shared_vm::record;
-
-fn is_token(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
-}
 
 /// The requested subprotocols: a string or a sequence of strings, distinct tokens.
 fn protocols(c: &mut Context<'_>, value: RootId) -> Result<Vec<String>, RootedError> {

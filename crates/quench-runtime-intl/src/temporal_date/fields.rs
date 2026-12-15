@@ -1,4 +1,5 @@
 use super::*;
+use crate::option_read::read_option;
 use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateFieldsVm)]
@@ -10,14 +11,14 @@ impl Vm {
         options: Value,
     ) -> Result<(IsoDate, CalendarId), JsError> {
         let calendar = self.read_bag_calendar(p, value)?;
-        let day = self.plain_date_property(p, value, "day")?;
+        let day = read_option(self, p, value, "day")?;
         let day = self.plain_date_optional_integer(p, day)?;
         let (era, era_year) = self.read_calendar_era_fields(p, value, calendar)?;
-        let month = self.plain_date_property(p, value, "month")?;
+        let month = read_option(self, p, value, "month")?;
         let month = self.plain_date_optional_integer(p, month)?;
-        let month_code_value = self.plain_date_property(p, value, "monthCode")?;
+        let month_code_value = read_option(self, p, value, "monthCode")?;
         let month_code = self.plain_date_time_month_code_from_value(p, month_code_value)?;
-        let year = self.plain_date_property(p, value, "year")?;
+        let year = read_option(self, p, value, "year")?;
         let year = self.plain_date_optional_integer(p, year)?;
         let overflow = self.plain_date_overflow(p, options)?;
         let Some(day) = day else {
@@ -40,7 +41,7 @@ impl Vm {
         p: &ResidualProgram,
         bag: Value,
     ) -> Result<CalendarId, JsError> {
-        let calendar = self.plain_date_property(p, bag, "calendar")?;
+        let calendar = read_option(self, p, bag, "calendar")?;
         match self.heap_reads().get(calendar) {
             None if calendar.is_undefined() => Ok(CalendarId::Iso8601),
             _ if let Some(value) = self.heap_reads().string(calendar) => {
@@ -121,13 +122,13 @@ impl Vm {
         if !quench_intl::calendar_uses_eras(calendar) {
             return Ok((None, None));
         }
-        let era_value = self.plain_date_property(p, bag, "era")?;
+        let era_value = read_option(self, p, bag, "era")?;
         let era = if era_value.is_undefined() {
             None
         } else {
             Some(self.to_string(p, era_value)?)
         };
-        let era_year_value = self.plain_date_property(p, bag, "eraYear")?;
+        let era_year_value = read_option(self, p, bag, "eraYear")?;
         let era_year = self.plain_date_optional_integer(p, era_year_value)?;
         Ok((era, era_year))
     }

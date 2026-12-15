@@ -7,12 +7,18 @@ use crate::config::Config;
 /// A step passes with a one-line detail, or fails with the report of what broke.
 pub type Verdict = Result<String, String>;
 
+/// Which steps `--quick` runs, and which failure stops the run: a quick step always runs, a blocking
+/// step is one whose failure leaves the steps after it without anything to run on.
+#[derive(Clone, Copy)]
+pub enum Lane {
+    Quick,
+    Full,
+    Blocking,
+}
+
 pub struct Step {
     pub name: &'static str,
-    /// Whether `--quick` runs it.
-    pub quick: bool,
-    /// Whether a failure leaves the steps after it without anything to run on.
-    pub blocking: bool,
+    pub lane: Lane,
     pub run: fn(&Config) -> Verdict,
 }
 
@@ -24,6 +30,16 @@ pub struct Outcome {
 }
 
 impl Step {
+    /// Whether `--quick` runs it.
+    pub fn is_quick(&self) -> bool {
+        matches!(self.lane, Lane::Quick)
+    }
+
+    /// Whether a failure leaves the steps after it without anything to run on.
+    pub fn is_blocking(&self) -> bool {
+        matches!(self.lane, Lane::Blocking)
+    }
+
     pub fn execute(&self, config: &Config) -> Outcome {
         let started = Instant::now();
         let verdict = (self.run)(config);

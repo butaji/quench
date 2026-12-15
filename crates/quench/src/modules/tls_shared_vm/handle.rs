@@ -1,5 +1,6 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, set};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -25,21 +26,9 @@ pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     )?;
     let key = c.string_rooted("name");
     let name = c.string_rooted("verifyError");
-    install_members(
-        c,
-        function,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[name],
-    )?;
+    define_data(c, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
     set(c, data, "verifyError", function)?;
-    install_members(
-        c,
-        api,
-        &[Member::Data(Key::Rooted(registry_key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[data],
-    )?;
+    define_data(c, api, &[(Key::Rooted(registry_key), data)], Attrs::of(&[]))?;
     Ok(data)
 }
 pub(crate) fn install(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
@@ -57,13 +46,7 @@ pub(crate) fn install(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedE
     c.call_rooted(register, map, &[handle, socket])?;
     let function = get(c, data, "verifyError")?;
     let key = c.string_rooted("verifyError");
-    install_members(
-        c,
-        handle,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[function],
-    )?;
+    define_data(c, handle, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     c.assign_named_property_rooted(socket, "ssl", handle)
 }
 /// The handle a TLS session's socket `args[0]` reuses, else `undefined`.

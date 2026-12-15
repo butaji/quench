@@ -49,7 +49,10 @@ impl FoldedRoots {
 
 /// A publication whose code embeds heap identities (`PublishedCode::hold_roots`).
 pub trait RootedCode {
-    fn is_published(&self) -> bool;
+    /// Whether the code is still published, which is the default for code that is never retired.
+    fn is_published(&self) -> bool {
+        true
+    }
     fn extend_roots(&self, roots: &mut Vec<Value>);
     fn leased_roots(
         &self,

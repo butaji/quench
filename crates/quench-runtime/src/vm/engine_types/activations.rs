@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "activations/zeroed_words.rs"]
 mod zeroed_words;
 pub use zeroed_words::ZeroedWords;
 

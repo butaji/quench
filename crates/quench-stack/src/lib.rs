@@ -86,8 +86,9 @@ impl StackGuard {
                 STACK_ORIGIN.with(|origin| origin.set(current_stack_pointer));
             }
             let origin = STACK_ORIGIN.with(Cell::get);
-            let distance = current_stack_pointer.abs_diff(origin);
-            if current == MAX_RECURSIVE_TRANSITIONS || distance > STACK_BUDGET_BYTES {
+            if current == MAX_RECURSIVE_TRANSITIONS
+                || !within(origin, current_stack_pointer, STACK_BUDGET_BYTES)
+            {
                 return Err(StackExhausted);
             }
             depth.set(current + 1);
@@ -124,22 +125,16 @@ pub struct StackBudget {
 impl StackBudget {
     pub fn here() -> Self {
         let active = ACTIVE_TRANSITIONS.with(Cell::get);
-        let origin = if active == 0 {
-            current_stack_pointer()
-        } else {
-            STACK_ORIGIN.with(Cell::get)
-        };
         Self {
             remaining: MAX_RECURSIVE_TRANSITIONS.saturating_sub(active),
-            origin,
+            origin: origin_here(),
         }
     }
 
     /// Whether a transition `depth` levels below the entry fits.
     #[inline]
     pub fn admits(&self, depth: usize) -> bool {
-        depth < self.remaining
-            && current_stack_pointer().abs_diff(self.origin) <= STACK_BUDGET_BYTES
+        depth < self.remaining && within(self.origin, current_stack_pointer(), STACK_BUDGET_BYTES)
     }
 
     /// Whether a tree `depth` levels deep is admitted at every level without visiting it: the
@@ -178,10 +173,7 @@ impl StackLimit {
     /// The bounds of the thread's current origin. They do not depend on the transition count,
     /// so bounds read by a nested run equal its caller's while the origin's transition is held.
     pub fn here() -> Self {
-        let origin = match STACK_ORIGIN.with(Cell::get) {
-            0 => current_stack_pointer(),
-            origin => origin,
-        };
+        let origin = origin_here();
         Self {
             floor: origin.saturating_sub(STACK_BUDGET_BYTES),
             ceiling: origin.saturating_add(STACK_BUDGET_BYTES),
@@ -256,6 +248,22 @@ impl Drop for GuestCallGuard {
     fn drop(&mut self) {
         ACTIVE_GUEST_CALLS.with(|depth| depth.set(depth.get() - 1));
         ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(|storage| storage.set(storage.get() - self.1));
+    }
+}
+
+/// Whether the stack pointer `current` lies within `reserve` bytes of `origin`, either way.
+#[inline(always)]
+fn within(origin: usize, current: usize, reserve: usize) -> bool {
+    current.abs_diff(origin) <= reserve
+}
+
+/// The origin a run measures its stack from: the thread's origin while a transition holds it, else
+/// the current stack pointer (the thread's origin reads 0 when no transition holds it).
+#[inline(always)]
+fn origin_here() -> usize {
+    match STACK_ORIGIN.with(Cell::get) {
+        0 => current_stack_pointer(),
+        origin => origin,
     }
 }
 

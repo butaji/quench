@@ -3,22 +3,10 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get, memo};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    const CACHE_KEY: &str = "\0binding:encoding";
-    let shared = node_state(c);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
-        return Ok(value);
-    }
-    let binding = c.with_startup_intrinsics(build_binding)?;
-    let retained = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
-    Ok(binding)
+    memo(c, "\0binding:encoding", |c| c.with_startup_intrinsics(build_binding))
 }
 
 /// The counts an `encodeIntoResults` array holds: the code units read and the bytes written.

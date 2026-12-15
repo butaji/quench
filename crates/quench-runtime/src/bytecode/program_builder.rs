@@ -188,6 +188,18 @@ impl ProgramBuilder {
         self.push_constant(Constant::StringUnits(units.into_boxed_slice()))
     }
 
+    /// The constant of raw string bytes. ASCII text is also an atom: under typed-value keys a string key names the
+    /// property of its text (`KeyRule::classify`), so a projection that holds the key Static names that field.
+    pub fn const_bytes(&mut self, bytes: &[u8]) -> u32 {
+        if bytes.iter().all(u8::is_ascii) {
+            let s = std::str::from_utf8(bytes).expect("verified ascii");
+            self.intern(s);
+            self.const_str(s)
+        } else {
+            self.const_units(bytes.iter().map(|&b| u16::from(b)).collect())
+        }
+    }
+
     /// Deduplicates and interns a boolean constant.
     pub fn const_bool(&mut self, value: bool) -> u32 {
         let slot = usize::from(value);

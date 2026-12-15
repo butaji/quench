@@ -12,7 +12,10 @@ use quench_rows::residual::{CensusLease, Certificate};
 use quench_rows::{Dep, Stamp};
 
 pub trait DependentCode {
-    fn is_published(&self) -> bool;
+    /// Whether the code is still published, which is the default for code that is never retired.
+    fn is_published(&self) -> bool {
+        true
+    }
     fn retire(&self);
 }
 
@@ -238,7 +241,6 @@ impl InstanceofFact {
     }
 }
 
-#[path = "code_dependencies/fuses.rs"]
 mod fuses;
 pub(crate) use fuses::{Expect, FuseKey, Found, Fuses, IntactFuse};
 pub(crate) mod readers;
@@ -268,7 +270,7 @@ pub(crate) fn retire_field_table() {
 /// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
 /// write, and nothing compares a counter.
 pub struct Validity {
-    retired: std::cell::Cell<bool>,
+    published: std::cell::Cell<bool>,
 }
 
 thread_local! {
@@ -278,6 +280,11 @@ thread_local! {
 }
 
 impl Validity {
+    /// A latch that starts published or retired. Retirement (`DependentCode::retire`) clears it for good.
+    pub(crate) fn latch(published: bool) -> Self {
+        Self { published: std::cell::Cell::new(published) }
+    }
+
     /// Valid until the next finished collection. The thread subscribes one such fact per collection and hands out
     /// its `Rc`: a hot path pays a clone and a flag read, and only the first call after a collection subscribes again.
     pub fn until_collection() -> Rc<Self> {
@@ -300,27 +307,27 @@ impl Validity {
     }
 
     fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
-        let validity = Rc::new(Self { retired: std::cell::Cell::new(false) });
+        let validity = Rc::new(Self::latch(true));
         let code: Rc<dyn DependentCode> = validity.clone();
         // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
         if !subscribe(space, owner, &code) {
-            validity.retired.set(true);
+            validity.published.set(false);
         }
         validity
     }
 
     #[inline(always)]
     pub fn is_valid(&self) -> bool {
-        !self.retired.get()
+        self.is_published()
     }
 }
 
 impl DependentCode for Validity {
     fn is_published(&self) -> bool {
-        !self.retired.get()
+        self.published.get()
     }
     fn retire(&self) {
-        self.retired.set(true);
+        self.published.set(false);
     }
 }
 

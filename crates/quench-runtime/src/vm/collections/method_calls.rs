@@ -32,20 +32,6 @@ native_family! {
     }
 }
 
-impl LookupNative {
-    /// The `Native` this member is.
-    pub fn native(self) -> crate::library_surface::Native {
-        match self {
-            Self::MapGet => crate::library_surface::Native::MapGet,
-            Self::MapHas => crate::library_surface::Native::MapHas,
-            Self::SetHas => crate::library_surface::Native::SetHas,
-            Self::WeakMapGet => crate::library_surface::Native::WeakMapGet,
-            Self::WeakMapHas => crate::library_surface::Native::WeakMapHas,
-            Self::WeakSetHas => crate::library_surface::Native::WeakSetHas,
-        }
-    }
-}
-
 native_family! {
     /// The Map natives that write or walk the entries, and the get-or-insert methods.
     pub(in crate::vm) MapNative {
@@ -137,53 +123,6 @@ native_family! {
         AsyncGeneratorNext => AsyncGeneratorNext,
         AsyncGeneratorReturn => AsyncGeneratorReturn,
         AsyncGeneratorThrow => AsyncGeneratorThrow,
-    }
-}
-
-impl IteratorNative {
-    /// The `Native` this member is.
-    pub fn native(self) -> crate::library_surface::Native {
-        match self {
-            Self::IteratorNext => crate::library_surface::Native::IteratorNext,
-            Self::StringIteratorNext => crate::library_surface::Native::StringIteratorNext,
-            Self::RegExpStringIteratorNext => crate::library_surface::Native::RegExpStringIteratorNext,
-            Self::IteratorProtocolNext => crate::library_surface::Native::IteratorProtocolNext,
-            Self::IteratorProtocolReturn => crate::library_surface::Native::IteratorProtocolReturn,
-            Self::IteratorFrom => crate::library_surface::Native::IteratorFrom,
-            Self::IteratorDispose => crate::library_surface::Native::IteratorDispose,
-            Self::IteratorHelperNext => crate::library_surface::Native::IteratorHelperNext,
-            Self::IteratorHelperReturn => crate::library_surface::Native::IteratorHelperReturn,
-            Self::IteratorMap => crate::library_surface::Native::IteratorMap,
-            Self::IteratorFilter => crate::library_surface::Native::IteratorFilter,
-            Self::IteratorTake => crate::library_surface::Native::IteratorTake,
-            Self::IteratorDrop => crate::library_surface::Native::IteratorDrop,
-            Self::IteratorFlatMap => crate::library_surface::Native::IteratorFlatMap,
-            Self::IteratorReduce => crate::library_surface::Native::IteratorReduce,
-            Self::IteratorToArray => crate::library_surface::Native::IteratorToArray,
-            Self::IteratorForEach => crate::library_surface::Native::IteratorForEach,
-            Self::IteratorEvery => crate::library_surface::Native::IteratorEvery,
-            Self::IteratorFind => crate::library_surface::Native::IteratorFind,
-            Self::IteratorSome => crate::library_surface::Native::IteratorSome,
-            Self::IteratorConcat => crate::library_surface::Native::IteratorConcat,
-            Self::IteratorZip => crate::library_surface::Native::IteratorZip,
-            Self::IteratorZipKeyed => crate::library_surface::Native::IteratorZipKeyed,
-            Self::IteratorPrototypeConstructorGetter => crate::library_surface::Native::IteratorPrototypeConstructorGetter,
-            Self::IteratorPrototypeToStringTagGetter => crate::library_surface::Native::IteratorPrototypeToStringTagGetter,
-            Self::IteratorPrototypeConstructorSetter => crate::library_surface::Native::IteratorPrototypeConstructorSetter,
-            Self::IteratorPrototypeToStringTagSetter => crate::library_surface::Native::IteratorPrototypeToStringTagSetter,
-            Self::ArrayIteratorNext => crate::library_surface::Native::ArrayIteratorNext,
-            Self::IteratorClose => crate::library_surface::Native::IteratorClose,
-            Self::IteratorSelf => crate::library_surface::Native::IteratorSelf,
-            Self::AsyncIteratorSelf => crate::library_surface::Native::AsyncIteratorSelf,
-            Self::IteratorReturn => crate::library_surface::Native::IteratorReturn,
-            Self::IteratorThrow => crate::library_surface::Native::IteratorThrow,
-            Self::GeneratorNext => crate::library_surface::Native::GeneratorNext,
-            Self::GeneratorReturn => crate::library_surface::Native::GeneratorReturn,
-            Self::GeneratorThrow => crate::library_surface::Native::GeneratorThrow,
-            Self::AsyncGeneratorNext => crate::library_surface::Native::AsyncGeneratorNext,
-            Self::AsyncGeneratorReturn => crate::library_surface::Native::AsyncGeneratorReturn,
-            Self::AsyncGeneratorThrow => crate::library_surface::Native::AsyncGeneratorThrow,
-        }
     }
 }
 
@@ -289,7 +228,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let key = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if self.call.declined_fast.take() != Some(native.native())
+        if self.call.declined_fast.take() != Some(Native::from(native))
             && let Some(found) = self.pure_lookup_member(native, this, key)
         {
             return Ok(found);

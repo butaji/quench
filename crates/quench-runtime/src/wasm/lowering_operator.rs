@@ -1,5 +1,6 @@
 //! Lowering of Wasm operators: the dispatch over each operator family, and its numeric forms.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// How a scalar numeric operator lowers: i32 binary operators name their own
@@ -19,31 +20,42 @@ pub(super) fn numeric_operator(operator: &Operator<'_>) -> Option<NumericLowerin
         })
 }
 
+/// The selector families a scalar numeric operator can belong to, each with the lookup that
+/// names its operator's selector, in the order the families are tried.
+const SELECTOR_FAMILY_LOOKUPS: &[(SelectorFamily, SelectorLookup)] = &[
+    (SelectorFamily::I32Unary, |operator| {
+        I32UnaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::I64Binary, |operator| {
+        I64BinaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::I64Unary, |operator| {
+        I64UnaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::ScalarConvert, |operator| {
+        ScalarConversionOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::F32Binary, |operator| {
+        F32BinaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::F32Unary, |operator| {
+        F32UnaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::F64Binary, |operator| {
+        F64BinaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+    (SelectorFamily::F64Unary, |operator| {
+        F64UnaryOperator::from_wasm(operator).map(|op| op as u32)
+    }),
+];
+
+/// The selector of a scalar numeric operator within its family, if the family names it.
+type SelectorLookup = fn(&Operator<'_>) -> Option<u32>;
+
 fn selector_numeric_operator(operator: &Operator<'_>) -> Option<(SelectorFamily, u32)> {
-    I32UnaryOperator::from_wasm(operator)
-        .map(|op| (SelectorFamily::I32Unary, op as u32))
-        .or_else(|| {
-            I64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Binary, op as u32))
-        })
-        .or_else(|| {
-            I64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Unary, op as u32))
-        })
-        .or_else(|| {
-            ScalarConversionOperator::from_wasm(operator)
-                .map(|op| (SelectorFamily::ScalarConvert, op as u32))
-        })
-        .or_else(|| {
-            F32BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Binary, op as u32))
-        })
-        .or_else(|| {
-            F32UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Unary, op as u32))
-        })
-        .or_else(|| {
-            F64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Binary, op as u32))
-        })
-        .or_else(|| {
-            F64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Unary, op as u32))
-        })
+    SELECTOR_FAMILY_LOOKUPS
+        .iter()
+        .find_map(|(family, lookup)| lookup(operator).map(|selector| (*family, selector)))
 }
 
 impl Lowering<'_> {
@@ -156,7 +168,7 @@ impl Lowering<'_> {
             Operator::Nop => Ok(()),
             operator => Err(Diagnostic::unsupported(
                 self.name,
-                format!("unsupported shared Wasm operator: {operator:?}"),
+                WasmUnsupported::Operator(format!("{operator:?}")),
             )),
         }
     }
@@ -210,7 +222,7 @@ impl Lowering<'_> {
         if local_index >= u32::from(self.locals) {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm local out of bounds",
+                WasmUnsupported::LocalOutOfBounds,
             ));
         }
         if self.path == Reachability::Dead {
@@ -259,11 +271,11 @@ impl Lowering<'_> {
         let signature = self
             .signatures
             .get(function_index as usize)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call target out of bounds"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::CallTargetOutOfBounds))?;
         let params = u16::try_from(signature.params.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call parameters"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyCallParameters))?;
         let results = u16::try_from(signature.results.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call results"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyCallResults))?;
         if self.path == Reachability::Dead {
             return Ok(());
         }
@@ -279,7 +291,7 @@ impl Lowering<'_> {
                 |_| {
                     Diagnostic::unsupported(
                         self.name,
-                        "Wasm call target exceeds function index layout",
+                        WasmUnsupported::CallTargetLayoutOverflow,
                     )
                 },
             )?)),

@@ -1,7 +1,7 @@
 use super::checkpoint::load_checkpoint;
 use super::pending::observe_pending_fixtures;
 use super::*;
-use quench_stack::verdict::Tally;
+use quench_stack::verdict::{Kind, Tally};
 use std::io::BufWriter;
 
 pub(super) fn run_all(
@@ -42,7 +42,7 @@ pub(super) fn run_all(
             return code;
         }
     }
-    gate_exit(tally.pass + tally.skip, entries.len())
+    gate_exit(tally.get(Kind::Pass) + tally.get(Kind::Skip), entries.len())
 }
 
 /// Print the one-line verdict counts for the whole run.

@@ -1,4 +1,5 @@
 //! `fs.watch` and `fs.watchFile` registration: the watcher cache, its references and listeners.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
@@ -56,14 +57,11 @@ fn watch_options(
     if object {
         for key in context.enumerable_own_keys_rooted(supplied, true, true)? {
             let value = context.get_property_rooted(supplied, key)?;
-            install_members(
+            define_data(
                 context,
                 options,
-                &[
-                    Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-                ],
+                &[(Key::Rooted(key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
     } else {
@@ -173,14 +171,11 @@ pub(crate) fn stop(
                 &[watcher],
             )?;
             let null = context.null();
-            install_members(
+            define_data(
                 context,
                 watcher,
-                &[
-                    Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
-                ],
+                &[(Key::Name("_handle"), null)],
                 Attrs::ENUMERABLE,
-                &[null],
             )?;
             context.release_root(active.watcher);
         }
@@ -252,15 +247,7 @@ fn new_watcher_roots(
     let constructor = get(context, api, "StatWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
     let handle = context.object_rooted()?;
-    install_members(
-        context,
-        watcher,
-        &[
-            Member::Data(Key::Name("_handle"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[handle],
-    )?;
+    define_data(context, watcher, &[(Key::Name("_handle"), handle)], Attrs::ENUMERABLE)?;
     let identity = context.host_weak_root(watcher)?;
     let watcher = context.retain(watcher)?;
     let cache_root = context.retain(watcher)?;

@@ -54,7 +54,7 @@ impl Vm {
             return self
                 .zoned_date_time_calendar_difference_unrounded(p, direction, left, right, options);
         }
-        let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
+        let date_time_constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let left_date_time =
             self.zoned_date_time_local_plain_date_time(p, date_time_constructor, left)?;
         let other_date_time =

@@ -50,8 +50,7 @@ pub(crate) fn create_aes(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     let request = aes_request(c, args)?;
     register(
         c,
@@ -65,7 +64,6 @@ pub(crate) fn create_aes(
 /// The validated AES job: its direction, key, data and cipher parameters.
 /// The validated AES job: its direction, key, data and cipher parameters.
 fn aes_request(c: &mut Context<'_>, args: &[RootId]) -> Result<AesRequest, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         cipher_arg,
@@ -75,7 +73,7 @@ fn aes_request(c: &mut Context<'_>, args: &[RootId]) -> Result<AesRequest, Roote
         iv_arg,
         tag_arg,
         aad_arg,
-    ]: [RootId; 8] = arguments(args, missing);
+    ]: [RootId; 8] = first_args(c, args);
     let encrypt = cipher_direction(c, mode_arg, cipher_arg, "AES")?;
     let key = super::super::crypto_key_material_shared_vm::secret(c, key_arg)?
         .ok_or_else(|| fail(c, "Invalid AES CryptoKey handle"))?;
@@ -121,8 +119,7 @@ pub(crate) fn create_chacha(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     let request = chacha_request(c, args)?;
     register(
         c,
@@ -135,9 +132,8 @@ pub(crate) fn create_chacha(
 /// The validated ChaCha20-Poly1305 job: its direction, key, data, nonce and associated data.
 /// The validated ChaCha20-Poly1305 job: its direction, key, data, nonce and associated data.
 fn chacha_request(c: &mut Context<'_>, args: &[RootId]) -> Result<AesRequest, RootedError> {
-    let missing = c.undefined();
     let [mode_arg, cipher_arg, key_arg, data_arg, iv_arg, aad_arg]: [RootId; 6] =
-        arguments(args, missing);
+        first_args(c, args);
     let encrypt = cipher_direction(c, mode_arg, cipher_arg, "ChaCha20-Poly1305")?;
     let key = super::super::crypto_key_material_shared_vm::secret(c, key_arg)?
         .ok_or_else(|| fail(c, "Invalid ChaCha20-Poly1305 CryptoKey handle"))?;

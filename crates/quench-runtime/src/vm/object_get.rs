@@ -389,7 +389,7 @@ impl Vm {
     /// The read of a typed array's index `atom`: its element, or `undefined` for an index out of
     /// range. `None` where `atom` is not a canonical numeric key.
     fn typed_array_own_read(&mut self, object: Value, atom: Atom) -> Option<Value> {
-        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(object).is_some_and(Cell::is_typed_array) {
             return None;
         }
         match Self::typed_array_index_key(self.atom_name(atom)) {

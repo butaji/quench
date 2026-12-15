@@ -10,6 +10,7 @@ pub(crate) use spkac::{
     certificate_constructor, spkac_challenge, spkac_public_key_pem, verify_spkac,
 };
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
 use super::{attach, define_methods, with_native, Class, Members, Native};
 use crate::modules::js::{arg, get, Context, Outcome};
@@ -55,7 +56,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     } else {
         X509::from_der(&bytes).or_else(|_| X509::from_pem(&bytes))
     };
-    let certificate = parsed.map_err(|stack| errors::openssl(c, stack))?;
+    let certificate = parsed.ossl(c)?;
     attach(c, this, Native::Certificate(Certificate(certificate)))?;
     Ok(c.undefined())
 }
@@ -194,14 +195,14 @@ pub(crate) fn field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome 
 }
 
 fn raw_der(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
-    let der = cert.to_der().map_err(|stack| errors::openssl(c, stack))?;
+    let der = cert.to_der().ossl(c)?;
     super::buffer(c, der)
 }
 
 fn public_key_object(c: &mut Context<'_>, cert: &X509Ref) -> Outcome {
     let key = cert
         .public_key()
-        .map_err(|stack| errors::openssl(c, stack))?;
+        .ossl(c)?;
     let key = crate::modules::crypto_asymmetric::OwnedKey::Public(key);
     super::keys::key_object(c, std::sync::Arc::new(super::keys::Key::Asymmetric(key)))
 }
@@ -272,7 +273,7 @@ fn extended_key_usages(cert: &X509Ref) -> Option<Vec<String>> {
 /// `toString()`/`toJSON()`: the PEM text.
 pub(crate) fn to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let cert = certificate(c, this)?;
-    let pem = cert.to_pem().map_err(|stack| errors::openssl(c, stack))?;
+    let pem = cert.to_pem().ossl(c)?;
     Ok(c.string_rooted(&String::from_utf8_lossy(&pem)))
 }
 

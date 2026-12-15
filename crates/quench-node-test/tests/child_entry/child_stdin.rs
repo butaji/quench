@@ -9,19 +9,17 @@ fn stdin_reads_pipe_bytes_and_releases_input_at_end() {
 console.log('identity',stream===process.stdin,stream.fd,stream.readable,typeof stream.resume,typeof stream.pause);
 stream.on('data',chunk=>{buffers&&=Buffer.isBuffer(chunk);pieces.push(chunk)});
 stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('utf8')));"#;
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
-        std::io::Write::write_all(&mut writer, "hello 😀\nworld".as_bytes()).unwrap();
-        drop(writer);
-        let input: std::os::fd::OwnedFd = reader.into();
-        command.stdin(std::process::Stdio::from(input));
-        quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap()
-    });
+    let observations = observe_node_pair(
+        |command| {
+            command.args(["-e", source]);
+            let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+            std::io::Write::write_all(&mut writer, "hello 😀\nworld".as_bytes()).unwrap();
+            drop(writer);
+            let input: std::os::fd::OwnedFd = reader.into();
+            command.stdin(std::process::Stdio::from(input));
+        },
+        Duration::from_secs(10),
+    );
     for observation in &observations {
         assert!(!observation.timed_out);
         assert_eq!(observation.exit_code, Some(0));
@@ -38,20 +36,17 @@ stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('
 fn cli_stdin_preserves_source_arguments_and_commonjs_origin() {
     let source = "console.log(JSON.stringify([process.argv.slice(1),process.execArgv,__filename,__dirname,module.id,require('path').basename(module.filename)]));";
     for arguments in [vec![], vec!["-", "--argument"]] {
-        let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-            let mut command = Command::new(executable);
-            command.args(&arguments);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
-            let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
-            std::io::Write::write_all(&mut writer, source.as_bytes()).unwrap();
-            drop(writer);
-            let input: std::os::fd::OwnedFd = reader.into();
-            command.stdin(std::process::Stdio::from(input));
-            quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
-                .unwrap()
-        });
+        let observations = observe_node_pair(
+            |command| {
+                command.args(&arguments);
+                let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+                std::io::Write::write_all(&mut writer, source.as_bytes()).unwrap();
+                drop(writer);
+                let input: std::os::fd::OwnedFd = reader.into();
+                command.stdin(std::process::Stdio::from(input));
+            },
+            Duration::from_secs(10),
+        );
         for observation in &observations {
             assert!(!observation.timed_out);
             assert_eq!(

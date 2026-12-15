@@ -25,6 +25,8 @@ members!(
 /// A body's fields: its stream, the bytes it was made of when known (to send again on a
 /// redirect), and their length.
 pub(crate) mod field {
+    pub(crate) use crate::modules::keys::BODY;
+    pub(crate) use crate::modules::keys::HEADERS_STATE;
     pub(crate) use crate::modules::keys::SOURCE;
     pub(crate) use crate::modules::keys::STREAM;
     pub(crate) use quench_runtime::property_names::LENGTH;
@@ -244,6 +246,24 @@ pub(crate) fn pipe_through_identity(c: &mut Context<'_>, body: RootId) -> Outcom
         put(c, copy, name, value)?;
     }
     Ok(copy)
+}
+
+/// A Request's or Response's body mixin method: `consume` of the object's `slot` state, or a
+/// rejected promise for an object without one.
+pub(crate) fn consume_slot(
+    c: &mut Context<'_>,
+    this: RootId,
+    slot: super::Slot,
+    kind: Consume,
+) -> Outcome {
+    let Some(state) = super::private_slot::read(c, this, slot)? else {
+        let error = super::illegal_invocation(c);
+        let error = web::caught(error)?;
+        return web::rejected(c, error);
+    };
+    let body = get(c, state, BODY)?;
+    let headers_state = get(c, state, HEADERS_STATE)?;
+    consume(c, body, headers_state, kind)
 }
 
 /// The body mixin's consumers: a promise of the body read as `kind`. `headers` are the

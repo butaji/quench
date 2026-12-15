@@ -107,21 +107,33 @@ impl Vm {
         self.set_builtin_value_named(self.realm.globals, "Temporal", temporal)
     }
 
+    /// Installs `name` on `prototype` as an accessor property whose getter is `native`, named
+    /// `get name`.
+    pub(crate) fn install_getter(
+        &mut self,
+        prototype: Value,
+        name: &str,
+        native: Native,
+    ) -> Result<(), JsError> {
+        let getter = self.native_value(native);
+        self.set_builtin_function_name(getter, &format!("get {name}"))?;
+        let atom = self.intern_atom(name);
+        self.set_property_with_attributes(
+            prototype,
+            atom,
+            Value::UNDEFINED,
+            PropertyAttributes::builtin_accessor(Some(getter), None),
+        )?;
+        Ok(())
+    }
+
     fn install_duration_getters(&mut self, prototype: Value) -> Result<(), JsError> {
         let getters = DURATION_FIELDS.into_iter().zip(DURATION_GETTERS).chain([
             ("sign", Native::TemporalDurationSignGetter),
             ("blank", Native::TemporalDurationBlankGetter),
         ]);
         for (name, native) in getters {
-            let getter = self.native_value(native);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let name_atom = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                name_atom,
-                Value::UNDEFINED,
-                PropertyAttributes::builtin_accessor(Some(getter), None),
-            )?;
+            self.install_getter(prototype, name, native)?;
         }
         Ok(())
     }
@@ -265,15 +277,24 @@ impl Vm {
         Ok(fields)
     }
 
+    /// `globalThis.Temporal[name]`, read at the call: an intrinsic constructor or namespace member.
+    pub(crate) fn temporal_intrinsic(
+        &mut self,
+        p: &ResidualProgram,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        let temporal_atom = self.intern_atom("Temporal");
+        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
+        let name_atom = self.intern_atom(name);
+        self.get_property(p, temporal, name_atom)
+    }
+
     pub(super) fn make_temporal_duration(
         &mut self,
         p: &ResidualProgram,
         fields: [f64; TEMPORAL_DURATION_FIELDS],
     ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let duration_atom = self.intern_atom("Duration");
-        let constructor = self.get_property(p, temporal, duration_atom)?;
+        let constructor = self.temporal_intrinsic(p, "Duration")?;
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(p, constructor, prototype_atom)?;
         let value = self.allocate_cell(Cell::TemporalDuration {

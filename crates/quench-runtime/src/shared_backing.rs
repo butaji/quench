@@ -469,13 +469,10 @@ impl SharedBacking {
     }
 }
 
-#[path = "shared_backing/access.rs"]
 mod access;
-#[path = "shared_backing/wait_settlement.rs"]
 mod wait_settlement;
 pub use access::{AccessError, Rmw, WaitResult};
 use wait_settlement::{await_settlement, register_cancellation, wait_width};
 
-#[path = "shared_backing/async_wait.rs"]
 mod async_wait;
 pub use async_wait::{AsyncStart, AsyncWait};

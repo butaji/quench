@@ -155,28 +155,24 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype =
-                vm.intl_instance_prototype(p, new_target, Native::IntlDateTimeFormat)?;
-            vm.with_call_roots([prototype], |vm| {
-                let locale = vm.collator_locale(p, args.first().copied())?;
-                let options = vm.date_time_options(
-                    p,
-                    args.get(1).copied(),
-                    DateTimeDefaults::Format,
-                    &locale,
-                )?;
-                vm.with_call_roots([options.2], |vm| {
-                    let locale = vm
-                        .date_time_option(options.2, "\0locale")
-                        .and_then(|value| vm.string_value(value))
-                        .unwrap_or(locale);
-                    let formatter = vm.allocate_object(Self::empty_object(prototype));
-                    let locale_value = vm.allocate_string(locale.into());
-                    vm.set_date_time_slot(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
-                    vm.store_formatter_flags(formatter, options)?;
-                    Ok(formatter)
-                })
+        self.construct_intl_instance(p, args, new_target, Native::IntlDateTimeFormat, |vm, prototype| {
+            let locale = vm.collator_locale(p, args.first().copied())?;
+            let options = vm.date_time_options(
+                p,
+                args.get(1).copied(),
+                DateTimeDefaults::Format,
+                &locale,
+            )?;
+            vm.with_call_roots([options.2], |vm| {
+                let locale = vm
+                    .date_time_option(options.2, "\0locale")
+                    .and_then(|value| vm.string_value(value))
+                    .unwrap_or(locale);
+                let formatter = vm.allocate_object(Self::empty_object(prototype));
+                let locale_value = vm.allocate_string(locale.into());
+                vm.set_date_time_slot(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
+                vm.store_formatter_flags(formatter, options)?;
+                Ok(formatter)
             })
         })
     }

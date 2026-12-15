@@ -1,14 +1,13 @@
 //! `net.Socket`: the class and its construction, and the members that report or set the
 //! socket's state, address and handle options.
 
+use crate::modules::host_members::define_data;
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
-    Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, Key as TableKey};
 use crate::modules::js::is_nullish;
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 
 const SOCKET_METHODS: &[Member] = &[
     table_method("_write", marked_operation!("netSocketWriteChunk")),
@@ -47,9 +46,6 @@ const SOCKET_METHODS: &[Member] = &[
     table_method("_reset", marked_operation!("netSocketReset")),
 ];
 
-/// The `Socket` class as the net table's member.
-const EXPORTED_SOCKET: [Member; 1] = [Member::Data(Key::Name("Socket"), DataValue::Capture(0))];
-
 /// The socket's own function members, each the transport operation it is named after.
 const SOCKET_FUNCTIONS: &[Member] = &[
     Member::Data(Key::Name("_read"), DataValue::Capture(0)),
@@ -82,7 +78,7 @@ pub(super) fn build_class(
     let duplex_prototype = get(c, operations.duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(socket, operations.duplex)?;
-    install_members(c, table, &EXPORTED_SOCKET, Attrs::of(&[]), &[socket])?;
+    define_data(c, table, &[(Key::Name("Socket"), socket)], Attrs::of(&[]))?;
     install_members(c, prototype, SOCKET_METHODS, Attrs::HIDDEN, &[table])?;
     install_members(
         c,
@@ -169,59 +165,14 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 /// The counters and private slots every new socket starts with.
 fn reset_socket_state(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
     let zero = c.number(0.0);
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("bytesRead"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("bytesWritten"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name(TIMEOUT),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[zero],
-    )?;
+    define_data(c, this, &[(TableKey::Name("bytesRead"), zero)], TableAttrs::HIDDEN)?;
+    define_data(c, this, &[(TableKey::Name("bytesWritten"), zero)], TableAttrs::HIDDEN)?;
+    define_data(c, this, &[(TableKey::Name(TIMEOUT), zero)], TableAttrs::HIDDEN)?;
     let null = c.null();
     set(c, this, "server", null)?;
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name("_server"),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[null],
-    )?;
+    define_data(c, this, &[(TableKey::Name("_server"), null)], TableAttrs::HIDDEN)?;
     let null = c.null();
-    install_members(
-        c,
-        this,
-        &[TableMember::Data(
-            TableKey::Name(TIMEOUT_TIMER),
-            TableDataValue::Capture(0),
-        )],
-        TableAttrs::HIDDEN,
-        &[null],
-    )
+    define_data(c, this, &[(TableKey::Name(TIMEOUT_TIMER), null)], TableAttrs::HIDDEN)
 }
 
 /// `pending`: no connection has been established, or it has closed.
@@ -350,7 +301,12 @@ pub(crate) fn socket_get_type_of_service(
 pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let handle = get(c, this, "_handle")?;
     if !c.truthy_rooted(handle)? {
-        let error = coded(c, crate::modules::codes::SOCKET_CLOSED, "Socket is closed")?;
+        let error = build_coded(
+            c,
+            ErrorClass::Error,
+            crate::modules::codes::SOCKET_CLOSED,
+            "Socket is closed",
+        )?;
         call_method(c, this, "destroy", &[error])?;
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;

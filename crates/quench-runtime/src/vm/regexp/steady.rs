@@ -4,7 +4,6 @@ use super::steady_ascii::IndexStore;
 use quench_rows::SlotIndex;
 use super::*;
 
-#[path = "steady/records.rs"]
 mod records;
 pub(super) use records::{
     ExecStart, SteadyMatch, captures_read, exec_finish, exec_start, exec_start_int,

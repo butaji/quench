@@ -3,7 +3,6 @@
 use super::*;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
-#[path = "private_members/home_chain.rs"]
 mod home_chain;
 
 impl Vm {

@@ -1,7 +1,8 @@
 //! The legacy `util.is*` predicates behind their deprecations, and `isDeepStrictEqual`.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// A legacy `util.is*` predicate: its export name, the deprecation it emits and its test.
 struct Legacy {
@@ -160,25 +161,10 @@ pub(super) fn export_predicates(c: &mut Context<'_>, module: RootId) -> Result<(
         )?;
         let length = c.number(f64::from(legacy_length(legacy.test)));
         let key = c.string_rooted("length");
-        install_members(
-            c,
-            test,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::CONFIGURABLE,
-            &[length],
-        )?;
+        define_data(c, test, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
         let value = deprecated_export(c, test, (legacy.code, legacy.message))?;
         let install_key = c.string_rooted(legacy.name);
-        install_members(
-            c,
-            module,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, module, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

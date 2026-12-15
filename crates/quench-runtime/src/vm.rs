@@ -67,7 +67,6 @@ pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
 mod require;
 pub(in crate::vm) use require::*;
 mod vm_constants;
-mod vm_reports;
 mod vm_setup;
 pub mod wasm_indirect;
 pub mod wasm_table;
@@ -309,81 +308,55 @@ use crate::staged::field_cache_layout::{self, FieldCacheWords};
 /// The layout generated code reads a field cache entry by (`staged::layout_offsets`).
 pub use crate::staged::layout_offsets::NATIVE_FIELD_CACHE_LAYOUT;
 
-#[path = "vm/runtime_atoms.rs"]
 mod runtime_atoms;
 pub use runtime_atoms::*;
-#[path = "vm/frame_state.rs"]
 mod frame_state;
 pub use frame_state::*;
-#[path = "vm/realm_state.rs"]
 mod realm_state;
 pub use realm_state::*;
-#[path = "vm/field_entries.rs"]
 mod field_entries;
 mod field_overflow;
 pub use field_entries::*;
-#[path = "vm/site_entries.rs"]
 mod site_entries;
 pub use site_entries::*;
-#[path = "vm/program_context.rs"]
 mod program_context;
 pub use program_context::*;
-#[path = "vm/shape_attributes.rs"]
 mod shape_attributes;
 pub use shape_attributes::*;
-#[path = "vm/shape_record.rs"]
 mod shape_record;
 use shape_record::*;
-#[path = "vm/vm_records.rs"]
 mod vm_records;
 pub use vm_records::*;
-#[path = "vm/execution.rs"]
 mod execution;
-#[path = "vm/program_cache.rs"]
 mod program_cache;
-#[path = "vm/realm_switch.rs"]
 mod realm_switch;
 use program_cache::*;
-#[path = "vm/call_dispatch.rs"]
 mod call_dispatch;
 
-#[path = "vm/prototypes.rs"]
 mod prototypes;
 pub(crate) use prototypes::Prototypes;
-#[path = "vm/lane_state.rs"]
 mod lane_state;
 pub(crate) use lane_state::LaneState;
-#[path = "vm/active_state.rs"]
 mod active_state;
 pub(crate) use active_state::ActiveState;
-#[path = "vm/native_state.rs"]
 mod native_state;
 pub(crate) use native_state::NativeState;
-#[path = "vm/execution_state.rs"]
 mod execution_state;
 pub(crate) use execution_state::ExecutionState;
-#[path = "vm/runtime_proofs.rs"]
 mod runtime_proofs;
 pub(crate) use runtime_proofs::RuntimeProofs;
-#[path = "vm/call_state.rs"]
 mod call_state;
 pub(crate) use call_state::CallState;
-#[path = "vm/regexp_state.rs"]
 mod regexp_state;
 pub(crate) use regexp_state::RegExpState;
-#[path = "vm/eval_state.rs"]
 mod eval_state;
 pub(crate) use eval_state::EvalState;
-#[path = "vm/scope_state.rs"]
 mod scope_state;
 pub(crate) use scope_state::ScopeState;
-#[path = "vm/private_state.rs"]
 mod private_state;
 pub(crate) use private_state::PrivateState;
-#[path = "vm/module_state.rs"]
 mod module_state;
 pub(crate) use module_state::ModuleState;
-#[path = "vm/reuse_slots.rs"]
 mod reuse_slots;
 pub(crate) use reuse_slots::ReuseSlots;
 
@@ -474,7 +447,6 @@ pub struct Vm {
     pub eval: EvalState,
 }
 
-#[path = "vm/state_records.rs"]
 mod state_records;
 pub use state_records::*;
 

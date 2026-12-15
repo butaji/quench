@@ -108,6 +108,27 @@ pub trait DenseKey: Copy + Eq {
     fn from_index(index: usize) -> Self;
 }
 
+/// Implements [`DenseKey`] for each newtype `Name(repr)` over an unsigned integer: its index is the integer
+/// widened, and its key is rebuilt by narrowing the index back to the integer.
+#[macro_export]
+macro_rules! dense_key {
+    ($($name:ident($repr:ty)),* $(,)?) => {
+        $(
+            impl $crate::DenseKey for $name {
+                #[inline]
+                fn index(self) -> usize {
+                    self.0 as usize
+                }
+
+                #[inline]
+                fn from_index(index: usize) -> Self {
+                    Self(index as $repr)
+                }
+            }
+        )*
+    };
+}
+
 impl DenseKey for u32 {
     #[inline]
     fn index(self) -> usize {

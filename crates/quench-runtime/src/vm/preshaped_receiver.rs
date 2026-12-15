@@ -70,9 +70,7 @@ use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use quench_edge::{LayoutId, ShapeId};
 
-#[path = "preshaped_receiver/allocation_edge.rs"]
 mod allocation_edge;
-#[path = "preshaped_receiver/layout.rs"]
 mod layout;
 
 /// Entries in the direct-mapped `Vm::preshaped_receivers` memo; a power of two.

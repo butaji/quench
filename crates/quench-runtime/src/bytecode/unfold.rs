@@ -84,25 +84,6 @@ pub fn parameter_homes(function: &Function) -> Vec<(u16, Register)> {
         .collect()
 }
 
-/// `instruction`, a capture read whose result no flag returns, as the load of program constant `constant`: the read of
-/// a binding every store fills with that one constant, a fact the caller proved of the closed program (Ershov: a
-/// Static read is the row's constant). `None` for any other instruction.
-pub fn constant_capture(instruction: WideInstruction, constant: u32) -> Option<WideInstruction> {
-    (instruction.op().traits().has(super::Traits::CAPTURE_LOAD) && instruction.result_flags() == 0)
-        .then(|| WideInstruction::new(Op::LoadConst, instruction.result_register().raw(), 0, 0, constant))
-}
-
-/// The load of program constant `constant` into `register`: an unrolled iteration sets its counter with it, so each
-/// read of the counter in the iteration is a constant there.
-pub fn constant_load(register: Register, constant: u32) -> WideInstruction {
-    WideInstruction::new(Op::LoadConst, register.raw(), 0, 0, constant)
-}
-
-/// The array of the `count` program constants from `constant` on into `result`: a call the build folded to them.
-pub fn constant_array(result: Register, count: u16, constant: u32) -> WideInstruction {
-    WideInstruction::new(Op::MakeConstArray, result.raw(), count, 0, constant)
-}
-
 /// The read of field `atom` of the object in register `base` into `result`: a keyed read whose key the caller proved
 /// to be that atom's name.
 pub fn named_read(result: Register, base: Register, atom: Atom) -> WideInstruction {

@@ -160,10 +160,3 @@ pub(super) fn render_debt(header: &str, debt: &Debt) -> String {
         .collect();
     format!("{header}{misses}")
 }
-
-pub(super) fn header(text: &str) -> String {
-    text.lines()
-        .take_while(|line| line.starts_with('#'))
-        .map(|line| format!("{line}\n"))
-        .collect()
-}

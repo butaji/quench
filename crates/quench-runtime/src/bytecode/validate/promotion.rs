@@ -12,13 +12,24 @@ pub(super) fn promoted_local_layout_is_valid(
     }
     let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
     let makes_closures = super::super::makes_closure_in(function.scanned_instructions());
-    promotion_eligible(
-        function,
-        atoms,
-        promoted,
-        has_dynamic_local_resolution,
-        makes_closures,
-    ) && promoted_entries_valid(function, atoms, promoted)
+    function.parent.is_some()
+        // A suspension saves the frame's registers, so async and generator bodies promote too.
+        && !function.kind.derived()
+        // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
+        && !function.kind.class_initializer()
+        // A rest parameter is promoted where the list binds its names directly
+        // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
+        // its names apart promotes its hidden argument slots.
+        && arguments_permit_promotion(function, atoms)
+        && !function.inherited_with_scope
+        && function.binding_sites.is_empty()
+        && !has_dynamic_local_resolution
+        // A function that makes closures promotes only parameters, under a selective capture
+        // layout that captures none of them (checked per entry below): its closures reach
+        // its environment's slots alone (`Compiler::promoted_local_plan`'s `parameters_only`).
+        && closures_leave_parameters(function, promoted, makes_closures)
+        && !calls_direct_eval(function)
+        && promoted_entries_valid(function, atoms, promoted)
 }
 
 /// Whether a by-name access of `function` resolves one of its promoted locals, by its atom.
@@ -69,34 +80,6 @@ impl super::super::control_flow::Algebra for ByNameAccess<'_> {
     fn finish(self) -> bool {
         self.found
     }
-}
-
-/// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and
-/// eval uses, and its closures leave its promoted slots alone. // AUDIT(TOD-2540 #46) open work order (do it, then delete this comment; never delete it unfixed): Delete promotion_eligible; the validator reads the promotion pass's eligibility result and checks only its bounds.
-pub(super) fn promotion_eligible(
-    function: &super::super::Function,
-    atoms: &super::super::AtomTable,
-    promoted: &[super::super::LocalRegister],
-    has_dynamic_local_resolution: bool,
-    makes_closures: bool,
-) -> bool {
-    function.parent.is_some()
-        // A suspension saves the frame's registers, so async and generator bodies promote too.
-        && !function.kind.derived()
-        // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
-        && !function.kind.class_initializer()
-        // A rest parameter is promoted where the list binds its names directly
-        // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
-        // its names apart promotes its hidden argument slots.
-        && arguments_permit_promotion(function, atoms)
-        && !function.inherited_with_scope
-        && function.binding_sites.is_empty()
-        && !has_dynamic_local_resolution
-        // A function that makes closures promotes only parameters, under a selective capture
-        // layout that captures none of them (checked per entry below): its closures reach
-        // its environment's slots alone (`Compiler::promoted_local_plan`'s `parameters_only`).
-        && closures_leave_parameters(function, promoted, makes_closures)
-        && !calls_direct_eval(function)
 }
 
 /// Whether the `arguments` object of `function` lets its locals promote: a rest parameter is

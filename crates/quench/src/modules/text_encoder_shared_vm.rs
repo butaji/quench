@@ -1,5 +1,6 @@
 //! WHATWG TextEncoder over the runtime's UTF-16 strings and byte views.
 
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown,
     install_members,
@@ -18,12 +19,11 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 brand,
             )?;
             let prototype = c.get_named_property_rooted(constructor, "prototype")?;
-            install_members(
+            define_data(
                 c,
                 constructor,
-                &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+                &[(Key::Name("prototype"), prototype)],
                 Attrs::of(&[]),
-                &[prototype],
             )?;
             install_members(c, prototype, &ENCODING_MEMBERS, Attrs::ENUMERABLE, &[brand])?;
             install_members(c, prototype, &INSPECT_MEMBERS, Attrs::HIDDEN, &[brand])?;
@@ -75,13 +75,7 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let constructor = constructor(c)?;
     let global = c.global_root()?;
-    install_members(
-        c,
-        global,
-        &[Member::Data(Key::Name("TextEncoder"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[constructor],
-    )?;
+    define_data(c, global, &[(Key::Name("TextEncoder"), constructor)], Attrs::HIDDEN)?;
     Ok(c.undefined())
 }
 
@@ -93,13 +87,7 @@ pub(crate) fn construct(
     crate::modules::util_shared_vm::require_new(c, "TextEncoder", None)?;
     let brand = c.host_function_data()?;
     let yes = c.boolean(true);
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Rooted(brand), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[yes],
-    )?;
+    define_data(c, this, &[(Key::Rooted(brand), yes)], Attrs::of(&[]))?;
     Ok(this)
 }
 

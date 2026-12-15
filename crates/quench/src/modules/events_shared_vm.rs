@@ -6,7 +6,7 @@ use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{Context, THIRD_ARGUMENT, arg, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg, get, node_state, set_checked};
 use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).
@@ -37,34 +37,18 @@ const STATICS: [(&str, &str, MarkedOperation, f64); 5] = [
 pub(crate) fn module(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let global = context.global_root()?;
     let module = get(context, global, "__nodeEventEmitter")?;
-    set(context, module, "EventEmitter", module)?;
+    set_checked(context, module, "EventEmitter", module, "install shared events property ")?;
     for (property, name, operation, length) in STATICS {
         let function = context.host_function_named(operation.id(), name)?;
         let length_member = Member::Data(Key::Name("length"), DataValue::Number(length));
         install_members(context, function, &[length_member], Attrs::CONFIGURABLE, &[])?;
-        set(context, module, property, function)?;
+        set_checked(context, module, property, function, "install shared events property ")?;
     }
     let data = super::event_target_shared_vm::api(context)?;
     super::emitter_async_resource_shared_vm::install(context, module)?;
     let monitor = get(context, data, "monitorKey")?;
-    set(context, module, "errorMonitor", monitor)?;
+    set_checked(context, module, "errorMonitor", monitor, "install shared events property ")?;
     Ok(module)
-}
-
-fn set(
-    context: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    if context.set_property_rooted(object, key, value, object)? {
-        Ok(())
-    } else {
-        Err(RootedError::host(format!(
-            "cannot install shared events property {name}"
-        )))
-    }
 }
 
 pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), RootedError> {
@@ -77,21 +61,21 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     let data = context.null_object_rooted()?;
     install_symbol_fields(context, data)?;
     let rejection_key = registered_symbol(context, registry, symbol, "nodejs.rejection")?;
-    set(context, data, "rejectionKey", rejection_key)?;
+    set_checked(context, data, "rejectionKey", rejection_key, "install shared events property ")?;
     let maximum = context.number(super::event_limits_shared_vm::DEFAULT_MAX_LISTENERS);
-    set(context, data, "defaultMaxListeners", maximum)?;
-    set(context, data, "maxKey", max_key)?;
-    set(context, data, "warnedKey", warned_key)?;
+    set_checked(context, data, "defaultMaxListeners", maximum, "install shared events property ")?;
+    set_checked(context, data, "maxKey", max_key, "install shared events property ")?;
+    set_checked(context, data, "warnedKey", warned_key, "install shared events property ")?;
     install_strict_operations(context, global, data)?;
     let resist_key = fresh_symbol(context, symbol, "kResistStopPropagation")?;
-    set(context, data, "resistKey", resist_key)?;
+    set_checked(context, data, "resistKey", resist_key, "install shared events property ")?;
     install_abort_listener_options(context, global, data, resist_key)?;
     let dispose_symbol = get(context, symbol, "dispose")?;
-    set(context, data, "disposeKey", dispose_symbol)?;
+    set_checked(context, data, "disposeKey", dispose_symbol, "install shared events property ")?;
     let dispose_factory =
         context.host_function(crate::host::shared_vm::operation!("disposableFactory"))?;
-    set(context, data, "disposeFactory", dispose_factory)?;
-    set(context, data, "brandKey", brand_key)?;
+    set_checked(context, data, "disposeFactory", dispose_factory, "install shared events property ")?;
+    set_checked(context, data, "brandKey", brand_key, "install shared events property ")?;
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().apis.event_targets_api = Some(retained);
     // The DOM event family is built on first use.
@@ -136,7 +120,7 @@ fn install_symbol_fields(context: &mut Context<'_>, data: RootId) -> Result<(), 
         ("monitorKey", "events.errorMonitor"),
     ] {
         let key = context.symbol_rooted(Some(description));
-        set(context, data, field, key)?;
+        set_checked(context, data, field, key, "install shared events property ")?;
     }
     for field in [
         super::event_target_shared_vm::EVENT_SLOT,
@@ -150,7 +134,7 @@ fn install_symbol_fields(context: &mut Context<'_>, data: RootId) -> Result<(), 
         super::emitter_async_resource_shared_vm::EMITTER_SLOT,
     ] {
         let key = context.private_symbol_rooted(Some(field));
-        set(context, data, field, key)?;
+        set_checked(context, data, field, key, "install shared events property ")?;
     }
     Ok(())
 }
@@ -163,12 +147,12 @@ fn install_strict_operations(
 ) -> Result<(), RootedError> {
     let assign = context
         .host_function_named(crate::host::shared_vm::operation!("strictAssign"), "assign")?;
-    set(context, data, "assign", assign)?;
+    set_checked(context, data, "assign", assign, "install shared events property ")?;
     let delete = context
         .host_function_named(crate::host::shared_vm::operation!("strictDelete"), "delete")?;
-    set(context, data, "delete", delete)?;
+    set_checked(context, data, "delete", delete, "install shared events property ")?;
     let string = get(context, global, "String")?;
-    set(context, data, "stringCtor", string)
+    set_checked(context, data, "stringCtor", string, "install shared events property ")
 }
 
 /// The frozen `{ once: true, [resist_key]: true }` options of abort listeners.
@@ -180,13 +164,13 @@ fn install_abort_listener_options(
 ) -> Result<(), RootedError> {
     let options = context.null_object_rooted()?;
     let yes = context.boolean(true);
-    set(context, options, "once", yes)?;
+    set_checked(context, options, "once", yes, "install shared events property ")?;
     let resist = Member::Data(Key::Rooted(resist_key), DataValue::Capture(0));
     install_members(context, options, &[resist], Attrs::ENUMERABLE, &[yes])?;
     let object = get(context, global, "Object")?;
     let freeze = get(context, object, "freeze")?;
     context.call_rooted(freeze, object, &[options])?;
-    set(context, data, "abortListenerOptions", options)
+    set_checked(context, data, "abortListenerOptions", options, "install shared events property ")
 }
 
 /// The globals the messaging installer defines, in definition order.

@@ -1,7 +1,8 @@
 //! `util.types`: the native brand predicates and the crypto key-class checks.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
@@ -66,16 +67,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             data,
         )?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            types,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[predicate],
-        )?;
+        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
     }
     for &(name, class) in KEY_TYPES {
         let data = c.string_rooted(class);
@@ -86,16 +78,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             data,
         )?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            types,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[predicate],
-        )?;
+        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
     }
     Ok(types)
 }

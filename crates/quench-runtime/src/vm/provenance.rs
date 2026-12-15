@@ -5,7 +5,6 @@ use super::shape_memo::shape_key_index;
 use super::*;
 use quench_edge::{LayoutId, ShapeId};
 
-#[path = "provenance/constructed_names.rs"]
 mod constructed_names;
 
 // V8 JSFunction::kNameDescriptorIndex: length precedes the native name accessor.

@@ -1,8 +1,10 @@
 //! The worker's shared servers: listening through the primary, on the handle it sends or on
 //! the connections it hands off round-robin.
-use super::super::{assign, function, next_tick, number, process, send, text, with_state, Pending};
-use crate::modules::js::{call_method, get, set, Context};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use super::super::{
+    Pending, assign, function, next_tick, number_option, process, send, text, with_state,
+};
+use crate::modules::js::{Context, call_method, get, set};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -144,7 +146,7 @@ pub(super) fn listen_on_reply(
     handle: Option<RootId>,
 ) -> Result<(), RootedError> {
     let errno = get(c, reply, "errno")?;
-    if let Some(errno) = number(c, errno).filter(|errno| *errno != 0.0) {
+    if let Some(errno) = number_option(c, errno).filter(|errno| *errno != 0.0) {
         return listen_error(c, server, query, errno);
     }
     let key = get(c, reply, "key")?;
@@ -204,7 +206,7 @@ fn listen_error(
     let port_text = c.to_string(port)?;
     let error = plain_text_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         &code,
         &format!("bind {code} {address_text}:{port_text}"),
     )?;
@@ -273,12 +275,12 @@ fn hand_off(
 /// Whether a round-robin server takes one more connection under its `maxConnections` bound.
 fn server_has_room(c: &mut Context<'_>, server: RootId) -> Result<bool, RootedError> {
     let maximum = get(c, server, "maxConnections")?;
-    let Some(maximum) = number(c, maximum) else {
+    let Some(maximum) = number_option(c, maximum) else {
         return Ok(true);
     };
     let connections = get(c, server, "_connections")?;
     let drop = get(c, server, "dropMaxConnection")?;
-    let full = number(c, connections).unwrap_or_default() >= maximum;
+    let full = number_option(c, connections).unwrap_or_default() >= maximum;
     Ok(!(full && !c.truthy_rooted(drop)?))
 }
 /// `server.address()` of a round-robin server: the primary's listening address.

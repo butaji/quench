@@ -9,7 +9,6 @@ use super::*;
 const ZERO: u16 = 0;
 
 #[cfg(not(stencil_build))]
-#[path = "operation/variants.rs"]
 mod variants;
 #[cfg(stencil_build)]
 mod variants {
@@ -20,7 +19,6 @@ pub use variants::Operation;
 /// Each `Operation` variant as a number, for the dispatchers' compile-time choice of arm (`step_of` and the other
 /// `*_of` steps): a caller that knows its variant passes it, and every other arm is dropped before code generation
 /// (an `if const` test); `ANY` runs every arm, as the interpreter does.
-#[path = "operation/kind.rs"]
 pub mod kind;
 
 /// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
@@ -34,7 +32,6 @@ pub mod kind;
 /// Decoding reads instructions and the opcode catalog, which the stencil build (`quench-bjit`) does
 /// not have: a stencil row builds its operation from its holes instead.
 #[cfg(not(stencil_build))]
-#[path = "operation/decoding.rs"]
 mod decoding;
 
 #[cfg(not(stencil_build))]
@@ -214,11 +211,9 @@ impl<W, P> Operation<W, P> {
 }
 
 #[cfg(not(stencil_build))]
-#[path = "operation/field_decoding.rs"]
 mod field_decoding;
 
 #[cfg(not(stencil_build))]
-#[path = "operation/value_decoding.rs"]
 mod value_decoding;
 
 /// A checked access of a local binding as its staged row makes it (`Operation::checked_local`): the
@@ -235,7 +230,6 @@ pub enum CheckedLocal {
     Open,
 }
 
-#[path = "operation/rewrites.rs"]
 mod rewrites;
 
 // The instruction queries the tiers ask: runtime only, as the stencils decode no instruction.

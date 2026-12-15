@@ -1,4 +1,5 @@
 use crate::vm::engine_calls::EngineVm;
+use crate::vm::host_function::HostShape;
 use {
     super::Runtime,
     crate::{Host, JsError, RootId, RootedError, Value, vm::Vm},
@@ -318,14 +319,14 @@ impl<H: crate::Host> Runtime<H> {
 
     /// Create a persistent native callable from this host's stable table.
     pub fn host_function(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
-        match self.vm.create_host_function(id) {
+        match self.vm.create_host_function(id, HostShape::Function, None, None) {
             Ok(value) => Ok(self.root(value)),
             Err(error) => Err(RootedError::retain(&mut self.vm, error)),
         }
     }
 
     pub fn host_constructor(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
-        match self.vm.create_host_constructor(id) {
+        match self.vm.create_host_function(id, HostShape::Constructor, None, None) {
             Ok(value) => Ok(self.root(value)),
             Err(error) => Err(RootedError::retain(&mut self.vm, error)),
         }

@@ -206,7 +206,7 @@ impl Vm {
     /// Whether `atom` names an element of `object` as a typed array's numeric key, which no
     /// shape stores: the generic [[Set]] converts and writes it.
     pub(super) fn is_typed_array_element(&self, object: Value, atom: Atom) -> bool {
-        matches!(self.heap.get(object), Some(Cell::TypedArray { .. }))
+        self.heap.get(object).is_some_and(Cell::is_typed_array)
             && self.atom_class(atom).contains(AtomClass::TYPED_ARRAY_INDEX)
     }
 

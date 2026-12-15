@@ -1,5 +1,6 @@
 //! Module lowering entry points: a module's declarations and bodies become its shared residual program.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl Engine {
@@ -82,7 +83,7 @@ impl Engine {
     {
         Self::lower_wasm_module_definition(name, bodies, types, globals)?
             .function(entry)
-            .ok_or_else(|| Diagnostic::unsupported(name, "Wasm entry function out of bounds"))
+            .ok_or_else(|| Diagnostic::unsupported(name, WasmUnsupported::EntryFunctionOutOfBounds))
     }
 
     /// Lower a validated module independently of selecting an executable entry.

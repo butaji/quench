@@ -3,9 +3,7 @@
 //! This step compares each list with the same file on trunk and fails on any name trunk does not
 //! list, so a new failure must be fixed, never accepted.
 
-use std::collections::BTreeSet;
-
-use crate::{config::Config, process, step::Verdict};
+use crate::{config::Config, ledger, process, step::Verdict};
 
 /// The lists held to shrink-only, relative to the repository root.
 pub const LISTS: [&str; 2] = [
@@ -15,18 +13,10 @@ pub const LISTS: [&str; 2] = [
 /// The branch every change lands through; its lists are the ceiling.
 const TRUNK: &str = "origin/v2-merged";
 
-/// The names in a list's text, one per line.
-pub fn names(text: &str) -> BTreeSet<&str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect()
-}
-
 /// The names `current` lists that `ceiling` does not.
-pub fn added<'a>(ceiling: &str, current: &'a str) -> Vec<&'a str> {
-    let ceiling = names(ceiling);
-    names(current)
+pub fn added(ceiling: &str, current: &str) -> Vec<String> {
+    let ceiling = ledger::names(ceiling);
+    ledger::names(current)
         .into_iter()
         .filter(|name| !ceiling.contains(name))
         .collect()
@@ -38,7 +28,7 @@ pub fn run(config: &Config) -> Verdict {
     for list in LISTS {
         let current = std::fs::read_to_string(config.root.join(list))
             .map_err(|error| format!("{list}: {error}"))?;
-        total += names(&current).len();
+        total += ledger::names(&current).len();
         let shown = process::run(
             config
                 .command("git")

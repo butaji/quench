@@ -21,31 +21,20 @@ fn integer_condition(relation: Relation) -> Option<IntCC> {
     let (order, false) = relation.order() else {
         return None;
     };
-    let unsigned = match order {
-        Order::Equal => return Some(IntCC::Equal),
-        Order::NotEqual => return Some(IntCC::NotEqual),
+    let signed = relation.is_signed();
+    Some(match order {
+        Order::Equal => IntCC::Equal,
+        Order::NotEqual => IntCC::NotEqual,
+        Order::Less if signed => IntCC::SignedLessThan,
         Order::Less => IntCC::UnsignedLessThan,
+        Order::LessEqual if signed => IntCC::SignedLessThanOrEqual,
         Order::LessEqual => IntCC::UnsignedLessThanOrEqual,
+        Order::Greater if signed => IntCC::SignedGreaterThan,
         Order::Greater => IntCC::UnsignedGreaterThan,
+        Order::GreaterEqual if signed => IntCC::SignedGreaterThanOrEqual,
         Order::GreaterEqual => IntCC::UnsignedGreaterThanOrEqual,
         Order::Unordered | Order::UnorderedEqual => return None,
-    };
-    Some(if relation.is_signed() {
-        signed_of(unsigned)
-    } else {
-        unsigned
     })
-}
-
-/// The signed form of an unsigned order condition.
-fn signed_of(unsigned: IntCC) -> IntCC {
-    match unsigned {
-        IntCC::UnsignedLessThan => IntCC::SignedLessThan,
-        IntCC::UnsignedLessThanOrEqual => IntCC::SignedLessThanOrEqual,
-        IntCC::UnsignedGreaterThan => IntCC::SignedGreaterThan,
-        IntCC::UnsignedGreaterThanOrEqual => IntCC::SignedGreaterThanOrEqual,
-        other => other,
-    }
 }
 
 /// The float condition of `relation` (`Relation::order`); `None` for an integer relation.
@@ -74,17 +63,7 @@ fn constant(builder: &mut FunctionBuilder<'_>, lane: Lane, bits: i64) -> ir::Val
     }
 }
 
-/// `a * bits` as a shift when `bits` is a positive power of two, which the backend folds into the
-/// addressing of the access it feeds; otherwise an integer multiply by the immediate.
-fn mul_by_immediate(builder: &mut FunctionBuilder<'_>, a: ir::Value, bits: i64) -> ir::Value {
-    let ins = builder.ins();
-    if bits > 0 && (bits as u64).is_power_of_two() {
-        ins.ishl_imm_s(a, bits.trailing_zeros() as i64)
-    } else {
-        ins.imul_imm_s(a, bits)
-    }
-}
-
+/// One two-operand row as its Cranelift instruction: every operator is one arm, so no row falls through.
 fn binary(
     builder: &mut FunctionBuilder<'_>,
     operation: Binary,
@@ -98,18 +77,6 @@ fn binary(
         Binary::Mul => ins.imul(a, b),
         Binary::MulHighSigned => ins.smulhi(a, b),
         Binary::MulHighUnsigned => ins.umulhi(a, b),
-        _ => bitwise(builder, operation, a, b),
-    }
-}
-
-fn bitwise(
-    builder: &mut FunctionBuilder<'_>,
-    operation: Binary,
-    a: ir::Value,
-    b: ir::Value,
-) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Binary::And => ins.band(a, b),
         Binary::Or => ins.bor(a, b),
         Binary::Xor => ins.bxor(a, b),
@@ -118,34 +85,10 @@ fn bitwise(
         Binary::ShiftRightSigned => ins.sshr(a, b),
         Binary::RotateLeft => ins.rotl(a, b),
         Binary::RotateRight => ins.rotr(a, b),
-        _ => divide(builder, operation, a, b),
-    }
-}
-
-fn divide(
-    builder: &mut FunctionBuilder<'_>,
-    operation: Binary,
-    a: ir::Value,
-    b: ir::Value,
-) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Binary::DivideSigned => ins.sdiv(a, b),
         Binary::DivideUnsigned => ins.udiv(a, b),
         Binary::RemainderSigned => ins.srem(a, b),
         Binary::RemainderUnsigned => ins.urem(a, b),
-        _ => float_binary(builder, operation, a, b),
-    }
-}
-
-fn float_binary(
-    builder: &mut FunctionBuilder<'_>,
-    operation: Binary,
-    a: ir::Value,
-    b: ir::Value,
-) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Binary::FloatAdd => ins.fadd(a, b),
         Binary::FloatSub => ins.fsub(a, b),
         Binary::FloatMul => ins.fmul(a, b),
@@ -153,7 +96,6 @@ fn float_binary(
         Binary::FloatMax => ins.fmax(a, b),
         Binary::FloatMin => ins.fmin(a, b),
         Binary::FloatCopySign => ins.fcopysign(a, b),
-        _ => unreachable!("an integer row"),
     }
 }
 
@@ -173,6 +115,21 @@ fn overflowing(
     }
 }
 
+/// The bits `raw` holds at `width` (a constant's, as an integer of that width): (zero-extended, sign-extended).
+fn fit(raw: u64, width: u32) -> (u64, i64) {
+    let unsigned = if width >= WIDE_INTEGER_BITS {
+        raw
+    } else {
+        raw & ((1u64 << width) - 1)
+    };
+    let signed = if width >= WIDE_INTEGER_BITS {
+        raw as i64
+    } else {
+        ((unsigned << (WIDE_INTEGER_BITS - width)) as i64) >> (WIDE_INTEGER_BITS - width)
+    };
+    (unsigned, signed)
+}
+
 /// The integer constant `value` is, at its type's width: (zero-extended, sign-extended) bits.
 pub fn known_integer(builder: &FunctionBuilder<'_>, value: ir::Value) -> Option<(u64, i64)> {
     let dfg = &builder.func.dfg;
@@ -183,19 +140,7 @@ pub fn known_integer(builder: &FunctionBuilder<'_>, value: ir::Value) -> Option<
     else {
         return None;
     };
-    let bits = dfg.value_type(value).bits();
-    let raw = imm.bits() as u64;
-    let unsigned = if bits >= WIDE_INTEGER_BITS {
-        raw
-    } else {
-        raw & ((1u64 << bits) - 1)
-    };
-    let signed = if bits >= WIDE_INTEGER_BITS {
-        raw as i64
-    } else {
-        ((unsigned << (WIDE_INTEGER_BITS - bits)) as i64) >> (WIDE_INTEGER_BITS - bits)
-    };
-    Some((unsigned, signed))
+    Some(fit(imm.bits() as u64, dfg.value_type(value).bits()))
 }
 
 /// An integer relation between two known constants, decided while lowering: specialization
@@ -205,40 +150,22 @@ fn decided(
     (a_unsigned, a_signed): (u64, i64),
     (b_unsigned, b_signed): (u64, i64),
 ) -> Option<bool> {
-    match relation {
-        Relation::Equal => Some(a_unsigned == b_unsigned),
-        Relation::NotEqual => Some(a_unsigned != b_unsigned),
-        Relation::SignedLess
-        | Relation::SignedLessEqual
-        | Relation::SignedGreater
-        | Relation::SignedGreaterEqual => decided_signed(relation, a_signed, b_signed),
-        Relation::UnsignedLess
-        | Relation::UnsignedLessEqual
-        | Relation::UnsignedGreater
-        | Relation::UnsignedGreaterEqual => decided_unsigned(relation, a_unsigned, b_unsigned),
-        _ => None,
-    }
-}
-
-/// The signed ordering `relation` decides, on the operands' signed values.
-fn decided_signed(relation: Relation, a: i64, b: i64) -> Option<bool> {
-    Some(match relation {
-        Relation::SignedLess => a < b,
-        Relation::SignedLessEqual => a <= b,
-        Relation::SignedGreater => a > b,
-        Relation::SignedGreaterEqual => a >= b,
-        _ => return None,
-    })
-}
-
-/// The unsigned ordering `relation` decides, on the operands' unsigned values.
-fn decided_unsigned(relation: Relation, a: u64, b: u64) -> Option<bool> {
-    Some(match relation {
-        Relation::UnsignedLess => a < b,
-        Relation::UnsignedLessEqual => a <= b,
-        Relation::UnsignedGreater => a > b,
-        Relation::UnsignedGreaterEqual => a >= b,
-        _ => return None,
+    let (order, false) = relation.order() else {
+        return None;
+    };
+    let ordering = if relation.is_signed() {
+        a_signed.cmp(&b_signed)
+    } else {
+        a_unsigned.cmp(&b_unsigned)
+    };
+    Some(match order {
+        Order::Equal => ordering.is_eq(),
+        Order::NotEqual => ordering.is_ne(),
+        Order::Less => ordering.is_lt(),
+        Order::LessEqual => ordering.is_le(),
+        Order::Greater => ordering.is_gt(),
+        Order::GreaterEqual => ordering.is_ge(),
+        Order::Unordered | Order::UnorderedEqual => return None,
     })
 }
 
@@ -268,17 +195,7 @@ fn compare_imm(
 ) -> ir::Value {
     if let Some(known) = known_integer(builder, a) {
         let width = builder.func.dfg.value_type(a).bits();
-        let unsigned = if width >= WIDE_INTEGER_BITS {
-            bits as u64
-        } else {
-            (bits as u64) & ((1u64 << width) - 1)
-        };
-        let signed = if width >= WIDE_INTEGER_BITS {
-            bits
-        } else {
-            ((unsigned << (WIDE_INTEGER_BITS - width)) as i64) >> (WIDE_INTEGER_BITS - width)
-        };
-        if let Some(holds) = decided(relation, known, (unsigned, signed)) {
+        if let Some(holds) = decided(relation, known, fit(bits as u64, width)) {
             return builder.ins().iconst(types::I8, i64::from(holds));
         }
     }
@@ -306,13 +223,6 @@ fn unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> i
         Unary::Promote => ins.fpromote(types::F64, a),
         Unary::Demote => ins.fdemote(types::F32, a),
         Unary::Bitcast(lane) => ins.bitcast(machine_type(lane), MemFlagsData::new(), a),
-        _ => numeric(builder, operation, a),
-    }
-}
-
-fn numeric(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Unary::FromSigned(lane) => ins.fcvt_from_sint(machine_type(lane), a),
         Unary::FromUnsigned(lane) => ins.fcvt_from_uint(machine_type(lane), a),
         Unary::ToSignedSaturating(lane) => ins.fcvt_to_sint_sat(machine_type(lane), a),
@@ -320,13 +230,6 @@ fn numeric(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) ->
         Unary::LeadingZeros => ins.clz(a),
         Unary::TrailingZeros => ins.ctz(a),
         Unary::PopulationCount => ins.popcnt(a),
-        _ => float_unary(builder, operation, a),
-    }
-}
-
-fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
-    let ins = builder.ins();
-    match operation {
         Unary::FloatNegate => ins.fneg(a),
         Unary::FloatAbsolute => ins.fabs(a),
         Unary::Ceiling => ins.ceil(a),
@@ -334,7 +237,6 @@ fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value
         Unary::Truncate => ins.trunc(a),
         Unary::Nearest => ins.nearest(a),
         Unary::SquareRoot => ins.sqrt(a),
-        _ => unreachable!("a conversion or bit count"),
     }
 }
 

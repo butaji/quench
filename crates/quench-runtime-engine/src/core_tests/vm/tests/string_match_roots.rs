@@ -17,7 +17,7 @@ impl CallInputs {
         program: &quench_runtime::ResidualProgram,
         pattern: impl FnOnce(&mut Vm) -> Value,
     ) -> Self {
-        let receiver = call_global(vm, program, "receiver");
+        let receiver = call_global(vm, program, "receiver", &[]);
         let root = vm.heap.root(receiver);
         let pattern = pattern(vm);
         vm.heap.release_root(root);
@@ -38,18 +38,6 @@ impl CallInputs {
             assert_eq!(vm.heap.weak_value(*handle), Some(value));
         }
     }
-}
-
-/// Calls the global function `name` of the program with no arguments.
-fn call_global(vm: &mut Vm, program: &quench_runtime::ResidualProgram, name: &str) -> Value {
-    let function = global_function(vm, name);
-    vm.call_value(program, function, Value::UNDEFINED, &[])
-        .unwrap()
-}
-
-fn global_function(vm: &mut Vm, name: &str) -> Value {
-    let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
 /// Checks that a custom dispatch result still holds its `argument` and `receiver` after a collection.
@@ -110,18 +98,6 @@ fn assert_thrown_kind(
     assert_eq!(vm.to_string(program, value).unwrap(), phase);
 }
 
-/// After a collection, the weak handles of the released inputs are dead.
-fn assert_collected(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    handles: impl IntoIterator<Item = quench_runtime::heap::WeakHandle>,
-) {
-    vm.collect_now(program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
-}
-
 #[test]
 fn string_match_search_custom_dispatch_roots_original_inputs() {
     for compile in [
@@ -139,7 +115,7 @@ fn string_match_search_custom_dispatch_roots_original_inputs() {
                     let program = compile(&source, "string-custom-dispatch-roots.js").unwrap();
                     vm.execute(&program).unwrap();
                     let inputs = CallInputs::new(&mut vm, &program, |vm| {
-                        call_global(vm, &program, "pattern")
+                        call_global(vm, &program, "pattern", &[])
                     });
                     let [receiver, pattern] = inputs.values;
                     let outcome =
@@ -187,7 +163,7 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
                     let program = compile(&source, "string-fallback-dispatch-roots.js").unwrap();
                     vm.execute(&program).unwrap();
                     let inputs = CallInputs::new(&mut vm, &program, |vm| {
-                        call_global(vm, &program, "pattern")
+                        call_global(vm, &program, "pattern", &[])
                     });
                     let [receiver, pattern] = inputs.values;
                     let outcome =
@@ -231,8 +207,9 @@ fn string_match_all_custom_dispatch_roots_flags_and_original_receiver() {
                 let source = all_custom_dispatch_source(phase, abrupt);
                 let program = compile(&source, "string-match-all-custom-roots.js").unwrap();
                 vm.execute(&program).unwrap();
-                let inputs =
-                    CallInputs::new(&mut vm, &program, |vm| call_global(vm, &program, "pattern"));
+                let inputs = CallInputs::new(&mut vm, &program, |vm| {
+                    call_global(vm, &program, "pattern", &[])
+                });
                 let [receiver, pattern] = inputs.values;
                 let outcome = vm.string_match_all_native(&program, receiver, &[pattern]);
                 assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
@@ -318,7 +295,7 @@ fn all_fallback_source(phase: &str, abrupt: bool) -> String {
 /// The pattern of a matchAll fallback: an object built by the program, or the one-unit string `a`.
 fn pattern_value(vm: &mut Vm, program: &quench_runtime::ResidualProgram, kind: &str) -> Value {
     if kind == "object" {
-        call_global(vm, program, "pattern")
+        call_global(vm, program, "pattern", &[])
     } else {
         vm.heap.alloc_string("a".into())
     }
