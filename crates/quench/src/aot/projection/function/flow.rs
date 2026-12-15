@@ -62,11 +62,12 @@ impl Definer<'_, '_, '_> {
         returnable(held).ok_or(Missing::Escapes { via: "a return", held })
     }
 
-    /// The return proof of the function's result over all its returns (`Proofs::lifetime_returned`), for a row that returns
-    /// the value it defines.
-    pub(super) fn returned_value(&self) -> Result<Returnable, Missing> {
+    /// Completes a row that returns the value `register` defines: its return proof is the function's over all its returns
+    /// (`Proofs::lifetime_returned`), and `ret` leaves the activation with it.
+    pub(super) fn complete_return(&mut self, register: Register, before: &RowFacts) -> Result<(), Missing> {
         let held = self.proven(|proofs| proofs.lifetime_returned(self.index));
-        returnable(held).ok_or(Missing::Escapes { via: "a return", held })
+        let returnable = returnable(held).ok_or(Missing::Escapes { via: "a return", held })?;
+        self.ret(register, returnable, before)
     }
 
     /// Returns `register` as the signature returns it; the entry returns status 0.
