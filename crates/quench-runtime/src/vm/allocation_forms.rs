@@ -10,20 +10,19 @@ use crate::vm::rewrite::{self, Rule};
 use crate::vm::{ProgramId, Vm};
 use quench_rows::{Dep, Global};
 
-/// The forms an allocating record takes: the collector's, the region's and the static one, in `form_index` order.
-pub const ALLOCATION_FORMS: usize = 3;
+/// The forms an allocating record takes, in `form_index` order: the collector's, which places nothing, and the placed
+/// one, which places by the record's proof (`LaneView::placed_at`). The form selects the row only; the proof is the action.
+pub const ALLOCATION_FORMS: usize = 2;
 
 /// The dependency the placement forms rest on: a publication of a function's placements retires it.
 pub(in crate::vm) const PLACEMENTS: Dep = Dep::global(Global::Placements);
 
 /// The index of the form a site's proof names in a record's `ALLOCATION_FORMS`: `None` (no proof) and `Heap` take the
-/// collector's form. A `Register` proof takes the activation form: the interpreter keeps the heap object, and only AOT
-/// lowering turns it into variables.
+/// collector's form, every other proof the placed form.
 pub fn form_index(placed: Option<&Placed>) -> usize {
     match placed {
         None | Some(Placed::Heap(_)) => 0,
-        Some(Placed::Region(_) | Placed::Register(_)) => 1,
-        Some(Placed::Static(_)) => 2,
+        Some(Placed::Region(_) | Placed::Register(_) | Placed::Static(_)) => 1,
     }
 }
 

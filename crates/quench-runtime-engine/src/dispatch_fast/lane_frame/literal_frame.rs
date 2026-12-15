@@ -144,8 +144,9 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
         let scope = scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip });
         // SAFETY: the lane context is the running row's, and the scope was read for its record.
         let value = unsafe { allocation_value(scope, self.cx, self.registers, allocation) }?;
+        // Only the placed form looks its proof up; the collector's form places nothing.
         // SAFETY: the lane context and record are the running row's.
-        let placed = unsafe { allocation_placed(self.cx, self.ip) };
+        let placed = if FLAG == super::FLAG_PLACED { unsafe { allocation_placed(self.cx, self.ip) } } else { None };
         // SAFETY: the lane context is the running row's.
         let value = unsafe { vm(self.cx) }.place_allocated(placed, value);
         self.registers.set(destination, value);
