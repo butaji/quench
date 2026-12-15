@@ -32,6 +32,21 @@ fn uses(body: &str) -> impl Iterator<Item = &str> {
         .filter(|name| !name.is_empty())
 }
 
+/// Merge two ordered scans. Single-character searches use the standard
+/// library's byte search even in an unoptimized Cargo build script.
+fn markers(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut groups = text.match_indices('#').peekable();
+    let mut nodes = text.match_indices('!').peekable();
+    std::iter::from_fn(move || {
+        let next = match (groups.peek(), nodes.peek()) {
+            (Some((a, _)), Some((b, _))) if a < b => groups.next(),
+            (_, Some(_)) => nodes.next(),
+            _ => groups.next(),
+        };
+        next.map(|(at, _)| at)
+    })
+}
+
 /// An LLVM IR module's parts by name: each function's text from `define` to its closing brace, each global's line,
 /// and the attribute groups (`attributes #N = ...`) and metadata nodes (`!N = ...`) by number.
 struct Module<'a> {
@@ -40,16 +55,16 @@ struct Module<'a> {
     metadata: HashMap<&'a str, &'a str>,
 }
 
-/// The end offset in `ll` of the `define` whose first line is `line`: through the line that closes it (`}`).
-fn define_end(lines: &mut std::str::Lines<'_>, line: &str, base: usize) -> usize {
-    let mut end = line.as_ptr() as usize - base + line.len();
-    for next in lines.by_ref() {
-        end = next.as_ptr() as usize - base + next.len();
-        if next == "}" {
-            break;
+/// A definition ends at a standalone closing brace. Skip instructions in
+/// bulk, including aggregate types and inline assembly containing braces.
+fn definition(text: &str) -> &str {
+    for (at, _) in text.match_indices('}') {
+        let end = at + 1;
+        if text[..at].ends_with('\n') && matches!(text[end..].lines().next(), None | Some("")) {
+            return &text[..end];
         }
     }
-    end
+    text.strip_suffix('\n').unwrap_or(text)
 }
 
 /// A metadata line's rest (`N = node`) as its number and node, if the number is all digits.
@@ -70,19 +85,21 @@ fn diagnostic_location(text: &str, start: usize, end: usize) -> bool {
 }
 
 impl<'a> Module<'a> {
-    fn read(ll: &'a str) -> Self {
+    fn read(mut ll: &'a str) -> Self {
         let (mut items, mut attributes, mut metadata) =
             (HashMap::new(), HashMap::new(), HashMap::new());
-        let base = ll.as_ptr() as usize;
-        let mut lines = ll.lines();
-        while let Some(line) = lines.next() {
-            if line.starts_with("define ") {
-                let start = line.as_ptr() as usize - base;
-                let end = define_end(&mut lines, line, base);
-                if let Some(at) = line.find('@') {
-                    items.insert(read_name(&line[at + 1..]), &ll[start..end]);
+        while let Some(line) = ll.lines().next() {
+            let item = if line.starts_with("define ") {
+                let body = definition(ll);
+                if let Some((_, name)) = line.split_once('@') {
+                    items.insert(read_name(name), body);
                 }
-            } else if let Some(rest) = line.strip_prefix('@') {
+                body
+            } else {
+                line
+            };
+            ll = ll[item.len()..].trim_start_matches(['\r', '\n']);
+            if let Some(rest) = line.strip_prefix('@') {
                 items.insert(read_name(rest), line);
             } else if let Some(rest) = line.strip_prefix("attributes #") {
                 if let Some((number, group)) = rest.split_once(" = ") {
@@ -102,34 +119,32 @@ impl<'a> Module<'a> {
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
     /// `!^`), so the text does not depend on how the rest of the module numbered them.
     fn expand(&self, text: &'a str, open: &mut Vec<&'a str>, into: &mut Vec<&'a str>) {
-        let b = text.as_bytes();
-        let mut at = 0;
-        while at < b.len() {
-            if let Some(width) = self.expand_reference(text, at, open, into) {
-                at += width;
+        let mut start = 0;
+        for at in markers(text) {
+            let Some((end, key, body)) = self.reference(text, at) else {
                 continue;
+            };
+            if start < at {
+                into.push(&text[start..at]);
             }
-            // Up to the next `#` or `!` (both ASCII, so a char boundary).
-            let next = b[at + 1..]
-                .iter()
-                .position(|&x| x == b'#' || x == b'!')
-                .map_or(b.len(), |p| at + 1 + p);
-            into.push(&text[at..next]);
-            at = next;
+            if diagnostic_location(text, at, end) {
+                into.push("!<location>");
+            } else {
+                self.write_body(text.as_bytes()[at], key, body, open, into);
+            }
+            start = end;
+        }
+        if start < text.len() {
+            into.push(&text[start..]);
         }
     }
 
-    /// The reference (`#N` or `!N`) at `at` of `text`, written out, and its width in bytes; `None` where none starts.
-    fn expand_reference(
-        &self,
-        text: &str,
-        at: usize,
-        open: &mut Vec<&'a str>,
-        into: &mut Vec<&'a str>,
-    ) -> Option<usize> {
+    /// Resolve a marker to its end offset, number and definition. Leave
+    /// unresolved references and punctuation inside the original text.
+    fn reference(&self, text: &str, at: usize) -> Option<(usize, &'a str, &'a str)> {
         let b = text.as_bytes();
         let c = b[at];
-        if !matches!(c, b'#' | b'!') || (at > 0 && is_name_byte(b[at - 1])) {
+        if at > 0 && is_name_byte(b[at - 1]) {
             return None;
         }
         let digits = b[at + 1..]
@@ -147,12 +162,7 @@ impl<'a> Module<'a> {
             &self.metadata
         };
         let (&key, &body) = table.get_key_value(number)?;
-        if diagnostic_location(text, at, end) {
-            into.push("!<location>");
-        } else {
-            self.write_body(c, key, body, open, into);
-        }
-        Some(1 + digits)
+        Some((end, key, body))
     }
 
     /// Writes a referenced group or node `body` (`key` in the table `c` names) in braces; a node already open is `!^`.
@@ -217,6 +227,26 @@ mod tests {
     use super::*;
 
     const ROW: fn(&str) -> bool = |name| !name.starts_with("_R");
+
+    #[test]
+    fn only_a_standalone_brace_ends_a_definition() {
+        for newline in ["\n", "\r\n"] {
+            let body = "define { i8 } @row() {\n  ; }\n}extra\n  ret { i8 } { i8 1 }\n}"
+                .replace('\n', newline);
+            let ll = format!("{body}{newline}@unused = constant i8 0");
+            assert_eq!(definition(&body), body);
+            assert_eq!(closure(&ll, ROW).concat(), format!("row\n{body}\n"));
+        }
+    }
+
+    #[test]
+    fn mixed_references_preserve_unresolved_and_literal_markers() {
+        let ll = "define void @row() #1 {\n  ret void, !x !2 ; a#1 b!2 #9 # ! λ\n}\n\
+                  attributes #1 = { nounwind }\n!2 = !{i32 3}\n";
+        let text = closure(ll, ROW).concat();
+        assert!(text.contains("@row() #{{ nounwind }}"));
+        assert!(text.contains("!x !{!{i32 3}} ; a#1 b!2 #9 # ! λ"));
+    }
 
     #[test]
     fn closure_follows_uses_and_leaves_out_the_unreached() {

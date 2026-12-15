@@ -61,17 +61,10 @@ use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
 use crate::words::{Out, S, dead, hole64, leaving, payload, word_at};
-use crate::Value;
+#[cfg(fixed_rows)]
+use crate::HOLE_EXIT1;
+use crate::{HOLE_EXIT0, HOLE_NEXT, HOLE_TAKEN, Value};
 use core::mem::transmute;
-
-unsafe extern "C" {
-    static HOLE_NEXT: u8;
-    static HOLE_TAKEN: u8;
-    static HOLE_EXIT0: u8;
-    static HOLE_EXIT1: u8;
-}
-
-
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.
 type Helper = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
@@ -108,7 +101,7 @@ type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 /// decoding the record. The status the helper answers picks the successor.
 macro_rules! helper_row {
     ($(#[$doc:meta])* $name:ident, $packed:expr, $linked:expr) => {
-        row_entry!($(#[$doc])* $name, s, {
+        row_abi!(row_entry $(#[$doc])* $name, s, {
             const PACKED: bool = $packed;
             let payload = payload(&s);
             let (vm, residual, context) = (word_at(payload, JS_STEP_VM), word_at(payload, JS_STEP_RESIDUAL), word_at(payload, JS_STEP_LANE_CONTEXT));
@@ -191,7 +184,7 @@ unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PL
 
 macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
-        row_entry!($name, s, {
+        row_abi!(row_entry $name, s, {
             match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
                 CallOutcome::Next(_) => go!(HOLE_TAKEN, dead(&s)),
                 CallOutcome::NotEntered => {
@@ -255,7 +248,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
 
 macro_rules! reload_row {
     ($name:ident, $place:expr) => {
-        row_entry!($name, s, { go!(HOLE_NEXT, reload::<{ $place }>(s)) });
+        row_abi!(row_entry $name, s, { go!(HOLE_NEXT, reload::<{ $place }>(s)) });
     };
 }
 

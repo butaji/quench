@@ -360,11 +360,12 @@ impl Vm {
     }
 
     /// `object` as an ordinary object whose own keys and attributes its shape alone decides:
-    /// no side descriptors, module namespace or boxed primitive.
+    /// indexed storage can differ between receivers of the same shape.
     #[inline(always)]
     fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
         self.heap.ordinary_object(object).filter(|data| {
-            !data.has_side_descriptors(self.heap.extras_arena())
+            !data.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena())
+                && !data.has_side_descriptors(self.heap.extras_arena())
                 && !data.is_module_namespace(self.heap.extras_arena())
                 && self.heap.object_boxed_primitive(object).is_none()
                 && self.heap.object_deferred_module(object).is_none()
