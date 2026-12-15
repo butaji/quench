@@ -1,6 +1,8 @@
 //! `Server` construction and options (lib/_http_server.js and `storeHTTPOptions`): the options
 //! validated and stored on the server, the net server it is made on, and its listeners.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::util_shared_vm::validate_optional_boolean;
 
@@ -246,7 +248,7 @@ pub(crate) fn install_server_methods(
         "asyncDispose",
         "nodejs.asyncDispose",
     )?;
-    c.define_data_property_rooted(prototype, key, dispose, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), dispose)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

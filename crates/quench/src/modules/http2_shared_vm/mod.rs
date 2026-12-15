@@ -27,6 +27,8 @@ pub(crate) use server::member as server_member;
 pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
 use crate::modules::js::{
@@ -228,8 +230,7 @@ fn put_slot(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = intrinsics(c)?.slots[which as usize];
-    c.define_data_property_rooted(object, key, value, true, false, true)
-        .map(drop)
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::HIDDEN)
 }
 
 fn put_slot_number(
@@ -459,7 +460,7 @@ fn constants_object(c: &mut Context<'_>) -> Outcome {
             constants::Constant::Text(text) => c.string_rooted(text),
         };
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(object, key, value, false, true, false)?;
+        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))?;
     }
     Ok(object)
 }

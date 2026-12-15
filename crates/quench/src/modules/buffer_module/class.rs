@@ -1,10 +1,13 @@
 //! The `Buffer` class and the module's exports: its constructor and prototype, the
 //! `util.inspect` and species wiring, and the `buffer` module object.
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
 use super::accessors::ACCESSORS;
 use super::query::is_buffer_value;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::js::node_state;
 
 /// `Buffer.from`, `Buffer.alloc` and the other allocators.
@@ -293,7 +296,7 @@ fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<()
     for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
         let function = get(c, prototype, accessor.name)?;
         let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
-        c.define_data_property_rooted(prototype, alias, function, true, true, true)?;
+        define_data(c, prototype, &[(Key::Rooted(alias), function)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -311,7 +314,7 @@ fn define_inspect_symbol(
         crate::host::shared_vm::operation!("bufferInspect"),
         "inspect",
     )?;
-    c.define_data_property_rooted(prototype, custom, inspect, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(custom), inspect)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -334,18 +337,22 @@ fn define_species(
         retained,
     );
     c.set_prototype_rooted(fast, uint8)?;
-    c.define_named_data_property_rooted(fast, "prototype", prototype, false, false, false)?;
+    define_data(c, fast, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     let species_getter = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("streamConstant"),
         "get",
         fast,
     )?;
     let species = get(c, util, "species")?;
-    let descriptor = c.null_object_rooted()?;
-    c.assign_named_property_rooted(descriptor, "get", species_getter)?;
-    let yes = c.boolean(true);
-    c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-    c.define_property_descriptor_rooted(buffer, species, descriptor)?;
+    let getter = Member::Accessor(Accessor {
+        key: Key::Rooted(species),
+        getter: marked_operation!("streamConstant"),
+        setter: None,
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Bare,
+    });
+    install_members(c, buffer, &[getter], Attrs::CONFIGURABLE, &[fast])?;
     Ok(())
 }
 
@@ -353,18 +360,15 @@ fn define_species(
 fn define_buffer_aliases(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, target) in [("parent", "buffer"), ("offset", "byteOffset")] {
         let data = c.string_rooted(target);
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("bufferAliasGet"),
-            "get",
-            data,
-        )?;
-        let descriptor = c.null_object_rooted()?;
-        c.assign_named_property_rooted(descriptor, "get", getter)?;
-        let yes = c.boolean(true);
-        c.assign_named_property_rooted(descriptor, "enumerable", yes)?;
-        c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-        let key = c.string_rooted(name);
-        c.define_property_descriptor_rooted(prototype, key, descriptor)?;
+        let alias = Member::Accessor(Accessor {
+            key: Key::Name(name),
+            getter: marked_operation!("bufferAliasGet"),
+            setter: None,
+            getter_data: MethodData::Capture(0),
+            setter_data: MethodData::Plain,
+            naming: AccessorName::Bare,
+        });
+        install_members(c, prototype, &[alias], Attrs::ENUMERABLE, &[data])?;
     }
     Ok(())
 }

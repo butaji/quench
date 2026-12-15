@@ -1,9 +1,11 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
-    define, node_state, remove_dead, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
+    node_state, remove_dead, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
@@ -29,11 +31,12 @@ fn define_host_function(
     let f = c.host_function(op)?;
     let key = c.string_rooted("name");
     let value = c.string_rooted(name);
-    c.define_data_property_rooted(f, key, value, false, false, true)?;
+    define_data(c, f, &[(Key::Rooted(key), value)], Attrs::CONFIGURABLE)?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    c.define_data_property_rooted(f, key, zero, false, false, true)?;
-    define(c, target, name, f)?;
+    define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    let key = c.string_rooted(name);
+    define_data(c, target, &[(Key::Rooted(key), f)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

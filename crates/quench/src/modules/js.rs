@@ -2,6 +2,7 @@
 //! argument reads, predicates and host closures every binding module composes. A module
 //! imports these words; it never re-states them.
 
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
@@ -121,8 +122,13 @@ pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId
 /// `CreateDataProperty(object, name, value)`: writable, enumerable and configurable.
 #[inline]
 pub(crate) fn define(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
-    c.define_named_data_property_rooted(object, name, value, true, true, true)
-        .map(drop)
+    let key = c.string_rooted(name);
+    crate::modules::host_members::define_data(
+        c,
+        object,
+        &[(Key::Rooted(key), value)],
+        Attrs::ENUMERABLE,
+    )
 }
 
 /// A method as a class body defines it: writable, non-enumerable and configurable.
@@ -133,8 +139,13 @@ pub(crate) fn define_method(
     name: &str,
     value: RootId,
 ) -> Done {
-    c.define_named_data_property_rooted(object, name, value, true, false, true)
-        .map(drop)
+    let key = c.string_rooted(name);
+    crate::modules::host_members::define_data(
+        c,
+        object,
+        &[(Key::Rooted(key), value)],
+        Attrs::HIDDEN,
+    )
 }
 
 /// `target.emit(event, ...args)`, through the target's own `emit`.
@@ -159,8 +170,12 @@ pub(crate) fn define_to_string_tag(c: &mut Context<'_>, holder: RootId, tag: &st
         None => get(c, symbol, "toStringTag")?,
     };
     let tag = c.string_rooted(tag);
-    c.define_data_property_rooted(holder, key, tag, false, false, true)?;
-    Ok(())
+    crate::modules::host_members::define_data(
+        c,
+        holder,
+        &[(Key::Rooted(key), tag)],
+        Attrs::CONFIGURABLE,
+    )
 }
 
 /// The index of the entry whose weak identity resolves to `target` (`===`): how a binding finds

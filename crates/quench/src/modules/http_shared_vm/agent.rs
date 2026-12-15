@@ -9,6 +9,8 @@ mod pools;
 #[path = "agent/sockets.rs"]
 mod sockets;
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{arguments, current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
 use crate::modules::js::{arg, get, put, Context, Outcome};
@@ -64,7 +66,7 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let net = super::class(c, Class::Net)?;
     let create_connection = get(c, net, "createConnection")?;
     let key = c.string_rooted("createConnection");
-    c.define_data_property_rooted(prototype, key, create_connection, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), create_connection)], Attrs::ENUMERABLE)?;
     super::methods(
         c,
         prototype,

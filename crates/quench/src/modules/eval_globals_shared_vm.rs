@@ -1,23 +1,11 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
-use crate::modules::js::{Context, define, get, node_state};
-use quench_runtime::{RootId, RootedError, Value};
-
-fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), RootedError> {
-    let key = c.string_rooted("name");
-    let value = c.string_rooted(name);
-    c.define_data_property_rooted(function, key, value, false, false, true)?;
-    Ok(())
-}
-fn descriptor(c: &mut Context<'_>, getter: RootId, setter: RootId) -> Result<RootId, RootedError> {
-    let descriptor = c.null_object_rooted()?;
-    define(c, descriptor, "get", getter)?;
-    define(c, descriptor, "set", setter)?;
-    let no = c.boolean(false);
-    define(c, descriptor, "enumerable", no)?;
-    let yes = c.boolean(true);
-    define(c, descriptor, "configurable", yes)?;
-    Ok(descriptor)
-}
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, get, node_state};
+use quench_runtime::{DescriptorFields, RootId, RootedError, Value};
 
 pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
@@ -55,25 +43,47 @@ fn install_lazy_builtin(
     // Setter data does not retain the dummy module after the initial getter
     // is replaced. Saved initial getters retain their original loader.
     let binding = c.null_object_rooted()?;
-    define(c, binding, "target", global)?;
-    define(c, binding, "key", key)?;
-    define(c, binding, "delete", delete)?;
-    let setter = c.host_function_with_data(
-        crate::host::shared_vm::operation!("nodeEvalBuiltinSet"),
+    define_data(
+        c,
         binding,
+        &[
+            (Key::Name("target"), global),
+            (Key::Name("key"), key),
+            (Key::Name("delete"), delete),
+        ],
+        Attrs::ENUMERABLE,
     )?;
-    named(c, setter, "setReal")?;
-    define(c, binding, "setter", setter)?;
     let data = c.null_object_rooted()?;
-    define(c, data, "binding", binding)?;
-    define(c, data, "module", dummy)?;
-    let getter = c.host_function_with_data(
-        crate::host::shared_vm::operation!("nodeEvalBuiltinGet"),
+    define_data(
+        c,
         data,
+        &[(Key::Name("binding"), binding), (Key::Name("module"), dummy)],
+        Attrs::ENUMERABLE,
     )?;
-    named(c, getter, "get")?;
-    let descriptor = descriptor(c, getter, setter)?;
-    c.define_property_descriptor_rooted(global, key, descriptor)?;
+    let lazy = Member::Accessor(Accessor {
+        key: Key::Rooted(key),
+        getter: marked_operation!("nodeEvalBuiltinGet"),
+        setter: Some(marked_operation!("nodeEvalBuiltinSet")),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Capture(1),
+        naming: AccessorName::Split {
+            get: "get",
+            set: "setReal",
+        },
+    });
+    install_members(
+        c,
+        global,
+        &[lazy],
+        Attrs::CONFIGURABLE,
+        &[data, binding],
+    )?;
+    // The setter is kept on the binding for `load`, which reinstalls it.
+    let setter = c
+        .own_property_fields_rooted(global, key)?
+        .and_then(|fields| fields.set)
+        .ok_or_else(|| RootedError::host("a lazy builtin has no setter"))?;
+    define_data(c, binding, &[(Key::Name("setter"), setter)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -84,17 +94,23 @@ pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let key = get(c, binding, "key")?;
     let require = get(c, module, "require")?;
     let value = c.call_rooted(require, module, &[key])?;
-    let getter = c.host_function_with_data(
+    let getter = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("nodeEvalBuiltinCachedGet"),
+        "get",
         value,
     )?;
-    named(c, getter, "get")?;
     let setter = get(c, binding, "setter")?;
     let target = get(c, binding, "target")?;
-    let descriptor = descriptor(c, getter, setter)?;
+    let descriptor = DescriptorFields {
+        get: Some(getter),
+        set: Some(setter),
+        enumerable: Some(false),
+        configurable: Some(true),
+        ..Default::default()
+    };
     // Node returns the loaded value even if user code made the property
     // nonconfigurable while the initial getter was still installed.
-    if let Err(error) = c.define_property_descriptor_rooted(target, key, descriptor) {
+    if let Err(error) = c.define_property_fields_rooted(target, key, descriptor) {
         if let Some(exception) = error.exception {
             c.release_root(exception);
         }

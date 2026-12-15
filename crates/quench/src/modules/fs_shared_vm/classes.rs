@@ -1,6 +1,8 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -110,7 +112,7 @@ pub(crate) fn method(
         Some(data) => c.host_function_named_with_data(op.id(), name, data)?,
         None => c.host_function_named(op.id(), name)?,
     };
-    c.define_data_property_rooted(target, key, function, true, false, true)?;
+    define_data(c, target, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(function)
 }
 

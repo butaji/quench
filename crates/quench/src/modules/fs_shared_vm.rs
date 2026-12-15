@@ -1,6 +1,8 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::js::{Context, Outcome, arg, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
@@ -243,8 +245,13 @@ fn define(
     configurable: bool,
 ) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, value, writable, true, configurable)
-        .map(drop)
+    let attrs = match (writable, configurable) {
+        (true, true) => Attrs::ENUMERABLE,
+        (false, true) => Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        (true, false) => Attrs::of(&[Attr::Writable, Attr::Enumerable]),
+        (false, false) => Attrs::of(&[Attr::Enumerable]),
+    };
+    define_data(c, target, &[(Key::Rooted(key), value)], attrs)
 }
 
 fn functions(
@@ -282,12 +289,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         let function = get(c, module, name)?;
         let names = values.map(|value| c.string_rooted(value));
         let names = c.array_rooted(&names)?;
-        c.define_data_property_rooted(function, promisify_arguments, names, false, false, false)?;
+        define_data(c, function, &[(Key::Rooted(promisify_arguments), names)], Attrs::of(&[]))?;
     }
     let exists = get(c, module, "exists")?;
     let promisified = api::function(c, Op::Exists, Pr, "exists", 1)?;
     let custom = crate::modules::util_inspect_shared_vm::primordial(c, "promisifyCustom")?;
-    c.define_data_property_rooted(exists, custom, promisified, false, false, false)?;
+    define_data(c, exists, &[(Key::Rooted(custom), promisified)], Attrs::of(&[]))?;
     Ok(module)
 }
 
@@ -390,7 +397,7 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
                 )?;
                 let key = c.string_rooted("length");
                 let length = c.number(PROMISES_GLOB_LENGTH);
-                c.define_data_property_rooted(glob, key, length, false, false, true)?;
+                define_data(c, glob, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
                 glob
             }
             _ => fs_constants(c)?,

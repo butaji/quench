@@ -3,6 +3,8 @@
 //! from its stream, the response body as a byte stream (decoded per `content-encoding`),
 //! and aborts.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::body;
 use super::headers::{self, Guard};
 use super::request::{self, field as rq};
@@ -72,7 +74,7 @@ const PERCENT_ESCAPE_LENGTH: usize = 1 + HEX_DIGITS_PER_BYTE;
 fn network_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let error = c.type_error_rooted("fetch failed")?;
     let key = c.string_rooted("cause");
-    c.define_data_property_rooted(error, key, cause, true, false, true)?;
+    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
     Ok(error)
 }
 

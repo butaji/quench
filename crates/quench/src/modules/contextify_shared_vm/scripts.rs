@@ -131,7 +131,7 @@ pub(super) fn register_script(
     let id = NEXT_SCRIPT.fetch_add(1, Ordering::Relaxed);
     let key = slot_key(c, slot::SCRIPT)?;
     let id_value = c.number(id as f64);
-    c.define_data_property_rooted(receiver, key, id_value, false, false, false)?;
+    define_data(c, receiver, &[(Key::Rooted(key), id_value)], Attrs::of(&[]))?;
     let identity = c.host_weak_root(receiver)?;
     let script = Script {
         identity,
@@ -222,7 +222,7 @@ fn decorate_stack(c: &mut Context<'_>, exception: RootId) -> Result<(), RootedEr
     let decorated_stack = c.string_rooted(&format!("{arrow}\n{stack}"));
     c.assign_named_property_rooted(exception, "stack", decorated_stack)?;
     let yes = c.boolean(true);
-    c.define_data_property_rooted(exception, decorated, yes, true, false, true)?;
+    define_data(c, exception, &[(Key::Rooted(decorated), yes)], Attrs::HIDDEN)?;
     Ok(())
 }
 

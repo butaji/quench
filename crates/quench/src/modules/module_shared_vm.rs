@@ -1,5 +1,7 @@
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{call_method, get, node_state};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 
 #[path = "module_shared_vm/builtins.rs"]
@@ -74,11 +76,7 @@ fn name_function(
 ) -> Result<(), RootedError> {
     let key = context.string_rooted("name");
     let name = context.string_rooted(name);
-    if context.define_data_property_rooted(function, key, name, false, false, true)? {
-        Ok(())
-    } else {
-        Err(RootedError::host("cannot name Module callable"))
-    }
+    define_data(context, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)
 }
 
 fn accessor(
@@ -88,17 +86,19 @@ fn accessor(
     getter: RootId,
     setter: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let descriptor = context.null_object_rooted()?;
-    set(context, descriptor, "get", getter)?;
-    if let Some(setter) = setter {
-        set(context, descriptor, "set", setter)?;
-    }
-    let flag = context.boolean(false);
-    set(context, descriptor, "configurable", flag)?;
-    set(context, descriptor, "enumerable", flag)?;
     let key = context.string_rooted(name);
-    context.define_property_descriptor_rooted(object, key, descriptor)?;
-    Ok(())
+    let fields = DescriptorFields {
+        get: Some(getter),
+        set: setter,
+        enumerable: Some(false),
+        configurable: Some(false),
+        ..DescriptorFields::default()
+    };
+    if context.define_property_fields_rooted(object, key, fields)? {
+        Ok(())
+    } else {
+        Err(RootedError::host("cannot define a Module accessor"))
+    }
 }
 
 pub(crate) fn construct(
@@ -117,7 +117,7 @@ pub(crate) fn construct(
     let exports = context.object_rooted()?;
     // Exports is an own data property even when a derived prototype defines a setter.
     let key = context.string_rooted("exports");
-    context.define_data_property_rooted(receiver, key, exports, true, true, true)?;
+    define_data(context, receiver, &[(Key::Rooted(key), exports)], Attrs::ENUMERABLE)?;
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
     call_method(context, parents, "set", &[receiver, parent])?;

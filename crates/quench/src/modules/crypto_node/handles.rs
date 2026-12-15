@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::host::SharedNodeState;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -112,7 +114,7 @@ pub(crate) fn attach(
         Handle { owner, native },
     );
     let index = c.number(index as f64);
-    c.define_data_property_rooted(object, symbol, index, false, false, false)?;
+    define_data(c, object, &[(Key::Rooted(symbol), index)], Attrs::of(&[]))?;
     Ok(())
 }
 

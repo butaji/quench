@@ -1,6 +1,8 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
@@ -66,7 +68,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
             Member::Promise(name, length, op, _) => {
                 let function = api::function(c, op, Flavor::Handle, name, length)?;
                 let key = c.string_rooted(name);
-                c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+                define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
             }
             Member::Method(name, operation) => {
                 let key = if name.starts_with('[') {

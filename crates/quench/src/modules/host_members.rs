@@ -2,7 +2,7 @@
 //! index its function data leads with; the data's other entries are a closure's captures.
 
 use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
@@ -130,4 +130,20 @@ pub(crate) fn accessors<M: Members>(
         }));
     }
     install_members(c, target, &table, Attrs::CONFIGURABLE, &[])
+}
+
+/// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order.
+pub(crate) fn define_data(
+    c: &mut Context<'_>,
+    holder: RootId,
+    entries: &[(Key, RootId)],
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let members: Vec<Member> = entries
+        .iter()
+        .enumerate()
+        .map(|(slot, &(key, _))| Member::Data(key, DataValue::Capture(slot)))
+        .collect();
+    let values: Vec<RootId> = entries.iter().map(|&(_, value)| value).collect();
+    install_members(c, holder, &members, attrs, &values)
 }

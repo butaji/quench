@@ -37,6 +37,8 @@ pub(super) use install::build;
 pub(super) use teardown::maybe_destroy_closure;
 pub(super) use timers::{set_timeout, update_timer};
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::connection::{Category, Connection, Event, Refusal, Role};
 use super::faults::{Fault, NghttpCode};
 use super::frame::{self, flags, ErrorCode};
@@ -246,7 +248,7 @@ fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let code = c.string_rooted("ABORT_ERR");
     put(c, error, "code", code)?;
     let key = c.string_rooted("cause");
-    c.define_data_property_rooted(error, key, cause, true, false, true)?;
+    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
     Ok(error)
 }
 

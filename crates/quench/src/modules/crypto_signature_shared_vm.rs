@@ -9,10 +9,12 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
-    define, functions, node_state, remove_dead,
+    functions, node_state, remove_dead,
 };
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -228,12 +230,10 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             marked_operation!("cryptoNativeVerifyFinal"),
         ),
     ] {
-        let constructor = c.host_constructor(crate::host::shared_vm::operation!(
-            "cryptoNativeSignatureNew",
-        ))?;
-        let text = c.string_rooted(name);
-        let property = c.string_rooted("name");
-        c.define_data_property_rooted(constructor, property, text, false, false, true)?;
+        let constructor = c.host_constructor_named(
+            crate::host::shared_vm::operation!("cryptoNativeSignatureNew"),
+            name,
+        )?;
         let prototype = c.object_rooted()?;
         functions(
             c,
@@ -244,11 +244,19 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
                 (final_name, final_operation),
             ],
         )?;
-        let property = c.string_rooted("constructor");
-        c.define_data_property_rooted(prototype, property, constructor, true, false, true)?;
-        let property = c.string_rooted("prototype");
-        c.define_data_property_rooted(constructor, property, prototype, true, false, false)?;
-        define(c, binding, name, constructor)?
+        define_data(
+            c,
+            prototype,
+            &[(Key::Name("constructor"), constructor)],
+            Attrs::HIDDEN,
+        )?;
+        define_data(
+            c,
+            constructor,
+            &[(Key::Name("prototype"), prototype)],
+            Attrs::of(&[Attr::Writable]),
+        )?;
+        define_data(c, binding, &[(Key::Name(name), constructor)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

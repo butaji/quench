@@ -1,6 +1,8 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{put, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
@@ -220,7 +222,7 @@ pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;
         let key = c.string_rooted("cause");
-        c.define_data_property_rooted(error, key, cause, true, false, true)?;
+        define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
         Ok(c.throw(error))
     })();
     match built {

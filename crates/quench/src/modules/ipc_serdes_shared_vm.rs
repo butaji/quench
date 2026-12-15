@@ -3,6 +3,8 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{functions, Context};
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{
@@ -35,7 +37,7 @@ impl SerializerDelegate for IpcSerializer {
             let copy = c.object_rooted()?;
             for key in c.enumerable_own_keys_rooted(object, false, true)? {
                 let value = c.get_property_rooted(object, key)?;
-                c.define_data_property_rooted(copy, key, value, true, true, true)?;
+                define_data(c, copy, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
             }
             return Ok(Some(copy));
         }

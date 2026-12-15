@@ -1,4 +1,6 @@
 //! OpenSSL error presentation shared by Node crypto and TLS operations.
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 // OpenSSL err.h library IDs and Node crypto_util.cc's public code prefixes.
@@ -105,7 +107,7 @@ fn put(
         // are defined as own data properties.
         context.set_property_rooted(error, key, value, error)?;
     } else {
-        context.define_data_property_rooted(error, key, value, true, true, true)?;
+        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

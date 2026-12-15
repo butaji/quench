@@ -1,5 +1,7 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish};
 use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
@@ -91,7 +93,7 @@ fn normalize_cwd(context: &mut NativeContext<'_>, options: RootId) -> Result<(),
     if !is_nullish(context, cwd) {
         let cwd = super::child_process_shared_vm::validate_cwd(context, cwd)?;
         let key = context.string_rooted("cwd");
-        context.define_data_property_rooted(options, key, cwd, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), cwd)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -153,7 +155,7 @@ fn normalize_kill_signal(
         let number = super::child_process_shared_vm::sync_kill_signal(context, Some(options))?;
         let number = context.number(f64::from(number));
         let key = context.string_rooted("killSignal");
-        context.define_data_property_rooted(options, key, number, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), number)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -327,7 +329,7 @@ fn snapshot(context: &mut NativeContext<'_>, original: RootId) -> Result<RootId,
             continue;
         }
         let value = context.get_property_rooted(original, key)?;
-        context.define_data_property_rooted(options, key, value, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(options)
 }
@@ -355,7 +357,7 @@ pub(crate) fn sync_options(
         if context.string_text(shell)?.is_none() {
             let key = context.string_rooted("shell");
             let shell = context.boolean(true);
-            context.define_data_property_rooted(options, key, shell, true, true, true)?;
+            define_data(context, options, &[(Key::Rooted(key), shell)], Attrs::ENUMERABLE)?;
         }
     }
     Ok(options)

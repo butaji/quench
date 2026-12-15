@@ -3,6 +3,8 @@
 //! Every key but the writing methods (`WRITERS`) is a lazy member the Rust console
 //! (`console_class_shared_vm`) defines on first use. A writer writes a call of plain strings
 //! and primitives directly (`plain_line`), and formats any other (`console_format_shared_vm`).
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The global console (`facade`).
@@ -131,7 +133,7 @@ pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let symbol = lookup_property(context, global, "Symbol")?;
     let tag = lookup_property(context, symbol, "toStringTag")?;
     let tag_value = context.string_rooted("console");
-    context.define_data_property_rooted(console, tag, tag_value, false, false, true)?;
+    define_data(context, console, &[(Key::Rooted(tag), tag_value)], Attrs::CONFIGURABLE)?;
     cache(context, CONSOLE, console)?;
     Ok(console)
 }
@@ -153,9 +155,10 @@ fn bind_writers(
         let index = context.number(index as f64);
         let method = context.call_rooted(bind, write, &[console, index])?;
         let key = context.string_rooted(writer_key);
-        context.define_data_property_rooted(console, key, method, true, enumerable, true)?;
-        context.define_data_property_rooted(method, name, key, false, false, true)?;
-        context.define_data_property_rooted(method, length, variadic, false, false, true)?;
+        let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
+        define_data(context, console, &[(Key::Rooted(key), method)], attrs)?;
+        define_data(context, method, &[(Key::Rooted(name), key)], Attrs::CONFIGURABLE)?;
+        define_data(context, method, &[(Key::Rooted(length), variadic)], Attrs::CONFIGURABLE)?;
     }
     Ok(())
 }

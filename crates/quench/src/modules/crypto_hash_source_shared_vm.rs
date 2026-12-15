@@ -2,6 +2,8 @@
 use super::crypto_hash_input_shared_vm as input;
 use super::host_members::leading;
 use super::keys::HANDLE;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
@@ -73,7 +75,7 @@ fn initialize_instance(
     let state = c.object_rooted()?;
     let key = get(c, data, FINALIZED)?;
     let no = c.boolean(false);
-    c.define_data_property_rooted(state, key, no, true, true, true)?;
+    define_data(c, state, &[(Key::Rooted(key), no)], Attrs::ENUMERABLE)?;
     let key = get(c, data, STATE)?;
     c.assign_property_rooted(receiver, key, state)?;
     if let Some(algorithm) = implicit_length {

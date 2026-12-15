@@ -1,5 +1,7 @@
 //! `Response` (undici's `lib/web/fetch/response.js`).
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::request::init_member;
@@ -99,7 +101,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     ] {
         let function = web::method_function(c, member, name, length)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(class, key, function, true, true, true)?;
+        define_data(c, class, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     }
     Ok(class)
 }

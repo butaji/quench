@@ -1,6 +1,8 @@
 //! Building the host objects the classes are made of: methods, `Proxy` handlers, bound
 //! functions, `util.inspect` hooks and the object copies Node's `ObjectAssign` and spread make.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 /// Methods as a `class` body defines them: writable, configurable and not enumerable.
@@ -12,7 +14,7 @@ pub(super) fn class_methods<M: crate::modules::host_members::Members>(
     for &(name, member) in members {
         let value = function(c, member, name, &[])?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, value, true, false, true)?;
+        define_data(c, target, &[(Key::Rooted(key), value)], Attrs::HIDDEN)?;
     }
     Ok(())
 }
@@ -92,8 +94,7 @@ pub(super) fn install_inspect<M: crate::modules::host_members::Members>(
         "nodejs.util.inspect.custom",
     )?;
     let inspect = function(c, member, "[nodejs.util.inspect.custom]", &[])?;
-    c.define_data_property_rooted(prototype, key, inspect, true, false, true)
-        .map(drop)
+    define_data(c, prototype, &[(Key::Rooted(key), inspect)], Attrs::HIDDEN)
 }
 
 /// A host closure of member `member` over `captures`.

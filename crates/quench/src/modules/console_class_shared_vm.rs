@@ -3,10 +3,9 @@
 //!
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
+use crate::modules::host_members::define_data;
 use super::console_shared_vm::Stream;
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members,
-};
 use crate::modules::js::{Context, arg, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
@@ -63,7 +62,7 @@ fn attach_state(
     let ignore = c.boolean(ignore_errors);
     put(c, state, IGNORE_ERRORS, ignore)?;
     let key = slot_key(c)?;
-    c.define_data_property_rooted(console, key, state, true, false, true)?;
+    define_data(c, console, &[(Key::Rooted(key), state)], Attrs::HIDDEN)?;
     Ok(state)
 }
 
@@ -281,7 +280,8 @@ pub(super) fn install_global_members(
     for &(key, enumerable) in keys {
         let value = global_member(c, process, console, key)?;
         let key = c.string_rooted(key);
-        c.define_data_property_rooted(console, key, value, true, enumerable, true)?;
+        let attrs = if enumerable { Attrs::ENUMERABLE } else { Attrs::HIDDEN };
+        define_data(c, console, &[(Key::Rooted(key), value)], attrs)?;
     }
     Ok(())
 }

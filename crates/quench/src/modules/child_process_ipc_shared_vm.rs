@@ -1,6 +1,10 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle. The channel's
 //! state and I/O, outbound sends, inbound polling, message delivery and handle transfer are
 //! child modules.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
+};
 use crate::host::SharedNodeState;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, node_state, set};
@@ -258,7 +262,7 @@ fn install_control(
         let data = context.array_rooted(&[owner, target, refed])?;
         let function = context.host_function_named_with_data(operation.id(), name, data)?;
         let key = context.string_rooted(name);
-        context.define_data_property_rooted(control, key, function, true, false, true)?;
+        define_data(context, control, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     }
     define_fd_getter(context, control, data)?;
     Ok(control)
@@ -270,20 +274,15 @@ fn define_fd_getter(
     control: RootId,
     data: RootId,
 ) -> Result<(), RootedError> {
-    let descriptor = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("ipcDescriptor"),
-        "get fd",
-        data,
-    )?;
-    let fields = quench_runtime::DescriptorFields {
-        get: Some(descriptor),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..quench_runtime::DescriptorFields::default()
-    };
-    let key = context.string_rooted("fd");
-    context.define_property_fields_rooted(control, key, fields)?;
-    Ok(())
+    let fd = Member::Accessor(Accessor {
+        key: Key::Name("fd"),
+        getter: marked_operation!("ipcDescriptor"),
+        setter: None,
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
+        naming: AccessorName::Keyed,
+    });
+    install_members(context, control, &[fd], Attrs::ENUMERABLE, &[data])
 }
 
 /// A forked child's `process` channel: the surface, and listener counting that keeps the

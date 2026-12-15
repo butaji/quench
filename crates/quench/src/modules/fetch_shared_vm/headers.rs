@@ -2,6 +2,8 @@
 //! in insertion order, each entry the name as first given and its combined value, with
 //! `set-cookie` values also kept apart; iteration is sorted and lowercase.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{iterator_class, private_slot, required, type_error, usv_or_byte_string, Slot};
 use crate::modules::host_members::{current, members};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
@@ -104,7 +106,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Result<RootId, Rooted
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let iterator = get(c, symbol, "iterator")?;
-    c.define_data_property_rooted(prototype, iterator, entries, true, false, true)?;
+    define_data(c, prototype, &[(Key::Rooted(iterator), entries)], Attrs::HIDDEN)?;
     let iterator_prototype = iterator_class(c, Member::IteratorNext, "Headers Iterator")?;
     put(c, table, super::table::HEADERS_ITERATOR, iterator_prototype)?;
     Ok(class)

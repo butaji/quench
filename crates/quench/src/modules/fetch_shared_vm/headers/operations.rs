@@ -1,5 +1,7 @@
 //! The `Headers` methods and their iterators: each member's operation over the header list.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -122,7 +124,7 @@ pub(super) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     for (name, value) in raw_entries(c, state)? {
         let value = c.string_rooted(&value);
         let key = c.string_rooted(&name);
-        c.define_data_property_rooted(data, key, value, true, true, true)?;
+        define_data(c, data, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     custom_inspect(c, this, "Headers", data, args)
 }
