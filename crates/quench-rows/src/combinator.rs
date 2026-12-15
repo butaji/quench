@@ -29,7 +29,7 @@ pub enum Combinator {
 }
 
 /// The effects of a call alone: control, a throw, and any heap access the callee may make.
-const CALL_EFFECTS: Effects =
+pub const CALL_EFFECTS: Effects =
     Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
 /// The single-site subset of the algebra. Keep it inline in the memo and its reverse index.

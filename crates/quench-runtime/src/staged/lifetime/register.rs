@@ -21,7 +21,9 @@ use crate::staged::Allocation;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use crate::staged::abstract_stage::{Abstract, Site};
-use crate::staged::solved_fold::{RowAlgebra, RowAt, fold_forward};
+use crate::staged::solved_fold::{RowAt, fold_forward};
+use quench_rows::RowRef;
+use quench_rows::interpret::{M, Semantics};
 
 /// Whether `allocation` makes an object whose words are only its fields: an empty object or a literal's.
 pub(super) fn is_object(allocation: Allocation) -> bool {
@@ -40,22 +42,23 @@ pub(super) fn fields_only(
     site: Site,
     placed: &dyn Fn(Site, u32) -> bool,
 ) -> bool {
-    let mut keeps = Keeps { stage, site, placed };
-    fold_forward(set, solved, &mut keeps, true)
+    let keeps = Keeps { stage, site, placed };
+    fold_forward(set, solved, &keeps, true)
 }
 
-/// The proof's rules 1 and 2 as an algebra over the fold's rows: the accumulator holds while every row keeps `site`.
+/// The proof's rules 1 and 2 as a semantics over the fold's rows: the state holds while every row keeps `site`.
 struct Keeps<'a> {
     stage: &'a Abstract,
     site: Site,
     placed: &'a dyn Fn(Site, u32) -> bool,
 }
 
-impl RowAlgebra for Keeps<'_> {
-    type Acc = bool;
+impl<'a> Semantics for Keeps<'a> {
+    type State = bool;
+    type Event = RowAt<'a>;
 
-    fn row(&mut self, at: RowAt<'_>, kept: bool) -> bool {
-        kept && self.keeps(&at)
+    fn step(&self, _: RowRef, kept: bool, at: RowAt<'a>) -> M<bool> {
+        M::pure(kept && self.keeps(&at))
     }
 }
 

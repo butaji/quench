@@ -11,7 +11,9 @@ use super::error_class::ErrorClass;
 use super::program_set::ProgramSet;
 use super::proofs::{RepProof, join_reps, rep_of_slot};
 use super::sealed::Held;
-use super::solved_fold::{RowAlgebra, RowAt, fold_forward};
+use super::solved_fold::{RowAt, fold_forward};
+use quench_rows::RowRef;
+use quench_rows::interpret::{M, Semantics};
 
 /// The storage of a closed program: the representation each environment slot keeps, and each site's fields and elements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,7 +106,7 @@ impl StorageFacts {
     /// The storage the solve of `solved` proves, or why it refuses: a field whose stores join no one representation, a
     /// property with no ordinary data slot, or a capture no word holds.
     pub fn of(set: &ProgramSet<'_>, stage: &Abstract, solved: &[Option<Solved>]) -> Result<Self, String> {
-        let mut collect = fold_forward(set, solved, &mut Stores { stage }, Collect::default());
+        let mut collect = fold_forward(set, solved, &Stores { stage }, Collect::default());
         if let Some(why) = collect.error.take() {
             return Err(why);
         }
@@ -200,22 +202,23 @@ struct Collect {
     error: Option<String>,
 }
 
-/// The storage rules as an algebra over the fold's rows: each row's stores, captures and element writes are collected,
+/// The storage rules as a semantics over the fold's rows: each row's stores, captures and element writes are collected,
 /// and the first refusal is kept.
 struct Stores<'s> {
     stage: &'s Abstract,
 }
 
-impl RowAlgebra for Stores<'_> {
-    type Acc = Collect;
+impl<'s> Semantics for Stores<'s> {
+    type State = Collect;
+    type Event = RowAt<'s>;
 
-    fn row(&mut self, at: RowAt<'_>, mut collect: Collect) -> Collect {
+    fn step(&self, _: RowRef, mut collect: Collect, at: RowAt<'s>) -> M<Collect> {
         if collect.error.is_none()
             && let Err((kind, why)) = collect.row(self.stage, &at)
         {
             collect.error = Some(format!("function {}: pc {} {kind}: {why}", at.function, at.pc));
         }
-        collect
+        M::pure(collect)
     }
 }
 
