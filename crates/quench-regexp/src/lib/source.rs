@@ -4,15 +4,30 @@ use super::*;
 pub fn validate_property_escapes(source: &str, flags: RegExpFlags) -> Result<(), RegExpError> {
     let allocator = oxc::allocator::Allocator::default();
     let source = normalize_new_unicode_scripts(source);
+    validated_pattern(&allocator, &source, flags).map(|_| ())
+}
+
+/// The parser and the tree walk report the same exhaustion, distinct from invalid syntax.
+pub(super) fn validated_pattern<'a>(
+    allocator: &'a oxc::allocator::Allocator,
+    source: &'a str,
+    flags: RegExpFlags,
+) -> Result<ast::Pattern<'a>, RegExpError> {
     let flags_text = flags.to_source_string();
-    let parsed = LiteralParser::new(&allocator, &source, Some(&flags_text), Options::default())
+    let parsed = LiteralParser::new(allocator, source, Some(&flags_text), Options::default())
         .parse()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            if oxc::regular_expression::is_stack_exhaustion(&error) {
+                RegExpError::StackExhausted
+            } else {
+                RegExpError::Syntax(error.to_string())
+            }
+        })?;
     stack::validate(&parsed)?;
     if contains_invalid_string_property(&parsed.body, flags) {
         return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
     }
-    Ok(())
+    Ok(parsed)
 }
 
 pub(super) struct UnicodeScriptData {
