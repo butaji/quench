@@ -48,18 +48,12 @@ impl Vm {
     }
 
     /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
-    /// word, its watch's address and its value's bits; `None` where no hint of that atom is held.
-    /// The watch lives as long as the hint, which outlives the read it is given to.
+    /// word and its value's bits; `None` where no hint of that atom is held. The site rests on
+    /// the holder's shape (`holder_hint_dependency`).
     #[inline(always)]
-    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u64)> {
+    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom).then(|| {
-            (
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        (hint.atom == atom).then(|| (hint.guard, hint.value.to_bits()))
     }
 
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
@@ -71,7 +65,7 @@ impl Vm {
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom && hint.watch.is_published()).then(|| {
+        (hint.atom == atom).then(|| {
             crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value)
         })?
     }
@@ -102,30 +96,20 @@ impl Vm {
             .is_some_and(|hint| hint.watch.is_published())
     }
 
-    /// The operands of string hint `index` for a read of `atom` (`IcOp::HeldString`): its watch's
-    /// address and its value's bits; `None` where no `String.prototype` hint of that atom is held.
+    /// The operand of string hint `index` for a read of `atom` (`IcOp::HeldString`): its value's
+    /// bits; `None` where no `String.prototype` hint of that atom is held.
     #[inline(always)]
-    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
+    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.proto.string).then(|| {
-            (
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        (hint.atom == atom && hint.holder == self.proto.string).then(|| hint.value.to_bits())
     }
 
-    /// The operands of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its watch's
-    /// address and its value's bits; `None` where no `Number.prototype` hint of that atom is held.
+    /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
+    /// bits; `None` where no `Number.prototype` hint of that atom is held.
     #[inline(always)]
-    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
+    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.proto.number).then(|| {
-            (
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        (hint.atom == atom && hint.holder == self.proto.number).then(|| hint.value.to_bits())
     }
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own

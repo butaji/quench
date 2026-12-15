@@ -268,12 +268,28 @@ pub(super) fn call_native_in_lane(
     call_native_out_in_lane(cx, ip, native, callee, receiver, args)
 }
 
-/// `call_native_in_lane` past its admission: the native's call out of the lane,
-/// beside its activations where the native admits it, else from its frame
-/// (`call_from_frame_in_lane`), as `call_array_callback_miss` calls an array's callback method,
-/// which no shortcut answers.
+/// `call_native_in_lane` past its admission: the native's call out of the lane, then the settle of
+/// the prototype writes it made (`Vm::settle_prototype_writes`), so a hint the lane reads next sees them.
 #[inline(always)]
 pub(super) fn call_native_out_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
+    let answer = call_native_admitted_in_lane(cx, ip, native, callee, receiver, args);
+    // SAFETY: the context's VM is the running one, live for the whole lane run.
+    unsafe { vm(cx) }.settle_prototype_writes();
+    answer
+}
+
+/// `call_native_out_in_lane` without the settle: the native's call out of the lane, beside its
+/// activations where the native admits it, else from its frame (`call_from_frame_in_lane`), as
+/// `call_array_callback_miss` calls an array's callback method, which no shortcut answers.
+#[inline(always)]
+fn call_native_admitted_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     native: Native,

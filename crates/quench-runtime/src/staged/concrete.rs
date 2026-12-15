@@ -164,7 +164,6 @@ impl ArenaStage for Concrete<Arenas> {
 }
 
 impl<A: Copy> Stage for Concrete<A> {
-    const INTERPRETED: bool = true;
     type Proof = ();
     type Cond = bool;
     type Miss = ();
@@ -309,11 +308,6 @@ impl<A: Copy> Stage for Concrete<A> {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn assumption(&mut self, watch: u64) -> bool {
-        // SAFETY: the operand is the address of a live watch (`staged::holder::concrete_holder_read`).
-        unsafe { (*(watch as *const crate::code_dependencies::PublishedCode<()>)).is_published() }
     }
     #[inline(always)]
     fn walk_prototypes(

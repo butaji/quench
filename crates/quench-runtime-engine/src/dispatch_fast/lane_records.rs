@@ -63,18 +63,36 @@ const _: () = assert!(
 /// A `CallOperand::memo` that names no slot: no table holds this many.
 pub(super) const NO_READ_MEMO: u32 = u32::MAX;
 
-/// The `FieldOperand::shape` of a record whose hint is an inherited entry
-/// (`Vm::inherited_hint_operands`): no object's exact shape (`Object::exact_shape`, whose id
-/// bits never all hold), so an own-field hint read (`LaneInstruction::field_hint`) misses it.
-pub(super) const INHERITED_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 1;
+/// The kinds of hint a `FieldOperand::shape` holds in place of an exact shape. One table: each kind's
+/// code is `NO_FIELD_RECEIVER` minus its discriminant, so the codes are distinct, and no object's exact
+/// shape (`Object::exact_shape`, whose id bits never all hold) equals one, so an own-field hint read
+/// (`LaneInstruction::field_hint`) misses them all.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum HintCode {
+    /// An inherited entry (`Vm::inherited_hint_operands`).
+    Inherited = 1,
+    /// A prototype-held read (`Vm::holder_hint_hit`), of a polymorphic read's record.
+    Holder = 2,
+    /// An own constant (`Vm::own_constant_word_operands`).
+    OwnConstant = 3,
+    /// A getter's own-field return (`Vm::getter_hint_operands`).
+    Getter = 4,
+}
 
-/// The `FieldOperand::shape` of a polymorphic read's record whose hint is a prototype-held
-/// read (`Vm::holder_hint_hit`), as `INHERITED_HINT` no object's exact shape.
-pub(super) const HOLDER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 2;
+impl HintCode {
+    /// The `FieldOperand::shape` code of this kind.
+    pub(super) const fn shape(self) -> u32 {
+        quench_runtime::vm::NO_FIELD_RECEIVER - self as u32
+    }
+}
 
-/// The `FieldOperand::shape` of a read's record whose hint is an own constant
-/// (`Vm::own_constant_operands`), as `INHERITED_HINT` no object's exact shape.
-pub(super) const OWN_CONSTANT_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
+/// The lowest hint code: a `FieldOperand::shape` at or above it is a hint, not an exact shape.
+pub(super) const FIRST_HINT_SHAPE: u32 = HintCode::Getter.shape();
+pub(super) const INHERITED_HINT: u32 = HintCode::Inherited.shape();
+pub(super) const HOLDER_HINT: u32 = HintCode::Holder.shape();
+pub(super) const OWN_CONSTANT_HINT: u32 = HintCode::OwnConstant.shape();
+pub(super) const GETTER_HINT: u32 = HintCode::Getter.shape();
 
 pub(super) use quench_runtime::vm::engine_types::{LOOP_SITE_B_SHIFT, LOOP_SITE_C_SHIFT};
 

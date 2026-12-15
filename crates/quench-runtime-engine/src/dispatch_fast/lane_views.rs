@@ -198,7 +198,7 @@ impl LaneView {
         }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape < HOLDER_HINT).then_some(shape)
+        (shape < FIRST_HINT_SHAPE).then_some(shape)
     }
 
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,

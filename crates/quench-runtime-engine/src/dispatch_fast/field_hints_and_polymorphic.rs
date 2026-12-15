@@ -13,13 +13,18 @@ pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime
 }
 
 /// Makes inherited entry `index` the hint of the `GetField` record at `ip`
-/// (`Vm::hinted_inherited_field_hit`), where `call_link` can name it.
+/// (`Vm::hinted_inherited_field_hit`), where `call_link` can name it. It rests on the holder's
+/// shape its constant was read under (`Vm::inherited_hint_dependency`), or on the program text
+/// where its answer is an absent name.
 #[inline(always)]
 pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     if let Ok(index) = u16::try_from(index)
         && index != NO_CALL_LINK
     {
-        set_target_hint(cx, ip, INHERITED_HINT, index, PROGRAM_TEXT);
+        // SAFETY: the context's VM outlives the lane run.
+        let vm = unsafe { &*(*cx).vm };
+        let dependency = vm.inherited_hint_dependency(index).unwrap_or(PROGRAM_TEXT);
+        set_target_hint(cx, ip, INHERITED_HINT, index, dependency);
     }
 }
 

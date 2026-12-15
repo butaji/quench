@@ -299,6 +299,8 @@ impl Vm {
         conditions: u64,
         start: impl FnOnce(*mut LaneContext) -> Ip,
     ) -> Ip {
+        // Every hit of the run sees the prototype writes made before it (`settle_prototype_writes`).
+        self.settle_prototype_writes();
         self.lane_stack.refresh_activation_limit();
         self.lane_stack
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
@@ -320,6 +322,7 @@ impl Vm {
         };
         // SAFETY: the lane's context is live until its exit materializes.
         unsafe { self.materialize_lane_exit(cx) };
+        self.settle_prototype_writes();
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
         retire_outer_binding(outer, self.cache_epochs.gc != epoch);

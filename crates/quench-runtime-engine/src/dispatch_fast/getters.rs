@@ -470,10 +470,6 @@ miss_projection! { @script
     ]
 }
 
-/// The `FieldOperand::shape` of a record whose hint is a getter's own-field return
-/// (`Vm::getter_hint_operands`), as `HOLDER_HINT` no object's exact shape.
-const GETTER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
-
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
 pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {

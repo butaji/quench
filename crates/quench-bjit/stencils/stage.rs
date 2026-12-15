@@ -21,7 +21,6 @@ use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
 // over static data (an IC's ops) whose unrolled form never reaches it.
 unsafe extern "C" {
-    static UNSUPPORTED_assumption: u8;
     static UNSUPPORTED_shape_in: u8;
     static UNSUPPORTED_dispatch: u8;
     static UNSUPPORTED_site: u8;
@@ -300,11 +299,6 @@ impl Stage for StencilStage {
         // SAFETY: a payload word at a layout offset; a row that stores was given the live payload.
         let watch = unsafe { ((payload as usize + JS_STEP_STORE_WATCH) as *const u64).read() };
         watch & crate::layout::STORE_WATCH_COUNTS == 0
-    }
-    #[inline(always)]
-    fn assumption(&mut self, watch: u64) -> bool {
-        let _ = watch;
-        unsupported!(UNSUPPORTED_assumption) != 0
     }
     #[inline(always)]
     fn shape_in(&mut self, shape: u64, _shapes: &[u32]) -> bool {

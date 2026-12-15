@@ -368,9 +368,6 @@ impl Stage for Abstract {
     fn immediate_store_open(&mut self) -> AbstractCond {
         AbstractCond::Unknown
     }
-    fn assumption(&mut self, _watch: u64) -> AbstractCond {
-        AbstractCond::Unknown
-    }
     /// The negation of an undecided relation is its jump's other edge.
     fn not(&mut self, cond: AbstractCond) -> AbstractCond {
         if let Some(pending) = self.pending.as_mut() {

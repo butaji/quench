@@ -209,9 +209,12 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec
 impl Vm {
     /// Settles the prototype changes the heap queued (`ExtrasArena::push_retired_prototype`): each retires what
     /// rests on its prototype shape (`Dep::prototype`), and `ALL_PROTOTYPES` retires every resting prototype.
-    /// Every write entry that reaches a prototype's values or layout calls it last, so no quickened row runs
-    /// before its retirement. A single length test when nothing is pending.
-    pub(in crate::vm) fn settle_prototype_writes(&mut self) {
+    /// Its choke points, where control can reach a quickened hit after a write: the start and the exit of
+    /// every lane run (`Vm::drive_lane`, so an embedder's writes settle before the next lane run), the return
+    /// of a native the lane calls (`call_native_out_in_lane`), and the return of the general step (the lane's
+    /// `general_step`, and the VM's general loop). A write entry that the choke points do not follow settles
+    /// at its own end. A single length test when nothing is pending.
+    pub fn settle_prototype_writes(&mut self) {
         if !self.heap.extras_arena().has_retired_prototypes() {
             return;
         }

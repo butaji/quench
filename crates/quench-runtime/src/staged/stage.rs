@@ -27,10 +27,6 @@ use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 /// A binding-time domain: the 64-bit words an operation computes on, its conditions, and where
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
 pub trait Stage: Machine + crate::projection::Sealed {
-    /// Whether this stage is the interpreter. Its quickened reads rest on their registry dependency,
-    /// which retires them when a prototype changes (`Vm::settle_prototype_writes`), so they test no
-    /// watch per read; a stage that compiles reads keeps the watch test (`ic_read::watch_holds`).
-    const INTERPRETED: bool = false;
     /// The layout proof a field operation carries (a projection for Emit, `()` for Concrete).
     type Proof: Copy;
     type Cond: Copy;
@@ -231,11 +227,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// skips `store_gate`. The interpreter answers `true`, as no heap keeps counts; native code
     /// still reads the counts bit of the gate word (`STORE_WATCH_COUNTS`).
     fn immediate_store_open(&mut self) -> Self::Cond;
-    /// Whether the dependency named by `watch` (a per-site operand) still holds: the interpreter
-    /// tests it, a specializer proves it once at publication and its code pays no check (the
-    /// assumption registry retires the code when it breaks); a stage without a registry answers
-    /// no, and the read leaves at its miss.
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond;
     fn not(&mut self, cond: Self::Cond) -> Self::Cond;
     /// Whether either condition holds.
     fn any(&mut self, a: Self::Cond, b: Self::Cond) -> Self::Cond;

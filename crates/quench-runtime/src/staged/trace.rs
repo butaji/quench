@@ -129,9 +129,6 @@ impl Stage for Trace {
     fn immediate_store_open(&mut self) -> u32 {
         self.word("immediate_store_open".to_string())
     }
-    fn assumption(&mut self, watch: Imm) -> u32 {
-        self.word(format!("assumption {}", Self::operand(watch)))
-    }
     fn ult(&mut self, a: u32, b: u32) -> u32 {
         self.word(format!("ult w{a} w{b}"))
     }

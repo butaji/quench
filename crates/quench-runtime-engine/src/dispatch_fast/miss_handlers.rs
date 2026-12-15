@@ -52,6 +52,15 @@ miss_projection! {
 /// for the general path to raise at it. A cache miss its own row does not answer continues here.
 #[inline(never)]
 pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+    let resumed = general_step_unsettled(cx, r, ip, view);
+    // SAFETY: the context's VM is the running one, live for the whole lane run.
+    unsafe { vm(cx) }.settle_prototype_writes();
+    resumed
+}
+
+/// `general_step` without the settle of the prototype writes it made (`Vm::settle_prototype_writes`).
+#[inline(never)]
+fn general_step_unsettled(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A running leaf becomes the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);

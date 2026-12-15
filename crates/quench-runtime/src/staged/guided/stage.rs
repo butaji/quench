@@ -264,9 +264,6 @@ impl<S: Stage> Stage for Guided<S> {
     fn immediate_store_open(&mut self) -> Self::Cond {
         paired!(self, immediate_store_open, (), ())
     }
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond {
-        paired!(self, assumption, (watch.inner), (watch.bits))
-    }
     fn not(&mut self, cond: Self::Cond) -> Self::Cond {
         paired!(self, not, cond)
     }

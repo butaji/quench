@@ -44,7 +44,9 @@ impl Vm {
         if self.fast_arm(s, arm, ins, instruction_pc) {
             return None;
         }
-        Some(self.general_step(s, arm, ins, instruction_pc))
+        let step = self.general_step(s, arm, ins, instruction_pc);
+        self.settle_prototype_writes();
+        Some(step)
     }
 
     /// The step of an instruction no fast arm completed. Returns and inline calls produce their
