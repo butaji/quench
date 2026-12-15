@@ -128,6 +128,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         );
         if !self.facts.wasm {
             specialize_frame_locals(
+                crate::dispatch_fast::quickening::SiteEdge::new(specializations, function_id),
                 &self.facts.decoded,
                 self.facts.function,
                 &mut self.scanned.records,
@@ -179,10 +180,13 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The script handlers of a JavaScript body.
-    pub(super) fn specialize_script_handlers(&mut self) {
+    pub(super) fn specialize_script_handlers(
+        &mut self,
+        edge: crate::dispatch_fast::quickening::SiteEdge<'_>,
+    ) {
         // The fused records are script handlers; Wasm bodies run none.
         if !self.facts.wasm {
-            specialize_constant_returns(&mut self.scanned.records);
+            specialize_constant_returns(edge, &mut self.scanned.records);
             specialize_script_calls(
                 &mut self.scanned.records,
                 self.facts.function.undefined_register,

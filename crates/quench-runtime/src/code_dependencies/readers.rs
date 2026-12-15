@@ -10,6 +10,7 @@ use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
+use quench_rows::residual::Certificate;
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 use crate::trace::Channel;
@@ -56,7 +57,7 @@ impl CodeReaders {
             self.release_dead(dependency);
         }
         let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-        match lifecycle::publish(Rc::downgrade(code), &[stamp], &mut self.registry) {
+        match lifecycle::publish(Rc::downgrade(code), Certificate::default(), &[stamp], &mut self.registry) {
             Ok(entry) => {
                 self.readers.insert(reader, entry);
                 true

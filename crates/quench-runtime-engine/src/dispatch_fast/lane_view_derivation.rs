@@ -31,9 +31,9 @@ pub(crate) fn derive_lane_view<'live>(
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
     lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
-    lane.specialize_script_handlers();
-    lane.specialize_operators(function_id);
     let edge = super::quickening::SiteEdge::new(specializations, function_id);
+    lane.specialize_script_handlers(edge);
+    lane.specialize_operators(function_id);
     let fused = lane.fuse_records(edge);
     lane.fall_back_hazards(fused);
     lane.specialize_tail(edge);

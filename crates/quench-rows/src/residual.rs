@@ -161,14 +161,14 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// Counts a made-live entry's certificate (`None` for an entry that was not classified, which keeps no exit).
-    pub(crate) fn add(&mut self, certificate: Option<Certificate>) {
-        self.jones += certificate.map_or(0, |certificate| certificate.exits);
+    /// Counts a made-live entry's certificate (`Exact` entries carry no exits and add nothing).
+    pub(crate) fn add(&mut self, certificate: Certificate) {
+        self.jones += certificate.exits;
     }
 
     /// Uncounts an evicted entry's certificate, the inverse of `add`.
-    pub(crate) fn release(&mut self, certificate: Option<Certificate>) {
-        self.jones -= certificate.map_or(0, |certificate| certificate.exits);
+    pub(crate) fn release(&mut self, certificate: Certificate) {
+        self.jones -= certificate.exits;
     }
 
     /// The Jones census: the exit edges the installed `Exiting` residuals keep.
@@ -201,12 +201,12 @@ mod tests {
             Either::Right(residual) => residual.certificate(),
         };
         let mut installed = Installed::default();
-        installed.add(Some(census(Vec::new())));
-        installed.add(Some(census(vec![ResidualExit::new(ExitClass::Guard); 3])));
+        installed.add(census(Vec::new()));
+        installed.add(census(vec![ResidualExit::new(ExitClass::Guard); 3]));
         let miss = census(vec![ResidualExit::new(ExitClass::Miss)]);
-        installed.add(Some(miss));
+        installed.add(miss);
         assert_eq!(installed.jones_count(), 4);
-        installed.release(Some(miss));
+        installed.release(miss);
         assert_eq!(installed.jones_count(), 3);
     }
 }

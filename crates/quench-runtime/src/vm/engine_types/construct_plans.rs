@@ -252,7 +252,7 @@ impl NativeFieldLoad {
     pub fn shape(&self) -> Option<ShapeId> {
         match self.specialization.fact() {
             SiteFact::Shape(shape) => Some(shape),
-            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) => None,
+            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Decoded => None,
         }
     }
 }

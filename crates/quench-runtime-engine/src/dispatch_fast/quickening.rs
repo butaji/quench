@@ -27,9 +27,11 @@ const ACC_SHIFT: u32 = u8::BITS;
 /// A leaf's operand byte where its opcode takes no operator (a field form).
 pub(super) const NO_OPERATOR: u8 = 0;
 
-/// The interpreter checks exactly one indexed candidate against the proof on a memo miss.
+/// The interpreter checks exactly one indexed candidate against the proof on a memo miss. A structural candidate
+/// (`quicken_decoded`) names its leaf by `claim`, since no image of a row not chosen by a fact names one.
 pub(super) struct Quickening {
     candidate: LaneRow,
+    claim: Option<GuardedLeaf>,
 }
 quench_runtime::projection!(Quickening => Concrete);
 
@@ -66,7 +68,25 @@ impl<'s> SiteEdge<'s> {
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
         self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
-            specialize(request, snapshot, &mut Quickening { candidate })
+            specialize(request, snapshot, &mut Quickening { candidate, claim: None })
+        })
+    }
+
+    /// The candidate a structural row quickens opcode `op` to at `pc` (`candidate`, the row of that leaf alone,
+    /// e.g. a row whose operator is its own): the memo's entry for `guard(SiteFact::Decoded, leaf(op, acc, operand))`,
+    /// resting on the program text the function was decoded from (`PROGRAM_TEXT`), so only a program change retires it.
+    pub(super) fn quicken_decoded(
+        self,
+        pc: usize,
+        candidate: LaneRow,
+        (op, acc, operand): (u16, u8, u8),
+    ) -> Option<LaneRow> {
+        let observation = self.observe(pc, PROGRAM_TEXT, SiteFact::Decoded, Observed::Decoded)?;
+        let fact = SiteFact::Decoded.id()?;
+        let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
+        let claim = GuardedLeaf { fact, leaf };
+        self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
+            specialize(request, snapshot, &mut Quickening { candidate, claim: Some(claim) })
         })
     }
 }
@@ -108,9 +128,8 @@ impl Quickening {
         if !facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
         }
-        (self.candidate.kind().quickened_leaf() == Some(request))
-            .then_some(self.candidate)
-            .ok_or(NoForm)
+        let leaf = self.claim.or_else(|| self.candidate.kind().quickened_leaf());
+        (leaf == Some(request)).then_some(self.candidate).ok_or(NoForm)
     }
 }
 

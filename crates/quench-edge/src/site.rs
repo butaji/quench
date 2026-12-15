@@ -20,6 +20,8 @@ pub enum SiteFact {
     /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
     /// a proven operator or comparison row's fact.
     IntKinds(u16),
+    /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
+    Decoded,
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -31,6 +33,7 @@ pub enum Observed {
     Int(i32),
     Form(u16),
     IntKinds(u16),
+    Decoded,
 }
 
 impl Sealed for SiteFact {}
@@ -42,6 +45,7 @@ impl Fact for SiteFact {
 impl Holds for SiteFact {
     fn holds(&self, seen: &Observed) -> bool {
         match *self {
+            SiteFact::Decoded => matches!(*seen, Observed::Decoded),
             SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
             SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
@@ -73,6 +77,7 @@ const TARGET: u32 = 2;
 const RANGE: u32 = 3;
 const FORM: u32 = 4;
 const INT_KINDS: u32 = 5;
+const DECODED: u32 = 6;
 
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
@@ -85,6 +90,7 @@ impl SiteFact {
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
             SiteFact::Form(form) => (FORM, form as u32),
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
+            SiteFact::Decoded => (DECODED, 0),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
     }
@@ -102,6 +108,7 @@ impl SiteFact {
             }
             FORM => SiteFact::Form(u16::try_from(payload).ok()?),
             INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
+            DECODED if payload == 0 => SiteFact::Decoded,
             _ => return None,
         })
     }

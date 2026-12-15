@@ -2,6 +2,7 @@
 use super::*;
 use quench_runtime::bitset::BitSet;
 use crate::dispatch_fast::rewrite;
+use super::quickening::{NO_OPERATOR, SiteEdge};
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
@@ -193,12 +194,13 @@ fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Opti
 /// a slot a mapped `arguments` mirrors, or an environment binding, keeps its row; a `StoreLocal`
 /// keeps its row where no dynamic scope or self binding claims it.
 pub(super) fn specialize_frame_locals(
+    edge: SiteEdge<'_>,
     decoded: &[WideInstruction],
     function: &Function,
     records: &mut [RecordDraft],
 ) {
     let dynamic_scope = function.has_dynamic_scope_access();
-    for (record, &instruction) in records.iter_mut().zip(decoded) {
+    for (pc, (record, &instruction)) in records.iter_mut().zip(decoded).enumerate() {
         let Some((load, env_row)) = local_record_kind(record, instruction) else {
             continue;
         };
@@ -211,7 +213,20 @@ pub(super) fn specialize_frame_locals(
         ) {
             continue;
         }
-        rewrite::draft::<rewrite::Quicken>(record, frame_local_row(load), rewrite::UNCONDITIONAL);
+        quicken_frame_local(edge, pc, load, record);
+    }
+}
+
+/// Gives the local record at `pc` its frame row (`frame_local_row`), installed under the leaf of the load or
+/// store opcode the row is (`quicken_decoded`).
+fn quicken_frame_local(edge: SiteEdge<'_>, pc: usize, load: bool, record: &mut RecordDraft) {
+    let op = if load {
+        quench_runtime::staged::LOCAL_LOAD_ROW
+    } else {
+        quench_runtime::staged::LOCAL_STORE_ROW
+    };
+    if let Some(row) = edge.quicken_decoded(pc, frame_local_row(load), (op, ACC_NONE, NO_OPERATOR)) {
+        rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 

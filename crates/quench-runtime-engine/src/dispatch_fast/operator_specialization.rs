@@ -1,7 +1,7 @@
 //! dispatch_fast: operator specialization.
 use super::*;
 use crate::dispatch_fast::rewrite;
-use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
+use super::quickening::{NO_OPERATOR, OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
 use quench_rows::Dep;
 use quench_rows::guard::{Cons, IntKind, Nil};
 use quench_rows::specialization::{Observation, Observed, SiteFact};
@@ -107,19 +107,30 @@ pub(super) fn specialize_plain_operators(
             kinds,
             speculating,
         );
-        quicken_fixed_unary(instruction, &mut records[pc]);
+        quicken_fixed_unary(edge, pc, instruction, &mut records[pc]);
     }
 }
 
 /// Gives a plain `Unary` record of a Number operator (`+`, `-`) or a string part's operator that still runs
 /// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
-/// dispatches on it.
-fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
+/// dispatches on it. The row is the one of its operator alone, so it is installed under that leaf.
+fn quicken_fixed_unary(
+    edge: SiteEdge<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    record: &mut RecordDraft,
+) {
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
     if plain_row_accumulator::<OP>(record.kind()) != Some(0) {
         return;
     }
-    if let Some(row) = fixed_unary_handler(instruction) {
+    let Some(row) = fixed_unary_handler(instruction) else {
+        return;
+    };
+    let Ok(operator) = u8::try_from(instruction.unary_operator()) else {
+        return;
+    };
+    if let Some(row) = edge.quicken_decoded(pc, row, (OP, ACC_NONE, operator)) {
         rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
@@ -148,7 +159,21 @@ fn specialize_operator_record(
     if let Some(projected) = arithmetic_row(site, edge, acc, form) {
         projected.draft_into(record);
         specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
-    } else if let Some(row) = equality_row_of(acc, site.operator) {
+    } else {
+        quicken_equality(edge, pc, acc, site.operator, record);
+    }
+}
+
+/// Gives the record at `pc` of accumulator index `acc` the staged Equality row of its equality `operator`
+/// (`equality_row_of`). That row decides any operator's pair, so one row serves every equality of the accumulator,
+/// installed under the leaf of the row's accumulator alone.
+fn quicken_equality(edge: SiteEdge<'_>, pc: usize, acc: usize, operator: u32, record: &mut RecordDraft) {
+    const OP: u16 = quench_runtime::bytecode::BINARY_ROW as u16;
+    let Some(row) = equality_row_of(acc, operator) else {
+        return;
+    };
+    let leaf_acc = OPERATOR_ACCS[acc.min(OPERATOR_ACCS.len() - 1)];
+    if let Some(row) = edge.quicken_decoded(pc, row, (OP, leaf_acc, NO_OPERATOR)) {
         rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
@@ -424,7 +449,7 @@ fn specialize_guarded_operator(
 /// Runs each `LoadConst` whose register the next record, a `Return`, returns as one record
 /// (`return_constant_miss`). The `Return` record stays for jumps that reach it, and the
 /// fused record's general return continues there.
-pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
+pub(super) fn specialize_constant_returns(edge: SiteEdge<'_>, records: &mut [RecordDraft]) {
     let load = lane_row!(
         generated_row;
         quench_runtime::staged::LOAD_CONST_ROW,
@@ -451,8 +476,16 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
             && records[pc + 1].a == records[pc].a
             && records[pc + 1].b != quench_runtime::bytecode::RETURN_NO_VALUES
         {
-            rewrite::draft::<rewrite::Quicken>(&mut records[pc], constant_return, rewrite::UNCONDITIONAL);
+            quicken_constant_return(edge, pc, constant_return, &mut records[pc]);
         }
+    }
+}
+
+/// Gives the `LoadConst` record at `pc` the constant return row `row`, installed under its leaf (`LOAD_CONST_ROW`).
+fn quicken_constant_return(edge: SiteEdge<'_>, pc: usize, row: LaneRow, record: &mut RecordDraft) {
+    const OP: u16 = quench_runtime::staged::LOAD_CONST_ROW;
+    if let Some(row) = edge.quicken_decoded(pc, row, (OP, ACC_NONE, NO_OPERATOR)) {
+        rewrite::draft::<rewrite::Quicken>(record, row, rewrite::UNCONDITIONAL);
     }
 }
 

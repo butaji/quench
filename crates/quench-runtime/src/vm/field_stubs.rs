@@ -17,6 +17,7 @@ use quench_rows::depth_state::Zero;
 use quench_rows::lifecycle::{self, AffectedFrames, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
+use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 
@@ -87,7 +88,7 @@ impl FieldStubs {
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
         let residue = Resident { slot, shape };
-        let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
+        let Ok(resident) = lifecycle::publish(residue, Certificate::default(), &[stamp], registry) else {
             return;
         };
         if let Some(stub) = self.entries.get_mut(slot as usize) {

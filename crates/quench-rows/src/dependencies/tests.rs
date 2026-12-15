@@ -1,5 +1,6 @@
 use super::*;
 use crate::depth_state::Full;
+use crate::residual::Certificate;
 use crate::lifecycle::{Change, install, invalidate, specialize};
 use quench_edge::{ShapeId, SiteId, prove_site};
 use crate::region::FunctionId;
@@ -95,7 +96,7 @@ fn invalidation_during_compile_discards_the_plan_at_install() {
             .frames
             .is_empty()
     );
-    assert!(install(plan, admitted(), &mut registry).is_err());
+    assert!(install(plan, Certificate::default(), admitted(), &mut registry).is_err());
 }
 
 #[test]
@@ -106,7 +107,7 @@ fn a_change_retires_each_live_frame_once() {
         shape(&registry, CALLEE, 2),
     ]);
     let plan = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel).expect("specializes");
-    let entry = install(plan, admitted(), &mut registry).expect("current");
+    let entry = install(plan, Certificate::default(), admitted(), &mut registry).expect("current");
     assert_eq!(
         invalidate(Change { dependency: LAYOUT }, &mut registry).frames,
         vec![entry.frame()]
@@ -125,10 +126,10 @@ fn reentrant_mutation_between_two_installs_retires_the_first_and_refuses_the_sec
     let facts = snapshot(&[shape(&registry, LAYOUT, 5)]);
     let first = specialize::<Full, _, _>(&program(leaf(1)), &facts, &mut Relabel).expect("specializes");
     let second = specialize::<Full, _, _>(&program(leaf(2)), &facts, &mut Relabel).expect("specializes");
-    let first = install(first, admitted(), &mut registry).expect("current");
+    let first = install(first, Certificate::default(), admitted(), &mut registry).expect("current");
     let affected = invalidate(Change { dependency: LAYOUT }, &mut registry);
     assert_eq!(affected.frames, vec![first.frame()]);
-    assert!(install(second, admitted(), &mut registry).is_err());
+    assert!(install(second, Certificate::default(), admitted(), &mut registry).is_err());
 }
 
 #[test]
@@ -154,7 +155,7 @@ fn restore_after_invalidation_takes_a_fresh_stamp() {
     assert_ne!(old.stamp(), fresh.stamp());
     let plan =
         specialize::<Full, _, _>(&program(leaf(1)), &snapshot(&[fresh]), &mut Relabel).expect("specializes");
-    let entry = install(plan, admitted(), &mut registry).expect("fresh");
+    let entry = install(plan, Certificate::default(), admitted(), &mut registry).expect("fresh");
     assert!(registry.live(entry.frame()));
     assert_eq!(
         registry.resting_on(LAYOUT).collect::<Vec<_>>(),

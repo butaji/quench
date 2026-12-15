@@ -307,7 +307,7 @@ impl OperandKinds {
     pub fn of_specialization(specialization: &Specialization) -> Self {
         match specialization.fact() {
             SiteFact::Operands(bits) => Self(bits as u8),
-            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) => {
+            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Decoded => {
                 Self::NONE
             }
         }

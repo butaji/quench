@@ -12,6 +12,7 @@ use quench_rows::depth_state::{Full, Zero};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
+use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
@@ -103,7 +104,7 @@ impl Specializations {
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
-                .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
+                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::default(), || {
                     let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().share()]);
                     build(&request, &snapshot)
                 })

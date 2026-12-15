@@ -4,7 +4,7 @@
 //! core; `tools/ir-gate.sh` sums the reports over the fixtures and the V8 v7 benches as "checks
 //! total", which only shrinks.
 
-use quench_rows::residual::{Either, Residual, ResidualExit};
+use quench_rows::residual::{Either, Exact, Exiting, Residual, ResidualExit};
 
 /// A stitched body or loop region: its function, its kind and the PC of its first row. A recompile
 /// of the same code reports the same key, so the census keeps the code that stays installed.
@@ -20,19 +20,27 @@ pub struct CompiledCode {
 /// by type (`residual::Residual`), so the line's `class` and `typed` come from the type, and `exits` counts the
 /// edges actually stitched. `tools/ir-gate.sh` keeps the last report of each code's key, sums the edges as
 /// "bjit-exits total" and divides by the rows as "bjit-exits per-kilo-row"; both only shrink.
-pub fn b_jit_exits(code: CompiledCode, planned: Vec<ResidualExit>, exits: usize, rows: usize) {
-    if !quench_runtime::trace::Channel::Jones.on() {
-        return;
-    }
+///
+/// The classified residual is returned with its code: the install path records its certificate.
+pub fn b_jit_exits(
+    code: CompiledCode,
+    planned: Vec<ResidualExit>,
+    exits: usize,
+    rows: usize,
+) -> Either<Residual<Exact, CompiledCode>, Residual<Exiting, CompiledCode>> {
     let kind = if code.region { "region" } else { "body" };
     let (function, head) = (code.function, code.head);
-    let (class, typed) = match Residual::classify(code, planned) {
-        Either::Left(residual) => ("exact", residual.certificate().exits),
-        Either::Right(residual) => ("exiting", residual.certificate().exits),
-    };
-    eprintln!(
-        "QUENCH_BJIT_EXITS function={function} kind={kind} head={head} exits={exits} rows={rows} class={class} typed={typed}"
-    );
+    let classified = Residual::classify(code, planned);
+    if quench_runtime::trace::Channel::Jones.on() {
+        let (class, typed) = match &classified {
+            Either::Left(residual) => ("exact", residual.certificate().exits),
+            Either::Right(residual) => ("exiting", residual.certificate().exits),
+        };
+        eprintln!(
+            "QUENCH_BJIT_EXITS function={function} kind={kind} head={head} exits={exits} rows={rows} class={class} typed={typed}"
+        );
+    }
+    classified
 }
 
 /// The b-jit's row exits of `function`'s code by row kind (`QUENCH_BJIT_EXIT_KINDS`): which rows keep
