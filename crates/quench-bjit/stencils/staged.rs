@@ -192,8 +192,6 @@ mod allocation;
 #[path = "../../quench-runtime/src/staged/native_call.rs"]
 mod native_call;
 pub(crate) use allocation::Allocation;
-#[path = "../../quench-runtime/src/staged/effects.rs"]
-pub(crate) mod effects;
 #[path = "../../quench-runtime/src/staged/flow.rs"]
 pub(crate) mod flow;
 #[path = "../../quench-runtime/src/staged/poll.rs"]

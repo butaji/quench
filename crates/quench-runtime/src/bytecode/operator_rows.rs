@@ -5,7 +5,7 @@
 
 use super::Op;
 use super::opcode_rows::READ_THROW;
-use crate::staged::effects::Effects;
+use quench_rows::Effects;
 use crate::vm::operations::binary_operator;
 
 /// A family of operator rows: the opcode they run, the effects they have, and the operator codes they cover.
@@ -27,7 +27,7 @@ macro_rules! operator_family {
 }
 
 operator_family! {
-    BINARY_ARITHMETIC: Binary, effects READ_THROW.union(Effects::MAY_ALLOC);
+    BINARY_ARITHMETIC: Binary, effects READ_THROW.union(Effects::ALLOCATES);
     binary_operator::Addition,
     binary_operator::Subtraction,
     binary_operator::Multiplication,

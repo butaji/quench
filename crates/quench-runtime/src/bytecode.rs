@@ -234,9 +234,9 @@ macro_rules! opcodes {
             }
 
             /// Whether the opcode's step may allocate or call guest code, so a collection may be due
-            /// after it (`Effects::MAY_ALLOC`).
+            /// after it (`Effects::ALLOCATES`).
             #[inline(always)] pub const fn may_allocate(self) -> bool {
-                self.effect().may_alloc
+                self.effect().contains(Effects::ALLOCATES)
             }
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
@@ -360,7 +360,7 @@ pub mod unfold;
 pub use this_reads::activation_reads_this;
 mod written_once;
 
-pub(crate) use crate::staged::effects::Effects;
+pub(crate) use quench_rows::Effects;
 #[path = "bytecode/layouts.rs"]
 mod layouts;
 pub use layouts::*;

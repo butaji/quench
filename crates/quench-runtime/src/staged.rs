@@ -328,7 +328,7 @@ pub use steps::{
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
-pub(crate) mod effects;
+pub(crate) mod operation_effects;
 pub mod region;
 pub mod wasm;
 pub(crate) mod wasm_access;
@@ -368,8 +368,7 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
-pub use effects::{Effects, Region, RegionSet};
+pub use region::Region;
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,

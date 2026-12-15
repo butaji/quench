@@ -164,3 +164,25 @@ fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
     let open = Exits { guards: 1, statuses: 0, misses: 0 };
     assert_eq!(certify(Counted(open)).err(), Some(open));
 }
+
+#[test]
+fn effects_join_is_a_semilattice_and_commuting_is_symmetric() {
+    let rows = [
+        Effects::PURE,
+        Effects::READS_HEAP,
+        Effects::WRITES_HEAP,
+        Effects::MAY_EXIT,
+        Effects::read_region(Effects::FRAME),
+        Effects::write_region(5),
+        Effects::ANY,
+    ];
+    for a in rows {
+        assert_eq!(a.union(a), a);
+        for b in rows {
+            assert_eq!(a.commutes_with(b), b.commutes_with(a));
+            for c in rows {
+                assert_eq!(a.union(b).union(c), a.union(b.union(c)));
+            }
+        }
+    }
+}
