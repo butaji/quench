@@ -17,6 +17,7 @@ pub(crate) mod number_rows;
 use number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
 
 use std::collections::BTreeSet;
+use std::fmt::Write;
 
 /// The kinds of one Number operation family, in the table's order.
 trait FamilyKinds {
@@ -78,9 +79,36 @@ pub fn canonical((kind, dst, a, b, spec): Code) -> Code {
     (kind, dst, a, b, speculates(kind, [dst, a, b], spec))
 }
 
+/// A row as codes: the library's `Code` or `HeapCode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Node {
+    Number(Code),
+    Heap(HeapCode),
+}
+
+impl Node {
+    // One discriminator, four byte fields and a flag, separated by underscores.
+    pub(super) const MAX_NAME: usize = "n_255_255_255_255_1".len();
+
+    pub(super) fn write_symbol(self, out: &mut String) {
+        match self {
+            Self::Number((kind, dst, a, b, spec)) =>
+                write!(out, "n_{kind}_{dst}_{a}_{b}_{}", u8::from(spec)),
+            Self::Heap((heap, entry, dst, a, b)) =>
+                write!(out, "h_{heap}_{}_{dst}_{a}_{b}", u8::from(entry)),
+        }.unwrap();
+    }
+
+    fn symbol(self) -> String {
+        let mut out = String::with_capacity(Self::MAX_NAME);
+        self.write_symbol(&mut out);
+        out
+    }
+}
+
 /// The name of a row's stencil symbol.
-pub fn name((kind, dst, a, b, spec): Code) -> String {
-    format!("n_{kind}_{dst}_{a}_{b}_{}", u8::from(spec))
+pub fn name(code: Code) -> String {
+    Node::Number(code).symbol()
 }
 
 /// The places an operand or destination may be in.
@@ -381,8 +409,8 @@ pub fn heap_canonical((heap, entry, dst, a, b): HeapCode) -> HeapCode {
 }
 
 /// The name of a heap row's stencil symbol.
-pub fn heap_name((heap, entry, dst, a, b): HeapCode) -> String {
-    format!("h_{heap}_{}_{dst}_{a}_{b}", u8::from(entry))
+pub fn heap_name(code: HeapCode) -> String {
+    Node::Heap(code).symbol()
 }
 
 /// Every heap row the library holds, canonical, once: each group's rows over both entry flags and every

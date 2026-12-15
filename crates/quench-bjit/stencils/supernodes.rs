@@ -7,6 +7,7 @@
 
 /// The rules read the library through their parent (`supernode_rules.rs`, `use super::library`).
 use super::library;
+pub use library::{Code, HeapCode};
 #[path = "supernode_rules.rs"]
 mod rules;
 pub use rules::*;

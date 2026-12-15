@@ -233,17 +233,7 @@ fn main() {
         write_empty_table(&out, &table);
         return;
     };
-    write_operation_kinds(&out);
-    let (linked, plans) = {
-        let (listed, _) = supernodes::load(manifest);
-        let instances = all_instances(&listed, arch);
-        let parts = shard_parts(&instances);
-        write_shard_files(&out, &parts);
-        let mut files = cache::Sources::new();
-        let linked = deps::build(&out, base_args(), &mut files);
-        let plans = shard_inputs(&out, &parts, &linked, &mut files);
-        (linked, plans)
-    };
+    let (linked, plans) = plan_shards(&out, arch);
     let variants = variants_for(arch, &out);
     let built: Vec<_> = variants
         .iter()
@@ -323,14 +313,41 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
     }
 }
 
-/// Cargo watches the union. Each shard inherits its family digest and adds
-/// its generated files once, before the CPU variants diverge.
-fn shard_inputs(
+/// Finish the CPU-independent work and release the row catalog and source
+/// buffers before any LLVM workers start.
+fn plan_shards(out: &Path, arch: Arch) -> (deps::Linked, Vec<ShardPlan>) {
+    write_operation_kinds(out);
+    let (listed, _) = supernodes::load(manifest_dir());
+    let instances = all_instances(&listed, arch);
+    let parts = shard_parts(&instances);
+    write_shard_files(out, &parts);
+    let mut files = cache::Sources::new();
+    let linked = deps::build(out, base_args(), &mut files);
+    let inputs = family_inputs(out, &parts, &linked, &mut files);
+    let plans = parts
+        .iter()
+        .enumerate()
+        .map(|(shard, part)| {
+            let mut digest = inputs[&part.needs.family];
+            for EnvFile(_, path) in generated_files(out, shard) {
+                files.add(&mut digest, &path);
+            }
+            ShardPlan {
+                body: digest,
+                needs: part.needs,
+            }
+        })
+        .collect();
+    (linked, plans)
+}
+
+/// Cargo watches the union. Each family hashes just its dependencies.
+fn family_inputs(
     out: &Path,
     parts: &[Part<'_>],
     linked: &deps::Linked,
     files: &mut cache::Sources,
-) -> Vec<ShardPlan> {
+) -> BTreeMap<Family, cache::Inputs> {
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
     let families: std::collections::BTreeSet<_> =
@@ -348,20 +365,7 @@ fn shard_inputs(
         watched.extend(sources);
     }
     watch(&watched);
-    parts
-        .iter()
-        .enumerate()
-        .map(|(shard, part)| {
-            let mut digest = inputs[&part.needs.family];
-            for EnvFile(_, path) in generated_files(out, shard) {
-                files.add(&mut digest, &path);
-            }
-            ShardPlan {
-                body: digest,
-                needs: part.needs,
-            }
-        })
-        .collect()
+    inputs
 }
 
 /// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).
