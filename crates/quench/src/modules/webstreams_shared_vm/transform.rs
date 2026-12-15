@@ -10,7 +10,7 @@ use super::writable::{self, error_if_needed};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
     callback, custom_inspect, deferred, dictionary, fail, flag, get, instance, is_undefined,
-    literal, optional, put, put_flag, record, require_new, run_algorithm, settle, settle_undefined,
+    literal, optional, put, put_flag, record, run_algorithm, settle, settle_undefined,
     size_algorithm, this_state, throw, upon,
 };
 use crate::modules::host_members::{function, members};

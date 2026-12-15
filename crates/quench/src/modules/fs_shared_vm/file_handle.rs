@@ -83,7 +83,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
                     crate::host::shared_vm::operation!("fsHandleFd"),
                     "get fd",
                 )?;
-                classes::accessor(c, prototype, "fd", getter, None, false)?;
+                classes::hidden_accessor(c, prototype, "fd", getter, None)?;
             }
         }
     }

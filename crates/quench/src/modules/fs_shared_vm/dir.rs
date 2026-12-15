@@ -132,7 +132,7 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
     let prototype = get(c, constructor, "prototype")?;
     let getter =
         c.host_function_named(crate::host::shared_vm::operation!("fsDirPath"), "get path")?;
-    classes::accessor(c, prototype, "path", getter, None, false)?;
+    classes::hidden_accessor(c, prototype, "path", getter, None)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
         classes::method(c, prototype, key, operation, name, None)?;

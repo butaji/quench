@@ -86,7 +86,8 @@ const COLUMNS: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name("columns"),
     getter: marked_operation!("readlineColumns"),
     setter: None,
-    data: MethodData::Plain,
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
     naming: AccessorName::Keyed,
 })];
 

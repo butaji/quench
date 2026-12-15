@@ -115,7 +115,18 @@ fn define_flag_set_size_and_iterators(
         "get size",
     )?;
     let key = c.string_rooted("size");
-    accessor(c, prototype, key, size, None, false)?;
+    let undefined = c.undefined();
+    install_members(
+        c,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: Some(1),
+        }],
+        Attrs::CONFIGURABLE,
+        &[size, undefined],
+    )?;
     let values = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("processFlagsValues"),
         "values",

@@ -89,7 +89,7 @@ fn parse_group_id(
             return Err(throw_with_code(
                 context,
                 error,
-                crate::modules::codes::OUT_OF_RANGE,
+                crate::modules::codes::OUT_OF_RANGE.as_str(),
             ));
         }
         return Ok(number as u32);
@@ -128,7 +128,7 @@ fn credential_user_name(
             return Err(throw_with_code(
                 context,
                 error,
-                crate::modules::codes::OUT_OF_RANGE,
+                crate::modules::codes::OUT_OF_RANGE.as_str(),
             ));
         }
         let Some(name) = credential_name_by_uid(number as u32) else {
