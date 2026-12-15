@@ -22,16 +22,24 @@ const MAX_HOUR_INCREMENT: i128 = 24;
 const MAX_MINUTE_OR_SECOND_INCREMENT: i128 = 60;
 const MAX_SUBSECOND_INCREMENT: i128 = 1_000;
 
-pub(super) fn difference(
+pub(super) fn since(vm: &mut Vm, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    difference(vm, p, this, args, |left, right| left - right)
+}
+
+pub(super) fn until(vm: &mut Vm, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    difference(vm, p, this, args, |left, right| right - left)
+}
+
+fn difference(
     vm: &mut Vm,
     p: &ResidualProgram,
-    native: Native,
     this: Value,
     args: &[Value],
+    delta_of: fn(i128, i128) -> i128,
 ) -> Result<Value, JsError> {
     let left = vm.temporal_instant_epoch(p, this)?;
     let right = vm.temporal_instant_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-    let delta = difference_delta(left, right, native);
+    let delta = delta_of(left, right);
     let options =
         read_difference_option_values(vm, p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
     let (smallest, largest, increment, mode) = normalize_options(options);
@@ -42,14 +50,6 @@ pub(super) fn difference(
     let rounded = quench_temporal::round_temporal_nanoseconds(delta, quantum, mode) * quantum;
     let fields = decompose(rounded, smallest, largest);
     vm.make_temporal_duration(p, fields)
-}
-
-fn difference_delta(left: i128, right: i128, native: Native) -> i128 {
-    match native {
-        Native::TemporalInstantUntil => right - left,
-        Native::TemporalInstantSince => left - right,
-        _ => unreachable!("not an Instant difference native"),
-    }
 }
 
 fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, RoundingMode) {

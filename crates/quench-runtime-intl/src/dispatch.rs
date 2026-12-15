@@ -3,9 +3,9 @@ use crate::intl_prelude::*;
 use quench_runtime::native_family;
 use quench_runtime::vm::layer_hooks::intl_signatures as signatures;
 
-mod constructors;
-mod intl;
-mod temporal;
+pub(crate) mod constructors;
+pub(crate) mod intl;
+pub(crate) mod temporal;
 
 use constructors::{ConstructorNative, IntlConstructorVm};
 use intl::{
@@ -25,6 +25,15 @@ native_family! {
     pub(crate) EntryNative {
         TemporalInitialize => TemporalInitialize,
         TemporalToLocaleString => TemporalToLocaleString,
+    }
+}
+
+native_family! {
+    /// The Date prototype's locale-string methods.
+    pub(crate) DateLocaleNative {
+        DateToLocaleString => DateToLocaleString,
+        DateToLocaleDateString => DateToLocaleDateString,
+        DateToLocaleTimeString => DateToLocaleTimeString,
     }
 }
 
@@ -119,9 +128,7 @@ impl Vm {
             }
             IntlCall::PlainDateMore(c) => self.temporal_plain_date_more_route(p, c, this, args),
             IntlCall::PlainDateTime(c) => self.temporal_plain_date_time_route(p, c, this, args),
-            IntlCall::PlainDateTimeField(c) => {
-                self.temporal_plain_date_time_field_route(p, c, this, args)
-            }
+            IntlCall::PlainDateTimeField(c) => self.temporal_plain_date_time_field_route(p, c, this),
             IntlCall::PlainDateTimeMore(c) => {
                 self.temporal_plain_date_time_more_route(p, c, this, args)
             }
@@ -143,7 +150,7 @@ impl Vm {
                 self.temporal_zoned_date_time_more_route(p, c, this, args)
             }
             IntlCall::Instant(c) => self.temporal_instant_route(p, c, this, args),
-            IntlCall::Now(c) => self.temporal_now_route(p, c, this, args),
+            IntlCall::Now(c) => self.temporal_now_route(p, c, args),
             IntlCall::ProjectionString(c) => self.temporal_projection_route(p, c, this, args),
         }
     }
@@ -182,6 +189,20 @@ impl Vm {
         }
     }
 
+    /// The Date prototype's locale-string method a native names.
+    fn intl_date_to_locale_string(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let Some(call) = DateLocaleNative::of(native) else {
+            return Err(self.type_error(p, format!("not a Date locale native: {native:?}")));
+        };
+        self.date_to_locale_string(p, call, this, args)
+    }
+
     /// The error for a native that no family of this layer claims.
     fn unclassified_native_error(&mut self, p: &ResidualProgram, native: Native) -> JsError {
         self.type_error(p, format!("not an Intl or Temporal native: {native:?}"))
@@ -203,7 +224,7 @@ define! {
     quench_layer_intl_temporal_construct: intl_temporal_construct = |vm: &mut Vm, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value| -> Result<Value, JsError> { vm.intl_temporal_constructor(p, native, args, new_target) }
     quench_layer_intl_format_primitive: intl_format_primitive = |vm: &mut Vm, p: &ResidualProgram, value: Value, args: &[Value]| -> Result<Value, JsError> { vm.intl_format_primitive(p, value, args) }
     quench_layer_install_intl_for_realm: install_intl_for_realm = |vm: &mut Vm, p: &ResidualProgram, global: Value, object_prototype: Value| -> Result<(), JsError> { vm.install_intl_for_realm(p, global, object_prototype) }
-    quench_layer_date_to_locale_string: date_to_locale_string = |vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]| -> Result<Value, JsError> { vm.date_to_locale_string(p, native, this, args) }
+    quench_layer_date_to_locale_string: date_to_locale_string = |vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]| -> Result<Value, JsError> { vm.intl_date_to_locale_string(p, native, this, args) }
     quench_layer_temporal_instant_constructor: temporal_instant_constructor = |vm: &mut Vm, p: &ResidualProgram| -> Result<Value, JsError> { vm.temporal_instant_constructor(p) }
     quench_layer_make_temporal_instant: make_temporal_instant = |vm: &mut Vm, p: &ResidualProgram, epoch: i128, new_target: Value| -> Result<Value, JsError> { vm.make_temporal_instant(p, epoch, new_target) }
     quench_layer_canonical_locale_list: canonical_locale_list = |vm: &mut Vm, p: &ResidualProgram, locales: Option<Value>| -> Result<Vec<String>, JsError> { vm.canonical_locale_list(p, locales) }

@@ -69,7 +69,7 @@ impl Vm {
     pub(super) fn temporal_plain_year_month_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         start: (i32, u32, u32),
         end: (i32, u32, u32),
         calendar: CalendarId,
@@ -84,14 +84,14 @@ impl Vm {
         {
             return self.calendar_year_month_difference(
                 p,
-                native,
+                since,
                 start,
                 end,
                 calendar,
                 settings.largest,
             );
         }
-        let total = year_month_total_months(start, end, native);
+        let total = year_month_total_months(start, end, since);
         if total != 0.0 && settings.increment > f64::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
         {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
@@ -108,7 +108,7 @@ impl Vm {
     fn calendar_year_month_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         start: (i32, u32, u32),
         end: (i32, u32, u32),
         calendar: CalendarId,
@@ -119,7 +119,7 @@ impl Vm {
             end,
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(native == Native::TemporalPlainYearMonthSince),
+            calendar_difference_direction(since),
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -179,7 +179,7 @@ impl Vm {
     pub(super) fn temporal_plain_date_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -189,7 +189,7 @@ impl Vm {
         if plain_date_difference_uses_calendar(calendar, &settings) {
             return self.calendar_date_difference(
                 p,
-                native,
+                since,
                 start,
                 end,
                 calendar,
@@ -201,14 +201,13 @@ impl Vm {
         let date_sign = (temporal_date::days_from_iso_date(end)
             - temporal_date::days_from_iso_date(start))
         .signum() as f64;
-        let is_since = native == Native::TemporalPlainDateSince;
-        if is_since {
+        if since {
             fields
                 .iter_mut()
                 .filter(|value| **value != 0.0)
                 .for_each(|value| *value = -*value);
         }
-        let duration_sign = if is_since { -date_sign } else { date_sign };
+        let duration_sign = if since { -date_sign } else { date_sign };
         round_date_difference(start, end, &mut fields, &settings, date_sign, duration_sign);
         self.make_temporal_duration(p, fields)
     }
@@ -234,7 +233,7 @@ impl Vm {
     fn calendar_date_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         start: IsoDate,
         end: IsoDate,
         calendar: CalendarId,
@@ -245,7 +244,7 @@ impl Vm {
             (end.year, end.month, end.day),
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(native == Native::TemporalPlainDateSince),
+            calendar_difference_direction(since),
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -310,8 +309,8 @@ impl Vm {
 }
 
 /// The signed number of months from `start` to `end`, negated for `since`.
-fn year_month_total_months(start: (i32, u32, u32), end: (i32, u32, u32), native: Native) -> f64 {
-    let direction = if native == Native::TemporalPlainYearMonthSince {
+fn year_month_total_months(start: (i32, u32, u32), end: (i32, u32, u32), since: bool) -> f64 {
+    let direction = if since {
         -1.0
     } else {
         1.0

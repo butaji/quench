@@ -9,7 +9,7 @@ impl Vm {
     pub(super) fn temporal_plain_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -19,7 +19,7 @@ impl Vm {
         }
         let receiver_time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let other_time = crate::temporal_plain_date_time_conversion::to_time(self, p, other)?;
-        let direction = if native == Native::TemporalPlainTimeSince {
+        let direction = if since {
             -1_i128
         } else {
             1_i128

@@ -3,25 +3,7 @@ use super::*;
 
 #[quench_macros::ext(IntlPluralRulesSelectVm)]
 impl Vm {
-    pub(super) fn intl_plural_rules_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlPluralRulesSupportedLocalesOf => {
-                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
-            }
-            Native::IntlPluralRulesSelect => self.plural_rules_select(p, this, args),
-            Native::IntlPluralRulesSelectRange => self.plural_rules_select_range(p, this, args),
-            Native::IntlPluralRulesResolvedOptions => self.plural_rules_resolved_options(p, this),
-            _ => Err(JsError("invalid Intl.PluralRules operation".into())),
-        }
-    }
-
-    fn plural_rules_select(
+    pub(super) fn plural_rules_select(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -46,7 +28,7 @@ impl Vm {
         Ok(self.allocate_string(category.into()))
     }
 
-    fn plural_rules_select_range(
+    pub(super) fn plural_rules_select_range(
         &mut self,
         p: &ResidualProgram,
         this: Value,

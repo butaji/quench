@@ -6,7 +6,7 @@ impl Vm {
     pub(super) fn temporal_zoned_date_time_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        subtract: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -15,7 +15,7 @@ impl Vm {
             time_zone,
             calendar,
         } = self.zoned_receiver(p, this)?;
-        let (duration, overflow) = self.read_zoned_duration(p, native, args)?;
+        let (duration, overflow) = self.read_zoned_duration(p, subtract, args)?;
         let local_date_time =
             self.zoned_local_date_time(p, epoch_nanoseconds, &time_zone, calendar)?;
         let (local_date_time, has_date_duration) =
@@ -43,7 +43,7 @@ impl Vm {
     fn read_zoned_duration(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        subtract: bool,
         args: &[Value],
     ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
@@ -51,7 +51,7 @@ impl Vm {
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let overflow = self.plain_date_overflow(p, options)?;
         self.validate_duration_fields(p, &duration)?;
-        if native == Native::TemporalZonedDateTimeSubtract {
+        if subtract {
             duration.iter_mut().for_each(|field| *field = -*field);
         }
         Ok((duration, overflow))
@@ -124,7 +124,7 @@ impl Vm {
         self.set_property(internal_options, overflow_key, overflow)?;
         let local_date_time = self.temporal_plain_date_time_arithmetic(
             p,
-            Native::TemporalPlainDateTimeAdd,
+            false,
             local_date_time,
             &[date_duration, internal_options],
         )?;

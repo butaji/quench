@@ -2,7 +2,7 @@ use super::*;
 
 #[quench_macros::ext(IntlDatetimeResolvedVm)]
 impl Vm {
-    fn date_time_resolved_options(
+    pub(super) fn date_time_resolved_options(
         &mut self,
         p: &ResidualProgram,
         this: Value,

@@ -40,7 +40,7 @@ impl Vm {
     pub(super) fn temporal_plain_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -56,25 +56,25 @@ impl Vm {
         {
             return self.calendar_date_time_difference(
                 p,
-                native,
+                since,
                 (left, right),
                 calendar,
                 options.largest,
             );
         }
-        self.balance_date_time_difference(p, native, left, right, &options)
+        self.balance_date_time_difference(p, since, left, right, &options)
     }
 
     /// The difference of two date-times, balanced into time or calendar units.
     fn balance_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         left: DateTime,
         right: DateTime,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if native == Native::TemporalPlainDateTimeSince {
+        let direction = if since {
             -1_i128
         } else {
             1_i128
@@ -131,7 +131,7 @@ impl Vm {
     fn calendar_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        since: bool,
         (left, right): (DateTime, DateTime),
         calendar: CalendarId,
         largest: &str,
@@ -146,7 +146,7 @@ impl Vm {
             (right.0.year, right.0.month, right.0.day),
             calendar,
             largest_unit,
-            if native == Native::TemporalPlainDateTimeSince {
+            if since {
                 quench_intl::CalendarDifferenceDirection::Since
             } else {
                 quench_intl::CalendarDifferenceDirection::Until

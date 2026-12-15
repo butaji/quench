@@ -12,8 +12,8 @@ mod plain_year_month;
 mod to_string;
 pub(super) use conversions::{to_plain_month_day, to_plain_year_month, to_zoned_date_time};
 use parse::*;
-use plain_month_day::TemporalPlainMonthDayVm;
-use plain_year_month::TemporalPlainYearMonthVm;
+pub(crate) use plain_month_day::TemporalPlainMonthDayVm;
+pub(crate) use plain_year_month::TemporalPlainYearMonthVm;
 use plain_year_month::from::TemporalPlainYearMonthFromVm;
 pub(super) use to_string::native;
 const DEFAULT_REFERENCE_ISO_DAY: u32 = 1;
@@ -178,24 +178,6 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn temporal_calendar_projection_construct(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-        new_target: Value,
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalPlainMonthDay => {
-                self.temporal_plain_month_day_construct(p, args, new_target)
-            }
-            Native::TemporalPlainYearMonth => {
-                self.temporal_plain_year_month_construct(p, args, new_target)
-            }
-            _ => unreachable!("not a Temporal calendar projection constructor"),
-        }
-    }
-
     fn calendar_argument(
         &mut self,
         p: &ResidualProgram,
@@ -226,133 +208,39 @@ impl Vm {
         })
     }
 
-    pub(super) fn temporal_calendar_projection_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if matches!(
-            native,
-            Native::TemporalPlainMonthDayCompare | Native::TemporalPlainYearMonthCompare
-        ) {
-            return self.temporal_calendar_projection_compare(p, native, args);
-        }
-        if let Some(result) = self.temporal_calendar_projection_receiver(p, native, this, args) {
-            return result;
-        }
-        if matches!(
-            native,
-            Native::TemporalPlainMonthDayFrom | Native::TemporalPlainYearMonthFrom
-        ) {
-            return self.temporal_calendar_projection_from(p, native, args);
-        }
-        Err(self.type_error(
+    /// The error a PlainMonthDay or PlainYearMonth method raises for a receiver of another kind.
+    pub(super) fn incompatible_calendar_receiver(&mut self, p: &ResidualProgram) -> JsError {
+        self.type_error(
             p,
             "Temporal calendar method called on incompatible receiver".into(),
-        ))
+        )
     }
 
-    fn temporal_calendar_projection_receiver(
+    /// PlainMonthDay.compare: orders two PlainMonthDays by month and day.
+    pub(super) fn plain_month_day_compare(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
-        this: Value,
         args: &[Value],
-    ) -> Option<Result<Value, JsError>> {
-        match self.heap_reads().get(this) {
-            Some(Cell::TemporalPlainMonthDay {
-                month,
-                day,
-                calendar,
-                reference_iso_year,
-                ..
-            }) if is_plain_month_day_native(native) => Some(self.temporal_plain_month_day_native(
-                p,
-                native,
-                args,
-                (*month, *day, *calendar, *reference_iso_year),
-            )),
-            Some(Cell::TemporalPlainYearMonth {
-                year,
-                month,
-                calendar,
-                reference_iso_day,
-                ..
-            }) if is_plain_year_month_native(native) => {
-                Some(self.temporal_plain_year_month_native(
-                    p,
-                    native,
-                    args,
-                    (*year, *month, *calendar, *reference_iso_day),
-                ))
-            }
-            _ => None,
-        }
+    ) -> Result<Value, JsError> {
+        let left = self.plain_month_day_from(p, &[args.first().copied().unwrap_or(Value::UNDEFINED)])?;
+        let right = self.plain_month_day_from(p, &[args.get(1).copied().unwrap_or(Value::UNDEFINED)])?;
+        let (left_month, left_day, _, _) = self.plain_month_day_receiver(p, left)?;
+        let (right_month, right_day, _, _) = self.plain_month_day_receiver(p, right)?;
+        let ordering = (left_month, left_day).cmp(&(right_month, right_day));
+        Ok(Value::number(f64::from(ordering as i8)))
     }
 
-    fn temporal_calendar_projection_compare(
+    /// PlainYearMonth.compare: orders two PlainYearMonths by year, month and reference day.
+    pub(super) fn plain_year_month_compare(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let from_native = match native {
-            Native::TemporalPlainMonthDayCompare => Native::TemporalPlainMonthDayFrom,
-            Native::TemporalPlainYearMonthCompare => Native::TemporalPlainYearMonthFrom,
-            _ => unreachable!("not a Temporal calendar compare native"),
-        };
-        let left = self.temporal_calendar_projection_from(
-            p,
-            from_native,
-            &[args.first().copied().unwrap_or(Value::UNDEFINED)],
-        )?;
-        let right = self.temporal_calendar_projection_from(
-            p,
-            from_native,
-            &[args.get(1).copied().unwrap_or(Value::UNDEFINED)],
-        )?;
-        self.temporal_calendar_projection_order(left, right, native)
-    }
-
-    fn temporal_calendar_projection_order(
-        &mut self,
-        left: Value,
-        right: Value,
-        native: Native,
-    ) -> Result<Value, JsError> {
-        let ordering = match (
-            native,
-            self.heap_reads().get(left),
-            self.heap_reads().get(right),
-        ) {
-            (
-                Native::TemporalPlainMonthDayCompare,
-                Some(Cell::TemporalPlainMonthDay {
-                    month: lm, day: ld, ..
-                }),
-                Some(Cell::TemporalPlainMonthDay {
-                    month: rm, day: rd, ..
-                }),
-            ) => (lm, ld).cmp(&(rm, rd)),
-            (
-                Native::TemporalPlainYearMonthCompare,
-                Some(Cell::TemporalPlainYearMonth {
-                    year: ly,
-                    month: lm,
-                    reference_iso_day: ld,
-                    ..
-                }),
-                Some(Cell::TemporalPlainYearMonth {
-                    year: ry,
-                    month: rm,
-                    reference_iso_day: rd,
-                    ..
-                }),
-            ) => (ly, lm, ld).cmp(&(ry, rm, rd)),
-            _ => unreachable!("calendar comparison operands are not branded"),
-        };
+        let left = self.plain_year_month_from(p, &[args.first().copied().unwrap_or(Value::UNDEFINED)])?;
+        let right = self.plain_year_month_from(p, &[args.get(1).copied().unwrap_or(Value::UNDEFINED)])?;
+        let (left_year, left_month, _, left_day) = self.plain_year_month_receiver(p, left)?;
+        let (right_year, right_month, _, right_day) = self.plain_year_month_receiver(p, right)?;
+        let ordering = (left_year, left_month, left_day).cmp(&(right_year, right_month, right_day));
         Ok(Value::number(f64::from(ordering as i8)))
     }
 
@@ -394,28 +282,6 @@ impl Vm {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
         Ok(())
-    }
-
-    fn temporal_calendar_projection_from(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        let constructor = self.native_value(match native {
-            Native::TemporalPlainMonthDayFrom => Native::TemporalPlainMonthDay,
-            Native::TemporalPlainYearMonthFrom => Native::TemporalPlainYearMonth,
-            _ => unreachable!("not a calendar projection from method"),
-        });
-        match native {
-            Native::TemporalPlainMonthDayFrom => {
-                self.temporal_plain_month_day_from(p, constructor, args)
-            }
-            Native::TemporalPlainYearMonthFrom => {
-                self.temporal_plain_year_month_from(p, constructor, args)
-            }
-            _ => unreachable!("not a calendar projection from method"),
-        }
     }
 
     pub(super) fn temporal_calendar_property(

@@ -275,7 +275,7 @@ impl Vm {
         let internal_options = self.plain_difference_options(largest)?;
         let date_difference = self.temporal_plain_date_difference(
             p,
-            Native::TemporalPlainDateUntil,
+            false,
             start,
             &[end, internal_options],
         )?;

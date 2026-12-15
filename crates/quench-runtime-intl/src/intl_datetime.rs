@@ -1,5 +1,6 @@
 use crate::intl_prelude::*;
 use quench_runtime::vm::collections::Brand;
+use crate::dispatch::DateLocaleNative;
 
 mod fields;
 mod format;
@@ -185,7 +186,7 @@ impl Vm {
     pub(super) fn date_to_locale_string(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        call: DateLocaleNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -195,10 +196,10 @@ impl Vm {
             return Ok(self.allocate_string("Invalid Date".into()));
         }
         let constructor = self.date_time_constructor(p)?;
-        let defaults = match native {
-            Native::DateToLocaleDateString => DateTimeDefaults::Date,
-            Native::DateToLocaleTimeString => DateTimeDefaults::Time,
-            _ => DateTimeDefaults::DateAndTime,
+        let defaults = match call {
+            DateLocaleNative::DateToLocaleDateString => DateTimeDefaults::Date,
+            DateLocaleNative::DateToLocaleTimeString => DateTimeDefaults::Time,
+            DateLocaleNative::DateToLocaleString => DateTimeDefaults::DateAndTime,
         };
         let locale_value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let locale = self.collator_locale(p, Some(locale_value))?;
@@ -221,38 +222,6 @@ impl Vm {
         match zoned {
             Some(zoned) => self.format_zoned_instant(p, formatter, zoned),
             None => self.date_time_format(p, formatter, &[this]),
-        }
-    }
-
-    pub(super) fn intl_date_time_format_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        if native == Native::IntlDateTimeFormatSupportedLocalesOf {
-            return self.intl_supported_locales_of(
-                p,
-                args,
-                crate::intl_number::is_supported_locale,
-            );
-        }
-        let receiver = self.unwrap_date_time_format_receiver(p, this)?;
-        match native {
-            Native::IntlDateTimeFormatFormatGetter => self.date_time_format_getter(p, receiver),
-            Native::IntlDateTimeFormatFormat => self.date_time_format(p, receiver, args),
-            Native::IntlDateTimeFormatFormatToParts => {
-                self.date_time_format_to_parts(p, receiver, args)
-            }
-            Native::IntlDateTimeFormatFormatRange
-            | Native::IntlDateTimeFormatFormatRangeToParts => {
-                self.date_time_format_range(p, native, receiver, args)
-            }
-            Native::IntlDateTimeFormatResolvedOptions => {
-                self.date_time_resolved_options(p, receiver)
-            }
-            _ => Err(JsError("invalid Intl.DateTimeFormat method".into())),
         }
     }
 

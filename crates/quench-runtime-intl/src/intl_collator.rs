@@ -202,35 +202,23 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn intl_collator_native(
+    /// Intl.Collator called as a function: constructs a collator with the realm's constructor.
+    pub(super) fn intl_collator_call(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
-        this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlCollator => {
-                let constructor = self
-                    .realm
-                    .intrinsics
-                    .intl_collator_constructors
-                    .get(&self.realm.globals)
-                    .copied()
-                    .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
-                self.intl_collator_construct(p, args, constructor)
-            }
-            Native::IntlCollatorCompareGetter => self.collator_compare_getter(p, this),
-            Native::IntlCollatorCompare => self.collator_compare(p, this, args),
-            Native::IntlCollatorResolvedOptions => self.collator_resolved_options(p, this),
-            Native::IntlCollatorSupportedLocalesOf => {
-                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
-            }
-            _ => Err(JsError("invalid Intl.Collator method".into())),
-        }
+        let constructor = self
+            .realm
+            .intrinsics
+            .intl_collator_constructors
+            .get(&self.realm.globals)
+            .copied()
+            .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
+        self.intl_collator_construct(p, args, constructor)
     }
 
-    fn collator_compare_getter(
+    pub(super) fn collator_compare_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -273,7 +261,7 @@ impl Vm {
         Ok(bound)
     }
 
-    fn collator_compare(
+    pub(super) fn collator_compare(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -347,7 +335,7 @@ impl Vm {
         Ok(collation)
     }
 
-    fn collator_resolved_options(
+    pub(super) fn collator_resolved_options(
         &mut self,
         p: &ResidualProgram,
         this: Value,

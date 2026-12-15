@@ -113,6 +113,14 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_zoned_date_time::string::TemporalZonedDateTimeStringVm;
     pub use crate::temporal_zoned_date_time::with::TemporalZonedDateTimeWithVm;
     pub use crate::temporal_zoned_date_time::with_fields::TemporalZonedDateTimeWithFieldsVm;
+    pub(crate) use crate::intl_datetime::{IntlDatetimeFormatVm, IntlDatetimeRangeVm, IntlDatetimeResolvedVm};
+    pub(crate) use crate::intl_plural_rules::IntlPluralRulesResolvedVm;
+    pub(crate) use crate::temporal_date_projection::{TemporalPlainMonthDayVm, TemporalPlainYearMonthVm};
+    pub(crate) use crate::temporal_date_time::getters::TemporalDateTimeGettersVm;
+    pub(crate) use crate::temporal_date_time::with::TemporalDateTimeWithVm;
+    pub(crate) use crate::temporal_plain_time::{
+        TemporalPlainTimeDifferenceVm, TemporalPlainTimeStringVm, TemporalPlainTimeWithVm,
+    };
     pub use quench_intl::CalendarId;
     pub use quench_runtime::Value;
     pub use quench_runtime::bytecode::MAX_ARRAY_LENGTH;

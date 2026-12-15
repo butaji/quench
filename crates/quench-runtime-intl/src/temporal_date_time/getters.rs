@@ -2,135 +2,276 @@ use super::*;
 
 #[quench_macros::ext(TemporalDateTimeGettersVm)]
 impl Vm {
-    pub(super) fn temporal_plain_date_time_getter(
+    /// A getter that answers a number, a boolean or `undefined`, read from the date-time, its
+    /// time fields, its calendar and the calendar fields of its date.
+    fn temporal_plain_date_time_value_getter(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
+        read: fn(IsoDate, [u32; 6], CalendarId, Option<quench_intl::CalendarDate>) -> Value,
     ) -> Result<Value, JsError> {
         let (date, time, calendar) = self.temporal_plain_date_time_slots(p, this)?;
-        if let Some(index) = time_getter_index(native) {
-            return Ok(Value::number(f64::from(time[index])));
-        }
-        let fields =
-            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
-        Ok(match native {
-            Native::TemporalPlainDateTimeCalendarIdGetter => {
-                self.allocate_string(calendar.name().into())
-            }
-            Native::TemporalPlainDateTimeMonthCodeGetter => self.allocate_string(
-                fields
-                    .map_or_else(
-                        || format!("M{:0width$}", date.month, width = MONTH_CODE_DIGITS),
-                        |fields| fields.month_code,
-                    )
-                    .into(),
-            ),
-            Native::TemporalPlainDateTimeEraGetter => fields
-                .and_then(|fields| fields.era)
-                .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into())),
-            _ => date_time_calendar_getter(native, date, calendar, fields),
+        let fields = quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
+        Ok(read(date, time, calendar, fields))
+    }
+
+    /// A getter that answers a string, or `undefined` when `read` finds none.
+    fn temporal_plain_date_time_text_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        read: fn(IsoDate, CalendarId, Option<quench_intl::CalendarDate>) -> Option<String>,
+    ) -> Result<Value, JsError> {
+        let (date, _, calendar) = self.temporal_plain_date_time_slots(p, this)?;
+        let fields = quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
+        Ok(match read(date, calendar, fields) {
+            Some(text) => self.allocate_string(text.into()),
+            None => Value::UNDEFINED,
         })
     }
-}
 
-/// The index in the time fields of a time getter, or `None` for other getters.
-fn time_getter_index(native: Native) -> Option<usize> {
-    match native {
-        Native::TemporalPlainDateTimeHourGetter => Some(0),
-        Native::TemporalPlainDateTimeMinuteGetter => Some(1),
-        Native::TemporalPlainDateTimeSecondGetter => Some(SECOND_FIELD),
-        Native::TemporalPlainDateTimeMillisecondGetter => Some(MILLISECOND_FIELD),
-        Native::TemporalPlainDateTimeMicrosecondGetter => Some(MICROSECOND_FIELD),
-        Native::TemporalPlainDateTimeNanosecondGetter => Some(NANOSECOND_FIELD),
-        _ => None,
+    pub(super) fn temporal_plain_date_time_calendar_id_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_text_getter(p, this, |_, calendar, _| {
+            Some(calendar.name().to_owned())
+        })
     }
-}
 
-/// Numeric getters for the calendar date fields, falling back to the ISO fields.
-fn date_time_calendar_getter(
-    native: Native,
-    date: IsoDate,
-    calendar: CalendarId,
-    fields: Option<quench_intl::CalendarDate>,
-) -> Value {
-    match native {
-        Native::TemporalPlainDateTimeYearGetter => Value::number(f64::from(
-            fields.as_ref().map_or(date.year, |fields| fields.year),
-        )),
-        Native::TemporalPlainDateTimeMonthGetter => Value::number(f64::from(
-            fields.as_ref().map_or(date.month, |fields| fields.month),
-        )),
-        Native::TemporalPlainDateTimeDayGetter => Value::number(f64::from(
-            fields.as_ref().map_or(date.day, |fields| fields.day),
-        )),
-        Native::TemporalPlainDateTimeEraYearGetter => fields
-            .and_then(|fields| fields.era_year)
-            .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year))),
-        Native::TemporalPlainDateTimeDayOfYearGetter => Value::number(f64::from(
+    pub(super) fn temporal_plain_date_time_month_code_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_text_getter(p, this, |date, _, fields| {
+            Some(fields.map_or_else(
+                || format!("M{:0width$}", date.month, width = MONTH_CODE_DIGITS),
+                |fields| fields.month_code,
+            ))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_era_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_text_getter(p, this, |_, _, fields| {
+            fields.and_then(|fields| fields.era).map(|era| era.to_owned())
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
+            Value::number(f64::from(fields.as_ref().map_or(date.year, |fields| fields.year)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_month_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
+            Value::number(f64::from(fields.as_ref().map_or(date.month, |fields| fields.month)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_day_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
+            Value::number(f64::from(fields.as_ref().map_or(date.day, |fields| fields.day)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_era_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, _, _, fields| {
             fields
-                .as_ref()
-                .map_or_else(|| iso_day_of_year(date), |fields| fields.day_of_year),
-        )),
-        _ => date_time_span_getter(native, date, calendar, fields),
+                .and_then(|fields| fields.era_year)
+                .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year)))
+        })
     }
-}
 
-/// Numeric and boolean getters describing the length of the month and year.
-fn date_time_span_getter(
-    native: Native,
-    date: IsoDate,
-    calendar: CalendarId,
-    fields: Option<quench_intl::CalendarDate>,
-) -> Value {
-    match native {
-        Native::TemporalPlainDateTimeDaysInMonthGetter => {
+    pub(super) fn temporal_plain_date_time_day_of_week_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, _| {
+            Value::number(f64::from(iso_day_of_week(date)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_day_of_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
+            Value::number(f64::from(
+                fields.as_ref().map_or_else(|| iso_day_of_year(date), |fields| fields.day_of_year),
+            ))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_week_of_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, calendar, _| {
+            temporal_iso_week(date, calendar)
+                .map_or(Value::UNDEFINED, |(week, _)| Value::number(f64::from(week)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_year_of_week_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, calendar, _| {
+            temporal_iso_week(date, calendar)
+                .map_or(Value::UNDEFINED, |(_, week_year)| Value::number(f64::from(week_year)))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_days_in_week_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, _, _, _| {
+            Value::number(crate::temporal_date::ISO_DAYS_PER_WEEK as f64)
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_days_in_month_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
             Value::number(f64::from(fields.as_ref().map_or_else(
                 || {
-                    iso_days_in_month(date.year, date.month as i32)
-                        .unwrap_or(LONGEST_ISO_MONTH_DAYS) as u32
+                    iso_days_in_month(date.year, date.month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS)
+                        as u32
                 },
                 |fields| fields.days_in_month,
             )))
-        }
-        Native::TemporalPlainDateTimeDaysInYearGetter => Value::number(f64::from(
-            fields
-                .as_ref()
-                .map_or_else(|| iso_days_in_year(date.year), |fields| fields.days_in_year),
-        )),
-        Native::TemporalPlainDateTimeMonthsInYearGetter => Value::number(f64::from(
-            fields
-                .as_ref()
-                .map_or(crate::temporal_date::ISO_MONTHS_PER_YEAR as u32, |fields| {
-                    fields.months_in_year
-                }),
-        )),
-        Native::TemporalPlainDateTimeInLeapYearGetter => {
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_days_in_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
+            Value::number(f64::from(fields.as_ref().map_or_else(
+                || iso_days_in_year(date.year),
+                |fields| fields.days_in_year,
+            )))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_months_in_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, _, _, fields| {
+            Value::number(f64::from(fields.as_ref().map_or(
+                crate::temporal_date::ISO_MONTHS_PER_YEAR as u32,
+                |fields| fields.months_in_year,
+            )))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_in_leap_year_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |date, _, _, fields| {
             if fields.map_or_else(|| iso_is_leap_year(date.year), |fields| fields.is_leap_year) {
                 Value::TRUE
             } else {
                 Value::FALSE
             }
-        }
-        _ => date_time_week_getter(native, date, calendar),
+        })
     }
-}
 
-/// Getters computed from the ISO week calendar rules.
-fn date_time_week_getter(native: Native, date: IsoDate, calendar: CalendarId) -> Value {
-    match native {
-        Native::TemporalPlainDateTimeDayOfWeekGetter => {
-            Value::number(f64::from(iso_day_of_week(date)))
-        }
-        Native::TemporalPlainDateTimeWeekOfYearGetter => temporal_iso_week(date, calendar)
-            .map_or(Value::UNDEFINED, |(week, _)| Value::number(f64::from(week))),
-        Native::TemporalPlainDateTimeYearOfWeekGetter => temporal_iso_week(date, calendar)
-            .map_or(Value::UNDEFINED, |(_, week_year)| {
-                Value::number(f64::from(week_year))
-            }),
-        Native::TemporalPlainDateTimeDaysInWeekGetter => {
-            Value::number(crate::temporal_date::ISO_DAYS_PER_WEEK as f64)
-        }
-        _ => unreachable!("not a Temporal.PlainDateTime week getter"),
+    pub(super) fn temporal_plain_date_time_hour_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[0]))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_minute_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[1]))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_second_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[SECOND_FIELD]))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_millisecond_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[MILLISECOND_FIELD]))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_microsecond_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[MICROSECOND_FIELD]))
+        })
+    }
+
+    pub(super) fn temporal_plain_date_time_nanosecond_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_plain_date_time_value_getter(p, this, |_, time, _, _| {
+            Value::number(f64::from(time[NANOSECOND_FIELD]))
+        })
     }
 }
