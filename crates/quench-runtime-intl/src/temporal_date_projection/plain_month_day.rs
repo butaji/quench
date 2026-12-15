@@ -6,6 +6,13 @@ use bag::TemporalPlainMonthDayBagVm;
 use quench_temporal::Overflow;
 use with::TemporalPlainMonthDayWithVm;
 
+/// The year fields a PlainMonthDay reads from a PlainDate-like argument, in the order the spec reads them.
+const MONTH_DAY_YEAR_FIELDS: BagSpec = &[
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Year, BagConversion::Integer),
+];
+
 #[quench_macros::ext(TemporalPlainMonthDayVm)]
 impl Vm {
     pub(super) fn temporal_plain_month_day_construct(
@@ -210,11 +217,14 @@ impl Vm {
         if !self.is_object_like(item) {
             return Err(self.type_error(p, "Invalid PlainDate fields".into()));
         }
-        let (era, era_year) = self.read_calendar_era_fields(p, item, calendar)?;
-        let year_atom = self.intern_atom("year");
-        let year_value = self.get_property(p, item, year_atom)?;
-        let year = self.plain_date_optional_integer(p, year_value)?;
-        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
+        let fields = self.read_fields(p, item, calendar, MONTH_DAY_YEAR_FIELDS)?;
+        let year = self.resolve_calendar_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
         let date = self.month_day_date_in_year(p, year, (month, day), reference_year, calendar)?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(self.proto.temporal_plain_date)),

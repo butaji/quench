@@ -42,26 +42,25 @@ impl Vm {
         let base = with_base(iso_year, iso_month, iso_day, &calendar_fields);
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_with_bag(p, changes)?;
-        let mut changes = self.read_calendar_bag(p, changes, calendar, DATE_FIELDS)?;
+        let changes = self.read_fields(p, changes, calendar, DATE_WITH_FIELDS)?;
         if changes.is_empty() {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
         let base_month_code = calendar_fields
             .as_ref()
             .map(|fields| fields.month_code.as_str());
-        let year = self.resolve_with(p, calendar, (base.year, base_month_code), &mut changes)?;
+        let (year, month_code) =
+            self.resolve_with(p, calendar, (base.year, base_month_code), &changes)?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let primitive_options = !options.is_undefined() && !self.is_object_like(options);
         let overflow = read_overflow(self, p, options, primitive_options)?;
-        let month_code = changes
-            .month_code
-            .take()
+        let month_code = month_code
             .map(|code| self.parse_plain_date_month_code(p, &code, calendar, year, overflow))
             .transpose()?;
         let month = self
-            .agreed_month(p, changes.month, month_code)?
+            .agreed_month(p, changes.int(BagField::Month), month_code)?
             .unwrap_or(base.month);
-        let day = changes.day.unwrap_or(base.day);
+        let day = changes.int(BagField::Day).unwrap_or(base.day);
         let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         if primitive_options {
             return Err(self.type_error(p, "Invalid options".into()));

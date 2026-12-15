@@ -77,10 +77,10 @@ impl Vm {
         bag: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let fields = self.read_plain_date_time_fields(p, bag, false)?;
+        let (calendar, fields) = self.read_plain_date_time_fields(p, bag, false)?;
         let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let resolved = self.resolve_plain_date_time_fields(p, fields, overflow, true)?;
+        let resolved = self.resolve_plain_date_time_fields(p, calendar, fields, overflow, true)?;
         self.make_plain_date_time(
             p,
             constructor,

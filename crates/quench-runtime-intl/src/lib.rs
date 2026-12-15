@@ -117,7 +117,9 @@ pub(crate) mod intl_prelude {
     pub(crate) use crate::intl_plural_rules::IntlPluralRulesResolvedVm;
     pub(crate) use crate::temporal_date_projection::{TemporalPlainMonthDayVm, TemporalPlainYearMonthVm};
     pub(crate) use crate::temporal_date_time::getters::TemporalDateTimeGettersVm;
-    pub(crate) use crate::temporal::calendar_bag::{CalendarBagVm, DATE_FIELDS, YEAR_MONTH_FIELDS};
+    pub(crate) use crate::temporal::bag_fields::{
+        BagConversion, BagField, BagFields, BagFieldsVm, BagSpec, DATE_WITH_FIELDS, YEAR_MONTH_WITH_FIELDS,
+    };
     pub(crate) use crate::temporal::calendar_getters::{CalendarGetter, CalendarGettersVm, CalendarView};
     pub(crate) use crate::temporal_date_time::with::TemporalDateTimeWithVm;
     pub(crate) use crate::temporal_plain_time::{

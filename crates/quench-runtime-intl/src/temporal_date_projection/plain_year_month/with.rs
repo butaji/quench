@@ -14,8 +14,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_with_bag(p, changes)?;
-        let mut changes = self.read_calendar_bag(p, changes, calendar, YEAR_MONTH_FIELDS)?;
-        if changes.month.is_some_and(|month| month <= 0) {
+        let changes = self.read_fields(p, changes, calendar, YEAR_MONTH_WITH_FIELDS)?;
+        let month = changes.int(BagField::Month);
+        if month.is_some_and(|month| month <= 0) {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
         let overflow =
@@ -23,14 +24,12 @@ impl Vm {
         if changes.is_empty() {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
-        let resolved_year =
-            self.resolve_with(p, calendar, (year, Some(month_code.as_str())), &mut changes)?;
-        let changed_code = changes
-            .month_code
-            .take()
+        let (resolved_year, changed_code) =
+            self.resolve_with(p, calendar, (year, Some(month_code.as_str())), &changes)?;
+        let changed_code = changed_code
             .map(|code| self.parse_plain_date_month_code(p, &code, calendar, resolved_year, overflow))
             .transpose()?;
-        let month = self.resolve_changed_month(p, month, changes.month, changed_code)?;
+        let month = self.resolve_changed_month(p, month, changes.int(BagField::Month), changed_code)?;
         self.year_month_with_date(p, resolved_year, month, calendar, overflow)
     }
 

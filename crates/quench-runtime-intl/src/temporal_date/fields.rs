@@ -2,6 +2,16 @@ use super::*;
 use crate::option_read::read_option;
 use quench_temporal::Overflow;
 
+/// The fields a PlainDate property bag reads, in the order the spec reads them.
+const DATE_BAG_FIELDS: BagSpec = &[
+    (BagField::Day, BagConversion::Integer),
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Month, BagConversion::Integer),
+    (BagField::MonthCode, BagConversion::MonthCode),
+    (BagField::Year, BagConversion::Integer),
+];
+
 #[quench_macros::ext(TemporalDateFieldsVm)]
 impl Vm {
     pub(super) fn plain_date_from_bag(
@@ -12,25 +22,24 @@ impl Vm {
     ) -> Result<(IsoDate, CalendarId), JsError> {
         let calendar_value = read_option(self, p, value, "calendar")?;
         let calendar = self.temporal_calendar_property(p, calendar_value)?;
-        let day = read_option(self, p, value, "day")?;
-        let day = self.plain_date_optional_integer(p, day)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, value, calendar)?;
-        let month = read_option(self, p, value, "month")?;
-        let month = self.plain_date_optional_integer(p, month)?;
-        let month_code_value = read_option(self, p, value, "monthCode")?;
-        let month_code = self.plain_date_time_month_code_from_value(p, month_code_value)?;
-        let year = read_option(self, p, value, "year")?;
-        let year = self.plain_date_optional_integer(p, year)?;
+        let fields = self.read_fields(p, value, calendar, DATE_BAG_FIELDS)?;
         let overflow = self.plain_date_overflow(p, options)?;
-        let Some(day) = day else {
+        let Some(day) = fields.int(BagField::Day) else {
             return Err(self.type_error(p, "Missing PlainDate field".into()));
         };
-        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
-        let month_code = month_code
+        let year = self.resolve_calendar_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
+        let month_code = fields
+            .code(BagField::MonthCode)
             .map(|month| self.calendarized_month_code(p, month, calendar, year, overflow))
             .transpose()?;
         let month = self
-            .agreed_month(p, month, month_code)?
+            .agreed_month(p, fields.int(BagField::Month), month_code)?
             .ok_or_else(|| self.type_error(p, "Missing PlainDate field".into()))?;
         let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         Ok((date, calendar))
