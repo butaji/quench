@@ -79,7 +79,22 @@ pub(crate) fn cell_children<V: ChildVisitor>(cell: &Cell, v: &mut V) {
         | Cell::WasmMemory { .. }
         | Cell::WasmGlobal { .. }
         | Cell::WasmTable { .. } => object_slot_children(cell, v),
-        _ => state_and_value_children(cell, v),
+        Cell::AwaitState(_)
+        | Cell::Coroutine(_)
+        | Cell::ArrayFromAsyncState(_)
+        | Cell::BindingReference { .. }
+        | Cell::PromiseResolvingState { .. }
+        | Cell::WasmElements(_)
+        | Cell::WasmExtern(_)
+        | Cell::AccessorPair { .. }
+        | Cell::WasmException { .. }
+        | Cell::WasmHostFunction { .. }
+        | Cell::BigInt(_)
+        | Cell::ExactInt64(_)
+        | Cell::Error(_)
+        | Cell::WasmBits64(_)
+        | Cell::WasmInstance(_)
+        | Cell::WasmV128(_) => state_and_value_children(cell, v),
     }
 }
 
@@ -109,6 +124,7 @@ fn state_and_value_children<V: ChildVisitor>(cell: &Cell, v: &mut V) {
         | Cell::WasmBits64(_)
         | Cell::WasmInstance(_)
         | Cell::WasmV128(_) => {}
+        _ => unreachable!("cell_children routes only state and value cells here"),
     }
 }
 

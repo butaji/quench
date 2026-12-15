@@ -3,11 +3,11 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
-use crate::host::SharedNodeState;
+use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, functions, get, node_state,
 };
-use quench_runtime::{HostWeakRoot, RootId, RootedError};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use quench_runtime::dense_map::FlatMap;
 use std::{
     cell::{Cell, RefCell},

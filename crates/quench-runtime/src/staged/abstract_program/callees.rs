@@ -123,9 +123,7 @@ impl Argument {
             }
             // Preserve the correlation between a view and its other arguments.
             // Key by allocation site, never by a runtime object or index.
-            if view.is_none()
-                && let Some(site) = view_site(stage, slot)
-            {
+            if view.is_none() && view_site(stage, slot).is_some() {
                 view = Some(Self::Record { position, sites: slot.value.points.set() });
             }
         }

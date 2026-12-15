@@ -49,7 +49,7 @@ fn symbol_sites(
         // A value hole is an absolute word, a 32-bit immediate where the value is one (a guard's shape,
         // `Symbol::GuardShape`), or a PC-relative 32-bit field (`REL32`, the symbol's address less the field's);
         // Apple AArch64 names a helper call as a branch hole (`Reloc::Arm64Call`), which the loader patches in place.
-        let symbol = named(field.row, field.hole).ok_or(Refusal::Link)?;
+        let symbol = named_symbol(symbols, field.row, field.hole).ok_or(Refusal::Link)?;
         if !matches!(field.class, quench_bjit::ABS64 | quench_bjit::ABS32 | quench_bjit::REL32 | quench_bjit::BRANCH26) {
             return Err(Refusal::Link);
         }
