@@ -22,6 +22,7 @@ members = [
     "crates/quench-emit",
     "quench-bench",
     "crates/quench-gate",
+    "crates/quench-harness",
     "crates/quench-lint",
     "crates/quench-lua",
     "crates/quench-macros",

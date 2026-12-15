@@ -82,20 +82,11 @@ impl Analogue {
     }
 }
 
-/// Every analogue in `root`, in name order.
+/// Every analogue in `root`, in name order. Only the directory's own sources count: its
+/// subdirectories hold other workloads, so the walk does not descend.
 pub fn discover(root: &Path) -> Result<Vec<Analogue>, String> {
-    let entries = fs::read_dir(root).map_err(|error| format!("{}: {error}", root.display()))?;
-    let mut sources = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|error| error.to_string())?.path();
-        if path
-            .extension()
-            .is_some_and(|extension| SOURCE_EXTENSIONS.iter().any(|known| extension == *known))
-        {
-            sources.push(path);
-        }
-    }
-    sources.sort();
+    let sources = quench_harness::walk::files(root, &SOURCE_EXTENSIONS, None, false)
+        .map_err(|error| format!("{}: {error}", root.display()))?;
     sources
         .iter()
         .map(|source| {

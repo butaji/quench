@@ -50,15 +50,9 @@ impl TestSuite {
     }
 
     pub fn files(&self) -> impl Iterator<Item = PathBuf> {
-        let mut files = walkdir::WalkDir::new(&self.root)
+        quench_harness::walk::files(&self.root, &["wast"], None, true)
+            .expect("Wasm suite discovery failed")
             .into_iter()
-            .map(|entry| entry.expect("Wasm suite discovery failed"))
-            .filter(|entry| entry.file_type().is_file())
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "wast"))
-            .map(|entry| entry.into_path())
-            .collect::<Vec<_>>();
-        files.sort();
-        files.into_iter()
     }
 
     pub fn run_file(&self, path: impl AsRef<Path>) -> WastReport {
