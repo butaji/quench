@@ -64,7 +64,7 @@ lua_cases! {
     numeric_for, counter_domains, bounded_expressions, guarded_counter_limits,
     numeric_for_control_types, counted_edges, constant_store_edges, counted_store_prefix,
     strided_edges, indexed_conditions, fallback_join, version_relations, assert_load_literal, library_exports,
-    lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
+    holder_to_polymorphic, lazy_own_reads, iterator_identity, lazy_global_iteration, replace_global_body,
     raw_replace_lazy_slot, delete_iteration_cursor, recursive_host_escape, store_protocol,
 }
 
