@@ -8,6 +8,24 @@ use crate::staged::typed_elements::{
 };
 use std::time::Instant;
 
+/// The Atomics functions, each by the name it is installed under.
+pub(crate) const ATOMICS_METHODS: &[(&str, Native)] = &[
+    ("load", Native::AtomicsLoad),
+    ("store", Native::AtomicsStore),
+    ("add", Native::AtomicsAdd),
+    ("sub", Native::AtomicsSub),
+    ("and", Native::AtomicsAnd),
+    ("or", Native::AtomicsOr),
+    ("xor", Native::AtomicsXor),
+    ("exchange", Native::AtomicsExchange),
+    ("compareExchange", Native::AtomicsCompareExchange),
+    ("isLockFree", Native::AtomicsIsLockFree),
+    ("notify", Native::AtomicsNotify),
+    ("wait", Native::AtomicsWait),
+    ("waitAsync", Native::AtomicsWaitAsync),
+    ("pause", Native::AtomicsPause),
+];
+
 mod installation;
 mod operands;
 use operands::AtomicOperands;
