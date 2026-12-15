@@ -184,7 +184,7 @@ pub(super) fn return_value_other_in_lane(cx: *mut LaneContext, ip: Ip, value: Va
     if unsafe { (*cx).returns_script_frame } {
         // This completion already owns its value; native SSA may never have
         // written the Return register. Publish it if this frame cannot retire.
-        return Resumed::Exit(return_script_frame_in_lane(cx, ip, value, true));
+        return Resumed::Exit(return_script_frame_in_lane(cx, ip, value));
     }
     Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value))
 }
