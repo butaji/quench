@@ -31,11 +31,11 @@ impl ValueArena {
     /// IDs it embeds for that retirement. `None` where the observation changed.
     pub(crate) fn record_slot_observation(&self, dependency: SlotDependency) -> Option<Stamp> {
         let owner = self.admits_slot_dependency(dependency)?;
-        Some(deps::current_stamp(Dep::owner(space::SLOT, owner)))
+        Some(deps::current_stamp(Dep::owner(space::SLOT, owner.raw())))
     }
 
     /// The slot owner `dependency` now describes, or `None` where its observation changed.
-    fn admits_slot_dependency(&self, dependency: SlotDependency) -> Option<u32> {
+    fn admits_slot_dependency(&self, dependency: SlotDependency) -> Option<quench_edge::ShapeId> {
         let SlotDependency {
             shape,
             slot,

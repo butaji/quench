@@ -91,7 +91,7 @@ impl ValueArena {
         // heap never registered at that length) lends no owners, and the child owns its slots.
         let covered = parent.filter(|(parent, parent_length)| {
             self.shape_chains
-                .getparent.index()
+                .get(parent.index())
                 .is_some_and(|base| *base as usize + parent_length <= self.chain_owners.len())
         });
         match covered {
@@ -274,7 +274,7 @@ impl ValueArena {
     ) -> bool {
         self.tracking && {
             let owner = self.slot_owner(shape, slot);
-            self.join_slot_owner(owner, class, referent)
+            self.join_owner_type(owner, || SlotType::from_class(*class.fact()), referent)
         }
     }
 

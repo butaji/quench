@@ -200,7 +200,6 @@ impl Vm {
         shared: bool,
     ) -> Value {
         let prototype = self.array_buffer_intrinsic_prototype(shared);
-        let length = bytes.len();
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,

@@ -115,7 +115,8 @@ impl Vm {
         // A naked pointer cannot carry the synchronized shared store's guard.
         // Reject this host boundary explicitly rather than copy or expose bytes
         // while other runtimes may access them concurrently.
-        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
+        if matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { bytes, state, .. })
+            if state.shared() && bytes.shared_backing().is_some())
         {
             return Err(self.type_error(program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
         }

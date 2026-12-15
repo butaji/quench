@@ -375,7 +375,7 @@ impl Vm {
         if self.store_outer_dynamic_binding(owner, atom, value) {
             return Ok(true);
         }
-        self.store_declared_outer_name::<S>(p, owner, function, atom, value)
+        self.store_declared_outer_name::<S>(p, owner, atom, value)
     }
 
     /// A store to a local of the frame `owner` whose `function` declares `atom` (`false` for any other
@@ -419,7 +419,6 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
-        function: u32,
         atom: Atom,
         value: Value,
     ) -> Result<bool, JsError> {

@@ -60,7 +60,6 @@ pub mod private_refusals {
     };
 }
 
-pub(crate) use quench_edge::types;
 pub use execution_interrupt::ExecutionInterrupt;
 #[cfg(unix)]
 pub use vm::NativeFaultHandler;

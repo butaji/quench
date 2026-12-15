@@ -151,11 +151,4 @@ impl ValueArena {
         };
         self.owner_admits(owner, &class_of(value.to_bits()), referent)
     }
-
-    /// Joins `value`'s class and `referent` into the representation `owner` names (`slot_owner`,
-    /// valid while the shapes are); whether it widened.
-    #[inline(always)]
-    pub(crate) fn join_slot_owner(&mut self, owner: ShapeId, value: Value, referent: Referent) -> bool {
-        self.tracking && self.join_owner_type(owner, || SlotType::of(value), referent)
-    }
 }
