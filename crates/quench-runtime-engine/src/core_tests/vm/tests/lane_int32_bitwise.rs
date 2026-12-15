@@ -157,21 +157,12 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
       for (var k = 0; k < 100; k++) total = (total + bump(a, 5, 1)) | 0;
       globalThis.answer = total + a.count + b.count - proto.count;
     })();"#;
-    let program = Engine::specialize(source, "lane-narrow-stores.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "lane-narrow-stores.js", |vm| {
         assert_eq!(vm.heap.unrepresented_slots(), 0);
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
+        vm.own_property(global, atom).and_then(Value::as_number)
+    });
     // Node's answer for the same program.
     assert_eq!(answers, [Some(598804650.0); 2]);
 }
