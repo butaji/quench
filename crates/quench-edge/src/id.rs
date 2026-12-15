@@ -52,6 +52,12 @@ families! {
     Space,
     /// A slot: a value cell of the heap.
     Slot,
+    /// Alternative allocation sites of an abstract value.
+    SiteSet,
+    /// Fields written on every incoming path of an abstract reference.
+    FieldSet,
+    /// Alternative texts of an abstract string.
+    TextSet,
     /// A program-wide fact.
     Global,
 }
