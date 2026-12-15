@@ -134,9 +134,12 @@ pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
             ..LaneFrame::<ACC>::new(r, view)
         };
     }
+    // A Wasm activation's locals live in its window, which this row does not address: the miss
+    // materializes them into the frame, so the enclosing frame's locals are never read for them.
+    let wasm = unsafe { (*(*cx).code).kind } == quench_runtime::bytecode::ProgramKind::Wasm;
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
-    if !environment_free || frame.function == crate::dispatch_fast::ROOT_FUNCTION_ID {
+    if !environment_free || wasm || frame.function == crate::dispatch_fast::ROOT_FUNCTION_ID {
         return LaneFrame::<ACC>::new(r, view);
     }
     let (slots, len) = (frame.locals.as_mut_ptr(), frame.locals.len());

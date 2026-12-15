@@ -50,12 +50,23 @@ pub struct PlainSegment {
 #[derive(Clone, Copy)]
 pub struct ActivationShape {
     pub registers: u16,
+    /// The locals the window holds right after its registers, initialized `undefined`
+    /// (as a frame's are), which a local access reads and writes there.
+    pub locals: u16,
     pub parameters: u16,
     pub params: u16,
     pub initial: Value,
     /// The registers initialized: the prefix an entry may read before writing
     /// (`RegisterRoots::entry_fill`), or all of them where a collection scans the window whole.
     pub fill: u16,
+}
+
+impl ActivationShape {
+    /// The window words a frame of this shape holds: its registers, then its locals.
+    #[inline(always)]
+    pub fn window_words(self) -> usize {
+        usize::from(self.registers) + usize::from(self.locals)
+    }
 }
 
 /// What a JavaScript activation's return yields to its call: one byte, so a plain return

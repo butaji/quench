@@ -5,13 +5,13 @@ use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
 impl ActivationShape {
-    /// The window of `function`, when its parameters have registers and it keeps no locals.
+    /// The window of `function`, when its parameters have registers: its registers, then its locals.
     fn of(function: &Function) -> Option<Self> {
         function
             .parameter_registers
-            .filter(|_| function.locals == 0)
             .map(|parameters| Self {
                 registers: function.registers,
+                locals: function.locals,
                 parameters,
                 params: function.params,
                 initial: function.initial_register.value(),

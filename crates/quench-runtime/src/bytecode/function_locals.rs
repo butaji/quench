@@ -370,6 +370,25 @@ impl Function {
                 })
     }
 
+    /// `construct_reads_bindings_beside_this` for a construction whose `new.target` the activation
+    /// answers itself (`activation_new_target`: the callee of a `new`). The body's own reads of
+    /// `new.target` need no frame; an arrow's still do, as its closure's environment holds none.
+    pub fn construct_reads_bindings_beside_new_target(&self, tables: &ResidualProgram) -> bool {
+        self.is_async
+            || self.is_generator
+            || self.evals_in_scope()
+            || self.instructions_of(|op| op == Op::CloneEnv).next().is_some()
+            || self.reads_implicit_bindings_but(tables, true)
+            || self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .any(|instruction| {
+                    arrow_chain_reads_bindings_beside_this(
+                        tables,
+                        instruction.closure_function_index(),
+                    )
+                })
+    }
+
     /// Whether the activation itself may read its implicit bindings through a name or scope
     /// operation, or must keep them for its kind of activation.
     #[inline]
@@ -426,6 +445,12 @@ impl Function {
     /// `this`) the body reads by a hidden name or a scope operation, which a window activation
     /// leaves to the frame it becomes: not those of a direct eval, which its record serves.
     pub(super) fn reads_implicit_bindings(&self, tables: &impl FactTables) -> bool {
+        self.reads_implicit_bindings_but(tables, false)
+    }
+
+    /// `reads_implicit_bindings`, where `new_target_answered` leaves out the body's reads of
+    /// `new.target` (`activation_new_target` answers them for a construction).
+    fn reads_implicit_bindings_but(&self, tables: &impl FactTables, new_target_answered: bool) -> bool {
         self.derived_constructor
             // A field initializer or static block keeps its instance's implicit bindings; an
             // arrow inside one (also `class_initializer`) binds none of its own.
@@ -434,6 +459,7 @@ impl Function {
             || self.inherited_with_scope
             || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {
                 name_bindings::reads_hidden_name(instruction, tables)
+                    && !(new_target_answered && name_bindings::names_new_target(instruction, tables))
                     || instruction.op().updates_implicit_binding()
                         && !crate::staged::strict_reference_step(instruction)
             })

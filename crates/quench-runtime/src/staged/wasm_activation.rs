@@ -59,7 +59,7 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn reference(&mut self) -> CallTarget;
     /// Whether the lane may make calls inline (the frame is not leaving for native code).
     fn inline_calls(&mut self) -> bool;
-    /// The activation shape of `function`, where the lane has derived one.
+    /// The activation shape of `function`'s lane view, where its locals stay in registers.
     fn shape(&mut self, function: u32) -> Option<Self::Shape>;
     /// The registers the shape's frame holds.
     fn shape_registers(shape: Self::Shape) -> usize;
@@ -102,7 +102,7 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn enter_frame(&mut self, frame: usize) -> Self::Resume;
 }
 
-/// The general frame push of a call the lane cannot activate: its callee has no lane view yet, or a
+/// The general frame push of a call the lane cannot activate: its callee has no activation shape, or a
 /// limit the lane cannot grow past (the Wasm activation limit, the guest stack, a due collection)
 /// refuses the activation. Room alone never reaches it: the stacks grow in place. The activations
 /// become frames, the stack grows so later calls fit, and the call's frame is pushed for the general

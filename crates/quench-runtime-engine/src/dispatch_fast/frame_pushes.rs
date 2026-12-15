@@ -115,7 +115,7 @@ impl Vm {
             frame.code,
             env,
             frame.activation.function(),
-            frame.window,
+            (frame.window, frame.locals),
         ))
     }
 
