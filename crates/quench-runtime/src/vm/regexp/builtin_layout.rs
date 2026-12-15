@@ -1,6 +1,7 @@
 //! RegExp builtins: builtin layout.
 
 use super::*;
+use crate::code_dependencies::IntactFuse;
 
 impl Vm {
     pub(super) fn regexp_builtin_receiver_matcher(
@@ -297,8 +298,17 @@ impl Vm {
             return None;
         }
         // Allocating a RegExp marks its prototype, so the proof is recorded from the first; an
-        // unwatched prototype's slot answers this call alone.
-        if let Some(cell) = self.watched_chain_cell(intrinsics.prototype, 1) {
+        // unwatched prototype's slot answers this call alone. The proof names the builtin exec
+        // only while the RegExpExec fuse holds for the prototype, which the record subscribes to.
+        let fuse_holds = self
+            .heap
+            .dependencies()
+            .fuses()
+            .intact(IntactFuse::RegExpExec, intrinsics.prototype)
+            == Some(true);
+        if let Some(cell) = self.watched_chain_cell(intrinsics.prototype, 1)
+            && fuse_holds
+        {
             intrinsics.exec_proof.record(RegExpExecProof {
                 shape,
                 cell,

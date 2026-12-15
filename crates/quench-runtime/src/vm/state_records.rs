@@ -21,8 +21,9 @@ pub struct ShapeLayouts {
     /// The geometry accessors typed array reads resolve to (`typed_array_geometry_read`).
     pub(super) typed_array_geometry: typed_array::TypedArrayGeometryProofs,
     pub(super) function_name: provenance::FunctionNameShapes,
-    /// An array shape with no own `@@iterator` (`Vm::array_iteration_intact`).
-    pub(super) array_iteration: Option<u32>,
+    /// An array shape with no own `@@iterator` while the array iteration fuses hold
+    /// (`Vm::array_iteration_intact`).
+    pub(super) array_iteration: Option<crate::vm::cache_dependents::FuseCache<u32>>,
     /// A Set or Map shape with no own `@@iterator` (`Vm::intact_iteration_kind`).
     pub(super) collection_iteration: Option<u32>,
     pub(super) for_in: object_static::ForInMemo,

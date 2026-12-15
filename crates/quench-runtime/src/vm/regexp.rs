@@ -1,6 +1,8 @@
 use super::wtf16::FlatUnits;
 use super::*;
+use crate::code_dependencies::IntactFuse;
 use crate::staged::string_replace::{self, Piece};
+use crate::vm::cache_dependents::FuseCache;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -82,7 +84,6 @@ const REGEXP_LEGACY_ACCESSOR_GROUPS: &[(&[&str], bool)] = &[
 ];
 
 #[quench_macros::test_visible]
-#[derive(Clone)]
 pub(super) struct RegExpIntrinsics {
     pub(super) constructor: Value,
     pub(super) prototype: Value,
@@ -107,9 +108,8 @@ pub(super) struct RegExpIntrinsics {
 /// The exec proofs of the RegExp shapes a realm's searches met (`RegExpExecProof`), one per
 /// shape: literals cloned from a site and RegExps made by the constructor can differ in shape,
 /// and one slot made a loop alternating them prove its exec again at every call.
-#[derive(Clone)]
 pub(super) struct ExecProofs {
-    entries: [std::cell::Cell<Option<RegExpExecProof>>; EXEC_PROOFS],
+    entries: [std::cell::RefCell<Option<FuseCache<RegExpExecProof>>>; EXEC_PROOFS],
     next: std::cell::Cell<u8>,
 }
 
@@ -118,38 +118,45 @@ const EXEC_PROOFS: usize = 4;
 impl ExecProofs {
     pub(super) fn empty() -> Self {
         Self {
-            entries: [const { std::cell::Cell::new(None) }; EXEC_PROOFS],
+            entries: [const { std::cell::RefCell::new(None) }; EXEC_PROOFS],
             next: std::cell::Cell::new(0),
         }
     }
 
-    /// The proof for RegExps of `shape` whose cell still holds.
+    /// The proof for RegExps of `shape` whose cell still holds. A held proof names the builtin exec: its
+    /// RegExpExec fuse retires it at the pop (`FuseCache`).
     #[inline(always)]
     pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
+            let entry = entry.borrow();
             entry
-                .get()
+                .as_ref()?
+                .with(|proof| *proof)
                 .filter(|proof| proof.shape == shape && proof.cell.holds())
         })
     }
 
-    /// Records `proof` over the entry of its shape, else one whose cell retired, else the
-    /// oldest.
-    pub(super) fn record(&self, proof: RegExpExecProof) {
+    /// Records `proof`, which the caller proved while RegExpExec holds for the prototype, over the entry of its
+    /// shape, else one whose cell retired, else the oldest. `false` where the reader table is full.
+    pub(super) fn record(&self, proof: RegExpExecProof) -> bool {
+        let Some(cache) = FuseCache::new(proof, &[IntactFuse::RegExpExec]) else {
+            return false;
+        };
         let at = self
             .entries
             .iter()
             .position(|entry| {
-                entry
-                    .get()
-                    .is_none_or(|old| old.shape == proof.shape || !old.cell.holds())
+                entry.borrow().as_ref().and_then(|old| old.with(|old| *old)).is_none_or(|old| {
+                    old.shape == proof.shape || !old.cell.holds()
+                })
             })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get()) % EXEC_PROOFS;
                 self.next.set(((at + 1) % EXEC_PROOFS) as u8);
                 at
             });
-        self.entries[at].set(Some(proof));
+        *self.entries[at].borrow_mut() = Some(cache);
+        true
     }
 }
 

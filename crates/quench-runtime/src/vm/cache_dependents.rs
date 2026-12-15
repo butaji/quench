@@ -7,7 +7,7 @@
 use super::{FieldKey, FieldRest, Value, Vm};
 use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
 use crate::heap::ProtoLink;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 /// The one dependent of every VM cache: it runs its clear once, when it retires; a retired dependent is not
@@ -68,6 +68,37 @@ pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: u32) -> bool {
 pub(crate) fn hold_fuse(dependent: &Rc<ClearOnRetire>, fuse: IntactFuse) -> bool {
     let code: Rc<dyn DependentCode> = dependent.clone();
     crate::code_dependencies::subscribe_fuse(fuse, &code)
+}
+
+/// A cache entry that the fuses it rests on empty: its value sits in a slot that the entry's dependent takes out when
+/// one of the fuses breaks, at that write. A read of the entry therefore needs no check of the fuses. The entry holds
+/// its dependent, which holds the slot weakly.
+pub(crate) struct FuseCache<T: 'static> {
+    slot: Rc<RefCell<Option<T>>>,
+    _dependent: Rc<ClearOnRetire>,
+}
+
+impl<T: 'static> FuseCache<T> {
+    /// Keeps `value` while each of `fuses` holds. The caller proved each fuse recorded for its holder, so a break of
+    /// it reaches the dependent. `None` where the reader table is full.
+    pub(crate) fn new(value: T, fuses: &[IntactFuse]) -> Option<Self> {
+        let slot = Rc::new(RefCell::new(Some(value)));
+        let dependent = ClearOnRetire::clearing(&slot, |slot| {
+            slot.take();
+        });
+        fuses
+            .iter()
+            .all(|&fuse| hold_fuse(&dependent, fuse))
+            .then_some(Self {
+                slot,
+                _dependent: dependent,
+            })
+    }
+
+    /// `read` of the value, while the entry has not been emptied.
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.slot.borrow().as_ref().map(read)
+    }
 }
 
 impl Vm {

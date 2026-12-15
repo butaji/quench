@@ -22,7 +22,8 @@ macro_rules! intact_fuses {
         /// (a fuse): the realm's holder keeps the fuse's key as an own data property holding the
         /// realm's intrinsic. A lookup proves it once (`Vm::fuse_intact`); a write to that slot of the
         /// holder pops it for good (`Fuses::note_slot_write`), and a change of the holder's layout,
-        /// which may move the slot, only sends the next use back to one proof.
+        /// which may move the slot, breaks the proof (`Fuses::note_layout_change`) and sends the next
+        /// use back to one proof. Caches that rest on a fuse retire with each break (`retire_fuses`).
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u8)]
         pub(crate) enum IntactFuse {
@@ -100,10 +101,6 @@ impl Proof {
 #[derive(Default)]
 pub(crate) struct Fuses {
     records: [Proof; IntactFuse::COUNT],
-    /// Per fuse, whether its holder changed after a proof (a value it guarded may have reached
-    /// guest code, `Vm::regexp_literal_receiver`), and whether a cached value relies on it.
-    changed: u16,
-    guarded: u16,
 }
 
 impl Fuses {
@@ -124,19 +121,6 @@ impl Fuses {
             Proof::Intact { slot, .. } => Some(slot as usize),
             Proof::Unproved | Proof::Popped { .. } => None,
         }
-    }
-
-    /// Whether `fuse`'s holder ever changed the slot or layout a proof of it named.
-    #[inline]
-    pub(crate) fn ever_changed(&self, fuse: IntactFuse) -> bool {
-        self.changed >> fuse as usize & 1 != 0
-    }
-
-    /// Notes that a cached value relies on `fuse` never changing: dropping every proof
-    /// (`forget_all`) counts as a change of it.
-    #[inline]
-    pub(crate) fn guard(&mut self, fuse: IntactFuse) {
-        self.guarded |= 1 << fuse as usize;
     }
 
     /// Records the proof of `fuse`: `holder`, watched as `subject`, holds the intrinsic at
@@ -184,7 +168,6 @@ impl Fuses {
                     holder,
                     subject: proved,
                 };
-                self.changed |= 1 << fuse;
                 popped |= 1 << fuse;
             }
         }
@@ -192,15 +175,18 @@ impl Fuses {
     }
 
     /// A change of watched prototype `subject`'s layout or elements: the slots its fuses name
-    /// may move, so each is proved again on its next use.
+    /// may move, so each is proved again on its next use. Gives the mask of the intact fuses it
+    /// broke, whose subscribers retire (`retire_fuses`): their caches named the old slots.
     #[inline]
-    pub(crate) fn note_layout_change(&mut self, subject: u32) {
+    pub(crate) fn note_layout_change(&mut self, subject: u32) -> u16 {
+        let mut broken: u16 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if matches!(*record, Proof::Intact { subject: proved, .. } if proved == subject) {
                 *record = Proof::Unproved;
-                self.changed |= 1 << fuse;
+                broken |= 1 << fuse;
             }
         }
+        broken
     }
 
     /// Watched prototype `subject` died: no proof names it. Gives the mask of the intact fuses it
@@ -210,7 +196,6 @@ impl Fuses {
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if record.subject() == Some(subject) {
                 if matches!(record, Proof::Intact { .. }) {
-                    self.changed |= 1 << fuse;
                     dropped |= 1 << fuse;
                 }
                 *record = Proof::Unproved;
@@ -219,14 +204,17 @@ impl Fuses {
         dropped
     }
 
-    /// Every proof is made again: no subject names the change (a restored heap).
+    /// Every proof is made again: no subject names the change (a restored heap). Gives the mask of
+    /// the intact fuses it dropped, whose subscribers retire (`retire_fuses`).
     #[inline]
-    pub(crate) fn forget_all(&mut self) {
-        let changed = self.changed | self.guarded;
-        *self = Self {
-            changed,
-            guarded: self.guarded,
-            ..Self::default()
-        };
+    pub(crate) fn forget_all(&mut self) -> u16 {
+        let mut dropped: u16 = 0;
+        for (fuse, record) in self.records.iter().enumerate() {
+            if matches!(record, Proof::Intact { .. }) {
+                dropped |= 1 << fuse;
+            }
+        }
+        *self = Self::default();
+        dropped
     }
 }

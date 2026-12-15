@@ -5,6 +5,7 @@
 use super::property_key::PropertyKey;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
+use crate::vm::cache_dependents::FuseCache;
 
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
@@ -23,6 +24,19 @@ impl Vm {
             Some(intact) => intact,
             None => self.prove_fuse(fuse, holder),
         }
+    }
+
+    /// `fuse_intact_at` of `holder`, where the proof is recorded: a break of the fuse reaches
+    /// whatever subscribes to it (`FuseCache`). An unwatched holder proves without a record.
+    pub(super) fn fuse_recorded_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
+        self.fuse_intact_at(fuse, holder)
+            && self.heap.dependencies().fuses().intact(fuse, holder) == Some(true)
+    }
+
+    /// `fuse_recorded_at` of the current realm's holder of `fuse`.
+    pub(super) fn fuse_recorded_intact(&mut self, fuse: IntactFuse) -> bool {
+        let holder = self.fuse_holder(fuse);
+        self.fuse_recorded_at(fuse, holder)
     }
 
     /// The current realm's object that holds `fuse`'s method.
@@ -142,12 +156,31 @@ impl Vm {
         self.shape_iteration_intact(shape)
     }
 
-    /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
-    /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
-    /// iterator and its `next` are intact.
+    /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
+    /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
+    /// is kept under those two fuses (`FuseCache`), so a use reads the memo and no fuse.
     fn shape_iteration_intact(&mut self, shape: u32) -> bool {
-        (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
-            && self.fresh_array_iteration_intact()
+        let memoized = self
+            .shape
+            .array_iteration
+            .as_ref()
+            .and_then(|memo| memo.with(|memo| *memo));
+        memoized == Some(shape) || self.prove_shape_iteration(shape)
+    }
+
+    /// `shape_iteration_intact` past its memo: the proof, memoized where the shape keeps its
+    /// properties (no dictionary) and both fuses are recorded.
+    #[cold]
+    #[inline(never)]
+    fn prove_shape_iteration(&mut self, shape: u32) -> bool {
+        const FUSES: [IntactFuse; 2] = [IntactFuse::ArrayIterator, IntactFuse::ArrayIteratorNext];
+        if !self.array_shape_lacks_iterator(shape) || !self.fresh_array_iteration_intact() {
+            return false;
+        }
+        if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
+            self.shape.array_iteration = FuseCache::new(shape, &FUSES);
+        }
+        true
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on
@@ -205,21 +238,13 @@ impl Vm {
         self.shape_iteration_intact(shape).then_some(length)
     }
 
-    /// Whether array shape `shape` has no own `@@iterator`, remembered for a shape that keeps
-    /// its properties (no dictionary) until shape compaction renumbers the shapes.
-    #[cold]
-    #[inline(never)]
+    /// Whether array shape `shape` has no own `@@iterator`.
     fn array_shape_lacks_iterator(&mut self, shape: u32) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };
-        let lacks = self
-            .property_shape_slot(shape, PropertyKey::symbol(symbol))
-            .is_none();
-        if lacks && !self.shape_is_dictionary(shape) {
-            self.shape.array_iteration = Some(shape);
-        }
-        lacks
+        self.property_shape_slot(shape, PropertyKey::symbol(symbol))
+            .is_none()
     }
 
     /// Whether each of `builtins` is this realm's own method, an own data property of the

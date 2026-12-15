@@ -33,6 +33,8 @@
 //! `Vm::step`), and in the Cranelift tiers the payload's frame
 //! (`lane_allocations::regexp_argument_key`), which no live frame shares.
 use super::*;
+use crate::code_dependencies::IntactFuse;
+use crate::vm::cache_dependents::FuseCache;
 
 impl Vm {
     pub(in crate::vm) fn regexp_literal(
@@ -159,19 +161,18 @@ impl Vm {
     }
 
     /// The object of receiver-only literal site `site_index` (`RegExpLiteralSite::receiver`):
-    /// one per site while `RegExp.prototype.test` and `exec` are the intrinsics and never
-    /// changed (`Fuses::ever_changed`), so only the builtins ever see it, and its flags hold
-    /// neither `g` nor `y`, so they never write its `lastIndex`. Each evaluation is then a
-    /// fresh object in every observable way; any other evaluation makes a fresh one.
+    /// one per site while `RegExp.prototype.test` and `exec` are the intrinsics, so only the
+    /// builtins ever see it, and its flags hold neither `g` nor `y`, so they never write its
+    /// `lastIndex`. The object is kept under those two fuses (`FuseCache`): a break of either
+    /// empties the site, and the next evaluation makes a fresh object, which no earlier use
+    /// can reach. Each evaluation is then a fresh object in every observable way.
     fn regexp_literal_receiver(
         &mut self,
         p: &ResidualProgram,
         program: ProgramId,
         site_index: usize,
     ) -> Result<Value, JsError> {
-        let reusable = self.regexp_builtins_never_replaced();
-        if reusable && let Some(object) = self.programs.regexp_literal_receiver(program, site_index)
-        {
+        if let Some(object) = self.programs.regexp_literal_receiver(program, site_index) {
             return Ok(object);
         }
         let object = match self.regexp_from_cached_site(program, site_index) {
@@ -180,12 +181,12 @@ impl Vm {
         };
         let stateless = matches!(self.heap.get(object), Some(Cell::RegExp { meta, .. })
             if !meta.flags.contains(RegExpFlags::GLOBAL) && !meta.flags.contains(RegExpFlags::STICKY));
-        if reusable && stateless {
-            let fuses = self.heap.dependencies_mut().fuses_mut();
-            fuses.guard(crate::code_dependencies::IntactFuse::RegExpTest);
-            fuses.guard(crate::code_dependencies::IntactFuse::RegExpExec);
-            self.programs
-                .cache_regexp_literal_receiver(program, site_index, object);
+        if stateless && self.regexp_builtins_intact() {
+            let fuses = [IntactFuse::RegExpTest, IntactFuse::RegExpExec];
+            if let Some(cache) = FuseCache::new(object, &fuses) {
+                self.programs
+                    .cache_regexp_literal_receiver(program, site_index, cache);
+            }
         }
         Ok(object)
     }
@@ -250,8 +251,15 @@ impl Vm {
                     constructor,
                     watch,
                 };
-                self.programs
-                    .cache_regexp_literal_argument(program, site_index, share);
+                match FuseCache::new(share, &[IntactFuse::RegExpSpecies]) {
+                    Some(cache) => {
+                        self.programs
+                            .cache_regexp_literal_argument(program, site_index, cache)
+                    }
+                    None => self
+                        .programs
+                        .forget_regexp_literal_argument(program, site_index),
+                }
             }
             None => self
                 .programs
@@ -278,27 +286,18 @@ impl Vm {
         frame: usize,
         site_index: usize,
     ) -> Option<Value> {
-        let (object, held_frame, realm, constructor, published) = self
+        let (object, held_frame, realm, published) = self
             .programs
-            .regexp_literal_argument(program, site_index)
-            .map(|share| {
+            .regexp_literal_argument(program, site_index)?
+            .with(|share| {
                 (
                     share.object,
                     share.frame,
                     share.realm,
-                    share.constructor,
                     share.watch.is_published(),
                 )
             })?;
         if held_frame != frame || realm != self.realm.globals || !published {
-            return None;
-        }
-        let fuses = self.heap.dependencies().fuses();
-        if fuses.intact(
-            crate::code_dependencies::IntactFuse::RegExpSpecies,
-            constructor,
-        ) != Some(true)
-        {
             return None;
         }
         let (_, last_index) = self.regexp_last_index_value(object)?;
@@ -317,20 +316,22 @@ impl Vm {
         site_index: usize,
         object: Value,
     ) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
-        let share = self.programs.regexp_literal_argument(program, site_index)?;
-        let (receiver, realm, constructor) = (share.receiver, share.realm, share.constructor);
-        let watch = share.watch.clone();
+        // A share still held is one whose `@@species` fuse has not broken (`FuseCache`).
+        let (receiver, realm, constructor, watch) = self
+            .programs
+            .regexp_literal_argument(program, site_index)?
+            .with(|share| {
+                (
+                    share.receiver,
+                    share.realm,
+                    share.constructor,
+                    share.watch.clone(),
+                )
+            })?;
         let layout = self
             .object_data(object)
             .map(|data| (data.shape(), data.proto()));
-        let fuses = self.heap.dependencies().fuses();
-        let holds = layout == Some(receiver)
-            && realm == self.realm.globals
-            && watch.is_published()
-            && fuses.intact(
-                crate::code_dependencies::IntactFuse::RegExpSpecies,
-                constructor,
-            ) == Some(true);
+        let holds = layout == Some(receiver) && realm == self.realm.globals && watch.is_published();
         let (_, last_index) = self.regexp_last_index_value(object).filter(|_| holds)?;
         (last_index.as_number() == Some(0.0)).then_some((constructor, watch))
     }
@@ -371,7 +372,7 @@ impl Vm {
         (constructor_held
             && last_index_zero
             && watch.is_published()
-            && self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor))
+            && self.fuse_recorded_at(IntactFuse::RegExpSpecies, constructor))
         .then_some((constructor, watch))
     }
 
@@ -395,14 +396,11 @@ impl Vm {
         Some(())
     }
 
-    /// Whether `RegExp.prototype.test` and `exec` are this realm's intrinsics and their
-    /// holder never changed them since they were proved.
-    fn regexp_builtins_never_replaced(&mut self) -> bool {
-        use crate::code_dependencies::IntactFuse;
-        let fuses = [IntactFuse::RegExpTest, IntactFuse::RegExpExec];
-        fuses.into_iter().all(|fuse| self.fuse_intact(fuse))
-            && !fuses
-                .into_iter()
-                .any(|fuse| self.heap.dependencies().fuses().ever_changed(fuse))
+    /// Whether `RegExp.prototype.test` and `exec` are this realm's intrinsics, recorded so that a
+    /// break of either reaches the caches that rest on it.
+    fn regexp_builtins_intact(&mut self) -> bool {
+        [IntactFuse::RegExpTest, IntactFuse::RegExpExec]
+            .into_iter()
+            .all(|fuse| self.fuse_recorded_intact(fuse))
     }
 }

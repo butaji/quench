@@ -275,7 +275,7 @@ pub(crate) mod space {
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub(crate) const FIELD_CACHE: Space = Space(14);
     /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
-    /// pops, drops, or is proved for another holder (`retire_fuse`).
+    /// pops, drops, changes layout, or is proved for another holder (`retire_fuse`).
     pub(crate) const FUSE: Space = Space(15);
 }
 

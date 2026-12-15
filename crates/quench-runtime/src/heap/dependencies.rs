@@ -116,21 +116,22 @@ impl Drop for Table {
 /// dependencies and compiled code), to retire once
 /// the table is no longer borrowed.
 #[must_use]
-struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>);
+struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>, u16);
 
 impl Retired {
     fn retire(self) {
         self.0
             .into_iter()
             .for_each(|dependency| dependency.retire());
+        deps::retire_fuses(self.1);
     }
 }
 
 impl Table {
     /// Retires what read `subject`; what held its layout is given back to retire (`Retired`).
     fn retire(&mut self, subject: u32) -> Retired {
-        let held = Retired(deps::readers(|table| table.take(space::LAYOUT, subject)));
-        self.fuses.note_layout_change(subject);
+        let readers = deps::readers(|table| table.take(space::LAYOUT, subject));
+        let held = Retired(readers, self.fuses.note_layout_change(subject));
         self.drain(subject);
         held
     }
@@ -144,7 +145,7 @@ impl Table {
                 .iter_mut()
                 .flat_map(|record| std::mem::take(&mut record.cells)),
         );
-        Retired(deps::readers(|table| table.take_all(space::LAYOUT)))
+        Retired(deps::readers(|table| table.take_all(space::LAYOUT)), 0)
     }
 
     /// Clears every proof of `kind`; the subjects that recorded a reader of it keep the
@@ -252,8 +253,10 @@ impl Dependencies {
             .inherited
             .iter_mut()
             .for_each(|cache| cache.proved = false);
-        table.fuses.forget_all();
-        table.retire_cells().retire();
+        let broken = table.fuses.forget_all();
+        let mut held = table.retire_cells();
+        held.1 |= broken;
+        held.retire();
         deps::reset(space::FUSE);
     }
 
