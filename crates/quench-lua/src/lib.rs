@@ -40,22 +40,6 @@ fn memory_policy(mode: ExecutionMode) -> MemoryPolicy {
     }
 }
 
-/// Compiles and executes a Lua chunk in a bare `quench-runtime` VM realm.
-pub fn execute_bytes(
-    input: &[u8],
-    source_name: &str,
-    script_args: Vec<String>,
-    mode: DepthCap,
-) -> Result<(), String> {
-    execute_chunk(
-        input,
-        source_name,
-        script_args,
-        jit_mode::install(mode),
-        Teardown::Free,
-    )
-}
-
 fn execute_chunk(
     input: &[u8],
     source_name: &str,
