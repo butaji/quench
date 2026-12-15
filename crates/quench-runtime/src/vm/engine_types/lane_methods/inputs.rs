@@ -18,6 +18,7 @@ enum Input {
     Layout(GlobalLayoutFact),
     Site(u32),
     FieldCache(u32),
+    Integrity,
     Views,
     ThisTrust,
 }
@@ -44,6 +45,7 @@ impl StableFacts {
             .chain(self.layouts.iter().copied().map(Input::Layout))
             .chain(self.slots.iter().copied().map(Input::Slot))
             .chain(self.sites.iter().copied().map(Input::Site))
+            .chain(self.integrity.then_some(Input::Integrity))
             .chain(self.views.then_some(Input::Views))
             .chain(self.this_trust.then_some(Input::ThisTrust))
     }
@@ -61,6 +63,7 @@ impl Input {
             Self::Layout(layout) => heap::subscribe_global_layout(layout, code),
             Self::Site(site) => crate::code_dependencies::subscribe_site_feedback(site, code),
             Self::FieldCache(site) => crate::code_dependencies::subscribe_field_cache(site, code),
+            Self::Integrity => crate::code_dependencies::subscribe_integrity(code),
             Self::Views => heap::subscribe_typed_views(code),
             Self::ThisTrust => heap::subscribe_this_trust(code),
         }

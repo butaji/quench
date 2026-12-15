@@ -96,6 +96,9 @@ pub struct StableFacts {
     /// The feedback owners of the PCs whose operand feedback it read (`Vm::region_operand_specializations`): a site
     /// gaining a bit retires it (`code_dependencies::subscribe_site_feedback`).
     pub sites: Box<[u32]>,
+    /// Whether its fast array appends hold the array-integrity fact: a break of it retires the code
+    /// (`code_dependencies::subscribe_integrity`).
+    pub integrity: bool,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.

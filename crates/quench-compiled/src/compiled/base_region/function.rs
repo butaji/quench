@@ -96,6 +96,8 @@ pub struct Body {
     /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
     /// bit retiring it.
     pub sites: Box<[u32]>,
+    /// Whether its fast array appends hold the array-integrity fact (`StableFacts::integrity`).
+    pub integrity: bool,
     /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
     /// (`LaneMethod::returns`).
     pub returns: quench_rows::call_facts::ReturnFact,

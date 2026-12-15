@@ -4,7 +4,7 @@
 
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
-    typed_ir::Type,
+    typed_ir::{LayoutSet, Type},
 };
 use std::rc::{Rc, Weak};
 
@@ -190,8 +190,8 @@ pub struct SlotDependency {
     pub shape: u32,
     pub slot: u16,
     pub ty: Type,
-    /// The layout every value of the slot is a direct object of, where the code relies on one.
-    pub layout: Option<u32>,
+    /// The layouts every value of the slot is a direct object of, where the code relies on them.
+    pub layout: Option<LayoutSet>,
 }
 
 /// The prototypes a Stable fact was read through: the `depth` links from the prototype the encoded
@@ -271,6 +271,10 @@ pub(crate) mod space {
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub(crate) const FIELD_CACHE: Space = Space(14);
+    /// The array-integrity fact (no frozen, sealed or non-extensible array, no indexed accessor or setter in a chain, a
+    /// writable `length`) that a b-jit fast append relies on: one owner across the thread, retired by every edge that
+    /// breaks it (`heap::Mutation::set_integrity`, `Vm::define_ordinary_own_property`).
+    pub(crate) const INTEGRITY: Space = Space(15);
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
@@ -291,6 +295,16 @@ pub fn retire_field_cache(site: u32) {
 /// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
 pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
+}
+
+/// The array-integrity fact broke: retires every code enrolled on it (`subscribe_integrity`).
+pub fn retire_integrity() {
+    retire(space::INTEGRITY, 0);
+}
+
+/// Subscribes `code` to the array-integrity fact: its break retires `code` (`retire_integrity`).
+pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::INTEGRITY, 0, code)
 }
 #[cfg(test)]
 mod tests;

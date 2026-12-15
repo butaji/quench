@@ -4,6 +4,7 @@
 //! constructor register against the hinted identity each run, so a hint that is wrong (another path reaches the
 //! register, a name another scope binds) costs the row's fast arm and nothing else.
 
+use super::steps::Step;
 use super::*;
 use quench_runtime::bytecode::OperandRef;
 use quench_runtime::vm::Vm;
@@ -142,6 +143,17 @@ pub fn held_instanceofs(decoded: &[Decoded]) -> Box<[InstanceofFact]> {
             .iter()
             .filter_map(|row| row.instanceof.map(|(_, fact)| fact)),
     )
+}
+
+/// Whether the rows hold an array append's fast arm (`Heap::Append`), whose array-integrity fact a break of
+/// `code_dependencies::space::INTEGRITY` retires (`StableFacts::integrity`).
+pub fn held_integrity(decoded: &[Decoded]) -> bool {
+    decoded.iter().any(|row| {
+        matches!(
+            row.step,
+            Some(Step::Fast(Heap::Append) | Step::Guard(Heap::Append))
+        )
+    })
 }
 
 /// The constructors whose identity the rows' `instanceof`s name (`Decoded::instanceof`): the code holds each
