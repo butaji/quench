@@ -3,10 +3,37 @@
 
 use super::variants::Operation;
 
-pub const ANY: u16 = 0;
-
 pub use super::variants::kind_types;
 pub use super::variants::kinds::*;
+pub(crate) use super::variants::for_each_kind_marker;
+
+/// A set of operation kinds, as a mask: bit `n` is set where operation kind `n` (`kinds`, counted from 1) is in the
+/// set. A dispatcher is instantiated for a set `KIND`, and each arm is kept where its group meets `KIND`
+/// (`admits`); `if const` drops the rest at compile time, so a dispatcher for one kind is `KIND` = that kind's marker.
+pub trait KindGroup {
+    /// The set's bits.
+    const MASK: u128;
+}
+
+/// Every operation kind (every bit): the dispatcher that runs every arm.
+pub struct Any_;
+
+impl KindGroup for Any_ {
+    const MASK: u128 = !0;
+}
+
+/// A group of operation kinds whose mask is the OR of its members' masks: each member is a marker or another group.
+macro_rules! kind_group {
+    ($(#[$meta:meta])* $name:ident = $($member:ty),+ $(,)?) => {
+        $(#[$meta])*
+        pub struct $name;
+
+        impl KindGroup for $name {
+            const MASK: u128 = $(<$member as KindGroup>::MASK)|+;
+        }
+    };
+}
+pub(crate) use kind_group;
 
 /// One variant of `Operation`: its marker in `kind_types`, its kind number, and its fields, which
 /// `fields` extracts from an operation that is that variant.
@@ -19,35 +46,13 @@ pub trait OpKind<W, P> {
     fn fields(op: Operation<W, P>) -> Option<Self::Fields>;
 }
 
-/// Whether a dispatcher instantiated for `kind` runs an arm of `variants`.
-pub(crate) const fn admits(kind: u16, variants: &[u16]) -> bool {
-    if kind == ANY {
-        return true;
-    }
-    let mut at = 0;
-    while at < variants.len() {
-        if variants[at] == kind {
-            return true;
-        }
-        at += 1;
-    }
-    false
+/// Whether a dispatcher instantiated for `KIND` runs an arm of group `G`: they share a kind.
+pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & G::MASK != 0
 }
 
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after arms for `variants`.
-#[inline]
-pub(crate) const fn outside(kind: u16, variants: &[u16]) -> bool {
-    kind == ANY || !admits(kind, variants)
-}
-
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after the arms of every group of `groups`.
-pub(crate) const fn outside_groups(kind: u16, groups: &[&[u16]]) -> bool {
-    let mut at = 0;
-    while at < groups.len() {
-        if !outside(kind, groups[at]) {
-            return false;
-        }
-        at += 1;
-    }
-    true
+/// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
+/// outside `G`.
+pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & !G::MASK != 0
 }

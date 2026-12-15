@@ -5,10 +5,11 @@
 use super::operation::kind;
 use super::*;
 
-/// One shard instance per kind, in kind order: the table of `shard_table!(S, F; KINDS...)`.
+/// The shard instance of every kind, in kind order: `shard_table!(S, F; KIND_MARKERS...)`, the list
+/// `for_each_kind_marker` generates from the variants. A variant's `cfg` is not applied to its element.
 macro_rules! shard_table {
-    ($stage:ty, $frame:ty; $($kind:ident)*) => {
-        const { &[$(shard::<{ kind::$kind }, $stage, $frame>()),*] }
+    ($stage:ty, $frame:ty; $($(#[$cfg:meta])* $kind:ident)*) => {
+        const { &[$(shard::<kind::kind_types::$kind, $stage, $frame>()),*] }
     };
 }
 
@@ -19,30 +20,14 @@ pub fn step_apart<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let kinds: &[fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>] = shard_table!(
-        S,
-        F;
-        MOVE LOAD_CONST LOAD_LOCAL_PLAIN STORE_LOCAL_PLAIN LOAD_LOCAL_CHECKED
-        STORE_LOCAL_CHECKED INITIALIZE_LOCAL JUMP JUMP_IF LOAD_THIS LOAD_CALLEE NUMBER
-        REQUIRE_OBJECT_COERCIBLE REQUIRE_ITERATOR_RESULT LOGICAL_NOT TYPEOF_INDEX TYPEOF_TEST
-        TYPEOF_STRING INDEX_WRITE ADD_SITE NAMING_SITE INSTANCE_OF DIRECT_ARRAY ARRAY_LENGTH
-        TYPED_LENGTH ARRAY_APPEND ALLOCATE SUPER_CONST_ARRAY_OBJECT2 DEFINE_ELEMENT SAFEPOINT
-        GUARD_IDENTITY GUARD_LIVE GUARD_REALM GUARD_DECLARED GUARD_PROTOTYPE GUARD_SHAPE
-        GUARD_STORES BACK_EDGE INDEX_SET_HELPER LOAD_NAME VOID UNARY PROPERTY_KEY EQUALITY
-        BINARY LOAD_ENV_LOCAL STORE_ENV_LOCAL ARGUMENTS_LENGTH ARGUMENT_GET CLONE_ENV
-        GLOBAL_TYPEOF SET_FUNCTION_NAME GLOBAL_WRITE GLOBAL_LEXICAL_LOAD GLOBAL_LEXICAL_STORE
-        PROTOCOL FOR_IN_NEXT ENUMERATED_GET FIELD_STORE_MISS ITERATOR_CLEANUP_PUSH
-        ITERATOR_CLEANUP_POP STRING_CASE_INDEX SUSPEND NOP GET_FIELD SET_FIELD STORE_FIELD
-        FIELD_GET_HOST FIELD_ADD DELETE INDEX_GET_HOST CALL SPREAD_CALL SUPER_CALL RETURN THROW
-        ELEMENT_READ ELEMENT_READ_OPERAND INC_DEC_LOCAL ELEMENT_WRITE LOAD_CAPTURE
-        STORE_CAPTURE COMPARE_JUMP WASM_FLOAT WASM_INT WASM_JUMP BRANCH_TABLE WASM_STATE
-        WASM_ACCESS WASM_VECTOR PROLOGUE BODY_ENTRY COUNTED_LOOP
+    let kinds: &[fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>] = kind::for_each_kind_marker!(
+        shard_table S, F;
     );
     kinds[usize::from(operation.kind()) - 1](stage, frame, operation)
 }
 
-/// Kind `K`'s instance, in shard module `K % SHARDS`: instances of one generic function share a codegen unit.
-const fn shard<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
+/// Kind `K`'s instance, in shard module of its kind number (`K`'s lowest bit) mod `SHARDS`: instances of one generic function share a codegen unit.
+const fn shard<K: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
 -> fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
     let steps: [fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>;
         SHARDS as usize] = [
@@ -55,15 +40,15 @@ const fn shard<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
         s6::step::<K, S, F>,
         s7::step::<K, S, F>,
     ];
-    steps[(K % SHARDS) as usize]
+    steps[(K::MASK.trailing_zeros() % SHARDS as u32) as usize]
 }
 
-const SHARDS: u16 = 8;
+const SHARDS: u8 = 8;
 
 macro_rules! shards { ($($shard:ident)*) => { $(mod $shard {
     use super::*;
     #[inline(never)]
-    pub(super) fn step<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+    pub(super) fn step<K: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
         super::step_of::<K, S, F>(stage, frame, operation)
     }
 })* }; }

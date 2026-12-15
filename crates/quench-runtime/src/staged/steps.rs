@@ -19,11 +19,11 @@ macro_rules! arm_frame {
     };
 }
 
-/// The arm of an operation a dispatcher for `KIND` admits (`op_kind::admits` over `kinds`): `$body`, and
-/// `unreachable` for any other kind, which the match never sends it.
+/// The arm of the operations of group `$group` that a dispatcher for `$KIND` admits (`op_kind::admits`): `$body`,
+/// and `unreachable` for a dispatcher that admits none of them, which the match never sends it.
 macro_rules! admitted_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::admits($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::admits::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
             unreachable!()
@@ -31,11 +31,11 @@ macro_rules! admitted_arm {
     };
 }
 
-/// The catch-all arm of a dispatcher for `KIND` (`op_kind::outside` over `kinds`): `$body` for the kinds
-/// that do not run the arms `kinds` names, and `unreachable` for those that do.
+/// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
+/// that do not run the arms `$group` names, and `unreachable` for those that do.
 macro_rules! excluded_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::outside($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::outside::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
             unreachable!()

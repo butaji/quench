@@ -156,6 +156,10 @@ fn kind_type(name: &Ident, variant: &Variant, number: u16, params: &[Ident]) -> 
                 op.#method()
             }
         }
+        #(#cfg)*
+        impl KindGroup for #marker {
+            const MASK: u128 = 1u128 << #number;
+        }
     }
 }
 
@@ -175,6 +179,10 @@ pub(crate) fn derive_operation_kinds(item: ItemEnum) -> TokenStream {
     let kind_types = numbered
         .iter()
         .map(|(variant, number)| kind_type(name, variant, *number, &params));
+    let markers = numbered.iter().map(|(variant, _)| {
+        let (cfg, marker) = (cfgs(variant), format_ident!("{}_", variant.ident));
+        quote! { #(#cfg)* #marker }
+    });
     let methods = item.variants.iter().map(|variant| {
         let used = used_params(variant, &params);
         as_method(name, variant, &params, &used)
@@ -196,12 +204,21 @@ pub(crate) fn derive_operation_kinds(item: ItemEnum) -> TokenStream {
             }
         }
 
-        /// One marker per variant, its fields, and the `OpKind` impl that types them.
+        /// One marker per variant, its fields, and the `OpKind` and `KindGroup` impls that type and mask them.
         pub mod kind_types {
             use super::*;
-            use super::super::kind::OpKind;
+            use super::super::kind::{KindGroup, OpKind};
             #(#kind_types)*
         }
+
+        /// Calls `$callback!` with the arguments, then every variant's marker in kind order: the marker list of a
+        /// dispatch table, generated from the variants so that it cannot fall out of step with the kinds.
+        macro_rules! for_each_kind_marker {
+            ($callback:ident $($args:tt)*) => {
+                $callback! { $($args)* #(#markers)* }
+            };
+        }
+        pub(crate) use for_each_kind_marker;
 
         #(#methods)*
     }
