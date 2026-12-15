@@ -321,13 +321,15 @@ impl Vm {
     ) -> Result<(usize, usize, Vec<PendingGeneralCall>, Option<Value>), JsError> {
         let (saved_frames, saved_pending, yield_dest, yield_returns) = self.take_saved_coroutine(co)?;
         let base_frame = self.frames.len();
+        let mut callees = Vec::with_capacity(saved_frames.len());
         for record in saved_frames {
             let with_base = self.with_stack.len();
             let mut frame = record.into_frame(with_base, self.enter_region());
             self.with_stack.append(&mut frame.with_objects);
-            self.frames.push(frame);
+            callees.push(Some(self.push_frame(frame)));
         }
-        let restored_pending = self.rebuild_pending_calls(p, base_frame, saved_pending)?;
+        let restored_pending =
+            self.rebuild_pending_calls(p, base_frame, saved_pending, &mut callees)?;
         let first = self.set_return_values(args);
         let top_frame = self.frames.len() - 1;
         let initial_return = if yield_returns {

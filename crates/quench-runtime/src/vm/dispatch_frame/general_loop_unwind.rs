@@ -210,9 +210,8 @@ impl Vm {
 
     /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
     fn abandon_failed_frame(&mut self, callee: FrameHandle<Live>, unhandled: JsError) -> JsError {
-        callee.retire();
         let result = Err(unhandled);
-        let mut failed_frame = self.frames.pop().unwrap();
+        let mut failed_frame = callee.retire(&mut self.frames);
         self.deactivate_frame(&mut failed_frame, &result);
         self.pool_frame(failed_frame);
         match result {

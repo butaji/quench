@@ -250,10 +250,9 @@ impl Vm {
             window,
             locals,
         };
-        let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
+        let (callee, call_guard) = self.push_activation_frame(run, &frame, pending, &mut ret);
         // Native callbacks and job roots finish in the general loop; a body's callee does not.
         if !returns_to_native(&activation) {
-            let callee = self.live_frame(ret.caller + 1);
             pend_materialized_call(pending, &ret, callee, completion, call_guard, caller_program);
         }
         run.caller = ret.caller.wrapping_add(1);

@@ -3,6 +3,7 @@
 //! makes no `Box<Frame>` and copies no register, and a yield suspends the frame in place.
 use super::super::activation::{FrameRecord, Gen, generator_state};
 use super::*;
+use crate::vm::dispatch_frame::{FrameHandle, Live};
 
 impl Vm {
     /// Whether the lane resumes `frame`, suspended by a function of `code`, over its register
@@ -201,12 +202,12 @@ impl Vm {
         generator: Value,
         iterators: impl Iterator<Item = ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         let frame = self
             .generator_record_mut(generator)
             .and_then(GeneratorRecord::take_windowed)
             .expect("a windowed generator's activation materializes");
-        self.push_resumed_frame(frame, iterators, with_objects);
+        self.push_resumed_frame(frame, iterators, with_objects)
     }
 
     /// The frame of a windowed run's record, made a VM frame on the frame stack with the
@@ -217,13 +218,13 @@ impl Vm {
         mut frame: Box<FrameRecord>,
         iterators: impl Iterator<Item = ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         frame.close_environment_window();
         let mut frame = frame.into_frame(self.with_stack.len(), self.enter_region());
         frame.with_objects.extend(with_objects);
         frame.active_iterators.extend(iterators);
         self.activate_frame(&mut frame);
-        self.frames.push(frame);
+        self.push_frame(frame)
     }
 
     /// The `value` and `done` of `result` where it is an iterator result this realm made

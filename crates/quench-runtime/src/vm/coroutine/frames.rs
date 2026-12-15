@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::vm::activation::FrameRecord;
-use crate::vm::dispatch_frame::{CallRecord, PendingGeneralCall, SavedProgram};
+use crate::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall, SavedProgram};
 
 impl Vm {
     pub(super) fn take_saved_coroutine(
@@ -22,11 +22,14 @@ impl Vm {
         ))
     }
 
+    /// Rebuilds the pending calls of a restored coroutine. `callees` holds the handles minted as its frames were
+    /// pushed, by frame offset from `base_frame`; each saved call takes the handle of its callee's frame.
     pub(super) fn rebuild_pending_calls(
         &mut self,
         p: &ResidualProgram,
         base_frame: usize,
         saved_pending: Vec<SavedCoroutineCall>,
+        callees: &mut [Option<FrameHandle<Live>>],
     ) -> Result<Vec<PendingGeneralCall>, JsError> {
         let mut restored = Vec::with_capacity(saved_pending.len());
         for saved in saved_pending {
@@ -36,8 +39,11 @@ impl Vm {
                 return Err(self.guest_exhaustion_error(p.kind));
             };
             let caller = base_frame + saved.caller_offset;
+            let callee = callees[saved.caller_offset + 1]
+                .take()
+                .expect("each restored callee is named by one saved call");
             restored.push(PendingGeneralCall {
-                callee: self.live_frame(caller + 1),
+                callee,
                 record: CallRecord {
                     caller,
                     caller_cursor: None,
@@ -99,8 +105,8 @@ pub(super) fn drain_pending_calls(
         .drain(..)
         .map(|popped| {
             let (callee, mut pending) = popped.split();
-            // The callee's frame is saved with the coroutine, which leaves the stack.
-            callee.retire();
+            // The callee's frame is saved with the coroutine, which captures it from the stack.
+            callee.save();
             drop(pending.call_guard.take());
             SavedCoroutineCall {
                 caller_offset: pending.caller - base_frame,

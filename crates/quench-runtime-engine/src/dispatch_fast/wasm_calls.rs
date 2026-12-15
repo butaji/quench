@@ -214,7 +214,7 @@ impl WasmNativeEntry for LaneCall<'_> {
 impl WasmActivation for LaneCall<'_> {
     type Shape = (ActivationShape, Ip);
     type Full = LaneStackFull;
-    type Guard = quench_runtime::stack::GuestCallGuard;
+    type Pushed = (FrameHandle<Live>, quench_runtime::stack::GuestCallGuard);
 
     #[inline(always)]
     fn caller_registers(&mut self) -> u64 {
@@ -357,10 +357,7 @@ impl WasmActivation for LaneCall<'_> {
         unsafe { (*self.cx).frame() }
     }
 
-    fn push_callee_frame(
-        &mut self,
-        caller: usize,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+    fn push_callee_frame(&mut self, caller: usize) -> Option<Self::Pushed> {
         let vm = unsafe { vm(self.cx) };
         let code = unsafe { &*(*self.cx).code };
         let window = quench_runtime::bytecode::RegisterWindow {
@@ -371,13 +368,13 @@ impl WasmActivation for LaneCall<'_> {
             .ok()
     }
 
-    fn push_pending_call(&mut self, caller: usize, guard: quench_runtime::stack::GuestCallGuard) {
+    fn push_pending_call(&mut self, caller: usize, (callee, guard): Self::Pushed) {
         // SAFETY: `ip` is a record of the active view.
         let call_pc = unsafe { record_pc(self.cx, self.ip) };
         let vm = unsafe { vm(self.cx) };
         resume_at_call_site(&mut vm.frames[caller], call_pc);
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
-            callee: vm.live_frame(caller + 1),
+            callee,
             record: CallRecord {
                 caller,
                 caller_cursor: None,

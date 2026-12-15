@@ -101,7 +101,7 @@ impl Vm {
     ) -> Option<Result<StepResult, JsError>> {
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
-        let call_guard = self.push_general_user_frame(
+        let pushed = self.push_general_user_frame(
             p,
             id,
             env,
@@ -109,8 +109,9 @@ impl Vm {
             arguments,
             CallContext::Internal,
         );
-        Some(call_guard.map(|call_guard| StepResult::PushFrame {
+        Some(pushed.map(|(callee, call_guard)| StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion: CallCompletion::Value,
         }))

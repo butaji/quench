@@ -31,10 +31,11 @@ impl Vm {
         }
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
-        let call_guard =
+        let (callee, call_guard) =
             self.push_wasm_frame(p, f, u32::from(i.known_function_index()), i.call_window())?;
         Ok(StepResult::PushFrame {
             destination: i.result_register(),
+            callee,
             call_guard,
             completion: CallCompletion::Value,
         })

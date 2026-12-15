@@ -362,7 +362,7 @@ impl Vm {
         script: &ScriptActivation,
         iterators: impl Iterator<Item = quench_runtime::vm::ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         match root {
             LaneRoot::Job(job) if script.completion == Completion::ResumesJob => {
                 self.push_job_window_frame(job, iterators, with_objects)

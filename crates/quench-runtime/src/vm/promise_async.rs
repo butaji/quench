@@ -294,10 +294,12 @@ impl Vm {
         match pushed {
             Some(Ok(StepResult::PushFrame {
                 destination,
+                callee,
                 call_guard,
                 ..
             })) => Some(Ok(StepResult::PushFrame {
                 destination,
+                callee,
                 call_guard,
                 completion: CallCompletion::Promise(root),
             })),

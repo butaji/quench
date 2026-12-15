@@ -281,14 +281,14 @@ fn pushed_frame_in_lane(
     match pushed {
         Some(Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion,
-            ..
         })) => {
             let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
             unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-                callee: vm.live_frame(frame + 1),
+                callee,
                 record: CallRecord {
                     caller: frame,
                     caller_cursor: None,

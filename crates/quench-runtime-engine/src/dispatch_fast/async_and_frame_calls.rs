@@ -220,10 +220,7 @@ fn retire_returned_frame_in_lane(
     call: &mut CallRecord,
     value: Value,
 ) -> Value {
-    let completed = vm
-        .frames
-        .pop()
-        .expect("the returning frame is the innermost");
+    let completed = callee.retire(&mut vm.frames);
     // Checked above: the returned object, else the `this` binding `super(...)` made.
     let value = if matches!(call.completion, CallCompletion::DerivedConstructor)
         && !vm.is_object_like(value)
@@ -233,7 +230,7 @@ fn retire_returned_frame_in_lane(
         value
     };
     let (value, generator) =
-        vm.retire_returned_frame(callee, completed, &mut call.completion, value, None);
+        vm.retire_returned_frame(completed, &mut call.completion, value, None);
     if generator {
         note_allocation(vm);
     }

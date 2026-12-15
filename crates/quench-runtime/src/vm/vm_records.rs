@@ -14,8 +14,10 @@ pub enum StepResult {
     TailCall,
     #[cfg_attr(not(feature = "native-execution"), allow(dead_code))]
     ResumeFrames(Box<dispatch_frame::RecoveredCalls>),
+    /// A frame the step pushed, which the loop runs; `callee` is the handle its push minted.
     PushFrame {
         destination: Register,
+        callee: dispatch_frame::FrameHandle<dispatch_frame::Live>,
         call_guard: crate::stack::GuestCallGuard,
         completion: CallCompletion,
     },
