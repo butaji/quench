@@ -112,8 +112,16 @@ pub(super) fn prove(
         .chain(shapes.iter().map(|proto| proto.register))
         .collect();
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = prototypes.iter().filter(|proto| proto.flat).map(|proto| proto.register)
-        .chain(shapes.iter().filter(|proto| proto.flat).map(|proto| proto.register)).collect();
+    let flat: Vec<Register> = prototypes
+        .iter()
+        .filter(|proto| proto.layout.is_some())
+        .map(|proto| proto.register)
+        .chain(shapes.iter().filter(|proto| proto.flat).map(|proto| proto.register))
+        .collect();
+    let layouts: Vec<(Register, u32)> = prototypes
+        .iter()
+        .filter_map(|proto| Some((proto.register, proto.layout?)))
+        .collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::super::repr::keep_typed_reads(homes, decoded);
@@ -125,6 +133,7 @@ pub(super) fn prove(
         &shaped,
         &loops,
         &flat,
+        &layouts,
         &exact_shapes(prototypes, shapes),
     );
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
@@ -132,14 +141,14 @@ pub(super) fn prove(
     (decoded.iter().any(|row| row.admitted && !row.recheck), returns)
 }
 
-/// The exact shape each receiver the entry checks holds (`proofs::settle`): a class-typed receiver's with its link, a loop
+/// The exact shape each receiver the entry checks holds (`proofs::settle`), with no layout (the proofs supply it): a class-typed receiver's with its link, a loop
 /// receiver's without.
 fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Register, ExactShape)> {
     let class = prototypes.iter().map(|proto| {
         let shape = ExactShape {
             shape: proto.shape,
             link: Some(proto.link),
-            flat: proto.flat,
+            layout: None,
         };
         (proto.register, shape)
     });
@@ -147,7 +156,7 @@ fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Regist
         let shape = ExactShape {
             shape: proto.shape,
             link: None,
-            flat: proto.flat,
+            layout: None,
         };
         (proto.register, shape)
     });

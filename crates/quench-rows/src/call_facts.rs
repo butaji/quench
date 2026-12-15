@@ -9,21 +9,22 @@ use quench_bjit::call_record::MAX_DIRECT_ARGC;
 pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
-/// proof names one (`None`: the shape alone), and whether its values are in flat form.
+/// proof names one (`None`: the shape alone), and the layout the caller proved it holds (`None`: no form proof). A layout
+/// is the shape with its prototype link, flags and storage form, so one word proves the form too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExactShape {
     pub shape: u32,
     pub link: Option<u32>,
-    pub flat: bool,
+    pub layout: Option<u32>,
 }
 
 impl ExactShape {
     /// Whether this proven shape guarantees `wanted` (a check the callee's entry makes): the same shape, the same link
-    /// where `wanted` names one, and the flat form where `wanted` requires it.
+    /// where `wanted` names one, and the same layout where `wanted` names one.
     pub fn guarantees(self, wanted: ExactShape) -> bool {
         self.shape == wanted.shape
             && (wanted.link.is_none() || self.link == wanted.link)
-            && (!wanted.flat || self.flat)
+            && (wanted.layout.is_none() || self.layout == wanted.layout)
     }
 }
 
@@ -131,7 +132,7 @@ mod tests {
     const SHAPE: ExactShape = ExactShape {
         shape: 7,
         link: Some(3),
-        flat: false,
+        layout: None,
     };
 
     #[test]
@@ -157,14 +158,14 @@ mod tests {
         let shape_only = ExactShape {
             shape: 7,
             link: None,
-            flat: false,
+            layout: None,
         };
-        let flat = ExactShape {
-            flat: true,
+        let laid = ExactShape {
+            layout: Some(9),
             ..shape_only
         };
         assert!(key.guarantees_shape(0, shape_only));
-        assert!(!key.guarantees_shape(0, flat));
+        assert!(!key.guarantees_shape(0, laid));
         let other_link = ExactShape {
             link: Some(4),
             ..shape_only

@@ -189,21 +189,23 @@ pub fn exact_objects(guards: &[EntryGuard], classes: &[ClassProto]) -> Vec<Regis
         .collect()
 }
 
-/// The shapes of the receivers that are no argument, and the argument receivers whose exact shape (and flat form, where
-/// it holds) `key` guarantees: the shapes the proofs seed (`ShapeProto`).
+/// The shapes of the receivers that are no argument, and the argument receivers whose exact shape `key` guarantees (a flat
+/// one names a layout no shape proto carries, so none is admitted): the shapes the proofs seed (`ShapeProto`).
 pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
     shapes
         .iter()
         .filter(|proto| {
+            // A shape proto names no layout, so a flat one is admitted by no caller's shape proof.
             proto.param.is_none_or(|param| {
-                key.guarantees_shape(
-                    param,
-                    ExactShape {
-                        shape: proto.shape,
-                        link: None,
-                        flat: proto.flat,
-                    },
-                )
+                !proto.flat
+                    && key.guarantees_shape(
+                        param,
+                        ExactShape {
+                            shape: proto.shape,
+                            link: None,
+                            layout: None,
+                        },
+                    )
             })
         })
         .copied()
@@ -213,7 +215,7 @@ pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
 /// The prototypes a class-typed parameter's caller guarantees (`DeclaredTypes::declared_parameter_class`): each
 /// of `resolved` (`VM::class_prototypes`, observed where the body was compiled) whose parameter the function
 /// never writes and whose receiver shape and link `key` guarantees, so the receiver it entered with holds the
-/// fact until a row may change it (`proofs::prove`). The flat form is kept only where `key` guarantees it too.
+/// fact until a row may change it (`proofs::prove`). The layout is kept only where `key` guarantees that layout too.
 pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassProto]) -> Vec<ClassProto> {
     let written = written(function);
     resolved
@@ -225,20 +227,21 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
                 ExactShape {
                     shape: proto.shape,
                     link: Some(proto.link),
-                    flat: false,
+                    layout: None,
                 },
             )
         })
         .map(|proto| ClassProto {
-            flat: proto.flat
-                && key.guarantees_shape(
+            layout: proto.layout.filter(|layout| {
+                key.guarantees_shape(
                     proto.param,
                     ExactShape {
                         shape: proto.shape,
                         link: None,
-                        flat: true,
+                        layout: Some(*layout),
                     },
-                ),
+                )
+            }),
             ..proto.clone()
         })
         .collect()
