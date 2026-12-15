@@ -63,9 +63,7 @@ impl ConditionCompiler<Expr> for Compiler {
         else {
             return None;
         };
-        let Continue(Eager::Comparison(operator)) = binary_form(*op) else {
-            return None;
-        };
+        let Eager(operator) = comparison(*op)?;
         let saved = self.fn_mut().next_reg;
         let left = self.compile_operand(left);
         let right = self.compile_operand(right);
