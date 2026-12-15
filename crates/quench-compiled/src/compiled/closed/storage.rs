@@ -2,10 +2,10 @@
 //! which cell, field and element keeps a word and in which representation; this module only places those words in memory.
 //! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
 //! packing rule.
-use super::{SlotAt, closed_code, ir};
+use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
-use quench_runtime::staged::proofs::{EnvironmentCell, RepProof, Site};
+use quench_runtime::staged::proofs::{EnvironmentCell, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
 
@@ -41,7 +41,7 @@ impl Storage {
         storage
     }
 
-    fn with_cells(slots: &[Option<RepProof>]) -> Self {
+    fn with_cells(slots: &[Option<Rep>]) -> Self {
         let mut cell_words = 0;
         let cells = slots.iter().map(|&rep| pack(&mut cell_words, rep, None)).collect();
         Self {
@@ -219,10 +219,10 @@ impl Storage {
         };
         let rep = cell.rep().map_err(|why| why.to_string())?;
         // A cell's write takes the word alone: an int32-or-absent word has no conversion to its binary64 there.
-        if write && place.held == Held::Float64 && rep == Some(RepProof::Optional) {
+        if write && place.held == Held::Float64 && rep == Some(Rep::Optional) {
             return Err("an int32-or-undefined value written to a Number-or-undefined cell".into());
         }
-        let widen = write && place.held == Held::Float64 && rep == Some(RepProof::Int32);
+        let widen = write && place.held == Held::Float64 && rep == Some(Rep::Int32);
         Ok(Some(SlotAt::Sealed {
             record: address().ok_or("a captured slot without storage")?,
             links: 0,
@@ -248,9 +248,9 @@ pub fn initial_word(builder: &mut super::Builder<'_>, held: Held) -> Option<ir::
 
 /// The place of the next word of `words` a field or cell of representation `rep` keeps; `None` where it keeps no word.
 /// A named field of an optional representation keeps an optional word whatever its word's class.
-fn pack(words: &mut usize, rep: Option<RepProof>, property: Option<u32>) -> Option<Place> {
+fn pack(words: &mut usize, rep: Option<Rep>, property: Option<u32>) -> Option<Place> {
     let held = match (property, rep) {
-        (Some(_), Some(RepProof::Optional)) => Held::Optional,
+        (Some(_), Some(Rep::Optional)) => Held::Optional,
         _ => rep.and_then(held_of)?,
     };
     let place = Place {

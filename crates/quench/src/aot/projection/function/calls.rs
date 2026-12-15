@@ -16,7 +16,7 @@ use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::lifetime::{Passable, Placement, Proven};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, RepProof, Site, Target};
+use quench_runtime::staged::proofs::{Exit, Site, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -135,7 +135,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The representation the solve proves of register `register` at `pc`; `None` where no path reaches the row.
-    fn edge_rep(&self, pc: usize, register: Register) -> Result<Option<RepProof>, Missing> {
+    fn edge_rep(&self, pc: usize, register: Register) -> Result<Option<Rep>, Missing> {
         self.proven(|proofs| proofs.rep_at(self.index, pc, register))
             .map_err(|why| Missing::Representation(why.to_string()))
     }
