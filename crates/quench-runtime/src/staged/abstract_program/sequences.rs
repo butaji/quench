@@ -11,8 +11,9 @@ use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::Operation;
 use crate::staged::abstract_flow::coverage::{Uniform, uniform};
 use crate::staged::abstract_frame::Snapshot;
-use crate::staged::abstract_objects::{ELEMENTS, Position, ViewAccess};
+use crate::staged::abstract_objects::{ELEMENTS, ViewAccess};
 use crate::staged::abstract_stage::Site;
+use crate::staged::lifetime::{Placed, RegionProof, plans};
 use crate::typed_ir::IntRange;
 
 type Bodies = [Option<Box<Body<'static>>>];
@@ -44,11 +45,23 @@ pub(super) fn scalarize(
     if stage.escaped() {
         return;
     }
+    // Prove containment once, before any sequence edits erase uses.
+    let mut placements = None;
     for site in 0..stage.sites.len() as Site {
         if !stage.objects.lengths.contains_key(&site) {
             continue;
         }
-        let Some(seq) = candidate(stage, program, context, sources, solved, site) else {
+        let Some(elements) = stage.objects.cells.get(&(site, ELEMENTS)) else {
+            continue;
+        };
+        if elements.ty != Type::language(ValueType::Boolean) {
+            continue;
+        }
+        let pool = placements.get_or_insert_with(|| plans(None, stage, solved, &|_, _| false));
+        let Placed::Region(local) = &pool[site as usize] else {
+            continue;
+        };
+        let Some(seq) = candidate(stage, program, context, sources, solved, local) else {
             continue;
         };
         if let Some(uses) = seq.check(stage, program, solved) {
@@ -75,16 +88,10 @@ fn candidate<'a>(
     context: DecodeContext<'_>,
     sources: &'a Bodies,
     solved: &[Option<Solved>],
-    site: Site,
+    local: &RegionProof,
 ) -> Option<Sequence<'a>> {
-    let Position::Allocation(_, pc) = stage.sites[site as usize].0 else {
-        return None;
-    };
-    if stage.objects.cells.get(&(site, ELEMENTS))?.ty != Type::language(ValueType::Boolean) {
-        return None;
-    }
-    let local = crate::staged::lifetime::activation(stage, solved, site)?;
-    let (owner, _) = local.origin()?;
+    let site = local.site();
+    let (owner, pc) = local.origin()?;
     let creator = unique_owner(solved, owner)?;
     let start = pc as usize;
     let function = program.function(owner as usize);

@@ -119,7 +119,15 @@ fn enter(
         let source = calls.source(callee);
         stage.observe_call(source, call.entry_edge);
         let edge = stage.closed().then_some(call.at);
-        let mut entry = entered(stage, set, calls, (this, passed), source, edge);
+        let mut entry = entered(
+            stage,
+            (set.record(source), source),
+            (this, passed),
+            |stage, parameter, value| match edge {
+                Some(at) => parameter_entry(stage, calls, set, source, (parameter, value), at),
+                None => value,
+            },
+        );
         entry.stored.extend_from_slice(&call.stored);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
@@ -395,30 +403,22 @@ fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register>
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its
 /// home register or else its local slot, its `this` the call's receiver, and every other register
-/// any word. `edge` is the call edge (the caller's body and pc) of a known caller, which tests a
-/// TypeScript parameter type against its argument (`parameter_entry`); a released closure has none.
+/// any word. A known caller supplies its parameter check. Released closures and
+/// replay of solved calls use the argument directly, without a call table.
 #[cold]
 pub(super) fn entered(
     stage: &mut Abstract,
-    set: &ProgramSet<'_>,
-    calls: &mut Calls,
+    (function, callee): (&crate::bytecode::Function, u32),
     (this, passed): (Slot, &Passed),
-    callee: u32,
-    edge: Option<(u32, u32)>,
+    mut check: impl FnMut(&mut Abstract, u16, Slot) -> Slot,
 ) -> AbstractFrame {
-    let function = set.record(callee);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
     entry.slots.fill(Slot::ANY);
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in 0..function.params {
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
-            match edge {
-                Some(at) => {
-                    parameter_entry(stage, calls, set, callee, (parameter, passed.at(index)), at)
-                }
-                None => passed.at(index),
-            }
+            check(stage, parameter, passed.at(index))
         } else if function.rest_view() {
             super::abstract_objects::undefined()
         } else {

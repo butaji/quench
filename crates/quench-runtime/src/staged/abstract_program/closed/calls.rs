@@ -45,15 +45,11 @@ impl Execution<'_> {
             listed: args.map(|r| run.frame.slot(r)).collect(),
             rest: undefined(),
         };
-        let set = super::super::ProgramSet::single(self.program, self.context);
-        let mut calls = super::super::Calls::new(set.function_count(), true);
         let mut frame = entered(
             &mut run.stage,
-            &set,
-            &mut calls,
+            (function, body.source),
             (Slot::ANY, &passed),
-            body.source,
-            None,
+            |_, _, value| value,
         );
         frame.constants = body.entries.first()?.as_ref()?.constants.clone();
         Some(frame)
