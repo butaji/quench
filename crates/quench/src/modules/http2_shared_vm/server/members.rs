@@ -1,34 +1,37 @@
 //! The HTTP/2 server members: dispatch from `Member` to each member's body.
 use super::*;
+use crate::modules::host_member_groups::member_groups;
+
+member_groups! {
+    enum ServerGroup for Member {
+        Construct(ConstructMember) => [Construct, SecureConstruct],
+        Control(ControlMember) => [SetTimeout, UpdateSettings, SecureClose],
+        Close(CloseMember) => [Close, CloseIdleConnections, AsyncDispose],
+        Dispose(DisposeMember) => [Disposed, CaptureRejection, Connection, SetupCompat],
+        Event(EventMember) => [ServerStream, ShouldUpgrade],
+        SessionEvent(SessionEventMember) => [SessionStream, SessionError],
+        Socket(SocketMember) => [SessionTimeout, TlsClientError, UnknownProtocolTimeout, ClearUnknownProtocolTimeout],
+    }
+}
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member = current::<Member>(c)?;
-    match member {
-        Member::Construct | Member::SecureConstruct => construct_member(c, this, args, member),
-        Member::SetTimeout | Member::UpdateSettings | Member::SecureClose => {
-            control_member(c, this, args, member)
-        }
-        Member::Close | Member::CloseIdleConnections | Member::AsyncDispose => {
-            close_member(c, this, args, member)
-        }
-        Member::Disposed | Member::CaptureRejection | Member::Connection | Member::SetupCompat => {
-            dispose_member(c, this, args, member)
-        }
-        Member::ServerStream | Member::ShouldUpgrade => event_member(c, this, args, member),
-        Member::SessionStream | Member::SessionError => session_event_member(c, this, args, member),
-        Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout => socket_member(c, this, args, member),
+    match ServerGroup::of(current::<Member>(c)?) {
+        ServerGroup::Construct(member) => construct_member(c, this, args, member),
+        ServerGroup::Control(member) => control_member(c, this, args, member),
+        ServerGroup::Close(member) => close_member(c, this, args, member),
+        ServerGroup::Dispose(member) => dispose_member(c, this, args, member),
+        ServerGroup::Event(member) => event_member(c, this, args, member),
+        ServerGroup::SessionEvent(member) => session_event_member(c, this, args, member),
+        ServerGroup::Socket(member) => socket_member(c, this, args, member),
     }
 }
 
 /// Constructors for the server and its TLS variant.
-fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ConstructMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::Construct => {
+        ConstructMember::Construct => {
             let options = initialize_options(c, at(0))?;
             let net = crate::host::shared_vm::commonjs::net_module(c)?;
             let net_server = get(c, net, "Server")?;
@@ -37,7 +40,7 @@ fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
             initialize(c, this, options, at(1))?;
             Ok(undefined)
         }
-        Member::SecureConstruct => {
+        ConstructMember::SecureConstruct => {
             let options = tls_options(c, at(0), None)?;
             let tls = crate::host::shared_vm::commonjs::tls_module(c)?;
             let tls_server = get(c, tls, "Server")?;
@@ -56,33 +59,15 @@ fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
             on(c, this, "tlsClientError", client_error)?;
             Ok(undefined)
         }
-        Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::ServerStream
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout
-        | Member::ShouldUpgrade => unreachable!("only the construct_member members route to construct_member"),
     }
 }
 
 /// Timeouts, settings and the secure and plain close paths.
-fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ControlMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::SetTimeout => {
+        ControlMember::SetTimeout => {
             let (msecs, callback) = (at(0), at(1));
             put(c, this, "timeout", msecs)?;
             if !is_undefined(c, callback) {
@@ -91,7 +76,7 @@ fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             }
             Ok(this)
         }
-        Member::UpdateSettings => {
+        ControlMember::UpdateSettings => {
             let settings = at(0);
             super::super::assert_is_object(c, settings, "settings", "Object")?;
             super::super::settings::validate(c, settings)?;
@@ -102,7 +87,7 @@ fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             put(c, options, "settings", merged)?;
             Ok(undefined)
         }
-        Member::SecureClose => {
+        ControlMember::SecureClose => {
             if allow_http1(c, this)? {
                 crate::modules::http_shared_vm::server::pre_close(c, this)?;
             }
@@ -114,31 +99,14 @@ fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             close_all_sessions(c, this)?;
             Ok(result)
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::ServerStream
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout
-        | Member::ShouldUpgrade => unreachable!("only the control_member members route to control_member"),
     }
 }
 
 /// Plain close, idle-connection closing and async disposal.
-fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: CloseMember) -> Outcome {
     let undefined = c.undefined();
     match member {
-        Member::Close => {
+        CloseMember::Close => {
             let net = crate::host::shared_vm::commonjs::net_module(c)?;
             let net_server = get(c, net, "Server")?;
             let prototype = get(c, net_server, "prototype")?;
@@ -147,7 +115,7 @@ fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             close_all_sessions(c, this)?;
             Ok(result)
         }
-        Member::CloseIdleConnections => {
+        CloseMember::CloseIdleConnections => {
             if allow_http1(c, this)? {
                 let http = crate::modules::http_shared_vm::module(c)?;
                 let server = get(c, http, "Server")?;
@@ -157,7 +125,7 @@ fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             }
             Ok(undefined)
         }
-        Member::AsyncDispose => {
+        CloseMember::AsyncDispose => {
             let promise = c.pending_promise_rooted()?;
             let done = closure(c, Member::Disposed, &[promise])?;
             let net = crate::host::shared_vm::commonjs::net_module(c)?;
@@ -167,32 +135,15 @@ fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             c.call_rooted(close, this, &[done])?;
             Ok(promise)
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::ServerStream
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout
-        | Member::ShouldUpgrade => unreachable!("only the close_member members route to close_member"),
     }
 }
 
 /// Disposal completion, rejection capture and compatibility setup.
-fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: DisposeMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::Disposed => {
+        DisposeMember::Disposed => {
             let [promise] = captured(c)?;
             let error = at(0);
             if c.truthy_rooted(error)? {
@@ -202,15 +153,15 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             }
             Ok(undefined)
         }
-        Member::CaptureRejection => {
+        DisposeMember::CaptureRejection => {
             capture_rejection(c, this, args)?;
             Ok(undefined)
         }
-        Member::Connection => {
+        DisposeMember::Connection => {
             connection(c, this, at(0))?;
             Ok(undefined)
         }
-        Member::SetupCompat => {
+        DisposeMember::SetupCompat => {
             if c.string_text(at(0))?.as_deref() == Some("request") {
                 let setup = class(c, Class::SetupCompat)?;
                 remove_listener(c, this, "newListener", setup)?;
@@ -222,22 +173,6 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             }
             Ok(undefined)
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::ServerStream
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout
-        | Member::ShouldUpgrade => unreachable!("only the dispose_member members route to dispose_member"),
     }
 }
 
@@ -245,11 +180,11 @@ const SERVER_STREAM_RAW_ARGUMENT: usize = 3;
 
 /// Server stream events and the upgrade listener count.
 /// Server stream events and the upgrade listener count.
-fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: EventMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::ServerStream => {
+        EventMember::ServerStream => {
             let [server, request, response] = captured(c)?;
             super::super::compat::on_server_stream(
                 c,
@@ -262,28 +197,10 @@ fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             )?;
             Ok(undefined)
         }
-        Member::ShouldUpgrade => {
+        EventMember::ShouldUpgrade => {
             let count = crate::modules::stream_shared_vm::listener_count(c, this, "upgrade")?;
             Ok(c.boolean(count > 0.0))
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout => unreachable!("only the event_member members route to event_member"),
     }
 }
 
@@ -292,12 +209,12 @@ fn session_event_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: SessionEventMember,
 ) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::SessionStream => {
+        SessionEventMember::SessionStream => {
             let server = get_slot(c, this, Slot::Server)?;
             if !is_undefined(c, server) {
                 let event = c.string_rooted("stream");
@@ -307,40 +224,22 @@ fn session_event_member(
             }
             Ok(undefined)
         }
-        Member::SessionError => {
+        SessionEventMember::SessionError => {
             let server = get_slot(c, this, Slot::Server)?;
             if !is_undefined(c, server) {
                 emit(c, server, "sessionError", &[at(0), this])?;
             }
             Ok(undefined)
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::ServerStream
-        | Member::SessionTimeout
-        | Member::TlsClientError
-        | Member::UnknownProtocolTimeout
-        | Member::ClearUnknownProtocolTimeout
-        | Member::ShouldUpgrade => unreachable!("only the session_event_member members route to session_event_member"),
     }
 }
 
 /// Session timeouts, TLS client errors and unknown-protocol timers.
-fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: SocketMember) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::SessionTimeout => {
+        SocketMember::SessionTimeout => {
             if truthy_member(c, this, "destroyed")? || truthy_member(c, this, "closed")? {
                 return Ok(undefined);
             }
@@ -350,40 +249,24 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
             }
             Ok(undefined)
         }
-        Member::TlsClientError => {
+        SocketMember::TlsClientError => {
             let (error, socket) = (at(0), at(1));
             if !emit(c, this, "clientError", &[error, socket])? {
                 call_method(c, socket, "destroy", &[error])?;
             }
             Ok(undefined)
         }
-        Member::UnknownProtocolTimeout => {
+        SocketMember::UnknownProtocolTimeout => {
             let [socket] = captured(c)?;
             if !truthy_member(c, socket, "destroyed")? {
                 call_method(c, socket, "destroy", &[])?;
             }
             Ok(undefined)
         }
-        Member::ClearUnknownProtocolTimeout => {
+        SocketMember::ClearUnknownProtocolTimeout => {
             let [timer] = captured(c)?;
             crate::modules::timers_shared_vm::clear_timer(c, undefined, &[timer])?;
             Ok(undefined)
         }
-        Member::Construct
-        | Member::SecureConstruct
-        | Member::SetTimeout
-        | Member::UpdateSettings
-        | Member::SecureClose
-        | Member::Close
-        | Member::CloseIdleConnections
-        | Member::AsyncDispose
-        | Member::Disposed
-        | Member::CaptureRejection
-        | Member::Connection
-        | Member::SetupCompat
-        | Member::ServerStream
-        | Member::SessionStream
-        | Member::SessionError
-        | Member::ShouldUpgrade => unreachable!("only the socket_member members route to socket_member"),
     }
 }

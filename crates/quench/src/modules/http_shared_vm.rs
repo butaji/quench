@@ -16,6 +16,7 @@ mod parsing;
 pub(crate) mod server;
 mod state;
 
+use crate::modules::host_member_groups::member_groups;
 pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
@@ -145,111 +146,83 @@ members!(
     ]
 );
 
+member_groups! {
+    enum ModuleGroup for Module {
+        Entry(EntryMember) => [
+            ConnectionListener, CreateServer, Get, Request, ReadStart, ReadStop, PreClose,
+        ],
+        Header(HeaderMember) => [ValidateHeaderName, ValidateHeaderValue, CheckInvalidHeaderChar, CheckIsHttpToken],
+        Parser(ParserMember) => [FreeParser, IsLenient, PrepareError],
+        Setting(SettingMember) => [SetMaxIdleParsers, MaxHeaderSize, GlobalAgent, SetGlobalAgent],
+    }
+}
+
 pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match current::<Module>(c)? {
-        member @ (Module::ConnectionListener
-        | Module::CreateServer
-        | Module::Get
-        | Module::Request
-        | Module::ReadStart
-        | Module::ReadStop
-        | Module::PreClose) => entry_member(c, member, this, args),
-        member @ (Module::ValidateHeaderName
-        | Module::ValidateHeaderValue
-        | Module::CheckInvalidHeaderChar
-        | Module::CheckIsHttpToken) => header_member(c, member, args),
-        member @ (Module::FreeParser | Module::IsLenient | Module::PrepareError) => {
-            parser_member(c, member, args)
-        }
-        member @ (Module::SetMaxIdleParsers
-        | Module::MaxHeaderSize
-        | Module::GlobalAgent
-        | Module::SetGlobalAgent) => setting_member(c, member, args),
+    match ModuleGroup::of(current::<Module>(c)?) {
+        ModuleGroup::Entry(member) => entry_member(c, member, this, args),
+        ModuleGroup::Header(member) => header_member(c, member, args),
+        ModuleGroup::Parser(member) => parser_member(c, member, args),
+        ModuleGroup::Setting(member) => setting_member(c, member, args),
     }
 }
 
 /// The module functions that serve connections, requests and the socket reads.
-fn entry_member(c: &mut Context<'_>, member: Module, this: RootId, args: &[RootId]) -> Outcome {
+fn entry_member(c: &mut Context<'_>, member: EntryMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Module::ConnectionListener => server::connection_listener(c, this, args),
-        Module::CreateServer => server::create_server(c, this, args),
-        Module::Get => client::get_request(c, args),
-        Module::Request => client::request(c, args),
-        Module::ReadStart => {
+        EntryMember::ConnectionListener => server::connection_listener(c, this, args),
+        EntryMember::CreateServer => server::create_server(c, this, args),
+        EntryMember::Get => client::get_request(c, args),
+        EntryMember::Request => client::request(c, args),
+        EntryMember::ReadStart => {
             let value = arg(c, args, 0);
             incoming::read_start(c, value)?;
             Ok(c.undefined())
         }
-        Module::ReadStop => {
+        EntryMember::ReadStop => {
             let socket = arg(c, args, 0);
             if !is_nullish(c, socket) {
                 call_method(c, socket, "pause", &[])?;
             }
             Ok(c.undefined())
         }
-        Module::PreClose => {
+        EntryMember::PreClose => {
             let value = arg(c, args, 0);
             server::pre_close(c, value)?;
             Ok(c.undefined())
         }
-        Module::ValidateHeaderName
-        | Module::ValidateHeaderValue
-        | Module::SetMaxIdleParsers
-        | Module::MaxHeaderSize
-        | Module::GlobalAgent
-        | Module::SetGlobalAgent
-        | Module::CheckInvalidHeaderChar
-        | Module::CheckIsHttpToken
-        | Module::FreeParser
-        | Module::IsLenient
-        | Module::PrepareError => unreachable!("only the entry members route to entry_member"),
     }
 }
 
 /// The module functions that validate header names, values and tokens.
-fn header_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcome {
+fn header_member(c: &mut Context<'_>, member: HeaderMember, args: &[RootId]) -> Outcome {
     match member {
-        Module::ValidateHeaderName => {
+        HeaderMember::ValidateHeaderName => {
             let [name, label] = arguments(c, args);
             outgoing::validate_header_name(c, name, label)?;
             Ok(c.undefined())
         }
-        Module::ValidateHeaderValue => {
+        HeaderMember::ValidateHeaderValue => {
             let [name, value] = arguments(c, args);
             outgoing::validate_header_value(c, name, value)?;
             Ok(c.undefined())
         }
-        Module::CheckInvalidHeaderChar => {
+        HeaderMember::CheckInvalidHeaderChar => {
             let [name] = arguments(c, args);
             let invalid = outgoing::has_invalid_header_char(c, name)?;
             Ok(c.boolean(invalid))
         }
-        Module::CheckIsHttpToken => {
+        HeaderMember::CheckIsHttpToken => {
             let [name] = arguments(c, args);
             let token = outgoing::is_token(c, name)?;
             Ok(c.boolean(token))
         }
-        Module::ConnectionListener
-        | Module::CreateServer
-        | Module::Get
-        | Module::Request
-        | Module::SetMaxIdleParsers
-        | Module::MaxHeaderSize
-        | Module::GlobalAgent
-        | Module::SetGlobalAgent
-        | Module::ReadStart
-        | Module::ReadStop
-        | Module::PreClose
-        | Module::FreeParser
-        | Module::IsLenient
-        | Module::PrepareError => unreachable!("only the header members route to header_member"),
     }
 }
 
 /// The module functions that manage the parser of a connection and its errors.
-fn parser_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcome {
+fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> Outcome {
     match member {
-        Module::FreeParser => {
+        ParserMember::FreeParser => {
             let [parser, request, socket] = arguments(c, args);
             let request = if is_nullish(c, request) {
                 None
@@ -259,7 +232,7 @@ fn parser_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcom
             parsing::free(c, parser, request, socket)?;
             Ok(c.undefined())
         }
-        Module::IsLenient => {
+        ParserMember::IsLenient => {
             let lenient = node_state(c)
                 .borrow()
                 .config
@@ -267,26 +240,11 @@ fn parser_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcom
                 .enabled(parsing::INSECURE_PARSER_FLAG);
             Ok(c.boolean(lenient))
         }
-        Module::PrepareError => {
+        ParserMember::PrepareError => {
             let [error, _, raw] = arguments(c, args);
             c.assign_named_property_rooted(error, "rawPacket", raw)?;
             Ok(c.undefined())
         }
-        Module::ConnectionListener
-        | Module::CreateServer
-        | Module::ValidateHeaderName
-        | Module::ValidateHeaderValue
-        | Module::Get
-        | Module::Request
-        | Module::SetMaxIdleParsers
-        | Module::MaxHeaderSize
-        | Module::GlobalAgent
-        | Module::SetGlobalAgent
-        | Module::ReadStart
-        | Module::ReadStop
-        | Module::PreClose
-        | Module::CheckInvalidHeaderChar
-        | Module::CheckIsHttpToken => unreachable!("only the parser members route to parser_member"),
     }
 }
 
@@ -297,38 +255,24 @@ fn arguments<const N: usize>(c: &mut Context<'_>, args: &[RootId]) -> [RootId; N
 }
 
 /// The module's settings: the parser cap, the header size and the global agent.
-fn setting_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcome {
+fn setting_member(c: &mut Context<'_>, member: SettingMember, args: &[RootId]) -> Outcome {
     match member {
-        Module::SetMaxIdleParsers => {
+        SettingMember::SetMaxIdleParsers => {
             let max = arg(c, args, 0);
             let maximum = c.number(f64::from(i32::MAX));
             crate::modules::util_shared_vm::validate_integer(c, max, "max", 1.0, maximum)?;
             Ok(c.undefined())
         }
-        Module::MaxHeaderSize => {
+        SettingMember::MaxHeaderSize => {
             let size = max_header_size(c);
             Ok(c.number(size))
         }
-        Module::GlobalAgent => class(c, Class::GlobalAgent),
-        Module::SetGlobalAgent => {
+        SettingMember::GlobalAgent => class(c, Class::GlobalAgent),
+        SettingMember::SetGlobalAgent => {
             let value = arg(c, args, 0);
             set_class(c, Class::GlobalAgent, value)?;
             Ok(c.undefined())
         }
-        Module::ConnectionListener
-        | Module::CreateServer
-        | Module::ValidateHeaderName
-        | Module::ValidateHeaderValue
-        | Module::Get
-        | Module::Request
-        | Module::ReadStart
-        | Module::ReadStop
-        | Module::PreClose
-        | Module::CheckInvalidHeaderChar
-        | Module::CheckIsHttpToken
-        | Module::FreeParser
-        | Module::IsLenient
-        | Module::PrepareError => unreachable!("only the settings members route to setting_member"),
     }
 }
 

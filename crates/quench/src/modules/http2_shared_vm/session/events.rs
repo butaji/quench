@@ -32,17 +32,76 @@ pub(super) fn dispatch(
         }),
         Event::WriteDone { stream } => with_stream(c, session, stream, stream::write_done),
         Event::WantTrailers { stream } => with_stream(c, session, stream, stream::on_trailers),
-        Event::Headers { .. }
-        | Event::StreamClosed { .. }
-        | Event::RemoteSettings
-        | Event::SettingsAck { .. }
-        | Event::Ping { .. }
-        | Event::PingAck { .. }
-        | Event::Goaway { .. }
-        | Event::AltSvc { .. }
-        | Event::Origin { .. }
-        | Event::ConnectionError { .. } => session_event(c, session, event),
+        Event::RemoteSettings => session_event(c, session, SessionEvent::RemoteSettings),
+        Event::SettingsAck { duration } => {
+            session_event(c, session, SessionEvent::SettingsAck { duration })
+        }
+        Event::Ping { payload } => session_event(c, session, SessionEvent::Ping { payload }),
+        Event::PingAck { payload, duration } => {
+            session_event(c, session, SessionEvent::PingAck { payload, duration })
+        }
+        Event::Goaway {
+            code,
+            last_stream,
+            data,
+        } => session_event(
+            c,
+            session,
+            SessionEvent::Goaway {
+                code,
+                last_stream,
+                data,
+            },
+        ),
+        Event::AltSvc {
+            stream,
+            origin,
+            value,
+        } => session_event(
+            c,
+            session,
+            SessionEvent::AltSvc {
+                stream,
+                origin,
+                value,
+            },
+        ),
+        Event::Origin { origins } => session_event(c, session, SessionEvent::Origin { origins }),
+        Event::ConnectionError { code } => {
+            session_event(c, session, SessionEvent::ConnectionError { code })
+        }
     }
+}
+
+/// The connection events the session itself handles, with their payloads.
+enum SessionEvent {
+    RemoteSettings,
+    SettingsAck {
+        duration: f64,
+    },
+    Ping {
+        payload: [u8; frame::PING_LENGTH],
+    },
+    PingAck {
+        payload: [u8; frame::PING_LENGTH],
+        duration: f64,
+    },
+    Goaway {
+        code: u32,
+        last_stream: u32,
+        data: Vec<u8>,
+    },
+    AltSvc {
+        stream: u32,
+        origin: Vec<u8>,
+        value: Vec<u8>,
+    },
+    Origin {
+        origins: Vec<Vec<u8>>,
+    },
+    ConnectionError {
+        code: u32,
+    },
 }
 
 /// Run `deliver` on a stream's object, when the stream is live.
@@ -191,35 +250,32 @@ fn open_stream(
 }
 
 /// The session-level events, which reach the session itself.
-fn session_event(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), RootedError> {
+fn session_event(
+    c: &mut Context<'_>,
+    session: RootId,
+    event: SessionEvent,
+) -> Result<(), RootedError> {
     match event {
-        Event::RemoteSettings => on_remote_settings(c, session),
-        Event::SettingsAck { duration } => {
+        SessionEvent::RemoteSettings => on_remote_settings(c, session),
+        SessionEvent::SettingsAck { duration } => {
             let callback =
                 take_callback(c, session, |handle| handle.settings_callbacks.pop_front())?;
             settings_answered(c, session, callback, Some(duration))
         }
-        Event::Ping { payload } => on_ping(c, session, payload),
-        Event::PingAck { payload, duration } => on_ping_ack(c, session, payload, duration),
-        Event::Goaway {
+        SessionEvent::Ping { payload } => on_ping(c, session, payload),
+        SessionEvent::PingAck { payload, duration } => on_ping_ack(c, session, payload, duration),
+        SessionEvent::Goaway {
             code,
             last_stream,
             data,
         } => on_goaway(c, session, code, last_stream, data),
-        Event::AltSvc {
+        SessionEvent::AltSvc {
             stream,
             origin,
             value,
         } => on_altsvc(c, session, stream, origin, value),
-        Event::Origin { origins } => on_origin(c, session, origins),
-        Event::ConnectionError { code } => on_connection_error(c, session, code),
-        Event::Headers { .. }
-        | Event::Data { .. }
-        | Event::StreamClosed { .. }
-        | Event::WriteDone { .. }
-        | Event::WantTrailers { .. }
-        | Event::Goaway { .. }
-        | Event::AltSvc { .. } => unreachable!("stream events are delivered to their stream"),
+        SessionEvent::Origin { origins } => on_origin(c, session, origins),
+        SessionEvent::ConnectionError { code } => on_connection_error(c, session, code),
     }
 }
 

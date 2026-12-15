@@ -9,6 +9,7 @@ pub(crate) use self::fields::add_header_lines;
 use self::fields::{add_header_line, add_header_line_distinct, folded, set_folded, Fold};
 
 use super::{captured, current, function, get_slot, put_slot, Slot};
+use crate::modules::host_member_groups::member_groups;
 use crate::modules::host_members::leading;
 use crate::modules::js::{
     arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
@@ -100,107 +101,78 @@ fn define_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), Rooted
     )
 }
 
+member_groups! {
+    enum IncomingGroup for Member {
+        Head(HeadMember) => [Construct, Connection, SetConnection, SetTimeout, Read, Dump, Destroy],
+        Field(FieldMember) => [Headers, HeadersDistinct, Trailers, TrailersDistinct, SetHeaders, SetHeadersDistinct, SetTrailers, SetTrailersDistinct],
+        Header(HeaderMember) => [AddHeaderLines, AddHeaderLine, AddHeaderLineDistinct, SocketFinished, DestroyDone],
+    }
+}
+
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let which = current::<Member>(c)?;
-    head_member(c, this, args, which)
+    match IncomingGroup::of(current::<Member>(c)?) {
+        IncomingGroup::Head(which) => head_member(c, this, args, which),
+        IncomingGroup::Field(which) => field_member(c, this, args, which),
+        IncomingGroup::Header(which) => header_member(c, this, args, which),
+    }
 }
 
 /// The construction, the connection and the reading and destruction of a message.
-fn head_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn head_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: HeadMember) -> Outcome {
     match which {
-        Member::Construct => {
+        HeadMember::Construct => {
             let socket = arg(c, args, 0);
             initialize(c, this, socket).map(|_| c.undefined())
         }
-        Member::Connection => get(c, this, "socket"),
-        Member::SetConnection => {
+        HeadMember::Connection => get(c, this, "socket"),
+        HeadMember::SetConnection => {
             let value = arg(c, args, 0);
             put(c, this, "socket", value).map(|_| c.undefined())
         }
-        Member::SetTimeout => {
+        HeadMember::SetTimeout => {
             let (msecs, callback) = (arg(c, args, 0), arg(c, args, 1));
             set_timeout(c, this, msecs, callback)
         }
-        Member::Read => read(c, this).map(|_| c.undefined()),
-        Member::Dump => dump(c, this).map(|_| c.undefined()),
-        Member::Destroy => {
+        HeadMember::Read => read(c, this).map(|_| c.undefined()),
+        HeadMember::Dump => dump(c, this).map(|_| c.undefined()),
+        HeadMember::Destroy => {
             let (error, callback) = (arg(c, args, 0), arg(c, args, 1));
             destroy(c, this, error, callback).map(|_| c.undefined())
         }
-        Member::Headers
-        | Member::SetHeaders
-        | Member::HeadersDistinct
-        | Member::SetHeadersDistinct
-        | Member::Trailers
-        | Member::SetTrailers
-        | Member::TrailersDistinct
-        | Member::SetTrailersDistinct
-        | Member::AddHeaderLines
-        | Member::AddHeaderLine
-        | Member::AddHeaderLineDistinct
-        | Member::SocketFinished
-        | Member::DestroyDone => field_member(c, this, args, which),
     }
 }
 
 /// The head's folded headers and trailers, read and written.
-fn field_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn field_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: FieldMember) -> Outcome {
     match which {
-        Member::Headers => folded(c, this, Fold::Headers),
-        Member::HeadersDistinct => folded(c, this, Fold::HeadersDistinct),
-        Member::Trailers => folded(c, this, Fold::Trailers),
-        Member::TrailersDistinct => folded(c, this, Fold::TrailersDistinct),
-        Member::SetHeaders => set_folded(c, this, Fold::Headers, args),
-        Member::SetHeadersDistinct => set_folded(c, this, Fold::HeadersDistinct, args),
-        Member::SetTrailers => set_folded(c, this, Fold::Trailers, args),
-        Member::SetTrailersDistinct => set_folded(c, this, Fold::TrailersDistinct, args),
-        Member::Construct
-        | Member::Connection
-        | Member::SetConnection
-        | Member::SetTimeout
-        | Member::Read
-        | Member::Destroy
-        | Member::AddHeaderLines
-        | Member::AddHeaderLine
-        | Member::AddHeaderLineDistinct
-        | Member::Dump
-        | Member::SocketFinished
-        | Member::DestroyDone => header_member(c, this, args, which),
+        FieldMember::Headers => folded(c, this, Fold::Headers),
+        FieldMember::HeadersDistinct => folded(c, this, Fold::HeadersDistinct),
+        FieldMember::Trailers => folded(c, this, Fold::Trailers),
+        FieldMember::TrailersDistinct => folded(c, this, Fold::TrailersDistinct),
+        FieldMember::SetHeaders => set_folded(c, this, Fold::Headers, args),
+        FieldMember::SetHeadersDistinct => set_folded(c, this, Fold::HeadersDistinct, args),
+        FieldMember::SetTrailers => set_folded(c, this, Fold::Trailers, args),
+        FieldMember::SetTrailersDistinct => set_folded(c, this, Fold::TrailersDistinct, args),
     }
 }
 
 /// The raw header lines, and the destruction that waits on the socket.
-fn header_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member) -> Outcome {
+fn header_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: HeaderMember) -> Outcome {
     match which {
-        Member::AddHeaderLines => {
+        HeaderMember::AddHeaderLines => {
             let (headers, count) = (arg(c, args, 0), arg(c, args, 1));
             add_header_lines(c, this, headers, count).map(|_| c.undefined())
         }
-        Member::AddHeaderLine => {
+        HeaderMember::AddHeaderLine => {
             let ([field, value, destination], _) = leading::<HEADER_LINE_ARGUMENTS>(c, args);
             add_header_line(c, this, field, value, destination).map(|_| c.undefined())
         }
-        Member::AddHeaderLineDistinct => {
+        HeaderMember::AddHeaderLineDistinct => {
             let ([field, value, destination], _) = leading::<HEADER_LINE_ARGUMENTS>(c, args);
             add_header_line_distinct(c, field, value, destination).map(|_| c.undefined())
         }
-        Member::SocketFinished => socket_finished(c, args).map(|_| c.undefined()),
-        Member::DestroyDone => destroy_done(c).map(|_| c.undefined()),
-        Member::Construct
-        | Member::Connection
-        | Member::SetConnection
-        | Member::Headers
-        | Member::SetHeaders
-        | Member::HeadersDistinct
-        | Member::SetHeadersDistinct
-        | Member::Trailers
-        | Member::SetTrailers
-        | Member::TrailersDistinct
-        | Member::SetTrailersDistinct
-        | Member::SetTimeout
-        | Member::Read
-        | Member::Destroy
-        | Member::Dump => unreachable!("not an incoming member"),
+        HeaderMember::SocketFinished => socket_finished(c, args).map(|_| c.undefined()),
+        HeaderMember::DestroyDone => destroy_done(c).map(|_| c.undefined()),
     }
 }
 
