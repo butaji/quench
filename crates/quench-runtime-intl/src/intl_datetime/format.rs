@@ -27,7 +27,7 @@ impl Vm {
             .and_then(|value| self.string_value(value))
             .unwrap_or(locale);
         let locale = self.allocate_string(locale.into());
-        self.set_date_time_slot(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale)?;
+        self.set_hidden_value(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale)?;
         self.store_formatter_flags(formatter, options)?;
         Ok(formatter)
     }
@@ -39,10 +39,10 @@ impl Vm {
         options: (bool, bool, Value),
     ) -> Result<(), JsError> {
         let date = if options.0 { Value::TRUE } else { Value::FALSE };
-        self.set_date_time_slot(formatter, DATE_TIME_FORMAT_DATE_SLOT, date)?;
+        self.set_hidden_value(formatter, DATE_TIME_FORMAT_DATE_SLOT, date)?;
         let time = if options.1 { Value::TRUE } else { Value::FALSE };
-        self.set_date_time_slot(formatter, DATE_TIME_FORMAT_TIME_SLOT, time)?;
-        self.set_date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT, options.2)
+        self.set_hidden_value(formatter, DATE_TIME_FORMAT_TIME_SLOT, time)?;
+        self.set_hidden_value(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT, options.2)
     }
 
     pub(super) fn date_time_format_to_parts(
@@ -123,7 +123,7 @@ impl Vm {
         );
         let bound = self.bind_function(p, function, &[this])?;
         self.override_builtin_function_name(bound, "")?;
-        self.set_date_time_slot(this, DATE_TIME_FORMAT_BOUND_SLOT, bound)?;
+        self.set_hidden_value(this, DATE_TIME_FORMAT_BOUND_SLOT, bound)?;
         Ok(bound)
     }
 
@@ -186,7 +186,7 @@ impl Vm {
             DATE_TIME_FORMAT_RESOLVED_SLOT,
         ] {
             if let Some(value) = self.date_time_slot(formatter, slot) {
-                self.set_date_time_slot(receiver, slot, value)?;
+                self.set_hidden_value(receiver, slot, value)?;
             }
         }
         Ok(())
@@ -209,11 +209,11 @@ impl Vm {
             let entry = self.allocate_object(Self::empty_object(self.proto.object));
             let kind = self.allocate_string(kind.into());
             let value = self.allocate_string(value.into());
-            self.set_date_time_property(entry, "type", kind)?;
-            self.set_date_time_property(entry, "value", value)?;
+            self.set_hidden_value(entry, "type", kind)?;
+            self.set_hidden_value(entry, "value", value)?;
             if let Some(source) = source {
                 let source = self.allocate_string(source.into());
-                self.set_date_time_property(entry, "source", source)?;
+                self.set_hidden_value(entry, "source", source)?;
             }
             entries.push(entry);
         }

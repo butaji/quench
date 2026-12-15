@@ -14,7 +14,7 @@ mod store;
 pub(crate) use affixes::*;
 pub(crate) use digits::*;
 pub(crate) use format::IntlNumberFormatVm;
-pub(crate) use options::IntlNumberOptionsVm;
+pub(crate) use options::{IntlNumberOptionsVm, ROUNDING_INCREMENTS};
 pub(crate) use parts::IntlNumberPartsVm;
 pub(crate) use range::IntlNumberRangeVm;
 pub(crate) use resolved::IntlNumberResolvedVm;
@@ -352,17 +352,6 @@ impl Vm {
             .next()
             .map(|locale| sanitize_number_format_locale(&locale))
             .unwrap_or_else(|| DEFAULT_NUMBER_FORMAT_LOCALE.into()))
-    }
-
-    pub(super) fn set_intl_string_property(
-        &mut self,
-        object: Value,
-        key: &str,
-        value: &str,
-    ) -> Result<(), JsError> {
-        let atom = self.intern_atom(key);
-        let value = self.allocate_string(value.into());
-        self.set_property(object, atom, value)
     }
 
     pub(super) fn set_hidden_string(

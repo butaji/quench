@@ -211,7 +211,7 @@ impl Vm {
         let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
         let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
         Ok(
-            if fields.map_or_else(|| iso_is_leap_year(year), |fields| fields.is_leap_year) {
+            if fields.map_or_else(|| quench_temporal::is_leap_year(year), |fields| fields.is_leap_year) {
                 Value::TRUE
             } else {
                 Value::FALSE

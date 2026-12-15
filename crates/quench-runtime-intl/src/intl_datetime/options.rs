@@ -97,7 +97,7 @@ impl Vm {
         let temporal_defaults = needs_temporal_defaults(defaults, &flags);
         self.apply_default_components(resolved, defaults, temporal_zoned, &mut flags)?;
         if temporal_defaults {
-            self.set_date_time_property(
+            self.set_hidden_value(
                 resolved,
                 DATE_TIME_FORMAT_TEMPORAL_DEFAULTS_SLOT,
                 Value::TRUE,
@@ -138,9 +138,9 @@ impl Vm {
             .filter(|system| quench_intl::valid_numbering_system(system))
             .unwrap_or_else(|| quench_intl::default_numbering_system(locale).into());
         let calendar_value = self.allocate_string(locale_calendar.name().into());
-        self.set_date_time_property(resolved, "calendar", calendar_value)?;
+        self.set_hidden_value(resolved, "calendar", calendar_value)?;
         let numbering_value = self.allocate_string(locale_numbering_system.clone().into());
-        self.set_date_time_property(resolved, "numberingSystem", numbering_value)?;
+        self.set_hidden_value(resolved, "numberingSystem", numbering_value)?;
         Ok((locale_calendar, locale_numbering_system))
     }
 
@@ -243,7 +243,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (component, value) in components {
             let value = self.allocate_string((*value).into());
-            self.set_date_time_property(resolved, component, value)?;
+            self.set_hidden_value(resolved, component, value)?;
             if matches!(*component, "year" | "month" | "day") {
                 flags.has_date = true;
             } else {
@@ -252,7 +252,7 @@ impl Vm {
         }
         if add_zone_name {
             let time_zone_name = self.allocate_string("short".into());
-            self.set_date_time_property(resolved, "timeZoneName", time_zone_name)?;
+            self.set_hidden_value(resolved, "timeZoneName", time_zone_name)?;
         }
         Ok(())
     }
@@ -260,7 +260,7 @@ impl Vm {
     fn set_default_date_components(&mut self, options: Value) -> Result<(), JsError> {
         let numeric = self.allocate_string("numeric".into());
         for name in ["year", "month", "day"] {
-            self.set_date_time_property(options, name, numeric)?;
+            self.set_hidden_value(options, name, numeric)?;
         }
         Ok(())
     }
@@ -268,7 +268,7 @@ impl Vm {
     fn set_default_time_components(&mut self, options: Value) -> Result<(), JsError> {
         let numeric = self.allocate_string("numeric".into());
         for name in ["hour", "minute", "second"] {
-            self.set_date_time_property(options, name, numeric)?;
+            self.set_hidden_value(options, name, numeric)?;
         }
         Ok(())
     }
@@ -374,14 +374,14 @@ impl Vm {
             *locale = remove_locale_unicode_key(locale, "hc");
         }
         let cycle_value = self.allocate_string(cycle.into());
-        self.set_date_time_property(options, "hourCycle", cycle_value)?;
+        self.set_hidden_value(options, "hourCycle", cycle_value)?;
         let is_hour12 = matches!(cycle, "h11" | "h12");
         let hour12_value = if hour12.unwrap_or(is_hour12) {
             Value::TRUE
         } else {
             Value::FALSE
         };
-        self.set_date_time_property(options, "hour12", hour12_value)
+        self.set_hidden_value(options, "hour12", hour12_value)
     }
 }
 

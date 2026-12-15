@@ -74,7 +74,7 @@ impl Vm {
         let time_zone = normalize_time_zone_identifier(&zoned.time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
         let time_zone = self.allocate_string(time_zone.into());
-        self.set_date_time_property(resolved, "timeZone", time_zone)?;
+        self.set_hidden_value(resolved, "timeZone", time_zone)?;
         let instant = self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(self.proto.object)),
             epoch_nanoseconds: Box::new(zoned.epoch_nanoseconds),

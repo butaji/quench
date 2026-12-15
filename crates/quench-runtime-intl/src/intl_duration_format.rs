@@ -362,15 +362,15 @@ impl Vm {
             ("numberingSystem", options.numbering_system.as_str()),
             ("style", options.style.name()),
         ] {
-            self.set_intl_string_property(result, key, value)?;
+            self.set_hidden_string(result, key, value)?;
         }
         for ((unit, style), display) in DURATION_FIELDS
             .iter()
             .zip(options.units.iter())
             .zip(options.displays.iter())
         {
-            self.set_intl_string_property(result, unit, style.name())?;
-            self.set_intl_string_property(result, &format!("{unit}Display"), display.name())?;
+            self.set_hidden_string(result, unit, style.name())?;
+            self.set_hidden_string(result, &format!("{unit}Display"), display.name())?;
         }
         if let Some(digits) = options.fractional_digits {
             let atom = self.intern_atom("fractionalDigits");

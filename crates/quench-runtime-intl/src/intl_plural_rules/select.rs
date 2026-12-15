@@ -12,7 +12,7 @@ impl Vm {
         let input = args.first().copied().unwrap_or(Value::UNDEFINED);
         let number = self.to_number(p, input)?;
         let number = self.round_plural_rules_number(this, number);
-        let notation = self.plural_slot(this, PLURAL_RULES_NOTATION_SLOT, PluralNotation::Standard);
+        let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT).unwrap_or(PluralNotation::Standard);
         let category = if notation == PluralNotation::Compact {
             let (significand, exponent) = compact_plural_operand(&number);
             if exponent == 0 {

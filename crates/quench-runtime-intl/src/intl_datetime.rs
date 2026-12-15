@@ -170,7 +170,7 @@ impl Vm {
                     .unwrap_or(locale);
                 let formatter = vm.allocate_object(Self::empty_object(prototype));
                 let locale_value = vm.allocate_string(locale.into());
-                vm.set_date_time_slot(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
+                vm.set_hidden_value(formatter, DATE_TIME_FORMAT_OPTIONS_SLOT, locale_value)?;
                 vm.store_formatter_flags(formatter, options)?;
                 Ok(formatter)
             })
@@ -226,25 +226,6 @@ impl Vm {
     fn date_time_option(&self, options: Value, name: &str) -> Option<Value> {
         self.lookup_atom(name)
             .and_then(|atom| self.own_property(options, atom))
-    }
-
-    fn set_date_time_property(
-        &mut self,
-        object: Value,
-        name: &str,
-        value: Value,
-    ) -> Result<(), JsError> {
-        let atom = self.intern_atom(name);
-        self.set_property(object, atom, value)
-    }
-
-    fn set_date_time_slot(
-        &mut self,
-        object: Value,
-        name: &str,
-        value: Value,
-    ) -> Result<(), JsError> {
-        self.set_date_time_property(object, name, value)
     }
 
     fn date_time_slot(&self, object: Value, name: &str) -> Option<Value> {

@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
-use quench_temporal::{OptionEnum, option_enum};
+use quench_temporal::option_enum;
 
 option_enum! {
     /// How much of a unit name a relative time format writes.
@@ -143,8 +143,8 @@ impl Vm {
         let locale = self
             .hidden_string(this, RELATIVE_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
-        let style = self.relative_slot(this, RELATIVE_STYLE_SLOT, RelativeStyle::Long);
-        let numeric = self.relative_slot(this, RELATIVE_NUMERIC_SLOT, RelativeNumeric::Always);
+        let style = crate::intl_number::hidden_option(self, this, RELATIVE_STYLE_SLOT).unwrap_or(RelativeStyle::Long);
+        let numeric = crate::intl_number::hidden_option(self, this, RELATIVE_NUMERIC_SLOT).unwrap_or(RelativeNumeric::Always);
         let numbering_system = self
             .hidden_string(this, RELATIVE_NUMBERING_SYSTEM_SLOT)
             .unwrap_or_else(|| "latn".into());
@@ -154,13 +154,6 @@ impl Vm {
             numeric,
             numbering_system,
         })
-    }
-
-    /// The variant a relative time format slot stores, `default` when the slot is missing.
-    fn relative_slot<T: OptionEnum>(&self, this: Value, slot: &str, default: T) -> T {
-        self.hidden_string(this, slot)
-            .and_then(|text| T::from_spelling(&text))
-            .unwrap_or(default)
     }
 
     fn relative_parts_array(
