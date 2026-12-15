@@ -58,7 +58,6 @@ pub fn scan(
         measures.insert(format!("file-lines {file}"), lines);
     }
     crate::data_layout::scan(file, syntax, measures);
-    crate::fn_identity::scan(file, syntax, measures);
     let hot = crate::hot_path::is_hot(file) && !crate::test_paths::in_test_path(file);
     let mut functions = Functions {
         file,

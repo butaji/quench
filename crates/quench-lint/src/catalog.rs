@@ -1,6 +1,6 @@
-//! The opcode catalog as the lint reads it: the rows of the `opcodes!` table (`bytecode/opcode_rows.rs`),
-//! each opcode with the columns it declares (`class`, `staged`, `step`, ...). The native-form
-//! measure reads the same rows, so a question about the catalog has one answer.
+//! The opcode catalog as a build reads it: the rows of the `opcodes!` table
+//! (`bytecode/opcode_rows.rs`), each opcode with the columns it declares (`class`, `staged`,
+//! `step`, ...). `quench-bjit`'s build script includes this file by path, so the table has one reader.
 
 use std::collections::BTreeMap;
 

@@ -1,9 +1,6 @@
 [build]
 # Enforce clippy rules from .clippy.toml — never allow warnings.
 # 64-byte function alignment measured +3.4% on Linux CoreMark (Linear TOD-19).
-# Every function keeps its own address: LLVM's MergeFunctions folds generic instances with
-# identical bodies, and a lane record's handler address names its form until each record
-# carries an explicit kind (quench-lint `fn-identity`, shrink-only).
 # Relaxable GOT relocations: rustc emitted plain R_X86_64_GOTPCREL for every cross-crate call
 # and address (`call *__rust_dealloc@GOTPCREL(%rip)`), which the linker cannot rewrite, so
 # the -no-pie executable kept a 71 KB GOT of link-time constants that every run reads
