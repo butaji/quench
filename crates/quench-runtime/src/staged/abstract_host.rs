@@ -55,7 +55,7 @@ type HostBindings = std::collections::HashMap<&'static str, HostObject>;
 
 /// The bare host supplies the global object's name and the same operation
 /// descriptors that install its functions in the concrete realm.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Bare {
     bodies: &'static [crate::bytecode::GlobalBody],
     installed: std::collections::HashMap<&'static str, u32>,
@@ -269,12 +269,13 @@ impl Abstract {
                 if matches!(args, [arg] if arg.ty.int_range().is_some_and(|r| r.fits_int32())) => true,
             Some(HostObject::Operation(_, row)) => row.ascii_line(args, |slot| {
                 slot.ty == Type::language(ValueType::String)
-                    && self.string_indices(&slot.value).is_some_and(|indices| {
+                    && (slot.value.points == super::abstract_stage::Points::ASCII
+                        || self.string_indices(&slot.value).is_some_and(|indices| {
                         !indices.is_empty()
                             && indices.iter().all(|&i| {
                                 self.objects.text_of(i).is_some_and(|text| text.is_ascii())
                             })
-                    })
+                    }))
             }),
             None |
             Some(HostObject::Globals { .. }) |

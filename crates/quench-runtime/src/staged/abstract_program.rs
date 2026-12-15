@@ -6,26 +6,33 @@
 //! context-insensitive view joins the same transfers into one summary per source.
 
 mod module_roots;
+mod prepared;
 mod readers;
+use prepared::Solution;
+mod closed;
+mod limits;
 mod scalarize;
+mod sequences;
 mod views;
+pub use closed::{Kernel, Reduction};
+mod observers;
 mod worklist;
 pub(super) use readers::{Location, Readers};
 
-use crate::bytecode::Atom;
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
-use super::abstract_flow::{Count, Solved};
-use super::exits::Exits;
-use quench_facts::thrown::Caught;
+use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_objects::records;
 use super::abstract_stage::Abstract;
 use super::edge_checks::EdgeCheck;
-use super::program_set::{ProgramSet};
-use quench_facts::ids::{TextId};
+use super::exits::Exits;
+use super::program_set::ProgramSet;
 use crate::bitset::BitSet;
+use crate::bytecode::Atom;
 use crate::bytecode::ResidualProgram;
+use quench_facts::ids::TextId;
+use quench_facts::thrown::Caught;
 
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
@@ -48,9 +55,15 @@ pub(super) fn closures(stage: &Abstract, slot: Slot) -> Option<Vec<u32>> {
 /// The global functions a call effect enters, as the solve names them: the source of the one body a `Direct` call
 /// enters, or the closures a `Callee` slot names when it is only records (`records`), since any other value may be
 /// code the solve does not see. `None` where the effect names no such set; a caller treats that as an escape.
-pub(super) fn callees_of(stage: &Abstract, solved: &[Option<Solved>], effect: Option<Effect>) -> Option<Vec<u32>> {
+pub(super) fn callees_of(
+    stage: &Abstract,
+    solved: &[Option<Solved>],
+    effect: Option<Effect>,
+) -> Option<Vec<u32>> {
     match effect? {
-        Effect::Direct(body) | Effect::Super(body) => Some(vec![solved.get(body as usize)?.as_ref()?.source]),
+        Effect::Direct(body) | Effect::Super(body) => {
+            Some(vec![solved.get(body as usize)?.as_ref()?.source])
+        }
         Effect::Callee(slot) => {
             let functions = closures(stage, slot)?;
             (!functions.is_empty() && records(stage, slot)).then_some(functions)
@@ -75,15 +88,15 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .iter()
         .map(|&site| match stage.allocation(site) {
             crate::staged::Allocation::Closure { function } => Some(function),
-            crate::staged::Allocation::Empty { .. } |
-            crate::staged::Allocation::Array { .. } |
-            crate::staged::Allocation::ArrayOf { .. } |
-            crate::staged::Allocation::RegExp { .. } |
-            crate::staged::Allocation::ConstArray { .. } |
-            crate::staged::Allocation::ObjectPair { .. } |
-            crate::staged::Allocation::ObjectLiteral { .. } |
-            crate::staged::Allocation::Template { .. } |
-            crate::staged::Allocation::Concat { .. } => None,
+            crate::staged::Allocation::Empty { .. }
+            | crate::staged::Allocation::Array { .. }
+            | crate::staged::Allocation::ArrayOf { .. }
+            | crate::staged::Allocation::RegExp { .. }
+            | crate::staged::Allocation::ConstArray { .. }
+            | crate::staged::Allocation::ObjectPair { .. }
+            | crate::staged::Allocation::ObjectLiteral { .. }
+            | crate::staged::Allocation::Template { .. }
+            | crate::staged::Allocation::Concat { .. } => None,
         });
     let first = functions.next()??;
     functions
@@ -95,8 +108,14 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Argument {
-    Text { position: usize, literal: TextId },
-    View { position: usize, site: super::abstract_stage::Site },
+    Text {
+        position: usize,
+        literal: TextId,
+    },
+    View {
+        position: usize,
+        site: super::abstract_stage::Site,
+    },
 }
 
 impl Argument {
@@ -113,7 +132,9 @@ impl Argument {
             }
             // Preserve the correlation between a view and its other arguments.
             // Key by allocation site, never by a runtime object or index.
-            if view.is_none() && slot.ty == object && !stage.objects.views.is_empty()
+            if view.is_none()
+                && slot.ty == object
+                && !stage.objects.views.is_empty()
                 && let &[site] = stage.sites(slot.value)
                 && stage.objects.views.contains_key(&site)
             {
@@ -132,6 +153,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
+    fixed: Vec<(usize, Slot)>,
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
     /// What each function throws out of itself (`Solved::exits`): what a call of it throws out of its caller.
@@ -163,6 +185,7 @@ impl Calls {
     #[cold]
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
+            fixed: Vec::new(),
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             abrupt: vec![Slot::UNSET; functions],
@@ -206,7 +229,10 @@ impl Calls {
     /// The summary a call of `source` with `args` enters: a version keyed by
     /// the static argument when versioned, else the source's own summary.
     fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
-        match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
+        match args
+            .filter(|_| self.versioned)
+            .and_then(|args| Argument::of(stage, args))
+        {
             Some(key) => self.target(stage, source, key),
             None => source,
         }
@@ -242,11 +268,7 @@ impl Calls {
     /// Only constructors need this proof. Decode each reached constructor
     /// once and intersect the guarantees of all its possible targets.
     #[cold]
-    pub(super) fn common_fields(
-        &mut self,
-        set: &ProgramSet<'_>,
-        callees: &[u32],
-    ) -> Vec<Atom> {
+    pub(super) fn common_fields(&mut self, set: &ProgramSet<'_>, callees: &[u32]) -> Vec<Atom> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
@@ -302,7 +324,12 @@ impl Calls {
 
     /// Joins `returned` into what function `index` returns; its callers run again where that grew.
     #[cold]
-    fn returns(&mut self, stage: &mut Abstract, index: usize, solved: &Solved) {
+    fn returns(&mut self, stage: &mut Abstract, index: usize, solved: &mut Solved) {
+        if let Ok(i) = self.fixed.binary_search_by_key(&index, |item| item.0) {
+            let slot = self.fixed[i].1;
+            solved.returned = slot;
+            solved.exits = super::exits::Exits::of(slot, Slot::UNSET, Caught::NONE);
+        }
         stage.leak([solved.returned]);
         let before = self.returned[index];
         let mut joined = before.join(stage, solved.returned);
@@ -357,7 +384,9 @@ impl Calls {
     /// A synchronous call resumes only on a normal edge. The shared store
     /// still determines each cell's value, including writes through aliases.
     pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
-        let Some(cells) = &self.normal[body as usize] else { return false };
+        let Some(cells) = &self.normal[body as usize] else {
+            return false;
+        };
         for &cell in Stored::unchecked_suffix(cells, &frame.stored) {
             frame.remember(cell);
         }
@@ -397,7 +426,7 @@ pub fn solve_set(
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(set.function_count(), false);
-    propagate(stage, set, entry, calls)
+    propagate(stage, set, entry, calls).solved
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -409,39 +438,46 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
+    project_with::<super::Concrete>(stage, program, context, entry)
+}
+
+/// Provision the stage for closed reductions independently of the solve.
+#[cold]
+pub fn project_with<R: Reduction>(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    context: DecodeContext<'_>,
+    entry: (u32, AbstractFrame),
+) -> Vec<Option<Solved>> {
     let set = ProgramSet::single(program, context);
     let calls = Calls::new(set.function_count(), true);
-    let mut solved = propagate(stage, &set, entry, calls);
+    let fresh = stage.sites.is_empty() && stage.bare.is_some();
+    let mut initial = propagate(stage, &set, entry.clone(), calls);
+    sequences::scalarize(
+        stage,
+        program,
+        context,
+        &initial.bodies,
+        &mut initial.solved,
+    );
+    let mut solution = if fresh {
+        closed::narrow::<R>(stage, program, context, entry, initial)
+    } else {
+        initial
+    };
+    scalarize::unobserved(stage, program, context, &mut solution);
+    let Solution {
+        mut solved, bodies, ..
+    } = solution;
     views::scalarize(stage, &set, &mut solved);
+    limits::resolve(program, &bodies, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
-    stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
+    stage.scalar_calls =
+        stage.bare.is_some() && !stage.escaped() && scalarize::scalar_calls(&solved);
     if stage.scalar_calls {
         scalarize::return_windows(&mut solved);
     }
     solved
-}
-
-/// A direct call only transfers the primary result to its destination.
-/// Tail forwarding cannot expose the count unless some reachable observer
-/// consumes it. Keep the effect match exhaustive so new host rows have to
-/// state their demand. Unresolved calls include pack and spread helpers.
-#[cold]
-fn scalar_calls(solved: &[Option<Solved>]) -> bool {
-    solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
-        .filter_map(|row| row.effect)
-        .all(scalar_effect)
-}
-
-fn scalar_effect(effect: Effect) -> bool {
-    match effect {
-        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::SuperCall(_)
-        | Effect::Pack(None) => false,
-        Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-        Effect::Direct(_) | Effect::Super(_) | Effect::SuperError(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
-        | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-        | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-        | Effect::Environment { .. } | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
-    }
 }
 
 #[cold]
@@ -450,16 +486,15 @@ fn propagate(
     set: &ProgramSet<'_>,
     (entry, frame): (u32, AbstractFrame),
     mut calls: Calls,
-) -> Vec<Option<Solved>> {
+) -> Solution {
     let functions = set.function_count();
     stage.bind_program(set);
     stage.enter_once(entry);
     stage.readers.pending = BitSet::new(functions);
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, set, entry, frame);
-    solve_worklist(stage, set, &mut calls, &mut solved);
-    stage.readers = Readers::default();
-    solved
+    let bodies = solve_worklist(stage, set, &mut calls, &mut solved);
+    Solution::finish(stage, calls, entry, solved, bodies)
 }
 
 #[cfg(test)]

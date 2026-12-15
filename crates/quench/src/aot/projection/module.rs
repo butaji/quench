@@ -9,7 +9,7 @@ use super::statics::{Data, RootedData};
 use super::temperature;
 use quench_emit::call_signature::typed_signature;
 use quench_emit::jit_backend::CompileLevel;
-use quench_layers::engine::closed::Storage;
+use quench_layers::engine::closed::{Global, Storage};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, types};
@@ -17,7 +17,7 @@ use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperatu
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_facts::host_edges::Wire;
-use quench_runtime::staged::closed_world::{self, ClosedWorld};
+use quench_runtime::staged::closed_world::ClosedWorld;
 use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::program_set::{ProgramSet};
 use quench_facts::ids::{TextId};
@@ -225,7 +225,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     };
     let set = program_set(closed)?;
     let roots = roots(&set, closed.files().len());
-    let world = closed_world::solve((entry.realm)(&entry.path), &set, &roots).map_err(Rule::Storage)?;
+    let world = Global { stage: (entry.realm)(&entry.path), set: &set, roots: &roots }.specialize().map_err(Rule::Storage)?;
     import_stores(&world)?;
     let storage = Storage::of(world.storage());
     let unit = Unit {

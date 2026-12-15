@@ -198,7 +198,7 @@ pub(super) struct Registers<'a> {
     /// Each register's representations.
     pub(super) reps: &'a [Reps],
     /// The solve's decided facts of the row before the step.
-    pub(super) before: &'a RowFacts,
+    pub(super) before: &'a RowFacts<'a>,
     /// Why a write found no home for its value, if one did.
     pub(super) refused: Option<Missing>,
     /// The function's `this`, a record's address, where it takes one.
@@ -249,7 +249,7 @@ impl Registers<'_> {
 }
 
 impl Homes for Registers<'_> {
-    fn row(&self) -> Option<&RowFacts> {
+    fn row(&self) -> Option<&RowFacts<'_>> {
         Some(self.before)
     }
 

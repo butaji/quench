@@ -29,8 +29,8 @@ fn fast_extended_i32_bitwise(op: u32, a: i32, b: i32) -> Option<Value> {
         BINARY_OP_INT64_AND => a & b,
         BINARY_OP_INT64_OR => a | b,
         BINARY_OP_INT64_XOR => a ^ b,
-        BINARY_OP_INT64_SHL => i32::try_from(shift_left_i64(i64::from(a), i64::from(b))).ok()?,
-        BINARY_OP_INT64_SHR => i32::try_from(shift_right_i64(i64::from(a), i64::from(b))).ok()?,
+        BINARY_OP_INT64_SHL => i32::try_from(Shift::<true>.exact(i64::from(a), i64::from(b))).ok()?,
+        BINARY_OP_INT64_SHR => i32::try_from(Shift::<false>.exact(i64::from(a), i64::from(b))).ok()?,
         _ => return None,
     }))
 }

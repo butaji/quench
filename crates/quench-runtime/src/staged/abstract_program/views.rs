@@ -21,7 +21,7 @@ fn group(stage: &Abstract, slot: Slot) -> Option<Site> {
     stage.backing(single(stage, slot)?)
 }
 
-fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
+pub(super) fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
     let &[site] = stage.sites(slot.value) else {
         return None;
     };

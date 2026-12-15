@@ -254,7 +254,7 @@ impl Operation<u64, ()> {
             Self::Number(operation) => Some(operation),
             Self::Move { .. } | Self::LoadConst { .. } | Self::LoadLocalPlain { .. } |
             Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. } |
-            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } | Self::CountedLoop { .. } |
+            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } | Self::CountedLoop(_) |
             Self::JumpIf { .. } | Self::LoadThis { .. } | Self::LoadCallee { .. } |
             Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
             Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |

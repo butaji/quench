@@ -48,6 +48,7 @@ impl<W, P> Operation<W, P> {
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
+            (load @ Self::LoadConst { .. }, Some(Effect::LocalBytes { .. })) => load,
             (_, Some(Effect::Virtual | Effect::LocalBytes { .. })) => Self::Nop,
             (Self::Call(CallOperation::Site(_)), Some(Effect::Pack(Some(_)))) => Self::Nop,
             (Self::Call(CallOperation::Site(site)), Some(Effect::Literal(index))) => Self::LoadConst {
@@ -62,6 +63,21 @@ impl<W, P> Operation<W, P> {
                 destination: site.result,
                 source,
             },
+            (Self::CountedLoop(mut edge), Some(Effect::Trips(count))) => {
+                edge.trips = Some(count);
+                Self::CountedLoop(edge)
+            }
+            (op, effect) => op.control_effect(effect),
+        }
+    }
+
+    #[cfg(not(stencil_build))]
+    fn control_effect(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
+        use crate::staged::abstract_frame::Effect;
+        match (self, effect) {
+            (Self::JumpIf { register, taken, .. }, Some(Effect::Predicate(dst))) if register == dst => {
+                Self::JumpIf { register, taken, truth: TruthRule::Coercive }
+            }
             (Self::JumpIf { .. } | Self::CompareJump { .. }, Some(Effect::Branch(true))) => Self::Jump,
             (Self::JumpIf { .. } | Self::CompareJump { .. }, Some(Effect::Branch(false))) => Self::Nop,
             (other, _) => other,

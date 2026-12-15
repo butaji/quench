@@ -103,7 +103,7 @@ impl<W, P> Operation<W, P> {
             Operation::Move { .. } | Operation::LoadConst { .. } |
             Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
             Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
-            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(..) |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(_) |
             Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
             Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
@@ -155,7 +155,7 @@ impl<W, P> Operation<W, P> {
             Operation::Move { .. } | Operation::LoadConst { .. } |
             Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
             Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
-            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(..) |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(_) |
             Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
             Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
             Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |

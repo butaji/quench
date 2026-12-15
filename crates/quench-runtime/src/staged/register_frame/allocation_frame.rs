@@ -8,6 +8,18 @@ use crate::bytecode::Register;
 /// A frame that makes a literal's heap values; a frame with no heap declines each, leaving the
 /// instruction to the interpreter.
 pub trait AllocationFrame<S: Stage>: Frame<S> {
+    /// A fixed, nonescaping allocation in this activation. Only the
+    /// lifetime proof can request stack storage.
+    #[cfg(not(stencil_build))]
+    fn activation_bytes(
+        &mut self,
+        _stage: &mut S,
+        _proof: crate::staged::lifetime::Region,
+        _bytes: u32,
+    ) -> Option<S::Word> {
+        None
+    }
+
     /// The heap value `allocation` makes, defined into `destination`; `None` where the frame
     /// has no allocator for it or the value is the general path's (a due collection).
     #[inline]

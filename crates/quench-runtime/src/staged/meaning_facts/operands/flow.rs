@@ -29,7 +29,7 @@ pub fn for_in_exit_target(instruction: WideInstruction) -> Option<usize> {
 pub fn jump_tested_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::JumpIf { register, .. }) => Some(*register),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -42,7 +42,7 @@ pub fn awaited_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Reg
             value,
             ..
         }) => Some(*value),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -55,7 +55,7 @@ pub fn yield_parts<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Registe
             value,
             destination,
         }) => Some((*value, *destination)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -64,6 +64,6 @@ pub fn yield_parts<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Registe
 pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::Return { source }) => Some(*source),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }

@@ -8,6 +8,7 @@ use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
     BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
     BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
+    BINARY_OP_INT64_SHL, BINARY_OP_INT64_SHR,
     CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
     NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
 };
@@ -72,7 +73,7 @@ impl ArithmeticMode {
     }
 
     /// The bytecode binary operator code for bitwise `op` under this mode: `Exact` names the
-    /// 64-bit integer operators, of which `&`, `|` and `^` have one.
+    /// 64-bit integer operators with signed shift counts.
     #[cfg_attr(stencil_build, allow(dead_code))]
     #[inline(always)]
     pub fn bitwise_operator(self, op: NumberBitwise) -> u32 {
@@ -80,6 +81,8 @@ impl ArithmeticMode {
             (Self::Exact, NumberBitwise::And) => BINARY_OP_INT64_AND,
             (Self::Exact, NumberBitwise::Or) => BINARY_OP_INT64_OR,
             (Self::Exact, NumberBitwise::Xor) => BINARY_OP_INT64_XOR,
+            (Self::Exact, NumberBitwise::ShiftLeft) => BINARY_OP_INT64_SHL,
+            (Self::Exact, NumberBitwise::ShiftRightUnsigned) => BINARY_OP_INT64_SHR,
             (_, op) => op.code(),
         }
     }
@@ -92,6 +95,8 @@ impl ArithmeticMode {
             BINARY_OP_INT64_AND => Some((NumberBitwise::And, Self::Exact)),
             BINARY_OP_INT64_OR => Some((NumberBitwise::Or, Self::Exact)),
             BINARY_OP_INT64_XOR => Some((NumberBitwise::Xor, Self::Exact)),
+            BINARY_OP_INT64_SHL => Some((NumberBitwise::ShiftLeft, Self::Exact)),
+            BINARY_OP_INT64_SHR => Some((NumberBitwise::ShiftRightUnsigned, Self::Exact)),
             _ => {
                 NumberBitwise::from_operator(operator).map(|operation| (operation, Self::Canonical))
             }
@@ -134,6 +139,11 @@ pub use operation::{
 };
 #[path = "numeric/arithmetic.rs"]
 mod arithmetic;
+#[path = "numeric/floating.rs"]
+mod floating;
+pub(super) use floating::Floating;
+#[path = "numeric/shift.rs"]
+pub mod shift;
 #[path = "numeric/bitwise.rs"]
 mod bitwise;
 #[path = "numeric/comparison.rs"]

@@ -22,15 +22,10 @@ use super::{AllocKind, CallKind, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
-#[path = "abstract_stage/math_reals.rs"]
 mod math_reals;
-#[path = "abstract_stage/numeric.rs"]
 mod numeric;
-#[path = "abstract_stage/points.rs"]
 mod points;
-#[path = "abstract_stage/refine.rs"]
 pub mod refine;
-#[path = "abstract_stage/store.rs"]
 mod store;
 pub use numeric::{int_range, int_value, int_word};
 pub use points::{AbstractValue, Points, Site, SiteSet};
@@ -40,6 +35,8 @@ use store::Cell;
 /// it is inside (a frame write there is a weak update: the arm may not run).
 #[derive(Default)]
 pub struct Abstract {
+    /// Finite widening thresholds shared by callers and callees.
+    pub(super) thresholds: std::collections::BTreeSet<i64>,
     sets: points::Interner,
     store: HashMap<Cell, AbstractValue>,
     undecided: u32,

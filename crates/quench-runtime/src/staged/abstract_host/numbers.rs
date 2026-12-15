@@ -17,6 +17,38 @@ pub(in crate::staged) fn exact_number(slot: Slot) -> Option<Value> {
     (slot.ty == Type::NUMBER).then(|| Value::number(f64::from_bits(bits)))
 }
 
+/// Keep the call for coercion, dynamic values and wide results. Never
+/// convert a wide integer into a float to fit an immediate.
+pub(in crate::staged) fn unary(
+    op: crate::staged::host_rows::ExactUnary,
+    callee: Slot,
+    args: &[Slot],
+    site: &Invocation,
+    program: &ResidualProgram,
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
+) -> Option<(Effect, Slot)> {
+    use crate::staged::host_rows::{ExactUnary, ParsedNumber};
+    let arg = *args.first()?;
+    if arg.ty == Type::NEVER || !arg.ty.is_subtype(Type::NUMBER) {
+        return None;
+    }
+    let number = match arg.ty.int_range() {
+        Some(r) if r.min == r.max => Some(ParsedNumber::Int(r.min)),
+        None if arg.ty == Type::NUMBER => arg.value.word.as_constant()
+            .map(|bits| ParsedNumber::Float(f64::from_bits(bits))),
+        _ => None,
+    };
+    if let Some(value) = number.and_then(|n| op.apply(n).immediate()) {
+        return Some(constant(value));
+    }
+    if op == ExactUnary::Sqrt && args.len() == 1 {
+        let call = call_native::MathCall::Unary(crate::staged::math::FloatUnary::Sqrt);
+        return residual_math(stage, frame, call, args, site, program);
+    }
+    Some((Effect::Callee(callee), Slot::of_type(Type::NUMBER)))
+}
+
 fn folded_math(call: call_native::MathCall, args: &[Slot]) -> Option<(Effect, Slot)> {
     let apply = |values: &[Value]| call_native::concrete_math_call(call, values).map(constant);
     match *args {
@@ -115,9 +147,10 @@ fn dynamic(
     parser: &crate::staged::host_rows::NumberParser,
 ) -> (Effect, Slot) {
     let ty = Type::NUMBER.join(Type::UNDEFINED);
-    let effect = match parser.grammar {
-        Some(grammar) => Effect::Recognize { source, grammar, callee },
-        None => Effect::Callee(callee),
+    use crate::staged::host_rows::NumberParser;
+    let effect = match parser {
+        NumberParser::Staged(grammar) => Effect::ParseNumber { source, grammar },
+        NumberParser::Literal(_) => Effect::Callee(callee),
     };
     (effect, Slot::of_type(ty))
 }

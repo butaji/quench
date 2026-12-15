@@ -67,7 +67,7 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |

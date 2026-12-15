@@ -106,6 +106,8 @@ pub(crate) fn typed_read<S: NumericStage>(
 ) -> Option<S::Word> {
     bounded(stage, view, index, miss)?;
     match view.kind {
+        #[cfg(not(stencil_build))]
+        ViewKind::Bits(_) => None,
         ViewKind::Static(native) => Some(read_element(stage, view.values, index, native)),
         ViewKind::Dynamic(word) => by_word(
             stage,
@@ -129,6 +131,8 @@ pub(crate) fn typed_read_value<S: NumericStage>(
 ) -> Option<S::Word> {
     bounded(stage, view, index, miss)?;
     match view.kind {
+        #[cfg(not(stencil_build))]
+        ViewKind::Bits(_) => None,
         ViewKind::Static(native) => read_element_value(stage, view.values, index, native),
         ViewKind::Dynamic(word) => by_word(
             stage,
@@ -180,6 +184,8 @@ pub(crate) fn typed_write<S: NumericStage>(
     bounded(stage, view, index, miss)?;
     let access = (view.values, index, number);
     match view.kind {
+        #[cfg(not(stencil_build))]
+        ViewKind::Bits(_) => None,
         ViewKind::Static(native) => write_element(stage, access, native, miss),
         ViewKind::Dynamic(word) => by_word(
             stage,

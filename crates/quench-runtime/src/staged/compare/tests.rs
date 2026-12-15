@@ -190,7 +190,7 @@ fn edge(comparison: Comparison, [left, right]: [Value; 2], negate: bool) -> Edge
     let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![left.to_bits(), right.to_bits()],
-        heap: None,
+        inputs: None,
     };
     let operation = Operation::CompareJump {
         comparison,

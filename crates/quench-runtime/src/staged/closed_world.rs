@@ -5,12 +5,12 @@
 use crate::bytecode::Atom;
 use super::abstract_flow::Solved;
 use super::abstract_frame::{AbstractFrame, Slot};
-use super::abstract_program::{solve_modules, solve_set};
+use super::abstract_program::{Reduction, project_with, solve_modules, solve_set};
 use super::abstract_stage::{Abstract, Site};
 use super::demand;
 use super::lifetime::{self, Plans};
 use super::program_set::ProgramSet;
-use super::proofs::Proofs;
+use super::proofs::{Proofs, RowFacts};
 use super::storage_facts::StorageFacts;
 use std::cell::RefCell;
 
@@ -64,8 +64,14 @@ pub struct ClosedWorld {
 /// (`demand::fold_all`), then the placements and the storage the solve proves. Refused where the storage is: a field whose
 /// stores join no representation, or a capture no word holds.
 pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<ClosedWorld, String> {
+    solve_with::<super::Concrete>(stage, set, roots)
+}
+
+/// The realm, proof queries and placement policy are independent of the
+/// stage that evaluates a proven closed computation.
+pub fn solve_with<R: Reduction>(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<ClosedWorld, String> {
     let mut stage = stage.0;
-    let mut solved = solve_roots(&mut stage, set, roots);
+    let mut solved = solve_roots::<R>(&mut stage, set, roots);
     demand::fold_all(set, &mut solved);
     let storage = StorageFacts::of(set, &stage, &solved)?;
     let placed = |site: Site, atom: Atom| storage.word_held(site, atom);
@@ -79,11 +85,15 @@ pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<Closed
 }
 
 /// The solve of `roots`' files: a single file is entered at its body with every slot unknown, several each at its root.
-fn solve_roots(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
+fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
     if let &[entry] = roots {
         let registers = usize::from(set.record(entry).registers);
         let mut frame = AbstractFrame::new(registers, Slot::ANY);
         frame.slots.fill(Slot::ANY);
+        let (program, local) = set.function(entry);
+        if set.programs().count() == 1 && stage.bare.is_some() {
+            return project_with::<R>(stage, program, set.context(entry), (local, frame));
+        }
         return solve_set(stage, set, (entry, frame));
     }
     let files: Vec<u32> = (0..roots.len() as u32).collect();
@@ -91,6 +101,12 @@ fn solve_roots(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec
 }
 
 impl ClosedWorld {
+    /// Borrow only the immutable solve. Guided emission may still mutate the facts stage while reading the row.
+    pub fn row(&self, function: u32, pc: usize) -> Option<RowFacts<'_>> {
+        let body = self.solved.get(function as usize)?.as_ref()?;
+        body.before.get(pc)?.as_ref().map(RowFacts::of)
+    }
+
     /// One query of the solve's sealed facts. The view borrows the stage for the query alone, so the answer is an owned
     /// decision, never a borrow of the solve.
     pub fn proven<T>(&self, query: impl FnOnce(&Proofs<'_>) -> T) -> T {

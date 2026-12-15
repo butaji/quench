@@ -38,22 +38,14 @@ fn generated_edges_round_trip_without_losing_the_phase_or_target() {
     for static_range in [true, false] {
         code.emit_counted_loop_prep(base, static_range, 70001);
         assert_eq!(
-            code.0.and_then(CountedLoop::decode),
-            Some(CountedLoop {
-                window,
-                phase: LoopPhase::Prep { static_range },
-                target: 70001,
-            })
+            code.0.and_then(CountedLoop::decode).map(|edge| (edge.window, edge.phase, edge.target)),
+            Some((window, LoopPhase::Prep { static_range }, 70001))
         );
     }
     code.emit_counted_loop_step(register, base, 23);
     assert_eq!(
-        code.0.and_then(CountedLoop::decode),
-        Some(CountedLoop {
-            window,
-            phase: LoopPhase::Step { register },
-            target: 23,
-        })
+        code.0.and_then(CountedLoop::decode).map(|edge| (edge.window, edge.phase, edge.target)),
+            Some((window, LoopPhase::Step { register }, 23))
     );
 }
 

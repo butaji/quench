@@ -102,7 +102,7 @@ fn frame_value_step(operation: Operation<(), ()>) -> ValueStep {
         Operation::LoadConst { .. } |
         Operation::StoreLocalPlain { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |

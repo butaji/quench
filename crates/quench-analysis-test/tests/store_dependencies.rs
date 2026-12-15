@@ -386,6 +386,8 @@ fn only_one_entry_edge_can_prove_a_callees_allocations_unique() {
     for (calls, single) in [
         ("return make();", true),
         ("var f = make(); return f;", true),
+        ("function nested(){return make()} return nested();", true),
+        ("function nested(){return make()} nested(); return nested();", false),
         ("make(); return make();", false),
         ("while (flag) { make(); flag=false; } return make();", false),
         ("do { var f=make(); } while(flag); return f;", false),

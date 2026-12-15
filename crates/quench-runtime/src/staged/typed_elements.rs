@@ -36,14 +36,27 @@ pub struct TypedView<W> {
 
 /// The kind of a proved view: the kind the proof compared the record's with, or the record's
 /// `TypedArrayKind` discriminant, which an access dispatches on.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum ViewKind<W> {
+    #[cfg(not(stencil_build))]
+    Bits(Bits),
     Static(NativeKind),
     Dynamic(W),
 }
 
+#[cfg(not(stencil_build))]
+impl<W> ViewKind<W> {
+    pub(in crate::staged) fn map<U>(self, f: impl FnOnce(W) -> U) -> ViewKind<U> {
+        match self {
+            Self::Bits(bits) => ViewKind::Bits(bits),
+            Self::Static(native) => ViewKind::Static(native),
+            Self::Dynamic(word) => ViewKind::Dynamic(f(word)),
+        }
+    }
+}
+
 /// A kind whose elements native code reads and writes in place, with what its element is.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct NativeKind {
     pub kind: TypedArrayKind,
     element: Element,
@@ -80,7 +93,7 @@ impl NativeKind {
 }
 
 /// The integer elements, by the load that makes their int32 word and the store of its low bytes.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Integer {
     Unsigned8,
     Clamped8,
@@ -115,7 +128,7 @@ impl Integer {
 }
 
 /// What a kind's element is: an integer, or a binary32 or binary64 float.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Element {
     Integer(Integer),
     Float32,
@@ -265,6 +278,12 @@ fn store_number<S: NumericStage>(
     }
     Some(())
 }
+
+#[cfg(not(stencil_build))]
+#[path = "typed_elements/bits.rs"]
+mod bits;
+#[cfg(not(stencil_build))]
+pub use bits::Bits;
 
 #[path = "typed_elements/access.rs"]
 mod access;

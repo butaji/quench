@@ -91,6 +91,11 @@ pub fn reals(relation: NumberRelation, holds: bool, [a, b]: [Reals; 2]) -> Optio
     if !holds && (a.nan || b.nan) {
         return None;
     }
+    // Representation does not change the order of exact int32 numbers.
+    if let (Some(left), Some(right)) = (a.int32(), b.int32()) {
+        let [x, y] = ints(relation, holds, [left, right]);
+        return Some([Reals::of_ints(x?), Reals::of_ints(y?)]);
+    }
     let relation = if holds { relation } else { converse(relation) };
     Some([
         real_side(relation, a, b),

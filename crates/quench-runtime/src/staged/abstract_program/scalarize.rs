@@ -1,7 +1,7 @@
 //! Scalar replacement after convergence. The consuming rows decide whether
 //! the payload suffices. Keep the original facts until every use agrees.
 use super::{Abstract, AbstractFrame, Effect, Slot, Solved, Type};
-use crate::bytecode::WideInstruction;
+use crate::{ResidualProgram, bytecode::WideInstruction};
 use crate::staged::abstract_frame::Snapshot;
 use crate::staged::program_set::ProgramSet;
 
@@ -14,11 +14,7 @@ impl AbstractFrame {
 }
 
 #[cold]
-pub(super) fn time_values(
-    stage: &Abstract,
-    set: &ProgramSet<'_>,
-    solved: &mut [Option<Solved>],
-) {
+pub(super) fn time_values(stage: &Abstract, set: &ProgramSet<'_>, solved: &mut [Option<Solved>]) {
     if !stage.has_date_sites() {
         return;
     }
@@ -97,5 +93,215 @@ pub(super) fn return_windows(solved: &mut [Option<Solved>]) {
                 row.effect = Some(Effect::Alias(primary));
             }
         }
+    }
+}
+
+/// Only a closed bare program without escaping state or outward
+/// results has a complete set of observers in the solution.
+#[cold]
+pub(super) fn unobserved(
+    stage: &Abstract,
+    program: &ResidualProgram,
+    context: super::DecodeContext<'_>,
+    solution: &mut super::Solution,
+) {
+    let Some(entry) = &solution.solved[solution.entry] else {
+        return;
+    };
+    if stage.bare.is_none()
+        || !stage.closed()
+        || stage.escaped()
+        || program.key_rule != crate::bytecode::KeyRule::TypedValue
+        || entry.count != super::Count::Zero
+    {
+        return;
+    }
+    unread_stores(context, solution);
+    super::observers::discard(stage, program, solution);
+    unread_stores(context, solution);
+    unused_reads(stage, program, solution);
+    unread_literals(stage, solution);
+}
+
+/// Retain the identity and subsequent stores of a private literal. Only
+/// the initializer cells disappear, and only when every surviving reader
+/// ignores them. A dynamic key subscribes to the whole record.
+#[cold]
+fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
+    use crate::staged::abstract_objects::Position;
+    let mut unused = vec![Vec::new(); solution.bodies.len()];
+    let live = |body: usize| solution.solved[body].is_some();
+    for (index, &(position, _)) in stage.sites.iter().enumerate() {
+        let Position::Allocation(owner, pc) = position else {
+            continue;
+        };
+        let id = index as u32;
+        let Some(atoms) = stage.private_literal(id) else {
+            continue;
+        };
+        let observed = |key| solution.readers.observers(id, key).any(live);
+        if !atoms.iter().copied().any(observed) {
+            unused[owner as usize].push((pc as usize, id));
+        }
+    }
+    for body in solution.solved.iter_mut().flatten() {
+        for &(pc, id) in &unused[body.source as usize] {
+            if let Some(row) = &mut body.before[pc] {
+                row.effect.get_or_insert(Effect::EmptyRecord(id));
+            }
+        }
+    }
+}
+
+/// A nested Lua local with no readers does not need a residual cell.
+/// Leave its producer in place, including any exceptional exit.
+#[cold]
+fn unread_stores(context: super::DecodeContext<'_>, solution: &mut super::Solution) {
+    use crate::staged::{Operation, abstract_bindings::Binding};
+    let mut live = super::BitSet::new(solution.solved.len());
+    for (index, body) in solution.solved.iter().enumerate() {
+        if body.is_some() {
+            live.insert(index);
+        }
+    }
+    for body in solution.solved.iter_mut().flatten() {
+        let owner = body.source;
+        if owner as usize == solution.entry {
+            continue;
+        }
+        let Some(source) = &solution.bodies[owner as usize] else {
+            continue;
+        };
+        for (ins, row) in source.code.iter().zip(&mut body.before) {
+            let Some(row) = row else { continue };
+            if !matches!(row.effect, Some(Effect::Environment { write: true, .. })) {
+                continue;
+            }
+            let Some(Operation::StoreEnvLocal {
+                slot, result: None, ..
+            }) = Operation::<(), ()>::decode(*ins, context)
+            else {
+                continue;
+            };
+            let cell = super::Location::Binding(Binding::Slot { owner, slot });
+            if !solution.readers.observed(cell, &live) && !ins.returns_from_frame() {
+                row.effect = Some(Effect::Virtual);
+            }
+        }
+    }
+}
+
+/// A read whose only consumer was an eliminated store no longer keeps
+/// its initializer alive. A redirect or an escaping record can invoke code.
+#[cold]
+fn unused_reads(stage: &Abstract, program: &ResidualProgram, solution: &mut super::Solution) {
+    use crate::bytecode::Op;
+    const READ_AND_STORE: usize = 2;
+    for (index, body) in solution.solved.iter_mut().enumerate() {
+        let Some(body) = body else { continue };
+        let Some(source) = solution.bodies[body.source as usize].as_ref() else {
+            continue;
+        };
+        for (pc, pair) in source.code.windows(READ_AND_STORE).enumerate() {
+            if pair[0].op() != Op::GetField || pair[1].op() != Op::StoreEnvLocal {
+                continue;
+            }
+            let Some(Effect::Virtual) = body.before[pc + 1].as_ref().and_then(|r| r.effect) else {
+                continue;
+            };
+            let Some(row) = &mut body.before[pc] else {
+                continue;
+            };
+            let Some((site, atom, reg)) = private_read(stage, row) else {
+                continue;
+            };
+            if pair[1].register_a() == reg
+                && !pair[0].returns_from_frame()
+                && source.dead_at(program, body.source, pc + pair.len(), reg)
+            {
+                row.effect = Some(Effect::Virtual);
+                solution.readers.retire_read(site, atom, (index, pc));
+            }
+        }
+    }
+}
+
+fn private_read(
+    stage: &Abstract,
+    row: &Snapshot,
+) -> Option<(
+    crate::staged::abstract_stage::Site,
+    crate::bytecode::Atom,
+    crate::bytecode::Register,
+)> {
+    use crate::staged::abstract_frame::Access;
+    let Effect::Field {
+        base,
+        atom,
+        access: Access::Read(reg, _),
+    } = row.effect?
+    else {
+        return None;
+    };
+    let site = super::views::single(stage, base)?;
+    stage.private_literal(site)?;
+    (!stage.objects.links.contains_key(&site)).then_some((site, atom, reg))
+}
+
+/// A direct call only transfers the primary result to its destination.
+/// Tail forwarding cannot expose the count unless some reachable observer
+/// consumes it. Keep the effect match exhaustive so new host rows have to
+/// state their demand. Unresolved calls include pack and spread helpers.
+#[cold]
+pub(super) fn scalar_calls(solved: &[Option<Solved>]) -> bool {
+    solved
+        .iter()
+        .flatten()
+        .flat_map(|body| body.before.iter().flatten())
+        .filter_map(|row| row.effect)
+        .all(scalar_effect)
+}
+
+fn scalar_effect(effect: Effect) -> bool {
+    match effect {
+        Effect::Abrupt
+        | Effect::FreshView(_)
+        | Effect::TimeRecord(_)
+        | Effect::Callee(_)
+        | Effect::Call(..)
+        | Effect::SuperCall(_)
+        | Effect::TakeFirst(_)
+        | Effect::Pack(None) => false,
+        Effect::LocalBytes { .. }
+        | Effect::LocalElement(_)
+        | Effect::ReturnWindow { .. }
+        | Effect::TimeValue
+        | Effect::Clock
+        | Effect::Pack(Some(_))
+        | Effect::Virtual => true,
+        Effect::Direct(_)
+        | Effect::Super(_)
+        | Effect::SuperError(_)
+        | Effect::Line
+        | Effect::Alias(_)
+        | Effect::Constant(_)
+        | Effect::Choice(_)
+        | Effect::ParseNumber { .. }
+        | Effect::Trips(_)
+        | Effect::NumberOr { .. }
+        | Effect::Recognize { .. }
+        | Effect::Predicate(_)
+        | Effect::Branch(_)
+        | Effect::Literal(_)
+        | Effect::Input(_)
+        | Effect::TextNumber(_)
+        | Effect::Math { .. }
+        | Effect::Concatenate(_)
+        | Effect::EmptyRecord(_)
+        | Effect::Open(_)
+        | Effect::Environment { .. }
+        | Effect::Field { .. }
+        | Effect::Allocated(_)
+        | Effect::Element { .. } => true,
     }
 }

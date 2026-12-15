@@ -12,7 +12,7 @@ use crate::staged::ic::Reached;
 use crate::staged::invoke::{Entered, Room};
 use crate::staged::object::{Layout, Packed, Slots};
 use crate::staged::suspend::Suspending;
-use crate::staged::typed_elements::{TypedView, ViewKind};
+use crate::staged::typed_elements::TypedView;
 use crate::staged::{
     DelegationStep, IntOf, NumberOf, Shaped, Stage, Step,
 };
@@ -192,20 +192,12 @@ pub(super) fn map_dense<W, U>(view: DenseView<W>, mut f: impl FnMut(W) -> U) -> 
     }
 }
 
-/// A `TypedView`'s kind with `f` applied to its dynamic word.
-fn map_kind<W, U>(kind: ViewKind<W>, mut f: impl FnMut(W) -> U) -> ViewKind<U> {
-    match kind {
-        ViewKind::Static(native) => ViewKind::Static(native),
-        ViewKind::Dynamic(word) => ViewKind::Dynamic(f(word)),
-    }
-}
-
 /// A `TypedView` with `f` applied to its words.
 pub(super) fn map_typed<W, U>(view: TypedView<W>, mut f: impl FnMut(W) -> U) -> TypedView<U> {
     TypedView {
         values: f(view.values),
         length: f(view.length),
-        kind: map_kind(view.kind, &mut f),
+        kind: view.kind.map(&mut f),
         within: view.within,
     }
 }

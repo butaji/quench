@@ -145,7 +145,7 @@ pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     operation.is_some_and(|op| {
         matches!(
             op,
-            Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. } | Operation::CountedLoop { .. }
+            Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. } | Operation::CountedLoop(_)
         )
     })
 }
@@ -211,7 +211,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
         | Operation::StoreLocalPlain { .. }
         | Operation::Jump
         | Operation::JumpIf { .. }
-        | Operation::CountedLoop { .. } => FrameEffect::RegisterRow,
+        | Operation::CountedLoop(_) => FrameEffect::RegisterRow,
         Operation::LoadConst { .. }
         | Operation::LoadCapture { .. }
         | Operation::StoreCapture { .. }

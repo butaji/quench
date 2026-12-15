@@ -1,5 +1,7 @@
 //! The specializer's Cranelift stage: `quench_runtime::staged` operations emitted as IR.
 
+mod reduction;
+
 use super::*;
 use quench_runtime::staged::emit_stage_rules;
 use quench_runtime::staged::emitted_words;

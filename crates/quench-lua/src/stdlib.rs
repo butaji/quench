@@ -139,20 +139,23 @@ impl Host for LuaHost {
     }
 
     fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
-        use quench_runtime::staged::host_rows::{Extremum, HostRow};
+        use quench_runtime::staged::host_rows::{ExactUnary, Extremum, HostRow};
         match index {
             i if i == registry::MIN_ID.0 as usize => Some(HostRow::Extremum(Extremum::Min)),
             i if i == registry::MAX_ID.0 as usize => Some(HostRow::Extremum(Extremum::Max)),
             i if i == PRINT_ID.0 as usize => Some(base::PRINT_ROW),
             i if i == LOAD_ID.0 as usize => Some(HostRow::LiteralChunk),
             i if i == ERROR_ID.0 as usize => Some(HostRow::Raise),
+            i if i == registry::APPEND_TAIL_ID.0 as usize => Some(HostRow::AppendTrailing),
             i if i == registry::RET_TAIL_ID.0 as usize => Some(HostRow::ReturnTrailing),
             i if i == TONUMBER_ID.0 as usize => Some(HostRow::ParseNumber(&base::NUMBER_PARSER)),
             _ => match self.host_function_intrinsic(index)? {
                 HostIntrinsic::SetMetaDescriptor => Some(HostRow::SetDescriptor {
                     index: METAMETHOD_NAMES[quench_runtime::MetaHook::Index as usize],
                 }),
-                intrinsic => HostRow::result_channel(intrinsic),
+                intrinsic => ExactUnary::from_intrinsic(intrinsic)
+                    .map(HostRow::ExactUnary)
+                    .or_else(|| HostRow::result_channel(intrinsic)),
             },
         }
     }

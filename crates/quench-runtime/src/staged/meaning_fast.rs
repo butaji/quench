@@ -26,7 +26,7 @@ pub fn require_iterator_result_operand(instruction: WideInstruction) -> Option<R
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::LogicalNot { .. } |
@@ -107,7 +107,7 @@ pub fn direct_feedback<W, P>(
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
@@ -201,7 +201,7 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |

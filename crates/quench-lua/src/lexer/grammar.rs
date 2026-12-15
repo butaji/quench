@@ -1,6 +1,6 @@
 //! Lua numeral transitions. Decimal and hexadecimal fractions share the
 //! exponent suffix once the correct marker has been consumed.
-use quench_runtime::staged::host_rows::Grammar;
+use quench_runtime::staged::host_rows::{Grammar, NumberGrammar};
 
 const START: u64 = 0;
 const SIGN: u64 = 1;
@@ -71,7 +71,7 @@ const LETTER: u64 = Grammar::column(&[
 // E is both the decimal exponent marker and a hexadecimal digit.
 const DECIMAL_EXP: u64 = LETTER & Grammar::column(&[(ZERO, EXP), (INTEGER, EXP), (FRACTION, EXP)]);
 
-pub(crate) static NUMERAL: Grammar = Grammar::new(
+const SYNTAX: Grammar = Grammar::new(
     terminal().0,
     &[
         (b'\t', b'\r', SPACE),
@@ -92,35 +92,86 @@ pub(crate) static NUMERAL: Grammar = Grammar::new(
     ],
 );
 
-/// Decimal overflow promotes the entire token to a float. Hexadecimal
-/// integers instead accumulate modulo the unsigned word size.
-pub(super) fn numeral<'a>(
-    bytes: &'a [u8],
-    delimiter: Option<&[u8]>,
-) -> Option<(&'a [u8], Option<i64>)> {
-    let mut negative = false;
-    let mut integer = Some(0_i64);
-    let token = NUMERAL.scan_with(bytes, delimiter, |state, byte| {
-        integer = integer.and_then(|n| match state {
-            SIGN => {
-                negative = byte == b'-';
-                Some(n)
-            }
-            ZERO | INTEGER => {
-                let digit = i64::from(byte - b'0');
-                n.checked_mul(i64::from(super::numbers::DECIMAL_BASE))?
-                    .checked_add(if negative { -digit } else { digit })
-            }
-            PREFIX => Some(0),
-            HEX => {
-                let digit = i64::from(super::numbers::hex_nibble(byte));
-                Some(
-                    n.wrapping_mul(i64::from(super::numbers::HEX_BASE))
-                        .wrapping_add(if negative { -digit } else { digit }),
-                )
-            }
-            _ => None,
-        });
-    })?;
-    Some((token, integer))
+pub(crate) static NUMERAL: NumberGrammar =
+    NumberGrammar::new(SYNTAX, SIGN, [ZERO, INTEGER], PREFIX, HEX, [EXP, EXP_SIGN, POWER]);
+
+#[cfg(test)]
+mod tests {
+    use super::NUMERAL;
+    use quench_runtime::staged::{Concrete, value_encoding::ValueLayout};
+
+    fn check(text: &str, expected: Option<Option<i64>>) {
+        let mut stage = Concrete::new(std::ptr::null());
+        let header = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
+        let mut storage = header.to_ne_bytes().to_vec();
+        storage.extend_from_slice(text.as_bytes());
+        let word = storage.as_ptr() as u64;
+        let mut result = None;
+        let class = NUMERAL.with_integer(
+            &mut stage,
+            word,
+            0,
+            |_| 1,
+            |_, bits| {
+                result = Some(bits as i64);
+                2
+            },
+        );
+        assert_eq!((class != 0).then_some(result), expected, "{text}");
+        assert_eq!(
+            NUMERAL.syntax.recognizes(&mut stage, word),
+            expected.is_some()
+        );
+        assert_eq!(
+            NUMERAL.scan_integer(text.as_bytes(), None).map(|x| x.1),
+            expected
+        );
+    }
+
+    #[test]
+    fn number_payloads_agree_across_token_and_word_edges() {
+        for (text, n) in [
+            ("0", 0),
+            ("\t -00017  ", -17),
+            ("+9223372036854775807", i64::MAX),
+            ("-9223372036854775808", i64::MIN),
+            ("0XfFffFffFffffFFFF", -1),
+            ("-0x10000000000000001", -1),
+            ("0xFe", 254),
+        ] {
+            check(text, Some(Some(n)));
+        }
+        for text in [
+            "9223372036854775808",
+            "-9223372036854775809",
+            "18446744073709551616",
+            "1e-9",
+            "-0.0",
+            ".25",
+            "0x1.4p-3",
+            "0x1P0",
+        ] {
+            check(text, Some(None));
+        }
+        for text in ["", "  ", "1e", "0x", "0xg", "1 2", "1\0", "1é", "+-1"] {
+            check(text, None);
+        }
+    }
+
+    #[test]
+    fn absent_text_does_not_read_a_header_or_deliver_a_payload() {
+        let mut stage = Concrete::new(std::ptr::null());
+        for absent in [0, ValueLayout::UNDEFINED_WORD as u64] {
+            assert_eq!(
+                NUMERAL.with_integer(
+                    &mut stage,
+                    absent,
+                    7,
+                    |_| panic!("float"),
+                    |_, _| panic!("integer")
+                ),
+                7
+            );
+        }
+    }
 }

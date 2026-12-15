@@ -4,6 +4,7 @@ use super::Owner;
 use crate::bytecode::WideInstruction;
 use crate::staged::abstract_frame::{AbstractControl, AbstractFrame, Effect, Slot};
 use crate::staged::abstract_stage::{Abstract, AbstractValue};
+use crate::staged::abstract_word::AbstractCond;
 use crate::staged::{DecodeContext, Frame, Operation, Step};
 
 /// Runs the staged row of `instruction` on `frame`: the control it ends in, if any. An instruction
@@ -53,7 +54,13 @@ fn row(
             Operation::decode_equality(instruction)
                 .map(|operation| crate::staged::step(stage, frame, operation))
         });
+    let conditional = instruction.op().control_flow_layout()
+        == crate::bytecode::ControlFlowLayout::ConditionalJump;
     match stepped {
+        Some(Step::Value(_)) if conditional => Some(AbstractControl::Branch(AbstractCond::False)),
+        Some(Step::Control(AbstractControl::Jump)) if conditional => {
+            Some(AbstractControl::Branch(AbstractCond::True))
+        }
         Some(Step::Control(control)) => Some(control),
         // A row defines its registers itself; its word is the interpreter's to ignore too.
         Some(Step::Value(_)) => None,
@@ -67,7 +74,11 @@ fn row(
 /// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
 /// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
 #[cold]
-pub(super) fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
+pub(super) fn unknown(
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
+    instruction: WideInstruction,
+) {
     let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
         Ok(registers) => registers
             .into_iter()
@@ -95,7 +106,8 @@ pub(super) fn decoded(
     let staged = Operation::decode_projected(instruction, context, (|| (), ()), discard);
     staged
         .or_else(|| {
-            let (destination, allocation) = crate::staged::Allocation::decode(instruction, following)?;
+            let (destination, allocation) =
+                crate::staged::Allocation::decode(instruction, following)?;
             Some(Operation::Allocate {
                 destination,
                 allocation,

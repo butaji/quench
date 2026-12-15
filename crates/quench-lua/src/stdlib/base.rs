@@ -4,7 +4,6 @@ use super::helpers::{
     ARG_2, ARG_3, LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes,
     lookup_meta_field, lua_type_name, opt_float_arg, raise_msg,
 };
-use crate::lexer::parse_lua_number_str;
 use quench_runtime::string_patterns::helpers::tostring_bytes;
 use crate::compiler::INTERNAL_HELPER_PREFIX;
 use quench_runtime::staged::host_rows::{HostRow, NumberParser};
@@ -53,10 +52,7 @@ pub(crate) fn host_tostring(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     Ok(alloc_lua_bytes(cx, &bytes))
 }
 
-pub(super) static NUMBER_PARSER: NumberParser = NumberParser {
-    convert: parse_lua_number_str,
-    grammar: Some(&crate::lexer::NUMERAL),
-};
+pub(super) static NUMBER_PARSER: NumberParser = NumberParser::Staged(&crate::lexer::NUMERAL);
 
 pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tonumber", 1)?;

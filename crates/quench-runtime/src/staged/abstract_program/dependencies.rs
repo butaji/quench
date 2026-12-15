@@ -39,3 +39,52 @@ fn unknown_keys_and_structural_changes_wake_all_readers_of_the_site() {
         assert!(!pending.contains(2));
     }
 }
+
+#[test]
+fn a_hole_retires_only_readers_of_the_affected_sequence() {
+    use crate::staged::Allocation;
+    use crate::staged::abstract_frame::Slot;
+    use crate::staged::abstract_objects::Position;
+    use crate::staged::abstract_word::AbstractWord;
+    use crate::typed_ir::{IntRange, Type};
+    use crate::ValueType;
+
+    let mut stage = Abstract::default();
+    let key = |min, max| Slot::of_ints(IntRange { min, max });
+    let arrays = [false, true].map(|one_based| {
+        let origin = i64::from(one_based);
+        let site = stage.site_at(
+            Position::Allocation(0, one_based as u32),
+            Allocation::Array { length: 3, numbers: false, one_based },
+        );
+        let array = Slot {
+            value: stage.record_of(site, AbstractWord::TOP),
+            ty: Type::language(ValueType::Object),
+        };
+        stage.made_dense(array, 3);
+        assert!(stage.within_elements(array, key(origin, origin + 2)));
+        assert!(!stage.within_elements(array, key(origin - 1, origin)));
+        assert!(!stage.within_elements(array, key(origin + 2, origin + 3)));
+        stage.readers.current = Some(one_based as usize);
+        stage.element_at(array, key(1, 2));
+        array
+    });
+    stage.readers.current = Some(2);
+    stage.holed(arrays[1]);
+    assert!(!stage.within_elements(arrays[1], key(1, 2)));
+    assert!(stage.readers.pending.contains(1));
+    assert!(!stage.readers.pending.contains(0));
+}
+
+#[test]
+fn joining_a_word_with_itself_preserves_its_exact_facts() {
+    use crate::staged::abstract_frame::Slot;
+    use crate::typed_ir::IntRange;
+
+    let mut stage = Abstract::default();
+    for int in [i32::MIN, -1, 0, 1, i32::MAX] {
+        let slot = Slot::of_ints(IntRange::singleton(int));
+        assert_eq!(stage.join(slot.value, slot.value), slot.value);
+        assert_eq!(slot.join(&mut stage, slot), slot);
+    }
+}

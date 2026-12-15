@@ -162,7 +162,7 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     pub fn drop_frame(&mut self, frame: FrameId) -> Option<(K, R)> {
         let key = self.frames.remove(&frame)?;
         let live = self.entries.remove(&key)?;
-        Some((key, live.entry.into_residual()))
+        Some((key, live.entry.retire().into_residual()))
     }
 
     /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change

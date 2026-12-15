@@ -1,6 +1,6 @@
 //! Direct VM fast-path execution for language-neutral `HostIntrinsic` operations.
 
-use super::exact_int::float_to_exact_int64;
+use crate::staged::host_rows::ExactUnary;
 use super::wtf16::Units;
 use super::*;
 use crate::heap::ArrayElements;
@@ -68,12 +68,10 @@ impl Vm {
         intrinsic: HostIntrinsic,
         args: &[Value],
     ) -> Option<Value> {
-        use crate::staged::math::FloatUnary;
+        if let Some(op) = ExactUnary::from_intrinsic(intrinsic) {
+            return self.intrinsic_exact_unary(args, op);
+        }
         match intrinsic {
-            HostIntrinsic::FloatSqrt => self.intrinsic_float_sqrt(args),
-            HostIntrinsic::ExactFloor => self.intrinsic_exact_round(args, FloatUnary::Floor),
-            HostIntrinsic::ExactCeil => self.intrinsic_exact_round(args, FloatUnary::Ceil),
-            HostIntrinsic::ExactAbs => self.intrinsic_exact_abs(args),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
             HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_if_first_holds(args),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
@@ -138,42 +136,18 @@ impl Vm {
         Some(target)
     }
 
-    fn intrinsic_float_sqrt(&mut self, args: &[Value]) -> Option<Value> {
-        let x = self.exact_number_as_f64(*args.first()?)?;
-        self.reset_extra_returns_if_set();
-        let out = crate::staged::math::float_primitive(crate::staged::math::FloatUnary::Sqrt, x);
-        Some(Value::from_float_bits64(out.to_bits()))
-    }
-
-    fn intrinsic_exact_round(
-        &mut self,
-        args: &[Value],
-        op: crate::staged::math::FloatUnary,
-    ) -> Option<Value> {
+    fn intrinsic_exact_unary(&mut self, args: &[Value], op: ExactUnary) -> Option<Value> {
+        use crate::staged::host_rows::ParsedNumber;
         let v = *args.first()?;
-        if self.as_exact_int64(v).is_some() {
-            self.reset_extra_returns_if_set();
-            return Some(v);
-        }
-        let rounded = crate::staged::math::float_primitive(op, v.as_number()?);
-        let out = float_to_exact_int64(rounded).map_or_else(
-            || Value::from_float_bits64(rounded.to_bits()),
-            |exact| self.exact_int64(exact),
-        );
-        self.reset_extra_returns_if_set();
-        Some(out)
-    }
-
-    fn intrinsic_exact_abs(&mut self, args: &[Value]) -> Option<Value> {
-        let v = *args.first()?;
-        let out = if let Some(exact) = self.as_exact_int64(v) {
-            self.exact_int64(exact.wrapping_abs())
-        } else {
-            let abs = crate::staged::math::float_primitive(
-                crate::staged::math::FloatUnary::Abs,
-                v.as_number()?,
-            );
-            Value::from_float_bits64(abs.to_bits())
+        let exact = self.as_exact_int64(v);
+        let number = match exact {
+            Some(n) => ParsedNumber::Int(n),
+            None => ParsedNumber::Float(v.as_number()?),
+        };
+        let out = match op.apply(number) {
+            ParsedNumber::Int(n) if exact == Some(n) => v,
+            ParsedNumber::Int(n) => self.exact_int64(n),
+            ParsedNumber::Float(n) => Value::from_float_bits64(n.to_bits()),
         };
         self.reset_extra_returns_if_set();
         Some(out)

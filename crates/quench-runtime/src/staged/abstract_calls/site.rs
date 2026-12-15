@@ -42,7 +42,7 @@ impl Call {
         Self {
             caller,
             at: frame.at,
-            entry_edge: stage.entry_edge(frame.at),
+            entry_edge: stage.entry_edge(frame.at).map(|(_, pc)| (caller, pc)),
             callee,
             known,
             this,
@@ -78,8 +78,7 @@ fn receiver_slot(stage: &mut Abstract, frame: &AbstractFrame, receiver: Receiver
             path: Some((atom, _)),
         } => stage.read_field(frame.this, atom, &frame.stored),
         Receiver::Undefined => undefined(),
-        Receiver::Allocated { .. } |
-        Receiver::Base { .. } => Slot::ANY,
+        Receiver::Allocated { .. } | Receiver::Base { .. } => Slot::ANY,
     }
 }
 
@@ -90,8 +89,11 @@ pub(super) fn constructed_effect(
     effect: Effect,
     result: Slot,
 ) -> Effect {
-    if site.receiver == Receiver::Allocated && !site.forwards && array.is_none()
-        && site.arguments.count() == 0 && stage.dates(result)
+    if site.receiver == Receiver::Allocated
+        && !site.forwards
+        && array.is_none()
+        && site.arguments.count() == 0
+        && stage.dates(result)
         && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
     {
         return Effect::TimeRecord(result);
