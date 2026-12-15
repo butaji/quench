@@ -292,16 +292,3 @@ pub(crate) fn decode_deferred_function(
     }))
 }
 
-/// The bytes of function `index`'s deferred record, when it has one.
-pub(crate) fn deferred_record_bytes(
-    records: &crate::bytecode::EncodedRecords,
-    index: usize,
-) -> Option<&[u8]> {
-    let record = (*records.ranges.get(index)?)?;
-    let start = record.start as usize;
-    records
-        .bytes
-        .as_ref()
-        .as_ref()
-        .get(start..start + record.length())
-}

@@ -220,14 +220,6 @@ impl ResidualProgram {
             }
             _ => function,
         };
-        if let (Some(action), Some(bytes)) = (
-            RECORD_READ.get(),
-            self.encoded_records
-                .as_deref()
-                .and_then(|records| binary::deferred_record_bytes(records, index)),
-        ) {
-            action(bytes);
-        }
         function
     }
 
