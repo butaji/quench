@@ -67,7 +67,7 @@ impl<W, P> Operation<W, P> {
                 overflow: Overflow::Exit,
             })),
             Some(local) => Self::IncDecLocal {
-                local,
+                local: Register::from_raw(local),
                 source: instruction.register_b(),
                 decrement,
             },

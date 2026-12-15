@@ -217,7 +217,7 @@ fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
         Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
         Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
+        Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
         Operation::BodyEntry { .. } => excluded_arm!(
             KIND,

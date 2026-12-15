@@ -105,7 +105,7 @@ fn step_flow_exit_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
         Operation::SetField { .. } | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::ElementRead { .. } |
+        Operation::SuperCall { .. } | Operation::ElementRead { .. } |
         Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
         Operation::ElementWrite { .. } | Operation::LoadCapture { .. } |
         Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
@@ -161,7 +161,7 @@ fn step_value_rest_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
         Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+        Operation::LogicalNot { .. } |
         Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
         Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
         Operation::AddSite { .. } | Operation::NamingSite { .. } | Operation::InstanceOf { .. } |
@@ -225,7 +225,7 @@ pub fn step_number_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
         Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } | Operation::Number { .. } |
+        Operation::LoadCallee { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |

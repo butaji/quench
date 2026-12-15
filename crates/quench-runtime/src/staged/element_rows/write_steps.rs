@@ -94,7 +94,7 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 ) -> Option<()> {
     stage.allocate(AllocKind::Storage);
     stage.heap_read();
-    let records = frame.addition_records(stage)?;
+    frame.addition_records(stage)?;
     stage.heap_read();
     let chain = frame.index_free_chain(stage)?;
     super::super::elements::store_added(stage, chain, (object, key, word), miss)
@@ -120,7 +120,7 @@ fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         stage,
         frame,
         (value, Some(base)),
-        (atom, site),
+        (Atom::from_raw(atom), site),
         miss,
     );
     Some(stored)

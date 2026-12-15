@@ -101,7 +101,7 @@ fn step_arith_typeof_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
-        Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+        Operation::IndexWrite { .. } |
         Operation::AddSite { .. } | Operation::NamingSite { .. } | Operation::InstanceOf { .. } |
         Operation::DirectArray { .. } | Operation::ArrayLength { .. } |
         Operation::TypedLength { .. } | Operation::ArrayAppend { .. } |

@@ -4,7 +4,8 @@
 use super::wasm_jump::WasmJump;
 use super::*;
 
-const ZERO: Register = Register::from_raw(0);
+#[cfg(not(stencil_build))]
+const ZERO: u16 = 0;
 
 #[path = "operation/variants.rs"]
 mod variants;

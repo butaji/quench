@@ -87,9 +87,8 @@ fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
     stage.heap_read();
-    let records = frame.array_records(stage)?;
-    let objects = frame.indexed_object_records(stage);
-    let view = prove_view(stage, records, objects, base, writable, miss)?;
+    frame.array_records(stage)?;
+    let view = prove_view(stage, base, writable, miss)?;
     frame.keep_view(stage, base, writable, view);
     Some(view)
 }
@@ -121,8 +120,7 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     stage.heap_read();
-    let records = frame.array_records(stage)?;
-    let objects = frame.indexed_object_records(stage);
+    frame.array_records(stage)?;
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
     };
@@ -203,7 +201,7 @@ fn read<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     if let Some(atom) = frame.named_key(key) {
         let miss = frame.miss();
         let base = crate::bytecode::FieldBase::register(base);
-        return super::property::get_field(stage, frame, base, named_lookup(base, atom), miss);
+        return super::property::get_field(stage, frame, base, named_lookup(base, Atom::from_raw(atom)), miss);
     }
     #[cfg(not(stencil_build))]
     if let Some(word) = frame.planned_element(stage, base, key) {

@@ -7,7 +7,6 @@ use crate::staged::ArenaStage;
 use crate::staged::LoadCell;
 use crate::staged::Resolve;
 use crate::staged::StoreCell;
-use quench_edge::Held;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
