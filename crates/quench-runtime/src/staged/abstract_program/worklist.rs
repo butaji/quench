@@ -9,7 +9,8 @@ use crate::staged::abstract_stage::Abstract;
 use crate::staged::program_set::ProgramSet;
 
 /// Solves the entered functions until none is dirty: each body is decoded once, and after each solve the functions
-/// the released closures enter run (`enter_released`).
+/// the released closures enter run (`enter_released`). Solve-time only: the whole program solve runs this once.
+#[cold]
 pub(super) fn solve_worklist(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
@@ -23,17 +24,7 @@ pub(super) fn solve_worklist(
         };
         stage.readers.current = Some(index);
         let source = calls.source(index as u32);
-        let body = bodies[source as usize].get_or_insert_with(|| {
-            stage.prepare_scope(set, source as usize);
-            let function = set.record(source);
-            let body = Box::new(Body::new(
-                function,
-                set.context(source),
-                set.instructions(source).into(),
-            ));
-            body.thresholds(stage, set.context(source));
-            body
-        });
+        let body = bodies[source as usize].get_or_insert_with(|| prepared_body(stage, set, source));
         let mut function = body.solve(
             stage,
             set.context(source),
@@ -49,6 +40,20 @@ pub(super) fn solve_worklist(
         stage.schedule(&mut calls.dirty, solved.as_slice());
     }
     bodies
+}
+
+/// The body of function `source`, decoded under its file's context and given its thresholds: built on its first solve.
+#[cold]
+fn prepared_body(stage: &mut Abstract, set: &ProgramSet<'_>, source: u32) -> Box<Body<'static>> {
+    stage.prepare_scope(set, source as usize);
+    let function = set.record(source);
+    let body = Box::new(Body::new(
+        function,
+        set.context(source),
+        set.instructions(source).into(),
+    ));
+    body.thresholds(stage, set.context(source));
+    body
 }
 
 /// A function whose closure was released may be called by anything with anything.

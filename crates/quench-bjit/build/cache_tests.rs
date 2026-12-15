@@ -1,13 +1,29 @@
 use super::*;
 
 #[test]
+fn digest_matches_the_byte_fold_at_every_split() {
+    use crate::fnv::{FNV128_OFFSET_BASIS, FNV128_PRIME, fnv128_bytes};
+    let bytes = b"@row_1: #42 !2 { 1234567890 }\n";
+    let mut expected = FNV128_OFFSET_BASIS;
+    for end in 0..=bytes.len() {
+        for split in 0..=end {
+            let head = fnv128_bytes(FNV128_OFFSET_BASIS, &bytes[..split]);
+            assert_eq!(fnv128_bytes(head, &bytes[split..end]), expected);
+        }
+        if let Some(&byte) = bytes.get(end) {
+            expected = (expected ^ u128::from(byte)).wrapping_mul(FNV128_PRIME);
+        }
+    }
+}
+
+#[test]
 fn one_field_is_independent_of_fragment_boundaries() {
-    let mut whole = Fnv::new();
+    let mut whole = Fnv128::new();
     whole.field("row λ".as_bytes());
-    let mut parts = Fnv::new();
+    let mut parts = Fnv128::new();
     parts.fragments(&["row", "", " ", "λ"]);
     assert_eq!(whole.0, parts.0);
-    let mut separate = Fnv::new();
+    let mut separate = Fnv128::new();
     separate.field(b"row");
     separate.field(" λ".as_bytes());
     assert_ne!(whole.0, separate.0);

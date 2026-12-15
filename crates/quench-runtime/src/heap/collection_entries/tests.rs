@@ -60,6 +60,25 @@ fn a_duplicate_keeps_the_live_entries_and_their_lookups_and_drops_iterators() {
     }
 }
 
+/// Removes every key that is not a multiple of three, each found again through `hash`.
+fn remove_two_thirds_of_keys(
+    arenas: &mut CollectionArenas,
+    mut entries: ArenaEntries,
+    hash: impl Fn(i32) -> u64 + Copy,
+) -> ArenaEntries {
+    let mut compacted = false;
+    for n in (0..200).filter(|n| n % 3 != 0) {
+        let slot = find(arenas, entries, n, hash).expect("a pushed key is found");
+        let mut view = EntriesViewMut::<Value>::new(arenas, entries);
+        compacted |= view.remove(slot).is_some();
+        entries = view.into_entries();
+        assert_eq!(find(arenas, entries, n, hash), None);
+    }
+    assert!(compacted);
+    entries
+}
+
+#[test]
 #[test]
 fn index_finds_every_key_through_growth_deletes_and_compaction() {
     // A constant hash puts every key in one chain; a spread one exercises the buckets.
@@ -75,15 +94,7 @@ fn index_finds_every_key_through_growth_deletes_and_compaction() {
             entries = view.into_entries();
             assert_eq!(find(&arenas, entries, n, hash), Some(n as usize));
         }
-        let mut compacted = false;
-        for n in (0..200).filter(|n| n % 3 != 0) {
-            let slot = find(&arenas, entries, n, hash).expect("a pushed key is found");
-            let mut view = EntriesViewMut::<Value>::new(&mut arenas, entries);
-            compacted |= view.remove(slot).is_some();
-            entries = view.into_entries();
-            assert_eq!(find(&arenas, entries, n, hash), None);
-        }
-        assert!(compacted);
+        entries = remove_two_thirds_of_keys(&mut arenas, entries, hash);
         for n in 0..200 {
             let found = find(&arenas, entries, n, hash)
                 .map(|slot| EntriesView::<Value>::new(&arenas, entries).get(slot));

@@ -19,7 +19,7 @@ impl Vm {
         let Some(receiver) = self.heap.object(object) else {
             return FieldCacheProbe::Ineligible;
         };
-        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
+        if self.stale_field_chain(|| Some(receiver)) {
             return FieldCacheProbe::OrdinaryMiss;
         }
         let index = self.field_cache_index(site);
@@ -179,7 +179,7 @@ impl Vm {
         cache: FieldCache,
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
-        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
+        if self.stale_field_chain(|| Some(receiver)) {
             return None;
         }
         if cache.holder == NO_FIELD_HOLDER {

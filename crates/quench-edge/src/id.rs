@@ -40,6 +40,8 @@ families! {
     JsonPath,
     /// An edge leaving a JSON key path.
     JsonEdge,
+    /// A file in the initialization order of an AOT image.
+    ImageFile,
     /// A function: its index in a program's regions.
     Function,
     /// A site: a pc, or an operand feedback site, of a function.

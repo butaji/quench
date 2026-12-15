@@ -53,7 +53,7 @@ fn methods() -> DecodeContext<'static> {
 }
 
 #[test]
-fn the_operands_of_a_call_and_a_construction_decode_once() {
+fn the_operands_of_a_call_decode_once() {
     let call = Invocation::of(call_instruction(Op::Call, false), DecodeContext::EMPTY)
         .expect("a call decodes");
     assert_eq!(
@@ -67,17 +67,6 @@ fn the_operands_of_a_call_and_a_construction_decode_once() {
             forwards: false
         }
     );
-    let construct = Invocation::of(call_instruction(Op::Construct, true), DecodeContext::EMPTY)
-        .expect("a construction decodes");
-    assert_eq!(
-        (
-            construct.callee,
-            construct.receiver,
-            construct.arguments.count(),
-            construct.result
-        ),
-        (Callee::Register(Register::from_raw(5)), Receiver::Allocated, 2, Register::from_raw(4))
-    );
     assert_eq!(
         Invocation::of(call_instruction(Op::Move, false), DecodeContext::EMPTY),
         None
@@ -88,6 +77,21 @@ fn the_operands_of_a_call_and_a_construction_decode_once() {
     );
     assert!(
         matches!(decoded, Some(crate::staged::Operation::Call(crate::staged::CallOperation::Site(site))) if site == call)
+    );
+}
+
+#[test]
+fn a_construction_decodes_its_allocated_receiver() {
+    let construct = Invocation::of(call_instruction(Op::Construct, true), DecodeContext::EMPTY)
+        .expect("a construction decodes");
+    assert_eq!(
+        (
+            construct.callee,
+            construct.receiver,
+            construct.arguments.count(),
+            construct.result
+        ),
+        (Callee::Register(Register::from_raw(5)), Receiver::Allocated, 2, Register::from_raw(4))
     );
 }
 

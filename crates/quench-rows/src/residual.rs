@@ -36,19 +36,15 @@ impl Certificate {
 /// the program observes), or a fast arm's miss into its helper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExitClass {
-    Guard,
-    Status,
-    Miss,
+    Guard = 0,
+    Status = 1,
+    Miss = 2,
 }
 
 impl ExitClass {
     /// The class's position in a per-class census (`[guards, statuses, misses]`).
     pub const fn index(self) -> usize {
-        match self {
-            Self::Guard => 0,
-            Self::Status => 1,
-            Self::Miss => 2,
-        }
+        self as usize
     }
 
     /// The fact the exit drops, named by `Forget`: a guard and a miss run where no proof holds, and a status is a

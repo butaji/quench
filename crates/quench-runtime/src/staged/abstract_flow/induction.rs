@@ -11,6 +11,8 @@ use crate::vm::operations::CheckedInt32Stage;
 const HEADER_INPUTS: usize = 2;
 const TEST_EDGES: usize = 2;
 const FIRST_BODY: usize = 2; // entry, test, body
+/// The move that writes an update's result back to its register, the row after the update.
+const WRITE_BACK: usize = 1;
 
 #[derive(Clone, Default)]
 pub(super) struct Induction {
@@ -118,6 +120,8 @@ enum Definition {
     Multiple,
 }
 
+/// What each register is defined as across the entry and the body. Solve-time only: built once per loop.
+#[cold]
 fn definitions(
     entry: &[WideInstruction],
     body: &[WideInstruction],
@@ -166,10 +170,24 @@ fn updates(
         })
     };
     let reads = crate::bytecode::unfold::read_registers(test).ok()?;
+    let (counter, cursors) = classify(code, context, (facts.as_slice(), &integer), &reads);
+    let counter = counter?;
+    (!cursors.is_empty()).then_some(Group { counter, cursors })
+}
+
+/// Splits the unit-or-invariant updates of `code` whose register has one definition into the counter the
+/// loop test reads (its first unit step) and the cursors every other update is.
+#[cold]
+fn classify(
+    code: &[WideInstruction],
+    context: DecodeContext<'_>,
+    (facts, integer): (&[Definition], &impl Fn(crate::bytecode::Operand) -> Option<i32>),
+    reads: &[Register],
+) -> (Option<Update>, Vec<Update>) {
     let mut cursors = Vec::new();
     let mut counter = None;
     for pc in 0..code.len() {
-        let Some(update) = update(&code[pc..], context, &integer) else {
+        let Some(update) = update(&code[pc..], context, integer) else {
             continue;
         };
         let reg = update.register.index();
@@ -183,8 +201,7 @@ fn updates(
             cursors.push(update);
         }
     }
-    let counter = counter?;
-    (!cursors.is_empty()).then_some(Group { counter, cursors })
+    (counter, cursors)
 }
 
 /// The arithmetic row may write back through an adjacent move. Require its
@@ -211,7 +228,12 @@ fn update(
         _ => return None,
     };
     if result != register
-        && !decoded((*code.get(1)?, &code[2..]), context, false, None)
+        && !decoded(
+            (*code.get(WRITE_BACK)?, &code[WRITE_BACK + 1..]),
+            context,
+            false,
+            None,
+        )
             .and_then(|op| op.as_move())
             .is_some_and(|fields| fields.source == result && fields.destination == register)
     {

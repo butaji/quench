@@ -56,7 +56,6 @@ pub(super) fn assemble(
     helpers: LaneHelpers,
 ) -> Result<Body, Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
-    let key = super::super::link::entry::key_facts(sites.function, &spec.key);
     let layout = Layout {
         id: spec.function,
         span: Span::of(region, rows.decoded.len(), &stitched.live),
@@ -83,34 +82,29 @@ pub(super) fn assemble(
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
         keyed: &sites.callees.keyed,
-        key,
+        key: super::super::link::entry::key_facts(sites.function, &spec.key),
         observed_args: spec.observed_args,
         param_registers: spec.param_registers,
     };
-    let placed = place_rows(&layout, &rows, helpers)?;
-    Ok(body_of(&layout, placed, rows, &sites, spec))
+    Ok(body_of(&layout, place_rows(&layout, &rows, helpers)?, rows, &sites, spec))
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
 fn prepare<'a, 'b: 'a>(
-    region: &LoopRegion,
-    spec: &BodySpec<'a>,
-    sites: &mut Sites<'b>,
-    helpers: LaneHelpers,
+    region: &LoopRegion, spec: &BodySpec<'a>, sites: &mut Sites<'b>, helpers: LaneHelpers,
 ) -> Result<(Stitched, Rows, Inputs<'a>), Refusal> {
     let mut stitched = stitch_sites(region, spec, sites, helpers);
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
-    let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
-    let guards = sites.known.guards.to_vec();
+    let (prototypes, shapes, guards) =
+        (sites.known.classes.to_vec(), sites.known.shapes.to_vec(), sites.known.guards.to_vec());
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
     let proof = analyse(&proofs, rows, (&prototypes, &shapes, &guards), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
-    let inlined_sites = callee_sites(&stitched);
     let rows = Rows {
         frames: std::mem::take(&mut stitched.frames),
-        inlined_sites,
+        inlined_sites: callee_sites(&stitched),
         facts: std::mem::take(&mut stitched.facts),
         decoded: proof.decoded,
         kinds: proof.kinds,
@@ -273,10 +267,6 @@ fn row_labels(decoded: &[Decoded]) -> Vec<String> {
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
 fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
     let region = layout.span.region;
-    let stable = rows
-        .facts
-        .into_iter()
-        .chain(held_stores(spec.known, region));
     Body {
         code: placed.linked.code,
         rows: placed.linked.rows,
@@ -285,7 +275,12 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         loops: placed.loops,
         records: placed.records,
         frames: rows.frames,
-        stable: distinct(stable.chain(sites.callees.held_facts())),
+        stable: distinct(
+            rows.facts
+                .into_iter()
+                .chain(held_stores(spec.known, region))
+                .chain(sites.callees.held_facts()),
+        ),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
         instanceofs: held_instanceofs(&rows.decoded),
@@ -294,18 +289,13 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         layouts: held_layouts(&rows.decoded),
         slot_types: held_slot_types(&rows.decoded),
         shapes: held_object_shapes(&rows.decoded),
-        resumes: placed.linked.resumes,
-        scratch: rows.scratch,
+        resumes: placed.linked.resumes, scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
         proven_entry: placed.linked.proven_entry,
         certificate: placed.linked.certificate,
-        uses_this: quench_runtime::bytecode::activation_reads_this(
-            spec.known.program,
-            sites.function,
-        ),
-        symbols: placed.linked.symbols.into(),
-        entries: placed.linked.entries.into(),
+        uses_this: quench_runtime::bytecode::activation_reads_this(spec.known.program, sites.function),
+        symbols: placed.linked.symbols.into(), entries: placed.linked.entries.into(),
         generic: placed.generic,
         sites: rows.inlined_sites,
         integrity: held_integrity(&rows.decoded),

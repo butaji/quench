@@ -22,16 +22,18 @@ use crate::staged::plan::CallForms;
 use crate::bytecode::Atom;
 use crate::staged::CallKind;
 use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
-use super::protocol::{complete_call, fill_call};
+use super::protocol::complete_call;
 use super::{
-    Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
-    Register, RegisterList, Stage, Step, word_bytes,
+    Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, PropertyFrame, Register,
+    RegisterList, Stage, Step,
 };
 
 #[path = "invoke/call_form.rs"]
 mod call_form;
 #[path = "invoke/callee.rs"]
 mod callee;
+#[path = "invoke/arguments.rs"]
+mod arguments;
 
 #[cfg(not(stencil_build))]
 use crate::bytecode::WideInstruction;
@@ -39,6 +41,7 @@ use super::ArenaStage;
 pub(crate) use call_form::CallForm;
 #[cfg(not(stencil_build))]
 pub(crate) use call_form::general_call_form;
+pub(super) use arguments::fill_arguments;
 pub(super) use callee::callee_this;
 
 /// The stacks a direct call is admitted to: the callee's entry cell, its window at `top` (its
@@ -356,19 +359,12 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         {
             unreachable!("helper-only frame supplied a direct plan")
         }
-        CallEntry::Direct(plan) | CallEntry::Inline(plan) => match plan.kind {
-            CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => {
-                super::native_call::enter_native(stage, frame, miss, &site, (plan, native))
+        CallEntry::Direct(plan) | CallEntry::Inline(plan) => {
+            match planned_entry(stage, frame, miss, &site, plan) {
+                Ok(direct) => direct,
+                Err(control) => return Step::Control(control),
             }
-            CalleeKind::Native(_) => None,
-            CalleeKind::Script | CalleeKind::Class => {
-                match enter_direct(stage, frame, miss, &site, plan) {
-                    Some(Direct::Activated(control)) => return Step::Control(control),
-                    Some(Direct::Returned(word)) => Some(word),
-                    None => None,
-                }
-            }
-        },
+        }
         CallEntry::Helper => {
             stage.call(CallKind::Guest);
             #[cfg(not(stencil_build))]
@@ -384,40 +380,28 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
-/// The callee's window at `top` of `registers` words, filled from the bound function's arguments
-/// the plan folded, then the call's: a window of the caller's file, or the registers of the list
-/// the frame resolves.
-#[inline(always)]
-pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(
+/// The call of `site` through its planned `plan`: the native's entry or the direct call. `Err` holds
+/// the control of a callee whose activation the frame took over (`Direct::Activated`).
+fn planned_entry<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
-    frame: &F,
-    file: S::Word,
-    top: S::Word,
-    (site, plan, registers): (&Invocation, &DirectPlan, u16),
-) -> Option<()> {
-    let constants: &[u64] = match plan.bound {
-        Some(bound) => frame.call_constants(bound.arguments)?,
-        None => &[],
-    };
-    // A bound function's arguments come first; else the words the frame read from their places.
-    let (prefix, held) = match frame.call_words() {
-        Some(words) if constants.is_empty() => (words, words.len() as u16),
-        _ => (constants, 0),
-    };
-    let passed = match site.arguments {
-        Arguments::Window { first, count } if held <= count => Passed::Window {
-            arguments: stage.add_imm(file, word_bytes(first.raw() + held)),
-            count: count - held,
-        },
-        Arguments::Window { .. } => return None,
-        Arguments::List(list) if held == 0 => Passed::List {
-            file,
-            registers: frame.call_list(list)?,
-        },
-        Arguments::List(_) => return None,
-    };
-    fill_call(stage, top, prefix, passed, registers);
-    Some(())
+    frame: &mut F,
+    miss: S::Miss,
+    site: &Invocation,
+    plan: DirectPlan,
+) -> Result<Option<S::Word>, F::Control> {
+    match plan.kind {
+        CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => Ok(
+            super::native_call::enter_native(stage, frame, miss, site, (plan, native)),
+        ),
+        CalleeKind::Native(_) => Ok(None),
+        CalleeKind::Script | CalleeKind::Class => {
+            match enter_direct(stage, frame, miss, site, plan) {
+                Some(Direct::Activated(control)) => Err(control),
+                Some(Direct::Returned(word)) => Ok(Some(word)),
+                None => Ok(None),
+            }
+        }
+    }
 }
 
 /// How a direct call ended its step: the callee returned the word, or the frame handed the call to
@@ -455,9 +439,23 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         room.top,
         (site, &plan, frame.call_fill().unwrap_or(plan.registers)),
     )?;
+    let value = enter_cell(stage, frame, site, plan, this, room)?;
+    Some(Direct::Returned(value))
+}
+
+/// The callee's entry of a direct call whose window is filled: the frame calls the entry of its
+/// cell, the call's completion is taken, and the frame settles the call with the value.
+fn enter_cell<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    site: &Invocation,
+    plan: DirectPlan,
+    this: S::Word,
+    room: Room<S::Word>,
+) -> Option<S::Word> {
     stage.call(CallKind::Guest);
     let entered = frame.call_enter(stage, this, room)?;
-    let receiver = constructs.then_some(this);
+    let receiver = plan.kind.allocates_receiver().then_some(this);
     let value = complete_call(
         stage,
         entered.status,
@@ -467,7 +465,7 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         entered.unfinished,
     )?;
     frame.call_settle(stage, site, entered, room, value)?;
-    Some(Direct::Returned(value))
+    Some(value)
 }
 
 #[path = "invoke/rows.rs"]

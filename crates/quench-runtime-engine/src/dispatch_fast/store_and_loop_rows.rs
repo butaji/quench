@@ -117,7 +117,7 @@ pub(super) fn store_site_row<const OP: u16, const THIS: bool, const TYPED: bool>
     // A receiver outside the object records (a RegExp's or a function's cell) hits the own
     // store's logged path only at one shape, so a polymorphic site of one takes the general
     // cached write from now on.
-    let cell_receiver = !THIS && r.get(Register::from_raw(i.b)).direct_object_index().is_none() && vm.is_object_like(r.get(Register::from_raw(i.b)));
+    let cell_receiver = !THIS && cell_receiver_of(vm, r.get(Register::from_raw(i.b)));
     // A private field's store takes the private element path (`row_set_field_miss_path`).
     if vm.is_private_name(Atom::from_raw(i.imm())) {
         Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE, TYPED))
@@ -130,6 +130,11 @@ pub(super) fn store_site_row<const OP: u16, const THIS: bool, const TYPED: bool>
     } else {
         None
     }
+}
+
+/// Whether `receiver` is an object-like value outside the object records (a RegExp's or a function's cell).
+fn cell_receiver_of(vm: &Vm, receiver: Value) -> bool {
+    receiver.direct_object_index().is_none() && vm.is_object_like(receiver)
 }
 
 miss_projection! {

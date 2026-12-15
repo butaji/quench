@@ -28,19 +28,7 @@ impl FunctionCompiler<'_, '_> {
             }
             let path = self.code.len() as u32;
             cleanup(self);
-            let iterator_depth = self
-                .abrupt_context_index(abrupt.control)
-                .map_or(0, |index| {
-                    self.pending.finally_contexts[index].iterator_depth
-                });
-            self.close_iterators_leaving(abrupt.control, iterator_depth);
-            let tail = self.emit(
-                Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0,
-            );
+            let tail = self.leave_abrupt_path(abrupt.control);
             paths.push((
                 abrupt.control,
                 abrupt.continue_edge,
@@ -53,6 +41,15 @@ impl FunctionCompiler<'_, '_> {
         for (control, continue_edge, destination, _, tail) in paths {
             self.route_abrupt_tail(control, continue_edge, destination, tail, span);
         }
+    }
+
+    /// Closes the iterators that an abrupt exit to `control` leaves, then jumps out: the jump's edge.
+    fn leave_abrupt_path(&mut self, control: usize) -> usize {
+        let iterator_depth = self
+            .abrupt_context_index(control)
+            .map_or(0, |index| self.pending.finally_contexts[index].iterator_depth);
+        self.close_iterators_leaving(control, iterator_depth);
+        self.forward_jump()
     }
 
     /// Sends the exit `tail` of an abrupt completion to its control target: through the finally

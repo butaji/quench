@@ -161,6 +161,12 @@ fn hold_baked_rests(vm: &mut Vm, read: &MemoRead, arguments: ReadArguments, this
     rests.into_iter().all(|rest| vm.hold_rests(rest, &hint))
 }
 
+/// Whether a memo of a call to `target` may be held: a lexical `this`, or a condition that refuses
+/// cached calls, would outlive the memo, so it is not held.
+fn memo_admissible(vm: &Vm, target: &ScriptCallTarget) -> bool {
+    target.this_binding != ThisBinding::Lexical && !vm.lane_stack.refuses_any()
+}
+
 /// The memo of the read `target` just answered at `site` for `arguments` and `this`, and the
 /// site's memo form (`script_call_memo_miss`); nothing for an arrow's own `this`, which the
 /// memo does not hold, or a read whose records no longer hit.
@@ -176,18 +182,13 @@ pub(super) fn memoize_read_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
     note_memo_callee(vm, site, target);
-    // A memo made under a condition that refuses cached calls would outlive it: it is not held.
-    if target.this_binding == ThisBinding::Lexical || vm.lane_stack.refuses_any() {
+    if !memo_admissible(vm, target) {
         return;
     }
-    let Some(view) = site_view_in_lane(cx) else {
-        return;
-    };
+    let Some(view) = site_view_in_lane(cx) else { return; };
     // SAFETY: `site` is a record of the running view.
     let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, site) } as u32;
-    let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
-        return;
-    };
+    let Some(read) = memo_read_of(vm, code, target, arguments, this) else { return; };
     if !hold_baked_rests(vm, &read, arguments, this, view, pc) {
         return;
     }

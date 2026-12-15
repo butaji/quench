@@ -15,6 +15,17 @@ impl Vm {
         unsafe { &*code }
     }
 
+    /// The caller's program for a materialized activation, from the executing program the frame runs in.
+    fn caller_program_of(
+        &mut self,
+        executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
+        activation: &Activation,
+        program: ProgramId,
+    ) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
+        // SAFETY: the executing program outlives the lane run, as the frame's caller holds it.
+        unsafe { self.activation_caller_program(executing_program, activation, program) }
+    }
+
     /// The program a materialized activation's caller ran in, set aside when the activation runs another
     /// program (`SavedProgram`), with the executing program taking the activation's.
     unsafe fn activation_caller_program(
@@ -35,6 +46,18 @@ impl Vm {
             executing.id = program;
             saved
         })
+    }
+
+    /// The completion of an array step activation: the step its entry carries, in order.
+    fn array_step_completion(&mut self, steps: &mut std::vec::IntoIter<LaneArrayStep>) -> CallCompletion {
+        let step = steps
+            .next()
+            .expect("each array step activation has its entry");
+        CallCompletion::ArrayStep(Box::new(self.array_step_call(
+            step.iteration,
+            step.element,
+            step.index,
+        )))
     }
 
     /// The completion of a materialized activation's frame, which its kind and side payload name. A derived
@@ -63,16 +86,7 @@ impl Vm {
             Some(Completion::AsyncRequest) => {
                 CallCompletion::AsyncRequest(self.settling_root(payload.settles()))
             }
-            Some(Completion::ArrayStep) => {
-                let step = steps
-                    .next()
-                    .expect("each array step activation has its entry");
-                CallCompletion::ArrayStep(Box::new(self.array_step_call(
-                    step.iteration,
-                    step.element,
-                    step.index,
-                )))
-            }
+            Some(Completion::ArrayStep) => self.array_step_completion(steps),
             Some(Completion::ToWasm) => CallCompletion::ToWasm(payload.to_wasm().result),
             other => match *activation.kind() {
                 ActivationKind::WasmEntry { result, .. } => CallCompletion::WasmExport(result),

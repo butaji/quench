@@ -409,13 +409,34 @@ fn emit_entry(
     memory: MemoryArguments,
     (context, base, length, args, out): (ir::Value, ir::Value, ir::Value, ir::Value, ir::Value),
 ) {
-    use quench_runtime::staged::machine::Lane;
     let target_signature = builder.import_signature(internal_signature(
         memory,
         &plan.params,
         plan.result,
         BODY_CALL_CONV,
     ));
+    let results = call_entry_body(
+        builder,
+        index,
+        plan,
+        memory,
+        target_signature,
+        (context, base, length, args),
+    );
+    store_entry_outputs(builder, plan, out, &results);
+}
+
+/// Calls the body of function `index` through its table entry with the entry's arguments, which it
+/// loads from `args` and widens to the body's lanes, and returns the body's results.
+fn call_entry_body(
+    builder: &mut Builder<'_>,
+    index: usize,
+    plan: &Plan,
+    memory: MemoryArguments,
+    target_signature: ir::SigRef,
+    (context, base, length, args): (ir::Value, ir::Value, ir::Value, ir::Value),
+) -> Vec<ir::Value> {
+    use quench_runtime::staged::machine::Lane;
     let wide_context = builder.func().dfg.value_type(context) == types::I64;
     let mut stage = object_slots::emit(builder);
     let context = if wide_context {
@@ -444,7 +465,7 @@ fn emit_entry(
         context,
         CONTEXT_TABLE,
     );
-    let results = emitted_words::body_results(
+    emitted_words::body_results(
         stage.machine(),
         target_signature,
         table,
@@ -452,7 +473,13 @@ fn emit_entry(
         crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry,
         (index * ENTRY_WORD_BYTES) as i32,
         &call_args,
-    );
+    )
+}
+
+/// Stores the body's result into the entry's output, when the function has one, and leaves with the
+/// body's status.
+fn store_entry_outputs(builder: &mut Builder<'_>, plan: &Plan, out: ir::Value, results: &[ir::Value]) {
+    let mut stage = object_slots::emit(builder);
     if let Some(ty) = plan.result {
         emitted_words::store_result(
             stage.machine(),

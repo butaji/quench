@@ -2,15 +2,21 @@
 //! judges a count reads its bound here, so a budget is never stored next to the C count it
 //! follows from (one fact, the C count; the bounds derived).
 
+/// The share of C a large op may cost beyond C itself (user rule 2026-11-21).
+const PARITY_SHARE: f64 = 1.25;
+/// The default mode's bound per staged row: its slope in C, and its fixed allowance (user rule, S1.17).
+const ROW_SLOPE: f64 = 3.0;
+const ROW_ALLOWANCE: f64 = 6.0;
+
 /// C parity (user rule 2026-11-21: C-shaped code costs the instructions C does, slightly more):
 /// `max(C + 1, 1.25 x C)`, rounded up. Every tier's budget for an op of `ops.js`.
 pub fn parity(c: f64) -> f64 {
-    (c + 1.0).max(1.25 * c).ceil()
+    (c + 1.0).max(PARITY_SHARE * c).ceil()
 }
 
 /// The default mode's bound per staged row (user rule, S1.17): `3 x C + 6`.
 pub fn row_bound(c: f64) -> f64 {
-    3.0 * c + 6.0
+    ROW_SLOPE * c + ROW_ALLOWANCE
 }
 
 /// Instructions per dispatched record the interpreter may add to C: the next record's handler

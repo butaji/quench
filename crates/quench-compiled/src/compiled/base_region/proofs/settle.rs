@@ -48,16 +48,21 @@ pub(super) fn settle(
         }
         row.admitted =
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);
-        if row.class_read
-            && let Some(register) = row.a.and_then(register_of)
-        {
-            let proven = held.shapes.contains(&register).then(|| held.root(register));
-            let shape = proven.and_then(|root| exact.iter().find(|(at, _)| *at == root).map(|(_, fact)| fact.shape));
-            match ShapeWitness::of(shape) {
-                ShapeWitness::Proved(shape) => constant_read(row, shape),
-                ShapeWitness::Unproved(_) => {}
-            }
+        if row.class_read {
+            constant_class_read(row, &held, exact);
         }
+    }
+}
+
+/// Folds a class read of a receiver whose shape is proved into a constant read of that shape (`constant_read`).
+fn constant_class_read(row: &mut Decoded, held: &Proved, exact: &[(Register, ExactShape)]) {
+    let Some(register) = row.a.and_then(register_of) else {
+        return;
+    };
+    let proven = held.shapes.contains(&register).then(|| held.root(register));
+    let shape = proven.and_then(|root| exact.iter().find(|(at, _)| *at == root).map(|(_, fact)| fact.shape));
+    if let ShapeWitness::Proved(shape) = ShapeWitness::of(shape) {
+        constant_read(row, shape);
     }
 }
 

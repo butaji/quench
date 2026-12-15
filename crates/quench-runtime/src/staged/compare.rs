@@ -12,10 +12,13 @@ mod instanceof;
 mod nullish;
 #[path = "compare/absent.rs"]
 mod absent;
+#[path = "compare/pair.rs"]
+mod pair;
 
 pub use absent::PointerWords;
+pub use pair::{Held, PairFact, pair_fact};
 #[cfg(not(stencil_build))]
-use absent::{absent_equal_of, pointer_equal_of};
+use pair::{statically_equal, statically_equal_flags};
 
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::{equality, stored_equality};
@@ -367,114 +370,6 @@ fn decided_by_vm<S: NumericStage, F: ArithFrame<S>>(
     operator: u32,
 ) -> Option<S::Cond> {
     vm_decision(stage, frame, register_decision(operands, operator)?)
-}
-
-/// What Static facts say of a comparison's two operands (`NumericFrame::static_operands`): two numbers of
-/// one domain, which a relation or an equality compares in it (rule 1, fact elimination: no tag is read), or two
-/// words of one type compared by identity (addresses and `null`, booleans). Operands of one such type compare
-/// the same loosely as strictly, so the facts decide both equalities.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PairFact {
-    Number(Domain),
-    /// Boolean literals and computed predicates may use different encodings.
-    Boolean,
-    Identity,
-    /// A pair of texts or a pointer and an absence sentinel. A comparison
-    /// with a sentinel never needs the contents or an object equality hook.
-    Pointer,
-    /// Two numbers each of which may be `undefined` or `null` instead: an equality compares them as numbers, or as
-    /// absent values, which no number equals (`NumericFrame::absent_equal`).
-    Absent,
-}
-
-/// The representation of a compared operand's word, as a frame names it: a Number of either domain, an absent-capable
-/// Number (an int32-or-absent word, `Optional`, or a Number-or-undefined binary64, `MaybeNumber`), a word, a byte, or
-/// none the pair's facts can decide (`Other`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Held {
-    Int32,
-    Float64,
-    Optional,
-    MaybeNumber,
-    Word,
-    Byte,
-    Other,
-}
-
-/// The `PairFact` the operands' representations decide: two Numbers of one domain (int32 where both are int32), or,
-/// where `absent_equal` or both may be absent, two absent-capable Numbers (`Absent`); two words or two bytes by identity.
-pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact> {
-    let number = |held: Held| matches!(held, Held::Int32 | Held::Float64 | Held::Optional | Held::MaybeNumber);
-    let absent = |held: Held| matches!(held, Held::Optional | Held::MaybeNumber);
-    // Converting two absent-capable Numbers to binary64 would make two
-    // missing values compare as NaNs. Equality must retain their kinds.
-    if (absent(left) && absent(right)) || (absent_equal && number(left) && number(right)) {
-        return Some(PairFact::Absent);
-    }
-    match (left, right) {
-        (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
-        (Held::Word, Held::Word) => Some(PairFact::Identity),
-        (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
-        _ if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
-        _ => None,
-    }
-}
-
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), for the flags of its row: the
-/// instance those flags name (`statically_equal`).
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operands: [Operand; 2],
-    fact: PairFact,
-    (strict, negated): (bool, bool),
-) -> Option<S::Cond> {
-    match (strict, negated) {
-        (false, false) => statically_equal::<S, F, false, false>(stage, frame, operands, fact),
-        (false, true) => statically_equal::<S, F, false, true>(stage, frame, operands, fact),
-        (true, false) => statically_equal::<S, F, true, false>(stage, frame, operands, fact),
-        (true, true) => statically_equal::<S, F, true, true>(stage, frame, operands, fact),
-    }
-}
-
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
-    stage: &mut S,
-    frame: &mut F,
-    [left, right]: [Operand; 2],
-    fact: PairFact,
-) -> Option<S::Cond> {
-    let equal = match fact {
-        PairFact::Number(domain) => {
-            let relation = if NEGATED {
-                NumberRelation::NotEqual
-            } else {
-                NumberRelation::Equal
-            };
-            return super::numeric::relation_holds(stage, frame, left, right, relation, domain);
-        }
-        PairFact::Boolean => {
-            let a = equality::boolean_word(stage, frame, left)?;
-            let b = equality::boolean_word(stage, frame, right)?;
-            stage.eq(a, b)
-        }
-        PairFact::Identity => {
-            let a = frame.operand_word(stage, left)?;
-            let b = frame.operand_word(stage, right)?;
-            stage.eq(a, b)
-        }
-        PairFact::Pointer => {
-            // Equality of text values reads both strings' storage.
-            stage.heap_read();
-            pointer_equal_of(stage, frame, [left, right], STRICT)?
-        }
-        PairFact::Absent => absent_equal_of(stage, frame, [left, right], STRICT)?,
-    };
-    Some(if NEGATED { stage.not(equal) } else { equal })
 }
 
 /// `identity` of the instance `negated` names.

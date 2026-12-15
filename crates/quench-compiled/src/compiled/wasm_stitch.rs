@@ -180,25 +180,9 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         call: quench_runtime::staged::wasm_call::Call,
     ) -> Self::Out {
-        let (world, a) = (self.world, instruction.register_a());
+        let world = self.world;
         match call {
-            quench_runtime::staged::wasm_call::Call::Known => {
-                // A tail call (its destination flagged) calls, then leaves, as the u-jit's does.
-                if quench_runtime::vm::engine_types::returns_from_frame_bits(a.raw()) {
-                    return wasm_stitch_tail::tail(pc, instruction, self.returns, world);
-                }
-                let window =
-                    quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm());
-                Some(vec![known_call(
-                    a,
-                    window,
-                    (
-                        usize::from(instruction.known_function_index()),
-                        instruction.call_window().count,
-                    ),
-                    world,
-                )?])
-            }
+            quench_runtime::staged::wasm_call::Call::Known => self.known_row(pc, instruction),
             quench_runtime::staged::wasm_call::Call::IndirectTarget => {
                 indirect::target(pc, self.instructions)
             }
@@ -268,6 +252,24 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
 }
 
 impl Rows<'_, '_> {
+    /// The row of a known call: a tail call calls, then leaves, as the u-jit's does; any other calls its callee.
+    fn known_row(&self, pc: usize, instruction: WideInstruction) -> Option<Vec<Planned>> {
+        let (world, a) = (self.world, instruction.register_a());
+        if quench_runtime::vm::engine_types::returns_from_frame_bits(a.raw()) {
+            return wasm_stitch_tail::tail(pc, instruction, self.returns, world);
+        }
+        let window = quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm());
+        Some(vec![known_call(
+            a,
+            window,
+            (
+                usize::from(instruction.known_function_index()),
+                instruction.call_window().count,
+            ),
+            world,
+        )?])
+    }
+
     /// The rows of a branch table: its index register selects one case, else the default.
     fn branch_table(&self, pc: usize, instruction: WideInstruction) -> Option<Vec<Planned>> {
         let entries = quench_runtime::bytecode::branch_table_entries(pc, instruction);

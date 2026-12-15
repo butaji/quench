@@ -54,6 +54,17 @@ fn row(
             Operation::decode_equality(instruction)
                 .map(|operation| crate::staged::step(stage, frame, operation))
         });
+    settle(stage, frame, instruction, stepped)
+}
+
+/// The control the step of `instruction` ends in: a conditional jump branches on what its step
+/// proved, and an instruction no row ran is unknown (`unknown`).
+fn settle(
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
+    instruction: WideInstruction,
+    stepped: Option<Step<AbstractValue, AbstractControl>>,
+) -> Option<AbstractControl> {
     let conditional = instruction.op().control_flow_layout()
         == crate::bytecode::ControlFlowLayout::ConditionalJump;
     match stepped {

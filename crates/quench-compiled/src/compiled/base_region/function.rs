@@ -307,8 +307,7 @@ unsafe fn build(
         ending,
         views,
     };
-    let built =
-        assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
+    let built = assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
     tally_built(&built, region, ending, started);
     built
 }
@@ -447,71 +446,4 @@ use statics::*;
 #[path = "function/report.rs"]
 mod report;
 use report::*;
-fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
-    use crate::aot_image::Symbol;
 
-    [
-        (
-            quench_runtime::value::narrow_upper_words() as u64,
-            Symbol::NarrowUpperWords,
-        ),
-        (
-            quench_runtime::execution_interrupt::attention_address(),
-            Symbol::Attention,
-        ),
-    ]
-}
-/// An element row no loop entry proves (`Heap::Index`, `Heap::Store` with no entry hole) whose interpreter
-/// record observed a native typed kind becomes that kind's typed row, which proves the array's view for
-/// the kind on each access (`TYPED_INDEX_ROW`, `TYPED_STORE_ROW` without entry) instead of dispatching on it.
-fn typed_rows(
-    region: &LoopRegion,
-    origins: &[super::super::lane_unit::Origin],
-    typed: &[Option<quench_runtime::tier_surface::TypedArrayKind>],
-    rows: &mut [Decoded],
-) {
-    for (row, origin) in rows.iter_mut().zip(origins) {
-        let super::super::lane_unit::Origin::Caller(pc) = origin else {
-            continue;
-        };
-        let Some(Some(kind)) = typed.get((*pc - region.header) as usize) else {
-            continue;
-        };
-        if row.hole != 0 || quench_runtime::staged::typed_elements::NativeKind::new(*kind).is_none()
-        {
-            continue;
-        }
-        row.heap = match row.heap {
-            // An integer kind's read delivers a double (`TYPED_INDEX_ROW`'s Float destination), which an index or
-            // bitwise use would convert back: only a float kind's read takes the typed row.
-            Some(Heap::Index)
-                if matches!(
-                    kind,
-                    quench_runtime::tier_surface::TypedArrayKind::Float64
-                        | quench_runtime::tier_surface::TypedArrayKind::Float32
-                ) =>
-            {
-                Some(Heap::TypedIndex(*kind as u8))
-            }
-            Some(Heap::Store) => Some(Heap::TypedStore(*kind as u8)),
-            other => other,
-        };
-    }
-}
-
-/// Admits a packed helper row only where its site's feedback admits its direct arm (`family_helpers::admits`):
-/// a binary site met Number operands only, an element site met a dense or typed element. Another site would
-/// run the general step on every execution. An inlined row has no site of its own, and is not admitted.
-fn feedback_admits(
-    decoded: &mut [Decoded],
-    kinds: &[Option<OperandKinds>],
-    fields: Option<&dyn Fn(u16) -> bool>,
-) {
-    for (row, site) in decoded.iter_mut().zip(kinds) {
-        if let Some(words) = row.packed
-            && !crate::compiled::lane_interface::family_admits(words, *site, fields)
-        {
-            row.packed = None;
-        }
-    }
-}

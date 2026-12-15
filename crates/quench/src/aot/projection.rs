@@ -24,11 +24,10 @@ mod temperature;
 #[path = "projection/tier.rs"]
 mod tier;
 
-use super::DependencyGraph;
-use files::FileSpec;
+use super::closed_world::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::closed_world::Stage;
 use refusal::{ProgramRefusal, Rule};
@@ -122,12 +121,11 @@ pub(super) fn project(
 
 /// Project a module graph's files, in `order` (initialization order, the entry last), as one image.
 pub(super) fn project_graph(
-    order: &[PathBuf],
-    graph: &DependencyGraph,
+    order: Vec<FileSpec>,
     target: &quench_runtime::vm::native_code::NativeTarget,
     scope: ProjectionScope,
 ) -> Result<std::thread::JoinHandle<Built>, String> {
-    spawn(FileSpec::of_graph(order, graph), target, scope)
+    spawn(order, target, scope)
 }
 
 fn spawn(

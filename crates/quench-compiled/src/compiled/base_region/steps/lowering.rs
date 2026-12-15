@@ -325,19 +325,8 @@ fn own_arm(step: Step, heap: Heap) -> bool {
     matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == heap)
 }
 
-/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
-/// takes.
-fn lowered_row(
-    pc: u32,
-    instruction: WideInstruction,
-    known: Known,
-    (helpers, polls): (LaneHelpers, bool),
-) -> Decoded {
-    let step = lowering_step(pc, instruction, known, (helpers, polls));
-    let helped = step.runs_helper();
-    let mut written = instruction.written_registers().filter(|_| helped);
-    let target = (helped && instruction.op().control_flow_layout().jumps())
-        .then(|| instruction.jump_target());
+/// The operands a step's row reads: its source and base, and its right operand (a fast row's second source).
+fn operands_of(instruction: WideInstruction, step: Step, known: Known) -> (Option<Source>, Option<Register>, Option<Source>) {
     let (read, base) = match step {
         Step::Fast(fast) | Step::Guard(fast) => fast_operands(instruction, fast),
         Step::Helper
@@ -363,6 +352,23 @@ fn lowered_row(
         | Step::Catch
         | Step::Switch => None,
     };
+    (read, base, right)
+}
+
+/// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
+/// takes.
+fn lowered_row(
+    pc: u32,
+    instruction: WideInstruction,
+    known: Known,
+    (helpers, polls): (LaneHelpers, bool),
+) -> Decoded {
+    let step = lowering_step(pc, instruction, known, (helpers, polls));
+    let helped = step.runs_helper();
+    let mut written = instruction.written_registers().filter(|_| helped);
+    let target = (helped && instruction.op().control_flow_layout().jumps())
+        .then(|| instruction.jump_target());
+    let (read, base, right) = operands_of(instruction, step, known);
     let add = adds::of(known, instruction).filter(|add| own_arm(step, add.heap()));
     let name = names::of(known, instruction).filter(|name| own_arm(step, name.heap()));
     let result = written.next();

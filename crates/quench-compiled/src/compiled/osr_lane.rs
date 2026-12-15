@@ -218,20 +218,35 @@ pub unsafe fn enter(
     let payload = unsafe { payload_for(vm, dispatch, lend) };
     refuse_leaf_calls(lend, lane_context, registers);
     context.adapter_payload = payload.cast();
+    let descriptor = region_entry_descriptor(receiver, resume, registers, code);
+    // SAFETY: as the caller promises; `payload` is the run's own.
+    let (callee, returned) = unsafe { run_entry(lane_context, payload, &mut context, &descriptor) };
+    // SAFETY: as `reclaim_lent`.
+    unsafe { reclaim_lent(dispatch, lend) };
+    finish_run(vm, dispatch, &mut context, &descriptor, callee, returned)
+}
+
+/// Runs the region's entry over `descriptor` on the lane's `payload`, returning its callee session and what it returned.
+///
+/// # Safety
+/// As `enter`: `payload` is the run's payload, and `lane_context` the running lane's context.
+unsafe fn run_entry(
+    lane_context: usize,
+    payload: *mut JsStepDispatch,
+    context: &mut CallContext,
+    descriptor: &super::entry_protocol::EntryDescriptor,
+) -> (quench_rows::session::Session<quench_rows::session::CalleeRuns>, quench_runtime::vm::engine_types::BodyReturn) {
     // The region's call rows reload its payload's heap bases after the callee ran (`region_call_in_lane`).
     // SAFETY: `lane_context` is the running lane's.
     let outer =
         unsafe { crate::compiled::lane_words::region_payload_in_lane(lane_context, payload.addr()) };
-    let descriptor = region_entry_descriptor(receiver, resume, registers, code);
     // SAFETY: as the caller promises; the code reads the register file and returns
     // its status and result word.
     let callee = super::entry_protocol::entry_call(lane_context as u64);
-    let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
+    let returned = unsafe { super::entry_protocol::enter(context, descriptor) };
     // SAFETY: as above.
     unsafe { crate::compiled::lane_words::region_payload_in_lane(lane_context, outer) };
-    // SAFETY: as `reclaim_lent`.
-    unsafe { reclaim_lent(dispatch, lend) };
-    finish_run(vm, dispatch, &mut context, &descriptor, callee, returned)
+    (callee, returned)
 }
 
 /// Maps a region's `returned` run, made through its `callee` session, to its exit: a panic it raised resumes

@@ -52,6 +52,18 @@ fn holds_reference(state: &AnalysisState, registers: u16, register: Register) ->
     (value_kind(state.get(register, registers)?)? == Kind::Reference).then_some(())
 }
 
+/// The check of a `New` exception: its payload window and tag hold values of the kinds it reads, and
+/// the exception it makes is a reference.
+fn new_exception(state: &mut AnalysisState, instruction: WideInstruction, registers: u16) -> Option<()> {
+    let window = instruction.register_window();
+    (window.count >= ExceptionInput::MIN_COUNT).then_some(())?;
+    matches!(state.get(window.base, registers)?, Slot::Binding(_)).then_some(())?;
+    for register in reads(instruction)? {
+        value_kind(state.get(register, registers)?)?;
+    }
+    state.set(instruction.register_a(), registers, Slot::Value(Kind::Reference))
+}
+
 impl Analysis<'_> {
     /// Checks an exception step: the operands it reads hold the kinds it needs, and its result takes
     /// the kind it returns. A payload read has no lowering (see the module docs).
@@ -65,15 +77,7 @@ impl Analysis<'_> {
         self.callouts.then_some(())?;
         let registers = function.registers;
         match op {
-            Exception::New => {
-                let window = instruction.register_window();
-                (window.count >= ExceptionInput::MIN_COUNT).then_some(())?;
-                matches!(state.get(window.base, registers)?, Slot::Binding(_)).then_some(())?;
-                for register in reads(instruction)? {
-                    value_kind(state.get(register, registers)?)?;
-                }
-                state.set(instruction.register_a(), registers, Slot::Value(Kind::Reference))
-            }
+            Exception::New => new_exception(state, instruction, registers),
             Exception::Match => {
                 holds_reference(state, registers, instruction.register_b())?;
                 holds_reference(state, registers, instruction.register_c())?;

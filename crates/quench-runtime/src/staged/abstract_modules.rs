@@ -104,7 +104,9 @@ enum Resolution {
 type Seen = rustc_hash::FxHashSet<(u32, String)>;
 
 impl ModuleLinks {
-    /// Resolves every import of `files`. The first import with no cell is the error.
+    /// Resolves every import of `files`. The first import with no cell is the error. Link-time only: built once
+    /// per program set.
+    #[cold]
     pub fn of(files: &[LinkedFile]) -> Result<Self, LinkGap> {
         let mut cells = rustc_hash::FxHashMap::default();
         for (file, linked) in (0u32..).zip(files) {
@@ -158,7 +160,8 @@ fn import_cell(
 }
 
 /// ResolveExport: a local export, else the named or namespace re-export of the name, else the star
-/// re-exports. A name already being resolved from `file` is `Missing`: a cycle binds nothing.
+/// re-exports. A name already being resolved from `file` is `Missing`: a cycle binds nothing. Link-time only.
+#[cold]
 fn resolve(
     files: &[LinkedFile],
     file: u32,
@@ -239,7 +242,8 @@ fn request_target(files: &[LinkedFile], file: u32, request: u32) -> Result<u32, 
 }
 
 impl LinkedFile {
-    /// The linking inputs of a compiled module, with `requests[i]` the file of its request `i`.
+    /// The linking inputs of a compiled module, with `requests[i]` the file of its request `i`. Link-time only.
+    #[cold]
     pub fn of(program: &ResidualProgram, requests: Vec<u32>) -> Result<Self, LinkGap> {
         let slots = local_slots(program);
         let imports = program
@@ -276,13 +280,16 @@ fn local_slots(program: &ResidualProgram) -> Slots<'_> {
     slots
 }
 
+/// The slot of local `local`. Link-time only.
+#[cold]
 fn slot_of(slots: &Slots<'_>, local: &str) -> Result<u16, LinkGap> {
     slots.get(local).copied().ok_or_else(|| LinkGap::UnknownLocal {
         local: local.to_owned(),
     })
 }
 
-/// The index of the module request whose specifier is `source`.
+/// The index of the module request whose specifier is `source`. Link-time only.
+#[cold]
 fn request_index(program: &ResidualProgram, source: &str) -> Result<u32, LinkGap> {
     program
         .module_requests
@@ -316,6 +323,8 @@ fn import_of(
     })
 }
 
+/// The local exports and re-exports a module's link plan declares. Link-time only.
+#[cold]
 fn link_plan_exports(
     program: &ResidualProgram,
     slots: &Slots<'_>,

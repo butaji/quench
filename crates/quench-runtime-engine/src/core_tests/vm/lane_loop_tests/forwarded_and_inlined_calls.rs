@@ -42,6 +42,11 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
         output.borrow().as_slice(),
         [expected.to_string(), expected.to_string()]
     );
+    assert_loop_ran_natively(&mut vm, function_id);
+}
+
+/// Asserts the loop of `function_id` took back-edges and ran natively.
+fn assert_loop_ran_natively(vm: &mut Vm, function_id: usize) {
     let views = vm
         .programs
         .views_in_lane(super::program_store::ProgramId::MAIN)

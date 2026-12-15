@@ -308,9 +308,8 @@ impl Abstract {
     /// Whether a store of the program may have replaced `closure`'s prototype object: a store of
     /// `prototype`, or of a key the solve does not know.
     fn prototype_replaced(&self, closure: Site) -> bool {
-        [self.objects.prototype, ANY_KEY]
-            .into_iter()
-            .any(|atom| self.objects.cells.contains_key(&(closure, atom)))
+        let cells = &self.objects.cells;
+        cells.contains_key(&(closure, self.objects.prototype)) || cells.contains_key(&(closure, ANY_KEY))
     }
 
     /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one

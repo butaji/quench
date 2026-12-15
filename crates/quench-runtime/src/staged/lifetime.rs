@@ -408,15 +408,11 @@ fn fields_immediate(stage: &Abstract, site: Site) -> bool {
 /// `entries` sorted by pc, keeping one entry per pc, and only where the pc's entries agree.
 fn unambiguous_by_pc(mut entries: Vec<(u32, Placed)>) -> Vec<(u32, Placed)> {
     entries.sort_by_key(|entry| entry.0);
-    let agreeing: std::collections::BTreeSet<u32> = entries
-        .chunk_by(|a, b| a.0 == b.0)
-        .filter(|run| run.iter().all(|entry| entry.1 == run[0].1))
-        .map(|run| run[0].0)
-        .collect();
-    let mut kept: Vec<(u32, Placed)> = Vec::with_capacity(agreeing.len());
-    for (pc, placed) in entries {
-        if agreeing.contains(&pc) && kept.last().is_none_or(|last| last.0 != pc) {
-            kept.push((pc, placed));
+    let mut kept: Vec<(u32, Placed)> = Vec::with_capacity(entries.len());
+    for run in entries.chunk_by(|a, b| a.0 == b.0) {
+        let (pc, first) = (run[0].0, &run[0].1);
+        if run.iter().all(|entry| entry.1 == *first) {
+            kept.push((pc, first.mint()));
         }
     }
     kept

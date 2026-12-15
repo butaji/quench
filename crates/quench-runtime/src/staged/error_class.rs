@@ -41,11 +41,6 @@ impl ErrorClass {
     pub fn of_word(word: usize) -> Option<Self> {
         Self::ALL.get(word).copied()
     }
-
-    /// The class whose constructor is the global `name`, where one is.
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|class| class.name() == name)
-    }
 }
 
 /// The word of an error record that holds its class.

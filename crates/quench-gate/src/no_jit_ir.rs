@@ -72,6 +72,36 @@ fn kernel_name(kernel: &Path) -> String {
         .to_owned()
 }
 
+/// How one kernel's count stands against its recorded ceiling.
+enum Standing {
+    Within,
+    Lowered,
+    Grown(String),
+}
+
+/// Judges `count` of kernel `name` against its ceiling; a lowered or newly recorded ceiling is
+/// written into `ceilings`.
+fn judge(ceilings: &mut Ledger<Ir>, name: String, count: Ir, record: bool) -> Standing {
+    let slack = |ceiling: Ir| ceiling.0 / SAME_COUNT_DIVISOR;
+    match ceilings.rows.get(&name).copied() {
+        Some(ceiling) if count.0 > ceiling.0 + slack(ceiling) => {
+            Standing::Grown(format!("{name}: {count} Ir, ceiling {ceiling}"))
+        }
+        Some(ceiling) if count.0 + slack(ceiling) < ceiling.0 => {
+            ceilings.rows.insert(name, count);
+            Standing::Lowered
+        }
+        Some(_) => Standing::Within,
+        None if record => {
+            ceilings.rows.insert(name, count);
+            Standing::Within
+        }
+        None => Standing::Grown(format!(
+            "{name}: {count} Ir, no ceiling recorded (--record)"
+        )),
+    }
+}
+
 pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let path = config.root.join(RATCHET);
@@ -80,25 +110,14 @@ pub fn run(config: &Config) -> Verdict {
     let kernels = cparity::kernels(&config.root.join(cparity::KERNELS))
         .map_err(|error| format!("{}: {error}", cparity::KERNELS))?;
     let (mut grown, mut lowered) = (Vec::new(), 0);
+    let record = config.ledger == LedgerMode::Record;
     for kernel in &kernels {
         let name = kernel_name(kernel);
         let count = instructions(config, &host, kernel)?;
-        let slack = |ceiling: Ir| ceiling.0 / SAME_COUNT_DIVISOR;
-        match ceilings.rows.get(&name).copied() {
-            Some(ceiling) if count.0 > ceiling.0 + slack(ceiling) => {
-                grown.push(format!("{name}: {count} Ir, ceiling {ceiling}"))
-            }
-            Some(ceiling) if count.0 + slack(ceiling) < ceiling.0 => {
-                ceilings.rows.insert(name, count);
-                lowered += 1;
-            }
-            Some(_) => {}
-            None if config.ledger == LedgerMode::Record => {
-                ceilings.rows.insert(name, count);
-            }
-            None => grown.push(format!(
-                "{name}: {count} Ir, no ceiling recorded (--record)"
-            )),
+        match judge(&mut ceilings, name, count, record) {
+            Standing::Within => {}
+            Standing::Lowered => lowered += 1,
+            Standing::Grown(message) => grown.push(message),
         }
     }
     let after = ceilings.render();

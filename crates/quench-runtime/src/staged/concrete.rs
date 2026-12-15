@@ -13,12 +13,16 @@ use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
+mod arenas;
+mod copy;
+
+pub use arenas::Arenas;
+use copy::{copy_overlapping_run, copy_remaining_run};
+
 /// Bytes in a wide (16-bit) unit.
 const CONCRETE_WIDE_UNIT_BYTES: usize = 2;
 /// Bytes in a 16-bit word.
 const CONCRETE_U16_BYTES: usize = 2;
-/// Bytes in a 32-bit word.
-const CONCRETE_U32_BYTES: usize = 4;
 /// Bytes in a 64-bit word: the widest word a short copy or fill reads.
 const CONCRETE_U64_BYTES: usize = 8;
 /// The largest span a short copy takes as two overlapping words; longer ones are a memcpy.
@@ -29,46 +33,6 @@ const SHORT_FILL_MAX: u64 = 16;
 const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
-
-/// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// object records, array records, extras records, element runs, environment runs, function records,
-/// string records, iterator records, collection records, Latin-1 units and wide units.
-#[derive(Clone, Copy)]
-pub struct Arenas([u64; 12]);
-
-impl Arenas {
-    /// The twelve bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, object records, array records, extras records, element runs, environment runs,
-    /// function records, string records, iterator records, collection records, and the Latin-1 and wide
-    /// unit arenas (zero where the heap has none).
-    #[inline(always)]
-    pub(crate) fn of(
-        values: &crate::value_vec::ValueArena,
-        objects: u64,
-        arrays: u64,
-        extras: &crate::heap::extras_arena::ExtrasArena,
-        elements: &crate::heap::ElementArena,
-        environment: &crate::heap::EnvironmentRuns,
-        functions: u64,
-        (strings, iterators, collections): (u64, u64, u64),
-        (latin1, wide): (u64, u64),
-    ) -> Self {
-        Self([
-            values.values_base() as u64,
-            objects,
-            arrays,
-            extras.records_base() as u64,
-            elements.runs_base() as u64,
-            environment.base() as u64,
-            functions,
-            strings,
-            iterators,
-            collections,
-            latin1,
-            wide,
-        ])
-    }
-}
 
 /// No arena bases: a stage that resolves no arena id. An id row on it does not compile.
 #[derive(Clone, Copy)]
@@ -192,21 +156,10 @@ impl ArenaStage for Concrete<Arenas> {
 
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
-        match table {
-            Table::PropertyValues => self.arenas.0[0],
-            Table::ObjectRecords => self.arenas.0[1],
-            Table::ArrayRecords => self.arenas.0[2],
-            Table::ExtrasRecords => self.arenas.0[3],
-            Table::ElementRuns => self.arenas.0[4],
-            Table::EnvironmentRuns => self.arenas.0[5],
-            Table::FunctionRecords => self.arenas.0[6],
-            Table::StringRecords => self.arenas.0[7],
-            Table::IteratorRecords => self.arenas.0[8],
-            Table::CollectionRecords => self.arenas.0[9],
-            Table::LatinUnits => self.arenas.0[10],
-            Table::WideUnits => self.arenas.0[11],
+        match self.arenas.base(table) {
+            Some(base) => base,
             // A static's address: no field to load.
-            Table::Layouts => crate::heap::layouts::table_base() as u64,
+            None => crate::heap::layouts::table_base() as u64,
         }
     }
 }
@@ -468,45 +421,5 @@ impl<A: Copy> Stage for Concrete<A> {
         let changing = if upper { b'a'..=b'z' } else { b'A'..=b'Z' };
         let first = bytes.iter().position(|byte| changing.contains(byte));
         first.unwrap_or(bytes.len()) as u64
-    }
-}
-
-/// A run of 2 to `SHORT_COPY_MAX` bytes: the widest overlapping word pair of the run's width.
-#[inline(always)]
-unsafe fn copy_overlapping_run(from: *const u8, to: *mut u8, bytes: usize) {
-    // SAFETY: the caller's run of `bytes` is live and disjoint from the target, as `copy_span` requires.
-    unsafe {
-        if bytes >= CONCRETE_U64_BYTES {
-            copy_overlapping_words::<u64>(from, to, bytes);
-        } else if bytes >= CONCRETE_U32_BYTES {
-            copy_overlapping_words::<u32>(from, to, bytes);
-        } else {
-            copy_overlapping_words::<u16>(from, to, bytes);
-        }
-    }
-}
-
-/// Two words of `T`, one at each end of the run, read before either is written.
-#[inline(always)]
-unsafe fn copy_overlapping_words<T: Copy>(from: *const u8, to: *mut u8, bytes: usize) {
-    let tail = bytes - size_of::<T>();
-    // SAFETY: both words lie inside the live run and the target span, as `copy_span` requires.
-    unsafe {
-        let (head, last) = (
-            from.cast::<T>().read_unaligned(),
-            from.add(tail).cast::<T>().read_unaligned(),
-        );
-        to.cast::<T>().write_unaligned(head);
-        to.add(tail).cast::<T>().write_unaligned(last);
-    }
-}
-
-/// The runs `copy_span` does not copy in line: the empty run, and a long one through memcpy.
-#[cold]
-#[inline(never)]
-unsafe fn copy_remaining_run(source: u64, target: u64, bytes: usize) {
-    if bytes > SHORT_COPY_MAX {
-        // SAFETY: the caller's runs are live and disjoint, as `copy_span` requires.
-        unsafe { std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes) };
     }
 }

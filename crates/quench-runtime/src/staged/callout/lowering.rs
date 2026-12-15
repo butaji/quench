@@ -87,7 +87,18 @@ impl<W, P> Operation<W, P> {
 
     /// The host-step family of the row: the single classification every host-step query projects.
     fn host_row(&self) -> HostRow {
-        match *self {
+        self.global_row()
+            .or_else(|| self.local_row())
+            .or_else(|| self.call_row())
+            .or_else(|| self.protocol_row())
+            .or_else(|| self.binary_row())
+            .or_else(|| self.keyed_row())
+            .unwrap_or(HostRow::Inert)
+    }
+
+    /// The global-name rows: a write, a `typeof`, and a script-top-level lexical binding's load or store.
+    fn global_row(&self) -> Option<HostRow> {
+        Some(match *self {
             Self::GlobalWrite { atom, site, initialize, .. } => HostRow::Global(GlobalName::Write { atom, site, initialize }, None),
             Self::GlobalLexicalStore { declaration, site, initialize, .. } => {
                 HostRow::Global(GlobalName::LexicalStore { declaration, site, initialize }, None)
@@ -96,6 +107,13 @@ impl<W, P> Operation<W, P> {
             Self::GlobalLexicalLoad { destination, declaration, site } => {
                 HostRow::Global(GlobalName::LexicalLoad { declaration, site }, Some(destination))
             }
+            _ => return None,
+        })
+    }
+
+    /// The rows over the running activation's locals and its arguments object.
+    fn local_row(&self) -> Option<HostRow> {
+        Some(match *self {
             Self::LoadEnvLocal { destination, slot } => HostRow::Local(LocalStep::Load { slot }, None, Some(destination)),
             Self::StoreEnvLocal { source, slot, result, initialize } => {
                 HostRow::Local(LocalStep::Store { slot, initialize }, Some(source), result)
@@ -103,13 +121,35 @@ impl<W, P> Operation<W, P> {
             Self::ArgumentsLength { destination, slot } => HostRow::Local(LocalStep::ArgumentsLength { slot }, None, Some(destination)),
             Self::ArgumentGet { destination, index, slot } => HostRow::Local(LocalStep::Argument { slot }, Some(index), Some(destination)),
             Self::CloneEnv { plan } => HostRow::Local(LocalStep::Clone { plan }, None, None),
+            _ => return None,
+        })
+    }
+
+    /// The calls whose arguments the VM gathers: a spread call and a `super(...)` construction.
+    fn call_row(&self) -> Option<HostRow> {
+        Some(match *self {
             Self::SpreadCall { destination, callee, receiver, arguments, passing } => {
                 HostRow::Gathered(GatheredCall { callee, receiver: Some(receiver), arguments, passing }, Some(destination))
             }
             Self::SuperCall { destination, callee, arguments, passing } => {
                 HostRow::Gathered(GatheredCall { callee, receiver: None, arguments, passing }, Some(destination))
             }
-            Self::Protocol { step, destination, .. } => HostRow::Protocol(step.names_activation(), destination),
+            _ => return None,
+        })
+    }
+
+    /// The protocol step, which names the activation when its step does.
+    fn protocol_row(&self) -> Option<HostRow> {
+        match *self {
+            Self::Protocol { step, destination, .. } => Some(HostRow::Protocol(step.names_activation(), destination)),
+            _ => None,
+        }
+    }
+
+    /// The binary operators the host answers: an equality, a general binary row, and a comparison
+    /// jump over two registers, which defines none.
+    fn binary_row(&self) -> Option<HostRow> {
+        Some(match *self {
             Self::Equality { destination, left, right, strict, negated } => {
                 let operator = equality_binary_operator(strict, negated);
                 HostRow::Binary(GeneralBinary { operator, left, right }, Some(destination))
@@ -118,11 +158,18 @@ impl<W, P> Operation<W, P> {
             Self::CompareJump { comparison, left, right, .. } if left.register_index().is_some() && right.register_index().is_some() => {
                 comparison.operator().map_or(HostRow::Inert, |operator| HostRow::Binary(GeneralBinary { operator, left, right }, None))
             }
+            _ => return None,
+        })
+    }
+
+    /// The rows that define one register from its keys: a property key, a for-in step, an enumerated read, a `delete`.
+    fn keyed_row(&self) -> Option<HostRow> {
+        match *self {
             Self::PropertyKey { destination, .. }
             | Self::ForInNext { destination, .. }
             | Self::EnumeratedGet { destination, .. }
-            | Self::Delete { destination, .. } => HostRow::Keyed(destination),
-            _ => HostRow::Inert,
+            | Self::Delete { destination, .. } => Some(HostRow::Keyed(destination)),
+            _ => None,
         }
     }
 }

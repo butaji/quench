@@ -32,8 +32,7 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         let cache = self.field_cache_entry(site);
         if cache.holder == NO_FIELD_HOLDER
-            || (self.proto_mutated_after_nil()
-                && self.heap.object(object).is_some_and(|data| self.has_metatable(data)))
+            || self.stale_field_chain(|| self.heap.object(object))
         {
             return None;
         }
@@ -136,8 +135,7 @@ impl Vm {
         site: u16,
     ) -> Option<(Value, u32)> {
         debug_assert!(self.specialized_operations_enabled(p));
-        if self.proto_mutated_after_nil()
-            && self.heap.object(object).is_some_and(|data| self.has_metatable(data))
+        if self.stale_field_chain(|| self.heap.object(object))
         {
             return None;
         }

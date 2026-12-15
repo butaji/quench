@@ -42,6 +42,16 @@ fn an_array_without_extras_keeps_its_run_in_its_payload_word() {
     );
     assert_eq!(array.plain_storage_start(), None);
     assert_eq!(elements.owner_count(arena), 2);
+}
+
+#[test]
+fn shared_array_copies_keep_one_run_until_collection() {
+    let mut heap = Heap::new();
+    let elements = ArrayElements::from_slice(
+        heap.element_arena_mut(),
+        &[Value::integer(1), Value::integer(2)],
+    );
+    let array = shared_array(&mut heap, &elements, false);
     let copy = shared_array(&mut heap, &elements, false);
     assert_eq!(elements.owner_count(heap.element_arena()), 3);
     let first = heap.alloc_array(array);

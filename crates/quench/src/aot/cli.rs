@@ -347,7 +347,7 @@ fn write_image(
         images.entry,
         &staged,
         &images.work.0,
-        images.graph,
+        (images.graph, manifest.assets()),
         &images.options.target,
         report,
     )?;

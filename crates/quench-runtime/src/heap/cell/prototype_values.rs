@@ -99,6 +99,16 @@ mod tests {
             !other_flag.is_set(),
             "another holder's layout change retires no other reader"
         );
+    }
+
+    #[test]
+    fn a_global_epoch_retires_every_prototype_value_reader() {
+        use crate::code_dependencies::{DependentCode, Invalidation, PublishedCode};
+        let invalidation = Invalidation::default();
+        let other_code = Rc::new(PublishedCode::with_invalidation((), invalidation.clone()));
+        let other_flag = invalidation;
+        let as_reader = |code: &Rc<PublishedCode<()>>| -> Rc<dyn DependentCode> { code.clone() };
+        assert!(deps::subscribe_stamps(&[record_prototype_values(ShapeId::from_raw(6))], &as_reader(&other_code)));
         super::super::advance_prototype_layout_epoch();
         assert!(
             other_flag.is_set(),

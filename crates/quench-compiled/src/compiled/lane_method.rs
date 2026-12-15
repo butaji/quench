@@ -100,6 +100,13 @@ fn lane_dependencies(
     )
 }
 
+/// Whether a direct callee's body polls the fault flag, so the caller's code must too.
+fn any_callee_polls(direct: &[DirectCallee]) -> bool {
+    direct
+        .iter()
+        .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
+}
+
 /// The method `facts` make over the code `code` runs.
 fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
     let amortizes = amortizes_entry(facts.tiers, &facts.unit, facts.function, &facts.direct);
@@ -119,11 +126,7 @@ fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
         proven: code.proven,
         rows: None,
         recovery_space,
-        fault_poll: facts.fault_poll
-            || facts
-                .direct
-                .iter()
-                .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll)),
+        fault_poll: facts.fault_poll || any_callee_polls(&facts.direct),
         // A body that names a callee's body retires with it (`DirectCallee::method`).
         names_shapes: !facts.fields.is_empty() || !facts.direct.is_empty(),
         exits: facts.exits,

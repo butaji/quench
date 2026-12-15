@@ -44,6 +44,15 @@ miss_projection! {
     ]
 }
 
+/// The row of a call to the running program's own callee, which admission proves: under a pending
+/// construction no cached target admits a call (`LaneStack::set_refused`), and nor in a run that
+/// makes no script calls (`NO_SCRIPT_HOST`), whose admission no target carries, so the call leaves
+/// the lane here, as it would; otherwise the miss would resolve the target again forever
+/// (zlib-wasm, tsf-wasm under `--no-jit`).
+fn same_program_row<T>(admitted: Option<T>) -> Option<LaneRow> {
+    admitted.map(|_| lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false))
+}
+
 /// Where a call of `callee` at `ip`, whose target cache does not hold it, continues: resolving it
 /// (`Vm::resolve_script_call_target`) makes a call, so it runs out of line, and the call continues at
 /// `script_call_prove_miss`, which then finds it, at the cross or frame call of another program's, or
@@ -70,11 +79,7 @@ pub(super) fn resolved_call_form(
     };
     let admitted = proof::calls::cross_admitted(vm);
     if target.program() == vm.active.program {
-        // Under a pending construction no cached target admits a call (`LaneStack::set_refused`): the
-        // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_HOST`),
-        // whose admission no target carries: the miss would resolve the target again forever
-        // (zlib-wasm, tsf-wasm under `--no-jit`).
-        return admitted.map(|_| lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
+        return same_program_row(admitted);
     }
     // Another program's callee that needs a frame takes it by the frame call row.
     if target.entry.takes_frame_across() {

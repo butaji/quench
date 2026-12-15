@@ -5,6 +5,7 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
+mod callees;
 mod module_roots;
 mod prepared;
 mod readers;
@@ -34,116 +35,13 @@ use crate::bytecode::ResidualProgram;
 use quench_facts::ids::TextId;
 use quench_facts::thrown::Caught;
 
+pub use callees::closure;
+pub(super) use callees::{callees_of, closures};
+use callees::Argument;
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
 
 use crate::typed_ir::Type;
-
-/// The closures `slot` names: the function of each site it names, where every site is a closure; `None` where any
-/// site makes no closure. An empty slot names no closure, so `Some(vec![])`.
-pub(super) fn closures(stage: &Abstract, slot: Slot) -> Option<Vec<u32>> {
-    stage
-        .sites(slot.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            crate::staged::Allocation::Closure { function } => Some(function),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The global functions a call effect enters, as the solve names them: the source of the one body a `Direct` call
-/// enters, or the closures a `Callee` slot names when it is only records (`records`), since any other value may be
-/// code the solve does not see. `None` where the effect names no such set; a caller treats that as an escape.
-pub(super) fn callees_of(
-    stage: &Abstract,
-    solved: &[Option<Solved>],
-    effect: Option<Effect>,
-) -> Option<Vec<u32>> {
-    match effect? {
-        Effect::Direct(body) | Effect::Super(body) => {
-            Some(vec![solved.get(body as usize)?.as_ref()?.source])
-        }
-        Effect::Callee(slot) => {
-            let functions = closures(stage, slot)?;
-            (!functions.is_empty() && records(stage, slot)).then_some(functions)
-        }
-        _ => None,
-    }
-}
-
-/// The one function a value names where the solve proves it a closure of one function alone: the build holds it
-/// whole (its environment is the program's own), so no word carries it.
-#[cold]
-pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
-    if slot.ty == Type::NEVER
-        || !slot
-            .ty
-            .is_subtype(Type::language(crate::ValueType::Function))
-    {
-        return None;
-    }
-    let mut functions = stage
-        .sites(slot.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            crate::staged::Allocation::Closure { function } => Some(function),
-            crate::staged::Allocation::Empty { .. }
-            | crate::staged::Allocation::Array { .. }
-            | crate::staged::Allocation::ArrayOf { .. }
-            | crate::staged::Allocation::RegExp { .. }
-            | crate::staged::Allocation::ConstArray { .. }
-            | crate::staged::Allocation::ObjectPair { .. }
-            | crate::staged::Allocation::ObjectLiteral { .. }
-            | crate::staged::Allocation::Template { .. }
-            | crate::staged::Allocation::Concat { .. } => None,
-        });
-    let first = functions.next()??;
-    functions
-        .all(|function| function == Some(first))
-        .then_some(first)
-}
-
-/// One static argument partitions a function's incoming frames. Choosing
-/// one position avoids a Cartesian product, even on recursive paths.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Argument {
-    Text {
-        position: usize,
-        literal: TextId,
-    },
-    View {
-        position: usize,
-        site: super::abstract_stage::Site,
-    },
-}
-
-impl Argument {
-    #[cold]
-    fn of(stage: &Abstract, args: &[Slot]) -> Option<Self> {
-        let string = Type::language(crate::ValueType::String);
-        let object = Type::language(crate::ValueType::Object);
-        let mut view = None;
-        for (position, slot) in args.iter().enumerate() {
-            if slot.ty == string
-                && let Some(&[literal]) = stage.string_indices(&slot.value)
-            {
-                return Some(Self::Text { position, literal });
-            }
-            // Preserve the correlation between a view and its other arguments.
-            // Key by allocation site, never by a runtime object or index.
-            if view.is_none()
-                && slot.ty == object
-                && !stage.objects.views.is_empty()
-                && let &[site] = stage.sites(slot.value)
-                && stage.objects.views.contains_key(&site)
-            {
-                view = Some(Self::View { position, site });
-            }
-        }
-        view
-    }
-}
 
 /// Bound residual code growth for a function consuming many different
 /// static inputs. Overflow joins the ordinary summary, as dynamic calls do.
