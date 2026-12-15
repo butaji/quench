@@ -8,6 +8,7 @@ mod species_lookup;
 mod splice_and_shift;
 mod tail_removal;
 mod type_checks;
+mod values;
 
 /// An array shape `Vm::array_species_is_array_create` found without an own `constructor`, for
 /// arrays of `prototype`, and the `constructor` that prototype held when proved. While the
@@ -37,17 +38,8 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
-        let value = self.heap.array(array).and_then(|object| {
-            object
-                .element_at(index, self.heap.extras_arena(), self.heap.element_arena())
-                .filter(|value| !value.is_deleted())
-                .or_else(|| {
-                    self.heap
-                        .sparse_get(array, index)
-                        .filter(|value| !value.is_deleted())
-                })
-        });
-        value.unwrap_or(Value::UNDEFINED)
+        values::ArrayValues::bind(&self.heap, array)
+            .map_or(Value::UNDEFINED, |values| values.get(index))
     }
 
     /// `object`'s own data property `atom` (`Some(None)` when it has no own `atom`), read

@@ -156,9 +156,7 @@ impl Vm {
             return Ok(None);
         }
         let array = self.read(f, window.base);
-        Ok(Some(CallArguments::from_values(
-            self.array_value_list(array)?,
-        )))
+        Ok(Some(self.array_value_list(array)?.arguments()))
     }
 
     /// Raises the one syntax error of a direct eval in a function whose parameters' `eval` declares `arguments`.
