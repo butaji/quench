@@ -1,6 +1,7 @@
 //! `util` abort helpers: the transferable abort objects and `util.aborted`.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `util.transferableAbortSignal(signal)`.
 pub(crate) fn transferable_abort_signal(
@@ -11,7 +12,7 @@ pub(crate) fn transferable_abort_signal(
     let signal = arg(c, args, 0);
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let class = get(c, global, "AbortSignal")?;
     if !c.is_object_rooted(signal)? || !c.instance_of_rooted(signal, class)? {
         return Err(crate::modules::util_shared_vm::argument_type_error(
@@ -32,7 +33,7 @@ pub(crate) fn transferable_abort_controller(
 ) -> Result<RootId, RootedError> {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let class = get(c, global, "AbortController")?;
     c.construct_rooted(class, class, &[])
 }
@@ -104,10 +105,7 @@ fn listen_for_abort(
     promise: RootId,
     signal: RootId,
 ) -> Result<(), RootedError> {
-    let resolve = c.host_function_with_data(
-        crate::host::shared_vm::operation!("utilAbortedResolve"),
-        promise,
-    )?;
+    let resolve = c.host_function_with_data(operation!("utilAbortedResolve"), promise)?;
     let api = node_state(c)
         .borrow()
         .apis

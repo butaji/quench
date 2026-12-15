@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, arg, get};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 /// `util.debuglog(set, cb)`: a logger enabled by `NODE_DEBUG`.
 pub(crate) fn debuglog(
@@ -18,12 +19,12 @@ pub(crate) fn debuglog(
     define_data(c, state, &[(Key::Name("set"), set)], Attrs::ENUMERABLE)?;
     define_data(c, state, &[(Key::Name("callback"), callback)], Attrs::ENUMERABLE)?;
     let logger = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilDebugLogger"),
+        operation!("utilDebugLogger"),
         "logger",
         state,
     )?;
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilDebugEnabled"),
+        operation!("utilDebugEnabled"),
         "get",
         state,
     )?;
@@ -83,12 +84,12 @@ pub(crate) fn debug_logger(
         let set_root = c.string_rooted(&set);
         implementation = if debug_enabled(&set) {
             c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("utilDebugWrite"),
+                operation!("utilDebugWrite"),
                 "debug",
                 set_root,
             )?
         } else {
-            c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
+            c.host_function_named(operation!("utilNoop"), "noop")?
         };
         let install_key = c.string_rooted(&set);
         define_data(

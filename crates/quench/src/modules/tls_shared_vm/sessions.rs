@@ -4,6 +4,7 @@ use crate::modules::weak_entries;
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::host::shared_vm::operation;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Purpose {
@@ -33,9 +34,9 @@ pub(crate) fn register(
     role: super::super::net_shared_vm::encrypted::Role,
 ) -> Result<(), RootedError> {
     // A session's socket reuses its handle, which the transport finds unmarked (`create_handle`).
-    let _ = crate::host::shared_vm::operation!("tlsReusableHandle");
+    let _ = operation!("tlsReusableHandle");
     // Its first write starts its handshake (`net_shared_vm::write_operation`).
-    let _ = crate::host::shared_vm::operation!("tlsStartForWrite");
+    let _ = operation!("tlsStartForWrite");
     let identity = context.host_weak_root(socket)?;
     node_state(context)
         .borrow_mut()

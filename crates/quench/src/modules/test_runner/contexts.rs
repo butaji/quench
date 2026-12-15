@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The TestContext (or SuiteContext) of a node, made on first use.
 pub(super) fn context(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
@@ -72,7 +73,7 @@ fn class_prototype(
     let undefined = c.undefined();
     let constructor = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestIllegalConstructor"),
+        operation!("nodeTestIllegalConstructor"),
         name,
         undefined,
     )?;
@@ -203,7 +204,7 @@ fn signal(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
     }
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let controller = get(c, global, "AbortController")?;
     let controller = c.construct_rooted(controller, controller, &[])?;
     let signal = get(c, controller, "signal")?;

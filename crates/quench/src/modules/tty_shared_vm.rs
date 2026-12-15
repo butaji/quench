@@ -9,6 +9,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, memo, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
+use crate::host::shared_vm::{marked_operation, operation};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
 
@@ -272,14 +273,14 @@ const ERROR_NAME: [Member; 1] = [Member::Data(Key::Name("name"), DataValue::Capt
 /// `ReadStream.prototype.setRawMode`.
 const READ_METHODS: [Member; 1] = [nameless(
     "setRawMode",
-    crate::host::shared_vm::marked_operation!("ttySetRawMode"),
+    marked_operation!("ttySetRawMode"),
     MethodData::Plain,
 )];
 
 /// `ReadStream.prototype._read`, the pump, which is not enumerable.
 const READ_PUMP: [Member; 1] = [Member::method(
     "_read",
-    crate::host::shared_vm::marked_operation!("ttyRead"),
+    marked_operation!("ttyRead"),
     MethodData::Plain,
 )];
 
@@ -288,17 +289,17 @@ const WRITE_FLAG_AND_COLORS: [Member; 4] = [
     Member::Data(Key::Name("isTTY"), DataValue::Boolean(true)),
     nameless(
         "getColorDepth",
-        crate::host::shared_vm::marked_operation!("ttyGetColorDepth"),
+        marked_operation!("ttyGetColorDepth"),
         MethodData::Plain,
     ),
     nameless(
         "hasColors",
-        crate::host::shared_vm::marked_operation!("ttyHasColors"),
+        marked_operation!("ttyHasColors"),
         MethodData::Plain,
     ),
     nameless(
         "_refreshSize",
-        crate::host::shared_vm::marked_operation!("ttyRefreshSize"),
+        marked_operation!("ttyRefreshSize"),
         MethodData::Plain,
     ),
 ];
@@ -306,14 +307,14 @@ const WRITE_FLAG_AND_COLORS: [Member; 4] = [
 /// `WriteStream.prototype.getWindowSize`.
 const WINDOW_SIZE: [Member; 1] = [nameless(
     "getWindowSize",
-    crate::host::shared_vm::marked_operation!("ttyGetWindowSize"),
+    marked_operation!("ttyGetWindowSize"),
     MethodData::Plain,
 )];
 
 /// `WriteStream.prototype._write`, the pump, which is not enumerable.
 const WRITE_PUMP: [Member; 1] = [Member::method(
     "_write",
-    crate::host::shared_vm::marked_operation!("ttyWrite"),
+    marked_operation!("ttyWrite"),
     MethodData::Plain,
 )];
 
@@ -332,7 +333,7 @@ fn install_cursor_helpers(c: &mut Context<'_>, target: RootId) -> Result<(), Roo
         .map(|name| {
             nameless(
                 name,
-                crate::host::shared_vm::marked_operation!("ttyCursorHelper"),
+                marked_operation!("ttyCursorHelper"),
                 MethodData::Text(name),
             )
         })
@@ -361,13 +362,13 @@ fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> 
     let read_class = class(
         c,
         "ReadStream",
-        crate::host::shared_vm::operation!("ttyReadStream"),
+        operation!("ttyReadStream"),
         parent,
     )?;
     let write_class = class(
         c,
         "WriteStream",
-        crate::host::shared_vm::operation!("ttyWriteStream"),
+        operation!("ttyWriteStream"),
         parent,
     )?;
     install_read_prototype(c, read_class)?;
@@ -379,7 +380,7 @@ fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> 
 const MODULE_MEMBERS: [Member; 3] = [
     Member::method(
         "isatty",
-        crate::host::shared_vm::marked_operation!("ttyIsatty"),
+        marked_operation!("ttyIsatty"),
         MethodData::Plain,
     ),
     Member::Data(Key::Name("ReadStream"), DataValue::Capture(0)),

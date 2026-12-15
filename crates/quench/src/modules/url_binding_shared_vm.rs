@@ -7,6 +7,7 @@ use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
+use crate::host::shared_vm::marked_operation;
 
 /// `kURLComponentsLength`: the slots of `urlComponents`.
 const COMPONENTS: usize = 9;
@@ -130,38 +131,14 @@ fn components(url: &Url) -> [u32; COMPONENTS] {
 }
 
 const NATIVES: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "domainToASCII",
-        crate::host::shared_vm::marked_operation!("urlBindingDomainToAscii"),
-    ),
-    (
-        "domainToUnicode",
-        crate::host::shared_vm::marked_operation!("urlBindingDomainToUnicode"),
-    ),
-    (
-        "format",
-        crate::host::shared_vm::marked_operation!("urlBindingFormat"),
-    ),
-    (
-        "getOrigin",
-        crate::host::shared_vm::marked_operation!("urlBindingGetOrigin"),
-    ),
-    (
-        "parse",
-        crate::host::shared_vm::marked_operation!("urlBindingParse"),
-    ),
-    (
-        "pathToFileURL",
-        crate::host::shared_vm::marked_operation!("urlBindingPathToFileUrl"),
-    ),
-    (
-        "update",
-        crate::host::shared_vm::marked_operation!("urlBindingUpdate"),
-    ),
-    (
-        "canParse",
-        crate::host::shared_vm::marked_operation!("urlBindingCanParse"),
-    ),
+    ("domainToASCII", marked_operation!("urlBindingDomainToAscii")),
+    ("domainToUnicode", marked_operation!("urlBindingDomainToUnicode")),
+    ("format", marked_operation!("urlBindingFormat")),
+    ("getOrigin", marked_operation!("urlBindingGetOrigin")),
+    ("parse", marked_operation!("urlBindingParse")),
+    ("pathToFileURL", marked_operation!("urlBindingPathToFileUrl")),
+    ("update", marked_operation!("urlBindingUpdate")),
+    ("canParse", marked_operation!("urlBindingCanParse")),
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {

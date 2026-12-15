@@ -3,6 +3,7 @@
 
 use super::channels::*;
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 pub(super) fn worker_record(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
@@ -196,7 +197,7 @@ pub(super) fn output_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> 
     let stream = crate::host::shared_vm::commonjs::stream_module(c)?;
     let readable = get(c, stream, "Readable")?;
     let options = c.object_rooted()?;
-    let read = c.host_function_named(crate::host::shared_vm::operation!("streamNop"), "read")?;
+    let read = c.host_function_named(operation!("streamNop"), "read")?;
     put(c, options, "read", read)?;
     c.construct_rooted(readable, readable, &[options])
 }
@@ -307,21 +308,14 @@ pub(super) fn link_resource(
     port: RootId,
 ) -> Result<(), RootedError> {
     let resource = c.object_rooted()?;
-    let has_ref = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("workerResourceHasRef"),
-        "hasRef",
-        record,
-    )?;
+    let has_ref =
+        c.host_function_named_with_data(operation!("workerResourceHasRef"), "hasRef", record)?;
     put(c, resource, "hasRef", has_ref)?;
     emit_init(c, resource, WORKER_RESOURCE)?;
     for event in ["message", "messageerror"] {
         let event_name = c.string_rooted(event);
         let data = c.array_rooted(&[receiver, event_name])?;
-        let forward = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("workerForward"),
-            "",
-            data,
-        )?;
+        let forward = c.host_function_named_with_data(operation!("workerForward"), "", data)?;
         crate::modules::stream_shared_vm::on(c, port, event, forward)?;
     }
     port_unref(c, port, &[])?;

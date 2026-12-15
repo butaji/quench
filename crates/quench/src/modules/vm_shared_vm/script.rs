@@ -11,6 +11,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, get, methods, Context};
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
 /// `ContextifyScript.prototype.runInContext`'s timeout when none is given.
@@ -21,7 +22,7 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let base = contextify::script_class(c)?;
         let base_prototype = get(c, base, "prototype")?;
         let class =
-            c.host_constructor_named(crate::host::shared_vm::operation!("vmScript"), "Script")?;
+            c.host_constructor_named(operation!("vmScript"), "Script")?;
         c.set_prototype_rooted(class, base)?;
         let prototype = get(c, class, "prototype")?;
         c.set_prototype_rooted(prototype, base_prototype)?;
@@ -32,18 +33,9 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             c,
             prototype,
             &[
-                (
-                    "runInThisContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInThisContext"),
-                ),
-                (
-                    "runInContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInContext"),
-                ),
-                (
-                    "runInNewContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInNewContext"),
-                ),
+                ("runInThisContext", operation!("vmScriptRunInThisContext")),
+                ("runInContext", operation!("vmScriptRunInContext")),
+                ("runInNewContext", operation!("vmScriptRunInNewContext")),
             ],
         )?;
         Ok(class)

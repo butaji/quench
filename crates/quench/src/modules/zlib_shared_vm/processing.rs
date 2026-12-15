@@ -5,6 +5,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_number};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::buffers::{allocate, buffer_too_large, concat, slice};
 use super::tables::THIRD_ARGUMENT_INDEX;
@@ -159,7 +160,7 @@ pub(super) fn listen_for_sync_errors(
     let undefined = c.undefined();
     let seen = c.array_rooted(&[undefined])?;
     let listener = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("zlibSyncOnError"),
+        operation!("zlibSyncOnError"),
         "onError",
         seen,
     )?;
@@ -355,7 +356,7 @@ pub(super) fn resume_writes(
         let old_read = get(c, engine, "_read")?;
         let resume = closure(
             c,
-            crate::host::shared_vm::operation!("zlibResumeOnRead"),
+            operation!("zlibResumeOnRead"),
             "",
             &[engine, handle, old_read],
         )?;

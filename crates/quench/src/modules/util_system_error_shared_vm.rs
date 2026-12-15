@@ -4,6 +4,7 @@ use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_m
 use crate::modules::js::{Context, functions, get, memo, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 include!("uv_errors.rs");
 
@@ -31,7 +32,7 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
         let binding = context.object_rooted()?;
         let warning_state = context.null_object_rooted()?;
         let errname = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("uvErrName"),
+            operation!("uvErrName"),
             "errname",
             warning_state,
         )?;
@@ -51,8 +52,8 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
             context,
             binding,
             &[
-                ("getErrorMap", crate::host::shared_vm::operation!("uvGetErrorMap")),
-                ("getErrorMessage", crate::host::shared_vm::operation!("uvGetErrorMessage")),
+                ("getErrorMap", operation!("uvGetErrorMap")),
+                ("getErrorMessage", operation!("uvGetErrorMessage")),
             ],
         )?;
         Ok(binding)
@@ -244,7 +245,7 @@ fn define_field_accessor(
     let key = c.string_rooted(name);
     let data = c.array_rooted(&[ctx, key])?;
     let accessor =
-        c.host_function_with_data(crate::host::shared_vm::operation!("systemErrorField"), data)?;
+        c.host_function_with_data(operation!("systemErrorField"), data)?;
     install_members(
         c,
         error,
@@ -266,7 +267,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("systemErrorConstructor"),
+        operation!("systemErrorConstructor"),
         "SystemError",
     )?;
     let prototype = c.get_named_property_rooted(class, "prototype")?;
@@ -277,7 +278,7 @@ fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedErr
     c.set_prototype_rooted(class, error)?;
     let code = c.string_rooted(crate::modules::codes::SYSTEM_ERROR.as_str());
     let to_string = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeErrorToString"),
+        operation!("nodeErrorToString"),
         "toString",
         code,
     )?;

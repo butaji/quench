@@ -9,6 +9,7 @@ use crate::{host::NodeHost, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, SerializedValue, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use crate::host::shared_vm::operation;
 
 /// Node's exit code for a terminated worker.
 pub(crate) const TERMINATED_EXIT_CODE: i32 = 1;
@@ -290,7 +291,7 @@ pub(crate) fn capture_fatal(
         return;
     }
     let Ok(operation) =
-        runtime.host_function(crate::host::shared_vm::operation!("workerCaptureError"))
+        runtime.host_function(operation!("workerCaptureError"))
     else {
         return;
     };

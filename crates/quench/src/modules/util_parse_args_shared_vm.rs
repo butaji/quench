@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish, node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "util_parse_args_shared_vm/collect.rs"]
 mod collect;
@@ -205,7 +206,7 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             )?;
         }
     }
-    c.host_function_with_data(crate::host::shared_vm::operation!("parseArgs"), api)
+    c.host_function_with_data(operation!("parseArgs"), api)
 }
 
 fn positional(c: &mut Context<'_>, index: RootId, value: RootId) -> Result<RootId, RootedError> {

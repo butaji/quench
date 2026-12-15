@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The handshake deadline a server gives each connection unless `handshakeTimeout` sets
 /// one, in milliseconds (`120 * 1000`).
@@ -72,7 +73,7 @@ fn initialize_base(
     let net = get(context, api, "identityNet")?;
     let base = get(context, net, "Server")?;
     let connection =
-        context.host_function(crate::host::shared_vm::operation!("tlsServerConnection"))?;
+        context.host_function(operation!("tlsServerConnection"))?;
     context.call_rooted(base, receiver, &[options, connection])?;
     if context.truthy_rooted(listener)? {
         let secure = context.string_rooted("secureConnection");
@@ -252,7 +253,7 @@ fn forward_socket_events(
         let event = context.string_rooted(event);
         let controlled = context.boolean(controlled);
         let callback = context.host_function_with_data(
-            crate::host::shared_vm::operation!("tlsServerSocketError"),
+            operation!("tlsServerSocketError"),
             controlled,
         )?;
         call_method(context, socket, "on", &[event, callback])?;

@@ -9,6 +9,7 @@ use crate::modules::weak_entries;
 use quench_runtime::{HostFunctionId, HostWeakRoot, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use crate::host::shared_vm::operation;
 
 /// Which kind of handle an entry belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -218,16 +219,16 @@ fn build_timer_handle_api(context: &mut NativeContext<'_>) -> Result<TimerHandle
     // This is Node's primitive alias registry, not an activity projection.
     let primitive_registry = context.null_object_rooted()?;
     let primitive_cleanup =
-        context.host_function(crate::host::shared_vm::operation!("timerPrimitiveCleanup"))?;
+        context.host_function(operation!("timerPrimitiveCleanup"))?;
     let global = context.global_root()?;
     let reflect = get(context, global, "Reflect")?;
     let delete_property = get(context, reflect, "deleteProperty")?;
     let number_string = get(context, global, "String")?;
     let apply = get(context, reflect, "apply")?;
     let timer_callback =
-        context.host_function(crate::host::shared_vm::operation!("timerInvoke"))?;
+        context.host_function(operation!("timerInvoke"))?;
     let repeat_delay =
-        context.host_function(crate::host::shared_vm::operation!("timerRepeatDelay"))?;
+        context.host_function(operation!("timerRepeatDelay"))?;
     let binding = context.object_rooted()?;
     install_libuv_clock(context, binding)?;
     let (timeout_prototype, immediate_prototype) = timer_handle_prototypes(context)?;
@@ -253,7 +254,7 @@ fn install_libuv_clock(
     context: &mut NativeContext<'_>,
     binding: RootId,
 ) -> Result<(), RootedError> {
-    let clock = context.host_function(crate::host::shared_vm::operation!("timerLibuvNow"))?;
+    let clock = context.host_function(operation!("timerLibuvNow"))?;
     let name = [Member::Data(
         Key::Name("name"),
         DataValue::Text("getLibuvNow"),
@@ -273,12 +274,12 @@ fn timer_handle_prototypes(
     let timeout = timer_handle_prototype(
         context,
         "Timeout",
-        crate::host::shared_vm::operation!("timerHasRef"),
+        operation!("timerHasRef"),
     )?;
     let immediate = timer_handle_prototype(
         context,
         "Immediate",
-        crate::host::shared_vm::operation!("immediateHasRef"),
+        operation!("immediateHasRef"),
     )?;
     Ok((timeout, immediate))
 }
@@ -296,7 +297,7 @@ fn timer_handle_prototype(
         .into_iter()
         .chain((owner == "Timeout").then_some((
             "refresh",
-            crate::host::shared_vm::operation!("timerRefresh"),
+            operation!("timerRefresh"),
         )))
     {
         install_method(context, prototype, name, operation)?;
@@ -318,12 +319,12 @@ fn timer_handle_prototype(
 fn ref_operations(owner: &str) -> Result<(HostFunctionId, HostFunctionId), RootedError> {
     match owner {
         "Timeout" => Ok((
-            crate::host::shared_vm::operation!("timerRef"),
-            crate::host::shared_vm::operation!("timerUnref"),
+            operation!("timerRef"),
+            operation!("timerUnref"),
         )),
         "Immediate" => Ok((
-            crate::host::shared_vm::operation!("immediateRef"),
-            crate::host::shared_vm::operation!("immediateUnref"),
+            operation!("immediateRef"),
+            operation!("immediateUnref"),
         )),
         _ => Err(RootedError::host("unknown timer handle kind")),
     }

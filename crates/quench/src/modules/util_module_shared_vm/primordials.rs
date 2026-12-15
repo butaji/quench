@@ -4,6 +4,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// The original values the formatter reads and the inspect tables, before the module.
 pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -106,13 +107,13 @@ fn define_color_alias(
     let target = c.string_rooted(target);
     let getter = function_with(
         c,
-        crate::host::shared_vm::operation!("utilColorAliasGet"),
+        operation!("utilColorAliasGet"),
         "get",
         target,
     )?;
     let setter = function_with(
         c,
-        crate::host::shared_vm::operation!("utilColorAliasSet"),
+        operation!("utilColorAliasSet"),
         "set",
         target,
     )?;
@@ -150,7 +151,7 @@ fn define_inspect_state(c: &mut Context<'_>, primordials: RootId) -> Result<(), 
     define_data(c, primordials, &[(Key::Name("debugImpls"), debug)], Attrs::ENUMERABLE)?;
     let inspect_function = function(
         c,
-        crate::host::shared_vm::operation!("utilInspect"),
+        operation!("utilInspect"),
         "inspect",
     )?;
     define_data(c, primordials, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)
@@ -187,12 +188,12 @@ fn define_defaults_accessor(
 ) -> Result<(), RootedError> {
     let getter = function(
         c,
-        crate::host::shared_vm::operation!("utilInspectDefaultsGet"),
+        operation!("utilInspectDefaultsGet"),
         "get",
     )?;
     let setter = function(
         c,
-        crate::host::shared_vm::operation!("utilInspectDefaultsSet"),
+        operation!("utilInspectDefaultsSet"),
         "set",
     )?;
     let key = c.string_rooted("defaultOptions");

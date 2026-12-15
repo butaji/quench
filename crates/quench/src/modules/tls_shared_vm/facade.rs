@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     if let Some(api) = shared.borrow().modules.tls_contexts.api {
@@ -38,7 +39,7 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     define_data(context, binding, &[(Key::Rooted(key), native)], Attrs::ENUMERABLE)?;
     if super::super::crypto_engine_shared_vm::SUPPORTED {
         let function =
-            context.host_function(crate::host::shared_vm::operation!("cryptoSetEngineBinding"))?;
+            context.host_function(operation!("cryptoSetEngineBinding"))?;
         name_function(context, function, "setEngine")?;
         set(context, binding, "setEngine", function)?;
     }
@@ -61,22 +62,10 @@ fn install_context_methods(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     let native = [
-        (
-            "init",
-            crate::host::shared_vm::marked_operation!("tlsContextInit"),
-        ),
-        (
-            "setOptions",
-            crate::host::shared_vm::marked_operation!("tlsContextSetOptions"),
-        ),
-        (
-            "getMinProto",
-            crate::host::shared_vm::marked_operation!("tlsContextGetMinProto"),
-        ),
-        (
-            "getMaxProto",
-            crate::host::shared_vm::marked_operation!("tlsContextGetMaxProto"),
-        ),
+        ("init", marked_operation!("tlsContextInit")),
+        ("setOptions", marked_operation!("tlsContextSetOptions")),
+        ("getMinProto", marked_operation!("tlsContextGetMinProto")),
+        ("getMaxProto", marked_operation!("tlsContextGetMaxProto")),
     ];
     for (name, operation) in native {
         let function = context.host_function(operation.id())?;
@@ -97,7 +86,7 @@ fn install_configured_methods(
     for name in configured {
         let action = context.string_rooted(name);
         let function = context.host_function_with_data(
-            crate::host::shared_vm::operation!("tlsContextConfigure"),
+            operation!("tlsContextConfigure"),
             action,
         )?;
         install_context_method(context, prototype, name, function)?;

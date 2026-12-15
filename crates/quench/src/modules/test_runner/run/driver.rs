@@ -5,6 +5,7 @@ use super::settle::complete;
 use super::teardown::finish;
 use super::timeouts::start_timeout;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Whether `drive` keeps stepping the node or returns to its caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,12 +120,7 @@ fn call_with_done(
     receiver: RootId,
 ) -> Result<Flow, RootedError> {
     let data = reaction_data(c, id)?;
-    let done = function(
-        c,
-        crate::host::shared_vm::operation!("nodeTestDone"),
-        "done",
-        data,
-    )?;
+    let done = function(c, operation!("nodeTestDone"), "done", data)?;
     match invoke(c, id, body, receiver, &[receiver, done])? {
         Completion::Settled(Ok(())) => {}
         Completion::Settled(Err(error)) => proceed(c, id, Completion::Settled(Err(error)))?,

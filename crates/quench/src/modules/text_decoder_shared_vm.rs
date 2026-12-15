@@ -3,18 +3,19 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &["TextDecoder"];
 
 /// Installs `TextDecoder` and `TextEncoder` as lazy data properties, built on first use.
 pub(crate) fn install_global(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let initializer =
-        context.host_function(crate::host::shared_vm::operation!("textDecoderInitialize"))?;
+        context.host_function(operation!("textDecoderInitialize"))?;
     let global = context.global_root()?;
     context.define_lazy_data_properties_rooted(global, GLOBAL_NAMES, false, initializer)?;
     context.release_root(initializer);
     let initializer =
-        context.host_function(crate::host::shared_vm::operation!("textEncoderInitialize"))?;
+        context.host_function(operation!("textEncoderInitialize"))?;
     context.define_lazy_data_properties_rooted(global, &["TextEncoder"], false, initializer)?;
     context.release_root(initializer);
     Ok(())
@@ -26,7 +27,7 @@ pub(crate) fn initialize(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let decoder = context.host_constructor_named(
-        crate::host::shared_vm::operation!("textDecoderConstructor"),
+        operation!("textDecoderConstructor"),
         "TextDecoder",
     )?;
     let decoder_prototype = context.get_named_property_rooted(decoder, "prototype")?;
@@ -35,22 +36,13 @@ pub(crate) fn initialize(
         decoder_prototype,
         &[(
             "decode",
-            crate::host::shared_vm::operation!("textDecoderDecodeMethod"),
+            operation!("textDecoderDecodeMethod"),
         )],
     )?;
     for (name, getter) in [
-        (
-            "encoding",
-            crate::host::shared_vm::operation!("textDecoderEncodingGet"),
-        ),
-        (
-            "fatal",
-            crate::host::shared_vm::operation!("textDecoderFatalGet"),
-        ),
-        (
-            "ignoreBOM",
-            crate::host::shared_vm::operation!("textDecoderIgnoreBomGet"),
-        ),
+        ("encoding", operation!("textDecoderEncodingGet")),
+        ("fatal", operation!("textDecoderFatalGet")),
+        ("ignoreBOM", operation!("textDecoderIgnoreBomGet")),
     ] {
         let function = context.host_function_named(getter, &format!("get {name}"))?;
         accessor(

@@ -7,6 +7,7 @@ use crate::modules::js::{THIRD_ARGUMENT, arg, get, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 #[path = "timers_shared_vm/handles.rs"]
 mod handles;
@@ -191,7 +192,7 @@ pub(crate) fn install_promisify_globals(
         let function = get(context, global, name)?;
         let members = [Member::Accessor(Accessor {
             key: Key::Rooted(custom),
-            getter: crate::host::shared_vm::marked_operation!("timerPromisifyGet"),
+            getter: marked_operation!("timerPromisifyGet"),
             setter: None,
             getter_data: MethodData::Text(name),
             setter_data: MethodData::Plain,
@@ -302,7 +303,7 @@ pub(crate) fn internal_module(context: &mut NativeContext<'_>) -> Result<RootId,
     let module = context.object_rooted()?;
     let methods = [Member::Method(Method::named(
         "setUnrefTimeout",
-        crate::host::shared_vm::marked_operation!("internalSetUnrefTimeout"),
+        marked_operation!("internalSetUnrefTimeout"),
         MethodData::Plain,
     ))];
     install_members(context, module, &methods, Attrs::ENUMERABLE, &[])?;

@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::functions;
 use quench_runtime::{BoxedBrand, BuiltinBrand};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// Cache the genuine internal key binding in Core-owned private formatter data.
 pub(crate) fn key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -120,30 +121,12 @@ fn define_inspection_functions(
         context,
         binding,
         &[
-            (
-                "guessHandleType",
-                crate::host::shared_vm::marked_operation!("utilGuessHandleType"),
-            ),
-            (
-                "getConstructorName",
-                crate::host::shared_vm::marked_operation!("utilConstructorName"),
-            ),
-            (
-                "getCallSites",
-                crate::host::shared_vm::marked_operation!("utilGetCallSites"),
-            ),
-            (
-                "getCallerLocation",
-                crate::host::shared_vm::marked_operation!("utilGetCallerLocation"),
-            ),
-            (
-                "getOwnNonIndexProperties",
-                crate::host::shared_vm::marked_operation!("utilOwnNonIndexProperties"),
-            ),
-            (
-                "getPromiseDetails",
-                crate::host::shared_vm::marked_operation!("utilPromiseDetails"),
-            ),
+            ("guessHandleType", marked_operation!("utilGuessHandleType")),
+            ("getConstructorName", marked_operation!("utilConstructorName")),
+            ("getCallSites", marked_operation!("utilGetCallSites")),
+            ("getCallerLocation", marked_operation!("utilGetCallerLocation")),
+            ("getOwnNonIndexProperties", marked_operation!("utilOwnNonIndexProperties")),
+            ("getPromiseDetails", marked_operation!("utilPromiseDetails")),
         ],
     )?;
     Ok(())
@@ -158,30 +141,12 @@ fn define_proxy_and_host_functions(
         context,
         binding,
         &[
-            (
-                "getProxyDetails",
-                crate::host::shared_vm::marked_operation!("utilProxyDetails"),
-            ),
-            (
-                "previewEntries",
-                crate::host::shared_vm::marked_operation!("utilPreviewEntries"),
-            ),
-            (
-                "getExternalValue",
-                crate::host::shared_vm::marked_operation!("utilExternalValue"),
-            ),
-            (
-                "markPromiseAsHandled",
-                crate::host::shared_vm::marked_operation!("utilMarkPromiseHandled"),
-            ),
-            (
-                "defineLazyProperties",
-                crate::host::shared_vm::marked_operation!("utilDefineLazyProperties"),
-            ),
-            (
-                "isInsideNodeModules",
-                crate::host::shared_vm::marked_operation!("utilIsInsideNodeModules"),
-            ),
+            ("getProxyDetails", marked_operation!("utilProxyDetails")),
+            ("previewEntries", marked_operation!("utilPreviewEntries")),
+            ("getExternalValue", marked_operation!("utilExternalValue")),
+            ("markPromiseAsHandled", marked_operation!("utilMarkPromiseHandled")),
+            ("defineLazyProperties", marked_operation!("utilDefineLazyProperties")),
+            ("isInsideNodeModules", marked_operation!("utilIsInsideNodeModules")),
         ],
     )?;
     Ok(())
@@ -308,7 +273,7 @@ fn define_native_predicate(
         .expect("native type predicate brand");
     let data = context.number(index as f64);
     let predicate = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilTypeCheck"),
+        operation!("utilTypeCheck"),
         "",
         data,
     )?;

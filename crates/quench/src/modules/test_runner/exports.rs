@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// The registration function of each `FACTORIES` tag, created as `node:test` names it.
 fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
@@ -18,7 +19,7 @@ fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, Root
             tag,
             function(
                 c,
-                crate::host::shared_vm::operation!("nodeTestRegister"),
+                operation!("nodeTestRegister"),
                 &name,
                 data,
             )?,
@@ -64,7 +65,7 @@ fn attach_hooks(c: &mut Context<'_>, test: RootId) -> Result<(), RootedError> {
         let data = c.string_rooted(name);
         let hook = function(
             c,
-            crate::host::shared_vm::operation!("nodeTestHook"),
+            operation!("nodeTestHook"),
             name,
             data,
         )?;
@@ -82,7 +83,7 @@ fn attach_mock_getter(
 ) -> Result<(), RootedError> {
     let getter = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestRootMock"),
+        operation!("nodeTestRootMock"),
         "get mock",
         undefined,
     )?;
@@ -110,7 +111,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let run = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestRun"),
+        operation!("nodeTestRun"),
         "run",
         undefined,
     )?;
@@ -288,7 +289,7 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let read = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestRunRead"),
+        operation!("nodeTestRunRead"),
         "read",
         undefined,
     )?;
@@ -319,7 +320,7 @@ fn schedule_delivery(
     let data = c.array_rooted(&[readable, events])?;
     let deliver = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestRunDeliver"),
+        operation!("nodeTestRunDeliver"),
         "",
         data,
     )?;

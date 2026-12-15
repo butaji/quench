@@ -7,6 +7,7 @@ use crate::modules::js::{Context, get};
 use quench_runtime::units::MILLISECONDS_PER_SECOND;
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;
+use crate::host::shared_vm::operation;
 
 #[path = "run/driver.rs"]
 mod driver;
@@ -159,13 +160,13 @@ fn wait(c: &mut Context<'_>, id: NodeId, value: RootId) -> Result<Completion, Ro
     let data = reaction_data(c, id)?;
     let fulfilled = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestSettledFulfilled"),
+        operation!("nodeTestSettledFulfilled"),
         "",
         data,
     )?;
     let rejected = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestSettledRejected"),
+        operation!("nodeTestSettledRejected"),
         "",
         data,
     )?;
@@ -332,7 +333,7 @@ pub(super) fn run_before_now(
             let then = get(c, chained, "then")?;
             let after = function(
                 c,
-                crate::host::shared_vm::operation!("nodeTestChainBefore"),
+                operation!("nodeTestChainBefore"),
                 "",
                 promise,
             )?;
@@ -384,7 +385,7 @@ pub(super) fn schedule(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedErro
     let data = c.number(id as f64);
     let resume = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestResume"),
+        operation!("nodeTestResume"),
         "",
         data,
     )?;

@@ -47,6 +47,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
+use crate::host::shared_vm::operation;
 
 /// Whether a port delivers messages. A port starts when it is listened to and stays started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -442,7 +443,7 @@ pub(crate) fn poll(
     crate::modules::process_shared_vm::deliver_each(
         runtime,
         program,
-        crate::host::shared_vm::operation!("messagingDrain"),
+        operation!("messagingDrain"),
     )
 }
 

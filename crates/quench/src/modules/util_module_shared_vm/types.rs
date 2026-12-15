@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
@@ -62,7 +63,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let data = c.number(index as f64);
         let predicate = function_with(
             c,
-            crate::host::shared_vm::operation!("utilTypeCheck"),
+            operation!("utilTypeCheck"),
             name,
             data,
         )?;
@@ -73,7 +74,7 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let data = c.string_rooted(class);
         let predicate = function_with(
             c,
-            crate::host::shared_vm::operation!("utilKeyTypeCheck"),
+            operation!("utilKeyTypeCheck"),
             name,
             data,
         )?;

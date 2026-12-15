@@ -10,6 +10,7 @@ use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 use self::buffers::flush_buffers;
 use self::families::Family;
@@ -102,27 +103,27 @@ impl Internal {
             Self::FlushBuffers => flush_buffers(c),
             Self::ProcessCallback => function(
                 c,
-                crate::host::shared_vm::operation!("zlibProcessCallback"),
+                operation!("zlibProcessCallback"),
                 "processCallback",
             ),
             Self::OnError => function(
                 c,
-                crate::host::shared_vm::operation!("zlibOnError"),
+                operation!("zlibOnError"),
                 "zlibOnError",
             ),
             Self::BufferOnData => function(
                 c,
-                crate::host::shared_vm::operation!("zlibBufferOnData"),
+                operation!("zlibBufferOnData"),
                 "zlibBufferOnData",
             ),
             Self::BufferOnError => function(
                 c,
-                crate::host::shared_vm::operation!("zlibBufferOnError"),
+                operation!("zlibBufferOnError"),
                 "zlibBufferOnError",
             ),
             Self::BufferOnEnd => function(
                 c,
-                crate::host::shared_vm::operation!("zlibBufferOnEnd"),
+                operation!("zlibBufferOnEnd"),
                 "zlibBufferOnEnd",
             ),
         }
@@ -141,7 +142,7 @@ fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
 
 fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
     let constructor =
-        c.host_constructor_named(crate::host::shared_vm::operation!("zlibAbstract"), name)?;
+        c.host_constructor_named(operation!("zlibAbstract"), name)?;
     inherit(c, constructor, parent)?;
     Ok(constructor)
 }
@@ -158,7 +159,7 @@ fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
 /// `ZlibBase.prototype._closed`: a getter named `get`.
 const CLOSED_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name("_closed"),
-    getter: crate::host::shared_vm::marked_operation!("zlibClosed"),
+    getter: marked_operation!("zlibClosed"),
     setter: None,
     getter_data: MethodData::Plain,
     setter_data: MethodData::Plain,
@@ -168,8 +169,8 @@ const CLOSED_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
 /// The deprecated `bytesRead` accessor; its getter and setter are both named `deprecated`.
 const BYTES_READ_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name("bytesRead"),
-    getter: crate::host::shared_vm::marked_operation!("zlibBytesRead"),
-    setter: Some(crate::host::shared_vm::marked_operation!(
+    getter: marked_operation!("zlibBytesRead"),
+    setter: Some(marked_operation!(
         "zlibSetBytesRead"
     )),
     getter_data: MethodData::Capture(0),
@@ -180,14 +181,14 @@ const BYTES_READ_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
 /// `Zlib.prototype.params`, `zlib.crc32` and the other functions named as their keys.
 const PARAMS_METHOD: [Member; 1] = [Member::method(
     "params",
-    crate::host::shared_vm::marked_operation!("zlibParams"),
+    marked_operation!("zlibParams"),
     MethodData::Plain,
 )];
 
 /// `zlib.crc32`.
 const CRC32_METHOD: [Member; 1] = [Member::method(
     "crc32",
-    crate::host::shared_vm::marked_operation!("zlibCrc32"),
+    marked_operation!("zlibCrc32"),
     MethodData::Plain,
 )];
 
@@ -211,38 +212,14 @@ fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedEr
 /// empty string.
 fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members: Vec<Member> = [
-        (
-            "reset",
-            crate::host::shared_vm::marked_operation!("zlibReset"),
-        ),
-        (
-            "_flush",
-            crate::host::shared_vm::marked_operation!("zlibFlushLast"),
-        ),
-        (
-            "_final",
-            crate::host::shared_vm::marked_operation!("zlibFinal"),
-        ),
-        (
-            "flush",
-            crate::host::shared_vm::marked_operation!("zlibFlush"),
-        ),
-        (
-            "close",
-            crate::host::shared_vm::marked_operation!("zlibClose"),
-        ),
-        (
-            "_destroy",
-            crate::host::shared_vm::marked_operation!("zlibDestroy"),
-        ),
-        (
-            "_transform",
-            crate::host::shared_vm::marked_operation!("zlibTransform"),
-        ),
-        (
-            "_processChunk",
-            crate::host::shared_vm::marked_operation!("zlibProcessChunk"),
-        ),
+        ("reset", marked_operation!("zlibReset")),
+        ("_flush", marked_operation!("zlibFlushLast")),
+        ("_final", marked_operation!("zlibFinal")),
+        ("flush", marked_operation!("zlibFlush")),
+        ("close", marked_operation!("zlibClose")),
+        ("_destroy", marked_operation!("zlibDestroy")),
+        ("_transform", marked_operation!("zlibTransform")),
+        ("_processChunk", marked_operation!("zlibProcessChunk")),
     ]
     .into_iter()
     .map(|(name, operation)| {
@@ -311,7 +288,7 @@ fn public_classes(
         let mode_value = c.number(mode.number() as f64);
         let data = c.array_rooted(&[mode_value])?;
         let constructor = c.host_constructor_named_with_data(
-            crate::host::shared_vm::operation!("zlibConstruct"),
+            operation!("zlibConstruct"),
             name,
             data,
         )?;
@@ -351,7 +328,7 @@ fn convenience_methods(
             Member::Method(
                 Method::named(
                     asynchronous,
-                    crate::host::shared_vm::marked_operation!("zlibAsyncWrapper"),
+                    marked_operation!("zlibAsyncWrapper"),
                     MethodData::Capture(0),
                 )
                 .with_function_name(FunctionName::Exact("asyncBufferWrapper")),
@@ -359,7 +336,7 @@ fn convenience_methods(
             Member::Method(
                 Method::named(
                     synchronous,
-                    crate::host::shared_vm::marked_operation!("zlibSyncWrapper"),
+                    marked_operation!("zlibSyncWrapper"),
                     MethodData::Capture(0),
                 )
                 .with_function_name(FunctionName::Exact("syncBufferWrapper")),
@@ -382,7 +359,7 @@ fn factory_methods(
         let factory = Member::Method(
             Method::named(
                 name,
-                crate::host::shared_vm::marked_operation!("zlibFactory"),
+                marked_operation!("zlibFactory"),
                 MethodData::Capture(0),
             )
             .with_function_name(FunctionName::Exact("value")),

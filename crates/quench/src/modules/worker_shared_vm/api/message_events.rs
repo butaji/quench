@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The handler table an `on<event>` attribute stores its handlers in.
 pub(super) fn handlers(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
@@ -60,7 +61,7 @@ pub(crate) fn handler_set(
     put(c, holder, "handler", value)?;
     put(c, table, &kind_text, holder)?;
     let wrapper = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("eventHandlerInvoke"),
+        operation!("eventHandlerInvoke"),
         "eventHandler",
         holder,
     )?;

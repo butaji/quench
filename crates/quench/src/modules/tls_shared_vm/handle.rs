@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, set};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let api = super::facade::install(c)?;
     let registry_key = c.string_rooted("handleOwners");
@@ -21,7 +22,7 @@ pub(crate) fn registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         set(c, data, name, function)?;
     }
     let function = c.host_function_with_data(
-        crate::host::shared_vm::operation!("tlsHandleVerifyError"),
+        operation!("tlsHandleVerifyError"),
         data,
     )?;
     let key = c.string_rooted("name");

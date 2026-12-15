@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The native prototype a method of the binding is defined on.
 #[derive(Clone, Copy)]
@@ -15,76 +16,20 @@ enum NativeOwner {
 
 /// The native methods in the order the binding defines them, each with its prototype.
 const NATIVE_METHODS: &[(NativeOwner, &str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        NativeOwner::Tcp,
-        "connect",
-        crate::host::shared_vm::marked_operation!("nativeStreamConnect"),
-    ),
-    (
-        NativeOwner::Tcp,
-        "connect6",
-        crate::host::shared_vm::marked_operation!("nativeStreamConnect6"),
-    ),
-    (
-        NativeOwner::Libuv,
-        "shutdown",
-        crate::host::shared_vm::marked_operation!("nativeStreamShutdown"),
-    ),
-    (
-        NativeOwner::Libuv,
-        "writeBuffer",
-        crate::host::shared_vm::marked_operation!("nativeStreamWriteBuffer"),
-    ),
-    (
-        NativeOwner::Libuv,
-        "readStart",
-        crate::host::shared_vm::marked_operation!("nativeStreamReadStart"),
-    ),
-    (
-        NativeOwner::Libuv,
-        "readStop",
-        crate::host::shared_vm::marked_operation!("nativeStreamReadStop"),
-    ),
-    (
-        NativeOwner::Tcp,
-        "bind",
-        crate::host::shared_vm::marked_operation!("nativeTcpBind"),
-    ),
-    (
-        NativeOwner::Tcp,
-        "bind6",
-        crate::host::shared_vm::marked_operation!("nativeTcpBind6"),
-    ),
-    (
-        NativeOwner::Tcp,
-        "listen",
-        crate::host::shared_vm::marked_operation!("nativeTcpListen"),
-    ),
-    (
-        NativeOwner::Tcp,
-        "getsockname",
-        crate::host::shared_vm::marked_operation!("nativeTcpName"),
-    ),
-    (
-        NativeOwner::Handle,
-        "close",
-        crate::host::shared_vm::marked_operation!("nativeTcpClose"),
-    ),
-    (
-        NativeOwner::Handle,
-        "ref",
-        crate::host::shared_vm::marked_operation!("nativeTcpRef"),
-    ),
-    (
-        NativeOwner::Handle,
-        "unref",
-        crate::host::shared_vm::marked_operation!("nativeTcpUnref"),
-    ),
-    (
-        NativeOwner::Handle,
-        "hasRef",
-        crate::host::shared_vm::marked_operation!("nativeTcpHasRef"),
-    ),
+    (NativeOwner::Tcp, "connect", marked_operation!("nativeStreamConnect")),
+    (NativeOwner::Tcp, "connect6", marked_operation!("nativeStreamConnect6")),
+    (NativeOwner::Libuv, "shutdown", marked_operation!("nativeStreamShutdown")),
+    (NativeOwner::Libuv, "writeBuffer", marked_operation!("nativeStreamWriteBuffer")),
+    (NativeOwner::Libuv, "readStart", marked_operation!("nativeStreamReadStart")),
+    (NativeOwner::Libuv, "readStop", marked_operation!("nativeStreamReadStop")),
+    (NativeOwner::Tcp, "bind", marked_operation!("nativeTcpBind")),
+    (NativeOwner::Tcp, "bind6", marked_operation!("nativeTcpBind6")),
+    (NativeOwner::Tcp, "listen", marked_operation!("nativeTcpListen")),
+    (NativeOwner::Tcp, "getsockname", marked_operation!("nativeTcpName")),
+    (NativeOwner::Handle, "close", marked_operation!("nativeTcpClose")),
+    (NativeOwner::Handle, "ref", marked_operation!("nativeTcpRef")),
+    (NativeOwner::Handle, "unref", marked_operation!("nativeTcpUnref")),
+    (NativeOwner::Handle, "hasRef", marked_operation!("nativeTcpHasRef")),
 ];
 
 /// The TCP, LibuvStreamWrap and HandleWrap prototypes, cached as the native templates' authorities
@@ -95,12 +40,12 @@ pub(super) fn native_prototypes(
 ) -> Result<(RootId, RootId, RootId), RootedError> {
     let tp = get(c, tcp, "prototype")?;
     let libuv = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),
+        operation!("nativeAsyncWrapConstruct"),
         "LibuvStreamWrap",
     )?;
     let lp = get(c, libuv, "prototype")?;
     let handle = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),
+        operation!("nativeAsyncWrapConstruct"),
         "HandleWrap",
     )?;
     let hp = get(c, handle, "prototype")?;
@@ -156,12 +101,12 @@ pub(super) fn define_native_surface(
         c,
         tp,
         "fd",
-        crate::host::shared_vm::operation!("nativeTcpFd"),
+        operation!("nativeTcpFd"),
     )?;
     define_native_getter(
         c,
         lp,
         "writeQueueSize",
-        crate::host::shared_vm::operation!("nativeTcpQueue"),
+        operation!("nativeTcpQueue"),
     )
 }

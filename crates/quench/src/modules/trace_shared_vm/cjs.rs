@@ -1,6 +1,7 @@
 //! The `cjs_lexer` binding: the export names of a CommonJS source, as `cjsLexerParse` reports them.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The `cjs_lexer` binding.
 pub(crate) fn binding_cjs_lexer(
@@ -9,7 +10,7 @@ pub(crate) fn binding_cjs_lexer(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
-    let parse = context.host_function(crate::host::shared_vm::operation!("cjsLexerParse"))?;
+    let parse = context.host_function(operation!("cjsLexerParse"))?;
     put(context, binding, "parse", parse)?;
     Ok(binding)
 }

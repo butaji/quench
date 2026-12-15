@@ -37,6 +37,7 @@ pub(crate) use class_build::*;
 pub(crate) use errors::*;
 pub(crate) use promises::*;
 pub(crate) use validation::*;
+use crate::host::shared_vm::operation;
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{
@@ -307,7 +308,7 @@ fn copy_globals(c: &mut Context<'_>, table: RootId, global: RootId) -> Done {
         put(c, table, name, value)?;
     }
     // A lazy global read by name: its getter is linked with this read.
-    let _ = crate::host::shared_vm::operation!("bufferGlobalGet");
+    let _ = operation!("bufferGlobalGet");
     let buffer = get(c, global, key::BUFFER)?;
     put(c, table, key::BUFFER, buffer)
 }

@@ -4,11 +4,12 @@ use crate::modules::event_target_shared_vm::Attr;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn install(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let data = c.null_object_rooted()?;
     let getter =
-        c.host_constructor_with_data(crate::host::shared_vm::operation!("tlsBundledRoots"), data)?;
+        c.host_constructor_with_data(operation!("tlsBundledRoots"), data)?;
     let key = c.string_rooted("name");
     let name = c.string_rooted("cacheBundledRootCertificates");
     define_data(c, getter, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;

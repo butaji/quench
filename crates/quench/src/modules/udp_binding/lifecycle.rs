@@ -2,6 +2,7 @@
 //! bookkeeping shared by every queued operation.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::weak_entries;
 
 pub(crate) fn close(
@@ -105,7 +106,7 @@ pub(super) fn deliver_read(
     let receiver = copy_root(runtime, handle)?;
     let resource = copy_root(runtime, handle)?;
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("udpDeliverMessage"))
+        .host_function(operation!("udpDeliverMessage"))
         .map_err(|e| e.to_string())?;
     let args = match result {
         Ok((bytes, address)) => vec![

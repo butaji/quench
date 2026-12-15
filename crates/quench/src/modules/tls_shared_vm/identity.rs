@@ -4,6 +4,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
+use crate::host::shared_vm::operation;
 
 /// A DNS label Node accepts: non-empty printable ASCII.
 fn is_ascii_label(part: &str) -> bool {
@@ -217,7 +218,7 @@ fn collect_alt_names(
     let for_each = get(context, names, "forEach")?;
     let data = context.array_rooted(&[dns_array, ip_array])?;
     let collect = context.host_function_with_data(
-        crate::host::shared_vm::operation!("tlsCollectAltName"),
+        operation!("tlsCollectAltName"),
         data,
     )?;
     context.call_rooted(for_each, names, &[collect])?;
@@ -295,7 +296,7 @@ fn name_matcher(
     let host = pattern_text(context, ascii_root)?;
     let host = context.string_rooted(&host);
     let data = context.array_rooted(&[host])?;
-    context.host_function_with_data(crate::host::shared_vm::operation!("tlsMatchName"), data)
+    context.host_function_with_data(operation!("tlsMatchName"), data)
 }
 
 /// The reason the subject common name does not match the host, or `None` when it does.

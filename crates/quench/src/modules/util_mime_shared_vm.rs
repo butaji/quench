@@ -2,6 +2,7 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, install_members,
 };
@@ -47,32 +48,22 @@ const NAME_VALUE_WIDTH: usize = 2;
 const TYPE_MEMBERS: [Member; 6] = [
     Member::accessor(
         "type",
-        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
-        Some(crate::host::shared_vm::marked_operation!("mimeTypeSet")),
+        marked_operation!("mimeTypeGet"),
+        Some(marked_operation!("mimeTypeSet")),
         0.0,
     ),
     Member::accessor(
         "subtype",
-        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
-        Some(crate::host::shared_vm::marked_operation!("mimeTypeSet")),
+        marked_operation!("mimeTypeGet"),
+        Some(marked_operation!("mimeTypeSet")),
         1.0,
     ),
-    Member::accessor(
-        "essence",
-        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
-        None,
-        2.0,
-    ),
-    Member::accessor(
-        "params",
-        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
-        None,
-        3.0,
-    ),
+    Member::accessor("essence", marked_operation!("mimeTypeGet"), None, 2.0),
+    Member::accessor("params", marked_operation!("mimeTypeGet"), None, 3.0),
     Member::Method(
         Method::named(
             "toString",
-            crate::host::shared_vm::marked_operation!("mimeTypeToString"),
+            marked_operation!("mimeTypeToString"),
             MethodData::Plain,
         )
         .with_length(0),
@@ -86,39 +77,24 @@ const PARAMS_MEMBERS: [Member; 10] = [
     Member::Method(
         Method::named(
             "delete",
-            crate::host::shared_vm::marked_operation!("mimeParamsDelete"),
+            marked_operation!("mimeParamsDelete"),
             MethodData::Plain,
         )
         .with_length(1),
     ),
     Member::Method(
-        Method::named(
-            "get",
-            crate::host::shared_vm::marked_operation!("mimeParamsGet"),
-            MethodData::Plain,
-        )
-        .with_length(1),
+        Method::named("get", marked_operation!("mimeParamsGet"), MethodData::Plain).with_length(1),
     ),
     Member::Method(
-        Method::named(
-            "has",
-            crate::host::shared_vm::marked_operation!("mimeParamsHas"),
-            MethodData::Plain,
-        )
-        .with_length(1),
+        Method::named("has", marked_operation!("mimeParamsHas"), MethodData::Plain).with_length(1),
     ),
     Member::Method(
-        Method::named(
-            "set",
-            crate::host::shared_vm::marked_operation!("mimeParamsSet"),
-            MethodData::Plain,
-        )
-        .with_length(2),
+        Method::named("set", marked_operation!("mimeParamsSet"), MethodData::Plain).with_length(2),
     ),
     Member::Method(
         Method::named(
             "entries",
-            crate::host::shared_vm::marked_operation!("mimeParamsEntries"),
+            marked_operation!("mimeParamsEntries"),
             MethodData::Plain,
         )
         .with_length(0),
@@ -126,7 +102,7 @@ const PARAMS_MEMBERS: [Member; 10] = [
     Member::Method(
         Method::named(
             "keys",
-            crate::host::shared_vm::marked_operation!("mimeParamsKeys"),
+            marked_operation!("mimeParamsKeys"),
             MethodData::Plain,
         )
         .with_length(0),
@@ -134,7 +110,7 @@ const PARAMS_MEMBERS: [Member; 10] = [
     Member::Method(
         Method::named(
             "values",
-            crate::host::shared_vm::marked_operation!("mimeParamsValues"),
+            marked_operation!("mimeParamsValues"),
             MethodData::Plain,
         )
         .with_length(0),
@@ -142,7 +118,7 @@ const PARAMS_MEMBERS: [Member; 10] = [
     Member::Method(
         Method::named(
             "toString",
-            crate::host::shared_vm::marked_operation!("mimeParamsToString"),
+            marked_operation!("mimeParamsToString"),
             MethodData::Plain,
         )
         .with_length(0),
@@ -162,10 +138,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
 
 /// The `MIMEType` constructor, its accessors, `toString` and `toJSON`.
 fn define_mime_type(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let mime = c.host_constructor_named(
-        crate::host::shared_vm::operation!("mimeTypeConstruct"),
-        "MIMEType",
-    )?;
+    let mime = c.host_constructor_named(operation!("mimeTypeConstruct"), "MIMEType")?;
     install_members(c, mime, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
     let prototype = c.get_named_property_rooted(mime, "prototype")?;
     install_members(c, prototype, &TYPE_MEMBERS, Attrs::HIDDEN, &[])?;
@@ -174,10 +147,7 @@ fn define_mime_type(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The `MIMEParams` constructor, its methods, and the class cached for `new MIMEType`.
 fn define_mime_params(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let params = c.host_constructor_named(
-        crate::host::shared_vm::operation!("mimeParamsConstruct"),
-        "MIMEParams",
-    )?;
+    let params = c.host_constructor_named(operation!("mimeParamsConstruct"), "MIMEParams")?;
     install_members(c, params, &LENGTH_ZERO, Attrs::CONFIGURABLE, &[])?;
     let params_prototype = c.get_named_property_rooted(params, "prototype")?;
     install_members(c, params_prototype, &PARAMS_MEMBERS, Attrs::HIDDEN, &[])?;

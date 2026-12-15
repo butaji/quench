@@ -3,6 +3,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// `util._extend`'s and `util.log`'s deprecations.
 pub(super) const EXTEND_DEPRECATION: (&str, &str) = (
@@ -55,7 +56,7 @@ pub(crate) fn deprecated_wrapper(
         define_data(c, state, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     let wrapper = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("utilDeprecated"),
+        operation!("utilDeprecated"),
         "deprecated",
         state,
     )?;

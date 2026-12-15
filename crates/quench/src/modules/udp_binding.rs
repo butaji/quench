@@ -14,6 +14,7 @@ use std::{
     net::SocketAddr,
     rc::Rc,
 };
+use crate::host::shared_vm::operation;
 #[path = "udp_binding/lifecycle.rs"]
 mod lifecycle;
 #[path = "udp_binding/options.rs"]
@@ -90,7 +91,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:udp_wrap", |c| {
         let b = c.object_rooted()?;
         let constructor =
-            c.host_constructor_named(crate::host::shared_vm::operation!("udpConstruct"), "UDP")?;
+            c.host_constructor_named(operation!("udpConstruct"), "UDP")?;
         crate::modules::js::memo(
             c,
             "\0native:UDPConstructor",
@@ -325,7 +326,7 @@ fn queued_send(
     }
     let resource = copy_root(runtime, token.request)?;
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("udpDeliverSend"))
+        .host_function(operation!("udpDeliverSend"))
         .map_err(|e| e.to_string())?;
     let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(

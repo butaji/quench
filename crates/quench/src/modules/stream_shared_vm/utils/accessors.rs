@@ -7,6 +7,7 @@ use crate::modules::event_target_shared_vm::{
     MethodData,
 };
 use std::ops::Range;
+use crate::host::shared_vm::marked_operation;
 
 /// Answers an accessor for the stream `this`.
 type Getter = fn(&mut Context<'_>, RootId) -> Outcome;
@@ -73,10 +74,10 @@ pub(crate) fn define_stream_accessors(
         let data = index as f64;
         let members = [Member::Accessor(AccessorMember {
             key: MemberKey::Rooted(key),
-            getter: crate::host::shared_vm::marked_operation!("streamAccessorGet"),
+            getter: marked_operation!("streamAccessorGet"),
             setter: set
                 .is_some()
-                .then(|| crate::host::shared_vm::marked_operation!("streamAccessorSet")),
+                .then(|| marked_operation!("streamAccessorSet")),
             getter_data: MethodData::Index(data),
             setter_data: MethodData::Index(data),
             naming: AccessorName::Bare,

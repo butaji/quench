@@ -10,6 +10,7 @@ use crate::modules::js::resolved;
 use crate::modules::blob_shared_vm;
 use crate::modules::webstreams_shared_vm::{deferred, literal, record, upon};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 members!(
     Member,
@@ -166,7 +167,7 @@ fn new_state(
 fn attach_decoder(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("textDecoderInitialize");
+    let _ = operation!("textDecoderInitialize");
     let decoder = get(c, global, "TextDecoder")?;
     let decoder = c.construct_rooted(decoder, decoder, &[])?;
     put(c, state, DECODER, decoder)

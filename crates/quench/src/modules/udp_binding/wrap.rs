@@ -6,6 +6,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = node_state(c).borrow().modules.udp.identities.clone();
@@ -158,14 +159,14 @@ pub(super) fn install_fd_accessor(
     c: &mut Context<'_>,
     prototype: RootId,
 ) -> Result<(), RootedError> {
-    let getter = c.host_function(crate::host::shared_vm::operation!("udpFd"))?;
+    let getter = c.host_function(operation!("udpFd"))?;
     accessor(c, prototype, Key::Name("fd"), getter, None, Attrs::of(&[Attr::Enumerable]))
 }
 
 /// The `SendWrap` class, inheriting the native async wrap prototype.
 pub(super) fn install_send_wrap(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let send = c.host_constructor_named(
-        crate::host::shared_vm::operation!("udpSendWrap"),
+        operation!("udpSendWrap"),
         "SendWrap",
     )?;
     let send_prototype = get(c, send, "prototype")?;

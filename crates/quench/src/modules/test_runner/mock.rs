@@ -3,7 +3,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{NodeId, accessor, function, with_state};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, get, memo};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
@@ -135,7 +135,7 @@ fn create(
     };
     let mock = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestMockCall"),
+        operation!("nodeTestMockCall"),
         &name,
         context,
     )?;
@@ -166,7 +166,7 @@ pub(crate) fn fn_mock(
     let undefined = c.undefined();
     let noop = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestMockNoop"),
+        operation!("nodeTestMockNoop"),
         "",
         undefined,
     )?;

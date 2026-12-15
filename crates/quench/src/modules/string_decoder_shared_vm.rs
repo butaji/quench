@@ -7,6 +7,7 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{Context, memo};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     memo(c, "\0binding:string_decoder", build_binding)
 }
@@ -46,12 +47,12 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
 const DECODER_FUNCTIONS: [Member; 2] = [
     Member::method(
         "decode",
-        crate::host::shared_vm::marked_operation!("stringDecoderDecode"),
+        marked_operation!("stringDecoderDecode"),
         MethodData::Plain,
     ),
     Member::method(
         "flush",
-        crate::host::shared_vm::marked_operation!("stringDecoderFlush"),
+        marked_operation!("stringDecoderFlush"),
         MethodData::Plain,
     ),
 ];
@@ -150,7 +151,7 @@ const DECODER_METHODS: [Member; 3] = [
     Member::Method(
         Method::named(
             "write",
-            crate::host::shared_vm::marked_operation!("stringDecoderWrite"),
+            marked_operation!("stringDecoderWrite"),
             MethodData::Plain,
         )
         .with_length(1),
@@ -158,7 +159,7 @@ const DECODER_METHODS: [Member; 3] = [
     Member::Method(
         Method::named(
             "end",
-            crate::host::shared_vm::marked_operation!("stringDecoderEnd"),
+            marked_operation!("stringDecoderEnd"),
             MethodData::Plain,
         )
         .with_length(1),
@@ -166,7 +167,7 @@ const DECODER_METHODS: [Member; 3] = [
     Member::Method(
         Method::named(
             "text",
-            crate::host::shared_vm::marked_operation!("stringDecoderText"),
+            marked_operation!("stringDecoderText"),
             MethodData::Plain,
         )
         .with_length(TEXT_PARAMETER_COUNT),
@@ -185,7 +186,7 @@ const FIELD_GETTERS: [Member; 3] = [
 const fn field_getter(name: &'static str, index: f64) -> Member {
     Member::Accessor(Accessor {
         key: Key::Name(name),
-        getter: crate::host::shared_vm::marked_operation!("stringDecoderField"),
+        getter: marked_operation!("stringDecoderField"),
         setter: None,
         getter_data: MethodData::Index(index),
         setter_data: MethodData::Plain,
@@ -199,7 +200,7 @@ const LENGTH_ONE: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Nu
 /// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("stringDecoderConstruct"),
+        operation!("stringDecoderConstruct"),
         "StringDecoder",
     )?;
     install_members(c, class, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;

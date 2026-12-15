@@ -6,6 +6,7 @@ use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "tcp_binding/natives.rs"]
 mod natives;
@@ -43,7 +44,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let b = c.object_rooted()?;
     let tcp = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeTcpConstruct"),
+        operation!("nativeTcpConstruct"),
         "TCP",
     )?;
     crate::modules::js::memo(c, "\0native:TCPConstructor", |_| {
@@ -53,7 +54,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_native_surface(c, tp, lp, hp)?;
     define_data(c, b, &[(Key::Name("TCP"), tcp)], Attrs::ENUMERABLE)?;
     let connect = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
+        operation!("nativeStreamConnectWrap"),
         "TCPConnectWrap",
     )?;
     let connect_prototype = get(c, connect, "prototype")?;

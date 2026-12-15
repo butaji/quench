@@ -6,6 +6,7 @@ use super::tables::{
     DEFAULT_BREAK_LENGTH, DEFAULT_COMPACT_LEVELS, DEFAULT_MAX_STRING_LENGTH, DEFAULT_OPTIONS,
 };
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{DEFAULT_DEPTH, DEFAULT_MAX_ARRAY_LENGTH};
 
 /// `inspect(value, showHidden, depth, colors)`: the position of the legacy `depth` argument.
@@ -243,11 +244,7 @@ impl Options {
             Stylize::User(function) => Ok(function),
             Stylize::Plain | Stylize::Colors => {
                 let colors = c.boolean(self.colors);
-                c.host_function_named_with_data(
-                    crate::host::shared_vm::operation!("utilInspectStylize"),
-                    "stylize",
-                    colors,
-                )
+                c.host_function_named_with_data(operation!("utilInspectStylize"), "stylize", colors)
             }
         }
     }
