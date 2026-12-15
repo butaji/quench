@@ -20,25 +20,10 @@ const PARAMS_METHODS: &[(&str, MarkedOperation, u8)] = &[
     ("toString", marked_operation!("urlParamsToString"), 0),
 ];
 
-/// `URL.parse` and `URL.canParse`.
-const URL_STATICS: [Member; 2] = [
-    Member::Method(
-        Method::named(
-            "parse",
-            marked_operation!("urlParseStatic"),
-            MethodData::Plain,
-        )
-        .with_length(1),
-    ),
-    Member::Method(
-        Method::named(
-            "canParse",
-            marked_operation!("urlCanParse"),
-            MethodData::Plain,
-        )
-        .with_length(1),
-    ),
-];
+/// A plain method member taking `length` arguments.
+fn plain_method(name: &'static str, operation: MarkedOperation, length: u8) -> Member {
+    Member::Method(Method::named(name, operation, MethodData::Plain).with_length(length))
+}
 
 /// `URLSearchParams.prototype.size`, a getter alone named `get size`.
 const PARAMS_SIZE: [Member; 1] = [Member::Accessor(Accessor {
@@ -109,24 +94,10 @@ fn build_url_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 fn install_url_prototype(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let to_string = Member::Method(
-        Method::named(
-            "toString",
-            marked_operation!("urlToString"),
-            MethodData::Plain,
-        )
-        .with_length(0),
-    );
+    let to_string = plain_method("toString", marked_operation!("urlToString"), 0);
     install_members(c, prototype, &[to_string], Attrs::ENUMERABLE, &[])?;
     install_component_accessors(c, prototype)?;
-    let to_json = Member::Method(
-        Method::named(
-            "toJSON",
-            marked_operation!("urlToString"),
-            MethodData::Plain,
-        )
-        .with_length(0),
-    );
+    let to_json = plain_method("toJSON", marked_operation!("urlToString"), 0);
     install_members(c, prototype, &[to_json], Attrs::ENUMERABLE, &[])?;
     tag(c, prototype, "URL")?;
     custom_inspect(c, prototype, marked_operation!("urlInspect"))
@@ -148,7 +119,11 @@ fn install_component_accessors(c: &mut Context<'_>, prototype: RootId) -> Result
 
 /// `URL.parse`, `URL.canParse`, then the object-URL statics `Blob` adds to `URL`.
 fn install_url_functions(c: &mut Context<'_>, url: RootId) -> Result<(), RootedError> {
-    install_members(c, url, &URL_STATICS, Attrs::ENUMERABLE, &[])?;
+    let statics = [
+        plain_method("parse", marked_operation!("urlParseStatic"), 1),
+        plain_method("canParse", marked_operation!("urlCanParse"), 1),
+    ];
+    install_members(c, url, &statics, Attrs::ENUMERABLE, &[])?;
     crate::modules::blob_shared_vm::install_url_statics(c, url)
 }
 
@@ -171,9 +146,7 @@ fn build_params_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn install_params_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let mut members: Vec<Member> = PARAMS_METHODS
         .iter()
-        .map(|&(name, operation, length)| {
-            Member::Method(Method::named(name, operation, MethodData::Plain).with_length(length))
-        })
+        .map(|&(name, operation, length)| plain_method(name, operation, length))
         .collect();
     let entries = PARAMS_METHODS
         .iter()
@@ -197,14 +170,7 @@ fn build_iterator_prototype(c: &mut Context<'_>) -> Result<(), RootedError> {
     let array_iterator_prototype = c.prototype_rooted(array_iterator)?;
     let base = c.prototype_rooted(array_iterator_prototype)?;
     c.set_prototype_rooted(iterator_prototype, base)?;
-    let next = Member::Method(
-        Method::named(
-            "next",
-            marked_operation!("urlParamsIteratorNext"),
-            MethodData::Plain,
-        )
-        .with_length(0),
-    );
+    let next = plain_method("next", marked_operation!("urlParamsIteratorNext"), 0);
     install_members(c, iterator_prototype, &[next], Attrs::ENUMERABLE, &[])?;
     tag(c, iterator_prototype, "URLSearchParams Iterator")?;
     custom_inspect(
