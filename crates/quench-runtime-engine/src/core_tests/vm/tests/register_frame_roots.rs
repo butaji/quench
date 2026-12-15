@@ -349,12 +349,8 @@ fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
     // `arguments`, `this` modes, throws, recursion, tail returns, generators, async functions
     // and `eval` keep the general loop's results.
     let source = LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-framed-calls.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-framed-calls.js"),
         [
             "3,3,2:0-a,object,u,6,0,TypeError,0,1,object,6,true,TypeError,4,4,2:1-a,object,u,6,0,TypeError,1,1,object,6,true,TypeError,5,5,2:2-a,object,u,6,0,TypeError,boom2,1,object,6,true,TypeError,6,6,2:3-a,object,u,6,0,TypeError,boom3,1,object,6,true,TypeError"
         ]
@@ -376,12 +372,8 @@ fn catch_bindings_live_in_registers_and_keep_their_thrown_values() {
       }
       print(seen.join(','));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "catch-register.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "catch-register.js"),
         ["ok:0,bad:0,ok:1,bad:1,ok:2,bad:2"]
     );
     let wrap = program.function(1);
@@ -434,12 +426,8 @@ fn lane_activations_made_frames_by_a_native_call_read_their_own_registers() {
       }
       print(visit(3));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-materialized-registers.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-materialized-registers.js"),
         ["function0|x|y0a1.5null,function0|x|y1a1.5null,function0|x|y2a1.5null"]
     );
 }

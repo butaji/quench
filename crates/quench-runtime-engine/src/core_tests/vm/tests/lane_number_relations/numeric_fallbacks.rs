@@ -57,12 +57,8 @@ fn lane_math_sites_keep_math_semantics() {
     // by another native, and by a shadowing global Math each keep Math's semantics. Expected
     // value is Node's.
     let source = LANE_MATH_SITES_KEEP_MATH_SEMANTICS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane_math_sites_keep_math_semantics.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane_math_sites_keep_math_semantics.js"),
         [
             "17842|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|-0/-0|0/-0|1.5/-0|-0/-Infinity|Infinity/-0|2147483647/-0|-0/-2147483648|7/-0|0/-0|NaN/NaN|1/-0|-0|0|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|1.5/-0|1.5/0|1.5/1.5|1.5/-Infinity|Infinity/1.5|2147483647/1.5|1.5/-2147483648|7/1.5|1.5/0|NaN/NaN|1.5/1|1|1.224744871391589|NaN/NaN|-0/-Infinity|0/-Infinity|1.5/-Infinity|-Infinity/-Infinity|Infinity/-Infinity|2147483647/-Infinity|-2147483648/-Infinity|7/-Infinity|0/-Infinity|NaN/NaN|1/-Infinity|-Infinity|Infinity|NaN/NaN|Infinity/-0|Infinity/0|Infinity/1.5|Infinity/-Infinity|Infinity/Infinity|Infinity/2147483647|Infinity/-2147483648|Infinity/7|Infinity/0|NaN/NaN|Infinity/1|Infinity|Infinity|NaN/NaN|2147483647/-0|2147483647/0|2147483647/1.5|2147483647/-Infinity|Infinity/2147483647|2147483647/2147483647|2147483647/-2147483648|2147483647/7|2147483647/0|NaN/NaN|2147483647/1|2147483647|46340.950001051984|NaN/NaN|-0/-2147483648|0/-2147483648|1.5/-2147483648|-2147483648/-Infinity|Infinity/-2147483648|2147483647/-2147483648|-2147483648/-2147483648|7/-2147483648|0/-2147483648|NaN/NaN|1/-2147483648|-2147483648|NaN|NaN/NaN|7/-0|7/0|7/1.5|7/-Infinity|Infinity/7|2147483647/7|7/-2147483648|7/7|7/0|NaN/NaN|7/1|7|2.6457513110645907|NaN/NaN|0/-0|0/0|1.5/0|0/-Infinity|Infinity/0|2147483647/0|0/-2147483648|7/0|0/0|NaN/NaN|1/0|0|0|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN/NaN|NaN|NaN|NaN/NaN|1/-0|1/0|1.5/1|1/-Infinity|Infinity/1|2147483647/1|1/-2147483648|7/1|1/0|NaN/NaN|1/1|1|1|-Infinity|Infinity|NaN|0|NaN|9|4|NaN|9|4|NaN|9|4|abccaaabccaaabccaa|TypeError|TypeError|mine12|1|2|shadow|2"
         ]
@@ -202,12 +198,8 @@ fn unary_operators_on_literals_fold_to_their_constants() {
       out.push(typeof -0, (-0).toString(), 1 / (+(-0)));
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "unary-folding.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "unary-folding.js"),
         [
             "true|false|-1|2.5|true|-Infinity||||undefined|true|true|false|true|false|true|true|true|true|true|true|true|true|false|{\"b\":true,\"c\":false}|true||,true|undefined,true,-1,3|sw|1|true|false|-3|4|false|true|-4|number|0|-Infinity"
         ]

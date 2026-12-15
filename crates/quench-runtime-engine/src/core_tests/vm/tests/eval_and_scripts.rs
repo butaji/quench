@@ -73,17 +73,7 @@ let invalid = false;
 try { eval('/* unterminated'); } catch (error) { invalid = error instanceof SyntaxError; }
 if (!invalid) throw Error('unterminated comment accepted');
 "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "eval-comment-fast-path.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "eval-comment-fast-path.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "eval-comment-fast-path.js");
 }
 
 #[test]
@@ -110,19 +100,7 @@ class Derived extends Base {
  static {if(typeof local!=='undefined')throw Error('static scopes merged')}
 }
 "#;
-    for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let program = compile(source, "static-block-context.js").unwrap();
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-static-context-{}-{}",
-            std::process::id(),
-            program.specialized
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
-        Vm::new(TestHost::default()).execute(&decoded).unwrap();
-        std::fs::remove_file(path).unwrap();
-    }
+    run_each_form_and_binary_round_trip(source, "static-block-context.js", "static-context");
 }
 
 #[test]

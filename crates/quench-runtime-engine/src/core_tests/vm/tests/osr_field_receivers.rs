@@ -90,16 +90,7 @@ for (var r = 0; r < 300; r++) {
 print(out.slice(-3).join(",") + " " + out[100] + " " + out[200] + " " + out[250] + " " + out[260]);
     "#;
     let expected = ["458420,459920,461420 162920 275372 339436 -62597521"];
-    let program = Engine::specialize(source, "osr-loaded-receivers.js").unwrap();
-    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if let Some(mode) = mode {
-            vm.set_execution_mode(mode);
-        }
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
-    }
+    assert_output_in_both_modes(source, "osr-loaded-receivers.js", &expected);
 }
 
 /// The program source of `shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover`.

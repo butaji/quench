@@ -189,12 +189,8 @@ fn strict_terminal_calls_preserve_catch_and_finally_handlers() {
       function protectedCall(fn) { try { return fn(); } catch (error) { return error + 3; } }
       print(JSON.stringify([caught(), nested(), finalized(), nativeError(), protectedCall(bad), events]));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "strict-terminal-handlers.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "strict-terminal-handlers.js"),
         [r#"[18,34,19,"SyntaxError",20,["finally"]]"#]
     );
 }
@@ -272,19 +268,7 @@ if(new Inner().read()().join(',')!=='3,4')throw Error('outer private environment
 class Negative {#x;read(){return function(){for(const source of ['super.x','super()','return 1','#missing in {}']){let name;try{eval(source)}catch(error){name=error.name}if(name!=='SyntaxError')throw Error('accepted '+source)}}}}
 new Negative().read()();
 "#;
-    for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let program = compile(source, "private-lexical-bindings.js").unwrap();
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-private-lexical-{}-{}",
-            std::process::id(),
-            program.specialized
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
-        Vm::new(TestHost::default()).execute(&decoded).unwrap();
-        std::fs::remove_file(path).unwrap();
-    }
+    run_each_form_and_binary_round_trip(source, "private-lexical-bindings.js", "private-lexical");
 }
 
 #[test]

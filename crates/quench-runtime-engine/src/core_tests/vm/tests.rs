@@ -142,6 +142,99 @@ fn global_text_under(policy: quench_runtime::MemoryPolicy, source: &str, name: &
     vm.to_string(&program, value).unwrap()
 }
 
+/// The number each of the interpreted and the compiled runs of `source` (lane bodies on)
+/// leaves in `globalThis.answer`.
+fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
+    let program = Engine::specialize(source, file).unwrap();
+    [
+        quench_runtime::ExecutionMode::Interpreted,
+        quench_runtime::ExecutionMode::Compiled,
+    ]
+    .map(|mode| {
+        let mut vm = Vm::new(TestHost::default());
+        vm.programs.enable_js_lane_methods();
+        vm.set_execution_mode(mode);
+        vm.execute(&program).unwrap();
+        let global = vm.realm.globals;
+        let atom = vm.intern_atom("answer");
+        vm.own_property(global, atom).and_then(Value::as_number)
+    })
+}
+
+/// Runs `source` interpreted, then compiled under every memory policy: each compiled run must
+/// print what the interpreted run printed.
+fn assert_compiled_matches_interpreted(source: &str, file: &str) {
+    let program = Engine::specialize(source, file).unwrap();
+    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
+    for policy in quench_runtime::MemoryPolicy::ALL {
+        let compiled_output = Rc::new(RefCell::new(Vec::new()));
+        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
+        compiled.set_memory_policy(policy);
+        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        compiled.execute(&program).unwrap();
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
+    }
+}
+
+/// Runs `source` interpreted and compiled, each printing into its own buffer: each run must
+/// print `expected`.
+fn assert_output_in_both_modes(source: &str, file: &str, expected: &[&str]) {
+    let program = Engine::specialize(source, file).unwrap();
+    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        if let Some(mode) = mode {
+            vm.set_execution_mode(mode);
+        }
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
+    }
+}
+
+/// The lines `source` prints when it runs in a fresh VM under the default mode.
+fn printed_lines(source: &str, file: &str) -> Vec<String> {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    let program = Engine::specialize(source, file).unwrap();
+    vm.execute(&program).unwrap();
+    output.take()
+}
+
+/// Runs `source` in a fresh VM, once as a compiled program and once as a specialized one.
+fn run_both_forms(source: &str, file: &str) {
+    for program in [
+        Engine::compile(quench_runtime::ExecutionRequest::script(source, file)).unwrap(),
+        Engine::specialize(source, file).unwrap(),
+    ] {
+        Vm::new(TestHost::default()).execute(&program).unwrap();
+    }
+}
+
+/// Runs `source` once specialized and once unspecialized, and each program again after a binary
+/// round trip through a temporary file named with `tag`.
+fn run_each_form_and_binary_round_trip(source: &str, file: &str, tag: &str) {
+    for compile in [Engine::specialize, Engine::specialize_unspecialized] {
+        let program = compile(source, file).unwrap();
+        Vm::new(TestHost::default()).execute(&program).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "quench-{tag}-{}-{}",
+            std::process::id(),
+            program.specialized
+        ));
+        program.write_binary(&path).unwrap();
+        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
+        Vm::new(TestHost::default()).execute(&decoded).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 /// After a collection, the weak handles of the released inputs are dead.
 fn assert_collected(
     vm: &mut Vm,
