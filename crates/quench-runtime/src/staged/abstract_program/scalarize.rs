@@ -127,6 +127,7 @@ pub(super) fn unobserved(
     super::observers::discard(stage, program, solution);
     unread_stores(context, solution);
     unused_reads(stage, program, solution);
+    super::forward::fields(stage, program, context, solution);
     literal_reads(stage, solution);
     unread_literals(stage, solution);
 }

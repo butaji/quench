@@ -319,6 +319,9 @@ impl Abstract {
         let new = Indices { border: bound.join(border(key).unwrap_or(Type::NUMBER)), only };
         if old != Some(new) {
             self.objects.indices.insert(site, new);
+            if old.and_then(|indices| indices.only) != only {
+                self.changed(Location::Structure(site));
+            }
             self.changed_field(site, ELEMENTS);
         }
     }
@@ -332,7 +335,8 @@ impl Abstract {
     pub(in crate::staged) fn index_field(&mut self, base: Slot, key: Slot) -> Option<Atom> {
         let index = exact_index(key)?;
         let site = self.local_record(base)?;
-        self.watch_field(site, ELEMENTS);
+        // local_record subscribes to the key shape. Only a read
+        // observes the cell value through read_field.
         (self.single_element(site)? == index && !self.objects.links.contains_key(&site))
             .then_some(ELEMENTS)
     }
