@@ -109,7 +109,7 @@ impl Vm {
             | SetNative::Union
             | SetNative::IsDisjointFrom
             | SetNative::IsSubsetOf
-            | SetNative::IsSupersetOf => self.set_relation(p, native.native(), this, args),
+            | SetNative::IsSupersetOf => self.set_relation(p, native, this, args),
             SetNative::SpeciesGetter => Ok(this),
         }
     }

@@ -34,12 +34,12 @@ impl Vm {
             | IteratorNative::IteratorEvery
             | IteratorNative::IteratorFind
             | IteratorNative::IteratorSome => {
-                self.iterator_prototype_method(p, native.native(), this, args)
+                self.iterator_prototype_method(p, native, this, args)
             }
             IteratorNative::IteratorConcat
             | IteratorNative::IteratorZip
             | IteratorNative::IteratorZipKeyed => {
-                self.iterator_static_method(p, native.native(), args)
+                self.iterator_static_method(p, native, args)
             }
             IteratorNative::IteratorPrototypeConstructorGetter => self.iterator_prototype_getter(p),
             IteratorNative::IteratorPrototypeToStringTagGetter => {

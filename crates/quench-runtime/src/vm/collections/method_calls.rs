@@ -1,53 +1,15 @@
 //! Map and Set builtins: method calls.
 
 use super::*;
+use crate::vm::native_family::native_family;
 
 mod iterator_natives;
 mod set_natives;
 mod weak_natives;
 
-/// Declares a family of natives: an enum of its members, and `of` the member a `Native` is.
-macro_rules! classified_family {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident => $native:ident),* $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        pub(super) enum $name {
-            $($variant),*
-        }
-
-        impl $name {
-            pub(super) fn of(native: Native) -> Option<Self> {
-                match native {
-                    $(Native::$native => Some(Self::$variant),)*
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-/// Declares a family of natives that also gives each member's `Native`: `native` is the
-/// projection back, `of` the member a `Native` is.
-macro_rules! native_family {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident => $native:ident),* $(,)? }) => {
-        classified_family! {
-            $(#[$meta])*
-            $name { $($variant => $native),* }
-        }
-
-        impl $name {
-            pub(super) fn native(self) -> Native {
-                match self {
-                    $(Self::$variant => Native::$native),*
-                }
-            }
-        }
-    };
-}
-
-classified_family! {
+native_family! {
     /// The collection constructors, the size getters and `Map.groupBy`.
-    StaticNative {
+    pub(in crate::vm) StaticNative {
         MapSizeGetter => MapSizeGetter,
         SetSizeGetter => SetSizeGetter,
         Map => Map,
@@ -60,7 +22,7 @@ classified_family! {
 native_family! {
     /// The reads that answer from the entries: `get` and `has` of a Map, `has` of a Set and of a
     /// WeakMap or WeakSet.
-    LookupNative {
+    pub(in crate::vm) LookupNative {
         MapGet => MapGet,
         MapHas => MapHas,
         SetHas => SetHas,
@@ -70,9 +32,9 @@ native_family! {
     }
 }
 
-classified_family! {
+native_family! {
     /// The Map natives that write or walk the entries, and the get-or-insert methods.
-    MapNative {
+    pub(in crate::vm) MapNative {
         Set => MapSet,
         Delete => MapDelete,
         Clear => MapClear,
@@ -87,7 +49,7 @@ classified_family! {
 
 native_family! {
     /// The Set natives other than the lookup.
-    SetNative {
+    pub(in crate::vm) SetNative {
         Add => SetAdd,
         Delete => SetDelete,
         Clear => SetClear,
@@ -106,9 +68,9 @@ native_family! {
     }
 }
 
-classified_family! {
+native_family! {
     /// The WeakMap, WeakSet and WeakRef natives other than the lookups.
-    WeakNative {
+    pub(in crate::vm) WeakNative {
         WeakMapSet => WeakMapSet,
         WeakMapDelete => WeakMapDelete,
         WeakMapGetOrInsert => WeakMapGetOrInsert,
@@ -121,7 +83,7 @@ classified_family! {
 
 native_family! {
     /// The iterator, iterator-helper, Iterator-prototype, generator and async generator natives.
-    IteratorNative {
+    pub(in crate::vm) IteratorNative {
         IteratorNext => IteratorNext,
         StringIteratorNext => StringIteratorNext,
         RegExpStringIteratorNext => RegExpStringIteratorNext,

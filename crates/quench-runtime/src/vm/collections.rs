@@ -5,7 +5,8 @@ mod brand_checks;
 mod collection_construction;
 mod entry_index_hashing;
 mod installation;
-mod method_calls;
+pub(in crate::vm) mod method_calls;
+use method_calls::SetNative;
 mod virtual_fields;
 mod weak_collections;
 
