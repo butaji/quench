@@ -1,19 +1,21 @@
-//! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
+//! The calls a function's rows decode, realized as direct calls of closed functions and as constructions. What a call
+//! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`).
 use super::super::module::Edge;
 use super::super::refusal::Missing;
-use super::{Definer, Signature, solved};
+use super::Definer;
+use super::Signature;
 use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
-use quench_runtime::staged::exits::Exits;
+use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::proofs::{Exit, Target};
 use quench_runtime::staged::{Invocation, Receiver};
 
-/// A declared function a call of it is realized by: its declaration, its signature, and its exits.
+/// A declared function a call of it is realized by: its declaration, its signature, and how it leaves.
 struct Declared {
     number: u32,
     signature: Signature,
-    exits: Exits,
+    exit: Exit,
 }
 
 impl Definer<'_, '_, '_> {
@@ -30,20 +32,20 @@ impl Definer<'_, '_, '_> {
         }
         let (program, _) = self.module.set.function(self.source);
         let arguments = site.arguments.registers(&program.method_arguments);
-        match before.effect {
-            Some(Effect::Line) => self.line(arguments, before),
-            Some(Effect::Direct(body)) => self.direct(pc, site, body, arguments, before),
-            Some(Effect::Clock) => {
+        match self.proven(|proofs| proofs.target_at(self.index, pc)) {
+            Target::Line => self.line(arguments, before),
+            Target::Direct(body) => self.direct(pc, site, body, arguments, before),
+            Target::Clock => {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 self.complete_call(site, None, Some((value, Rep::Float64)), before)
             }
             // An `Array` construction with a dense length: its record is the storage's, its holes undefined.
-            Some(Effect::Allocated(elements)) => {
+            Target::Allocated(elements) => {
                 let record = self.allocate_array(elements).map_err(Missing::Storage)?;
                 self.complete_call(site, Some(record), None, before)
             }
-            Some(Effect::Callee(_)) => Err(Missing::AmbiguousCallee),
-            _ => Err(Missing::UnresolvedCallee),
+            Target::Ambiguous => Err(Missing::AmbiguousCallee),
+            Target::Unresolved => Err(Missing::UnresolvedCallee),
         }
     }
 
@@ -56,11 +58,11 @@ impl Definer<'_, '_, '_> {
         arguments: impl Iterator<Item = Register> + Clone,
         before: &Snapshot,
     ) -> Result<bool, Missing> {
-        let exits = self.lowerable_exits(callee)?;
+        let exit = self.lowerable_exit(callee)?;
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
-        let declared = Declared { number, signature, exits };
+        let declared = Declared { number, signature, exit };
         self.invoke(pc, site, declared, arguments, before)
     }
 
@@ -73,7 +75,7 @@ impl Definer<'_, '_, '_> {
         arguments: impl Iterator<Item = Register> + Clone,
         before: &Snapshot,
     ) -> Result<bool, Missing> {
-        let Declared { number, signature, exits } = declared;
+        let Declared { number, signature, exit } = declared;
         let constructed = match site.receiver {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
@@ -82,7 +84,7 @@ impl Definer<'_, '_, '_> {
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
         let results = code::call(self.builder, reference, &passed);
-        if exits.normal.is_none() {
+        if exit == Exit::NoReturn {
             // The callee never returns normally, so nothing after the call runs.
             code::unreachable(self.builder);
             return Ok(false);
@@ -91,13 +93,12 @@ impl Definer<'_, '_, '_> {
         self.complete_call(site, constructed, result, before)
     }
 
-    /// The exits of the closed function `callee` a call of it lowers with. A callee that may throw out of itself is
-    /// refused: its throw is exception flow the image does not lower.
-    fn lowerable_exits(&self, callee: u32) -> Result<Exits, Missing> {
-        let exits = solved(self.module, callee)?.exits;
-        match exits.abrupt {
-            Some(_) => Err(Missing::Throw),
-            None => Ok(exits),
+    /// How the closed function `callee` leaves, where a call of it lowers: a callee that may throw out of itself is
+    /// refused, its throw being exception flow the image does not lower.
+    fn lowerable_exit(&self, callee: u32) -> Result<Exit, Missing> {
+        match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
+            Exit::Throws => Err(Missing::Throw),
+            exit => Ok(exit),
         }
     }
 

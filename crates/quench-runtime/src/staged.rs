@@ -57,6 +57,9 @@ pub mod abstract_realm;
 pub mod program_set;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
+/// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
+#[cfg(not(stencil_build))]
+pub mod proofs;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;

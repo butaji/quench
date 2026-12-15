@@ -1,17 +1,17 @@
 //! How often each function of the image runs, decided from the solve alone. A body that runs once is compiled at the
 //! cheap level (`Temperature::Once`, its own ISA), so the image's compile time goes to the code that runs in loops,
-//! which is compiled at the full level. The solver proves it per body (`Abstract::runs_once`): the entry body or a
-//! body only called from the entry's allocation prefix, holding no loop. Every other body is hot. This is the one
-//! place the decision is made; `module::define` takes the temperature from it, and the object compiles and lays out
-//! its bodies by that same `Temperature` (`native_object`).
+//! which is compiled at the full level. The solver proves it per body (`Proofs::frequency`, over `Abstract::runs_once`):
+//! the entry body or a body only called from the entry's allocation prefix, holding no loop. Every other body is hot.
+//! This is the one place the decision is made; `module::define` takes the temperature from it, and the object compiles
+//! and lays out its bodies by that same `Temperature` (`native_object`).
 use quench_layers::engine::Temperature;
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::proofs::{Frequency, Proofs};
 
-/// The temperature of body `index`, as the solve `stage` proves it.
-pub(super) fn of(stage: &Abstract, index: u32) -> Temperature {
-    match stage.runs_once(index) {
-        true => Temperature::Once,
-        false => Temperature::Hot,
+/// The temperature of body `index`, as the solve's sealed facts prove it.
+pub(super) fn of(proofs: &Proofs<'_>, index: u32) -> Temperature {
+    match proofs.frequency(index) {
+        Frequency::Once => Temperature::Once,
+        Frequency::Hot => Temperature::Hot,
     }
 }
 
@@ -39,11 +39,12 @@ mod tests {
             .expect("the source compiles");
         let set = ProgramSet::new(vec![&program]).expect("one file has one key rule");
         let mut stage = super::super::node_realm("temperature.mjs");
-        let _solved = super::super::module::solve(&mut stage, &set, &[0]);
+        let solved = super::super::module::solve(&mut stage, &set, &[0]);
+        let proofs = Proofs::of(&stage, &solved);
         let named = (0..program.function_count())
-            .filter_map(|index| Some((name_of(&program, index)?, of(&stage, index as u32))))
+            .filter_map(|index| Some((name_of(&program, index)?, of(&proofs, index as u32))))
             .collect();
-        (of(&stage, 0), named)
+        (of(&proofs, 0), named)
     }
 
     #[test]

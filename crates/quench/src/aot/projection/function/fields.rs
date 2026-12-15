@@ -1,5 +1,6 @@
 //! The field and object accesses of a function's rows: named reads and stores of records, the static folds that
-//! emit nothing, and a construction's record from the arena.
+//! emit nothing, and a construction's record from the arena. Which access a row makes, its receiver's sites and
+//! whether the receiver is a record are the solve's sealed answers (`Proofs::field_at`, `element_at`, `constructed_at`).
 use super::super::homes;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
@@ -10,9 +11,10 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
+use quench_runtime::staged::abstract_frame::{Access, Snapshot};
 use quench_runtime::staged::abstract_stage::Site;
 use quench_runtime::staged::lifetime::{Placement, PlacementProof};
+use quench_runtime::staged::proofs::{Constructed, Proofs};
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
@@ -26,53 +28,53 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         before: &Snapshot,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
-        let Some(Effect::Field { base, atom, access }) = before.effect else {
+        let module = self.module;
+        let stage = module.stage();
+        let Some(field) = Proofs::of(&stage, &module.solved).field_at(self.index, pc) else {
             return Ok((None, None));
         };
-        let name = || self.module.atom_name(atom);
+        let (atom, access) = (field.atom(), field.access());
+        let name = || module.atom_name(atom).to_owned();
         // The receiver must be a record even when its field has no residual word.
-        let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
-            .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
-        if !base.ty.is_subtype(records) {
-            return Err(Missing::NotRecord { name: name().to_owned() });
-        }
+        let sites = field
+            .record_sites()
+            .map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
         if let Access::Read(destination, _) = access {
             if self.defines_static(pc, instruction, destination)? {
                 return Ok((Some(FieldAt::Known(None)), None));
             }
         }
-        let place = self
-            .module
+        let place = module
             .storage
-            .place(&*self.module.stage().sites(base.value), atom)
-            .map_err(|why| Missing::Place { name: name().to_owned(), why })?;
+            .place(sites, atom)
+            .map_err(|why| Missing::Place { name: name(), why })?;
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
-                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>
+                if homes::rep_of(&stage, before.slots[usize::from(value)])? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
-            _ => Err(Missing::NoWordField { name: name().to_owned() }),
+            _ => Err(Missing::NoWordField { name: name() }),
         }
     }
 
-    /// The element plans of an indexed access the solve proves one word of its array's records (`Effect::Element`):
+    /// The element plans of an indexed access the solve proves one word of its array's records (`Proofs::element_at`):
     /// the element place those records keep (`Storage::element_place`). A read takes the read plan; a store and a
     /// literal's definition take the store and the write plans, and the row reads the one its operation uses. An
     /// access the solve does not bound takes none, and the row refuses it.
-    pub(super) fn element_plans(&self, before: &Snapshot) -> Result<ElementPlans, String> {
-        let Some(Effect::Element { base, bounded: true, write }) = before.effect else {
+    pub(super) fn element_plans(&self, pc: usize) -> Result<ElementPlans, String> {
+        let module = self.module;
+        let stage = module.stage();
+        let Some(element) = Proofs::of(&stage, &module.solved).element_at(self.index, pc) else {
             return Ok((None, None, None));
         };
-        let stage = self.module.stage();
-        let place = self
-            .module
+        let place = module
             .storage
-            .element_place(stage.sites(base.value))?
+            .element_place(element.sites())?
             .ok_or("an element of records that keep no element word")?;
-        let Some(value) = write else {
+        let Some(value) = element.write() else {
             return Ok((Some(ElementAt::Indexed(place)), None, None));
         };
         // An int32 widens into a binary64 element; any other representation must be the element's own.
@@ -111,7 +113,7 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        if let Some(Effect::Open(slot)) = before.effect {
+        if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
             let (program, local) = self.module.set.function(solved(self.module, self.index)?.source);
             return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
         }
@@ -148,15 +150,14 @@ impl Definer<'_, '_, '_> {
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
     pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, Missing> {
-        let after = self.module.solved[self.index as usize]
-            .as_ref()
-            .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
-            .ok_or(Missing::Unread)?;
-        let value = after.slots[usize::from(result)].value;
-        let site = match *self.module.stage().sites(value) {
-            [site] => site,
-            _ => return Err(Missing::NoLayout),
-        };
+        let module = self.module;
+        let stage = module.stage();
+        let site = Proofs::of(&stage, &module.solved)
+            .constructed_at(self.index, pc, result)
+            .map_err(|why| match why {
+                Constructed::Unread => Missing::Unread,
+                Constructed::Unnamed => Missing::NoLayout,
+            })?;
         Ok(self.record(self.proof_of(site)))
     }
 
@@ -213,15 +214,20 @@ impl Definer<'_, '_, '_> {
     }
 
     /// A field access of a record kept in variables: a read defines its result from the field's variable, a store writes
-    /// the variable from its value's home. Whether `before`'s row was one. The proof of `Lifetime::Register` makes every
+    /// the variable from its value's home. Whether the row at `pc` was one. The proof of `Lifetime::Register` makes every
     /// use of such a record one of these or a copy, so no row of it reaches memory.
-    pub(super) fn register_field(&mut self, before: &Snapshot) -> Result<bool, Missing> {
-        let Some(Effect::Field { base, atom, access }) = before.effect else {
+    pub(super) fn register_field(&mut self, pc: usize, before: &Snapshot) -> Result<bool, Missing> {
+        let module = self.module;
+        let stage = module.stage();
+        let Some(field) = Proofs::of(&stage, &module.solved).field_at(self.index, pc) else {
             return Ok(false);
         };
-        let Some(site) = self.register_site(base) else {
+        // The site a field base names, where that site's records are kept in variables: its base names no other site.
+        let register = |site: &Site| module.plans[*site as usize].placement() == Placement::Register;
+        let Some(site) = field.sole_site().filter(register) else {
             return Ok(false);
         };
+        let (atom, access) = (field.atom(), field.access());
         let (variable, rep) = self.field_variable(site, atom)?;
         match access {
             Access::Read(destination, _) => {
@@ -238,15 +244,6 @@ impl Definer<'_, '_, '_> {
             }
         }
         Ok(true)
-    }
-
-    /// The site a field base names, where that site's records are kept in variables: its base names no other site.
-    fn register_site(&self, base: Slot) -> Option<Site> {
-        let stage = self.module.stage();
-        match *stage.sites(base.value) {
-            [site] if self.module.plans[site as usize].placement() == Placement::Register => Some(site),
-            _ => None,
-        }
     }
 
     /// The variable and representation holding field `atom` of `site`'s record (`declare_fields`).

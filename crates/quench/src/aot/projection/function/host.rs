@@ -8,30 +8,32 @@ use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
 
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::{Effect, Snapshot, TextPart};
+use quench_runtime::staged::abstract_frame::{Snapshot, TextPart};
 use quench_runtime::staged::abstract_host::Input;
 use quench_runtime::staged::closed_numbers::Absent;
+use quench_runtime::staged::proofs::Host;
 
 impl Definer<'_, '_, '_> {
-    /// Bind the edge the row proved, with operands in their proven representations.
+    /// Bind the edge the row at `pc` proved, with operands in their proven representations (`Proofs::host_at`).
     pub(super) fn host_value(
         &mut self,
+        pc: usize,
         before: &Snapshot,
     ) -> Result<Option<(ir::Value, Rep)>, Missing> {
-        match before.effect {
-            Some(Effect::Input(input)) => self.input(input, before),
-            Some(Effect::TextNumber(source)) => {
+        match self.proven(|proofs| proofs.host_at(self.index, pc)) {
+            Host::Input(input) => self.input(input, before),
+            Host::TextNumber(source) => {
                 let word = self.operand(source, Rep::Word, before)?;
                 Ok(Some((self.edge(Edge::StringNumber, &[word])[0], Rep::Float64)))
             }
-            Some(Effect::Concatenate(parts)) => {
+            Host::Concatenate(parts) => {
                 self.edge(Edge::TextBegin, &[]);
                 for part in parts {
                     self.text_part(part, before)?;
                 }
                 Ok(Some((self.edge(Edge::TextValue, &[])[0], Rep::Word)))
             }
-            _ => Ok(None),
+            Host::Other => Ok(None),
         }
     }
 

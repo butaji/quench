@@ -21,6 +21,7 @@ use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, PlacementProof};
 use quench_runtime::staged::program_set::{ProgramSet, TextId};
+use quench_runtime::staged::proofs::Proofs;
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 
@@ -273,7 +274,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     let mut stage = (entry.realm)(&entry.path);
     let roots = roots(&set, closed.files().len());
     let solved = solve(&mut stage, &set, &roots);
-    import_stores(&stage)?;
+    import_stores(&Proofs::of(&stage, &solved))?;
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
     let plans = lifetime::plans(Some(&set), &stage, &solved, &placed);
@@ -355,7 +356,7 @@ fn define(unit: &Unit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, Progr
             Ok(defined) => functions.push(NativeFunction::Definition {
                 name: function_symbol(unit, index),
                 function: defined,
-                temperature: temperature::of(&unit.stage(), index),
+                temperature: temperature_of(unit, index),
             }),
             Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
@@ -371,11 +372,17 @@ fn define(unit: &Unit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, Progr
 
 /// A file whose solve stores one of its import bindings refuses: an import is never stored, a TypeError at run time.
 /// A read of one is an ordinary read of its exporter's cell, which the solve binds.
-fn import_stores(stage: &Abstract) -> Result<(), ProgramRefusal> {
-    match stage.import_stored() {
-        true => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
-        false => Ok(()),
+fn import_stores(proofs: &Proofs<'_>) -> Result<(), ProgramRefusal> {
+    match proofs.stored_import() {
+        Some(_) => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
+        None => Ok(()),
     }
+}
+
+/// The temperature the solve proves of body `index` (`Proofs::frequency`).
+fn temperature_of(unit: &Unit<'_>, index: u32) -> Temperature {
+    let stage = unit.stage();
+    temperature::of(&Proofs::of(&stage, &unit.solved), index)
 }
 
 /// `main` of several files: each root's body in initialization order, then status zero. A root's body returns status

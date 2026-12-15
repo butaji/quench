@@ -27,7 +27,8 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::abstract_frame::{Snapshot, Effect};
+use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
+use quench_runtime::staged::proofs::{Making, Proofs};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -266,6 +267,15 @@ pub(super) fn define(
     Ok(function)
 }
 
+impl Definer<'_, '_, '_> {
+    /// The solve's sealed facts of the program, answering one question. The view borrows the solve's stage only for
+    /// the question, so the answer is an owned value (a decision), never a borrow of the solve.
+    pub(super) fn proven<T>(&self, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
+        let stage = self.module.stage();
+        query(&Proofs::of(&stage, &self.module.solved))
+    }
+}
+
 impl<'f> Definer<'_, '_, 'f> {
     /// The entry block: the parameters defined in their homes, then on to pc 0.
     pub(super) fn enter(&mut self) {
@@ -354,7 +364,7 @@ impl<'f> Definer<'_, '_, 'f> {
         if self.static_fold(pc, instruction, before)? {
             return Ok(falls_into_next(pc, instruction));
         }
-        if self.register_field(before)? {
+        if self.register_field(pc, before)? {
             return Ok(falls_into_next(pc, instruction));
         }
         let plans = self.plans(pc, instruction, before)?;
@@ -390,18 +400,15 @@ impl<'f> Definer<'_, '_, 'f> {
         instruction: WideInstruction,
         before: &Snapshot,
     ) -> Result<ClosedPlans, Missing> {
-        let host = self.host_value(before)?;
+        let host = self.host_value(pc, before)?;
         let (field, store) = self.field_plans(pc, instruction, before)?;
-        let (element_read, element_store, element_write) = self.element_plans(before)?;
-        let allocated = match before.effect {
-            Some(Effect::EmptyRecord(site)) => Some(self.record(self.proof_of(site))),
-            Some(Effect::Allocated(site)) => Some(self.allocate_array(site)?),
-            _ => None,
+        let (element_read, element_store, element_write) = self.element_plans(pc)?;
+        let allocated = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
+            Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
+            Some(Making::Array(site)) => Some(self.allocate_array(site)?),
+            None => None,
         };
-        let named = match before.effect {
-            Some(Effect::Field { atom, .. }) => Some(atom),
-            _ => None,
-        };
+        let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
         Ok(ClosedPlans {
             allocated,
             named,
