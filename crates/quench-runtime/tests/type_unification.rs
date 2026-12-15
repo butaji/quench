@@ -28,7 +28,7 @@ const EXPECTED_FACT_SIZE: usize = 0;
 const LEGAL_PROVENANCE_COUNT: usize = 7;
 const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
 const ZERO_OFFSET: i32 = 0;
-const EXPECTED_INTL_SLOT_COUNT: usize = 20;
+const EXPECTED_INTL_SLOT_COUNT: usize = 21;
 
 fn _weaken_to_shaped<W: Copy, T: Implies<tag::Shaped>>(proved: Proved<W, T>) -> Shaped<W> {
     proved.weaken()
