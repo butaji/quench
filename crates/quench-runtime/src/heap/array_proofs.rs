@@ -416,6 +416,38 @@ pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
 }
 
+/// The word that holds no array record's ordinary-elements fact.
+const NO_ORDINARY_RECORD: u32 = u32::MAX;
+
+/// The record id of the one array whose elements are held ordinary (`prove_ordinary_record`), or
+/// `NO_ORDINARY_RECORD`. The fact is proven when a row installs, against the array's integrity bits
+/// and element facts, and it rests on the edges that break it: every write of those bits or facts
+/// retires it (`retire_ordinary_record`), so a use reads this word and no integrity bit.
+#[thread_local]
+static ORDINARY_RECORD: std::cell::Cell<u32> = std::cell::Cell::new(NO_ORDINARY_RECORD);
+
+/// Whether the held ordinary-elements fact covers the array record `record`.
+#[inline(always)]
+pub fn ordinary_record_holds(record: u32) -> bool {
+    ORDINARY_RECORD.get() == record
+}
+
+/// Holds the ordinary-elements fact of the array record `record`, which the caller has just checked
+/// with `Object::holds_ordinary_elements`.
+#[inline(always)]
+pub fn prove_ordinary_record(record: u32) {
+    ORDINARY_RECORD.set(record);
+}
+
+/// Retires the held ordinary-elements fact. An edge calls it where an array's elements stop being
+/// ordinary: a write of an integrity bit (`Object::set_integrity`, which covers freeze, seal and
+/// preventExtensions), an element fact that `Object::holds_ordinary_elements` reads, the arguments
+/// mapping or exotic arguments object, and a collection, whose sweep may let a record be reused.
+#[inline(always)]
+pub fn retire_ordinary_record() {
+    ORDINARY_RECORD.set(NO_ORDINARY_RECORD);
+}
+
 /// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to
 /// happen, or the lane run that made them enters a nested run or ends. Where no proof is
 /// held this only reads the thread's pointer.

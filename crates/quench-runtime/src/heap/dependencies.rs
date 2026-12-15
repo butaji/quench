@@ -152,6 +152,7 @@ impl Drop for Dependencies {
     /// Retires the held proofs: the thread's link word mirrors them, and outlives this heap.
     fn drop(&mut self) {
         self.table_mut().retire_kind(ProofKind::IndexFreeChain);
+        super::array_proofs::retire_ordinary_record();
     }
 }
 
