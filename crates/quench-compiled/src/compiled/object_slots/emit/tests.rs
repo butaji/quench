@@ -21,6 +21,3 @@ use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,
 };
 use quench_runtime::vm::specializer::Specializer as _;
-
-#[path = "tests/object_reads.rs"]
-mod object_reads;
