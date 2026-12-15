@@ -61,7 +61,7 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, memo, put};
+use crate::modules::js::{Context, Outcome, get, get_slot, memo, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -129,6 +129,10 @@ fn put_units(
 ) -> Result<(), RootedError> {
     let value = c.string_units_rooted(units);
     put(c, object, name, value)
+}
+
+fn text(c: &mut Context<'_>, value: &str) -> RootId {
+    c.string_rooted(value)
 }
 
 fn now() -> f64 {

@@ -5,7 +5,6 @@ mod lower;
 mod method_name;
 mod methods;
 mod source_span;
-use crate::bytecode::Emit as _;
 use keys::*;
 pub(super) use method_name::class_method_function_name;
 pub(super) use source_span::class_method_source_span;

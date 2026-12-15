@@ -8,8 +8,8 @@ use quench_runtime::vm::engine_types::{AheadImages, LaneView};
 use crate::engine_calls::engine_shim;
 use quench_runtime::vm::engine_calls2::signatures;
 
-/// Ahead images are lowered by the compiler: an execution-only build (no `jit`) loads the images
-/// a compiler emitted and lowers none itself.
+// Ahead images are lowered by the compiler: an execution-only build (no `jit`) loads the images
+// a compiler emitted and lowers none itself.
 #[cfg(feature = "jit")]
 engine_shim!(quench_engine2_aheadimages_compile(program: &ResidualProgram) -> Result<AheadImages, String> => <AheadImages as AheadImagesLifted160>::compile(program));
 #[cfg(not(feature = "jit"))]

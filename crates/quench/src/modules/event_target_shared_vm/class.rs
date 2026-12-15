@@ -10,7 +10,7 @@ const INSPECT_FN_ARG: usize = 2;
 
 /// The attributes of a defined property: whether it is writable, enumerable and configurable.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::modules) struct Attrs(u8);
+pub(crate) struct Attrs(u8);
 
 /// One attribute of an `Attrs` set.
 #[derive(Clone, Copy)]
@@ -138,7 +138,7 @@ fn capture(captures: &[RootId], slot: usize) -> Result<RootId, RootedError> {
 
 /// A well-known symbol a member is keyed by.
 #[derive(Clone, Copy)]
-pub(in crate::modules) enum WellKnown {
+pub(crate) enum WellKnown {
     Iterator,
     ToStringTag,
     HasInstance,
@@ -171,7 +171,7 @@ impl WellKnown {
 /// The key of a member: a string name, a well-known symbol, or a property key the installer
 /// holds as a value.
 #[derive(Clone, Copy)]
-pub(in crate::modules) enum Key {
+pub(crate) enum Key {
     Name(&'static str),
     Symbol(WellKnown),
     /// A rooted key, such as one of another object's own keys. Its function name is its text.

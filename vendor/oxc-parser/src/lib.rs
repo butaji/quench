@@ -32,19 +32,6 @@
 //! to 4 GiB in size. This shouldn't be a limitation in almost all cases.
 //! </div>
 //!
-//! # Examples
-//!
-//! <https://github.com/oxc-project/oxc/blob/main/crates/oxc_parser/examples/parser.rs>
-//!
-//! ```rust,ignore
-#![doc = include_str!("../examples/parser.rs")]
-//! ```
-//!
-//! ### Parsing TSX
-//! ```rust,ignore
-#![doc = include_str!("../examples/parser_tsx.rs")]
-//! ```
-//!
 //! # Visitor
 //!
 //! See [`Visit`](http://docs.rs/oxc_ast_visit) and [`VisitMut`](http://docs.rs/oxc_ast_visit).

@@ -378,14 +378,6 @@ macro_rules! binary_forms {
                 $(BinOp::$cmp => BinaryForm::Apply(Eager($test)),)*
             }
         }
-
-        fn comparison(op: BinOp) -> Option<Eager> {
-            match op {
-                BinOp::And | BinOp::Or => None,
-                $(BinOp::$op => None,)*
-                $(BinOp::$cmp => Some(Eager($test)),)*
-            }
-        }
     };
 }
 

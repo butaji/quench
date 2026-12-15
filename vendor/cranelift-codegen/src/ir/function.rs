@@ -20,6 +20,11 @@ use super::entities::UserExternalNameRef;
 use super::extname::UserFuncName;
 use super::{RelSourceLoc, SourceLoc, UserExternalName};
 
+/// A version marker used to ensure that serialized clif ir is never deserialized with a
+/// different version of Cranelift. `cranelift-module` holds one in its `ModuleDeclarations`.
+#[derive(Default, Copy, Clone, Debug, PartialEq, Hash)]
+pub struct VersionMarker;
+
 /// Function parameters used when creating this function, and that will become applied after
 /// compilation to materialize the final `CompiledCode`.
 #[derive(Clone, PartialEq)]

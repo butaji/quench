@@ -74,7 +74,6 @@ default-members = [
     "crates/quench-stencils",
     "crates/quench-alloc",
     "crates/quench-regexp",
-    "crates/quench-replay",
     "crates/quench-intl",
     "crates/quench-temporal",
     "crates/quench-test262",

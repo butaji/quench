@@ -11,7 +11,7 @@ use super::FunctionOptions;
 use super::early::{ARGUMENTS, is_direct_eval_call};
 use oxc_ast::ast::{
     Argument, BindingIdentifier, BindingPattern, CallExpression, DoWhileStatement, Expression,
-    ForInStatement, ForOfStatement, ForStatement, Function, IdentifierReference, NewExpression,
+    ForInStatement, ForOfStatement, ForStatement, IdentifierReference, NewExpression,
     Statement, TaggedTemplateExpression, TryStatement, VariableDeclaration, WhileStatement,
     WithStatement,
 };

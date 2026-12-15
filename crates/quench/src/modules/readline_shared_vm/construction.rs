@@ -4,11 +4,11 @@ use super::code_units::utf8_decoder;
 use super::keypress::install_keypress_decoder;
 use super::slot::Slot;
 use super::{
-    call_slot, invalid_type, invalid_value, is_function, number_option, text, thrown,
+    call_slot, invalid_type, invalid_value, is_function, text, thrown,
     DEFAULT_PROMPT, ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
 };
 use crate::modules::js::{
-    arg, call_method, captures, closure, first_args, get, is_nullish, is_undefined, put, put_slot,
+    arg, call_method, captures, closure, first_args, get, is_nullish, is_undefined, number_option, put, put_slot,
     Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{

@@ -1,7 +1,7 @@
 //! `internal/streams/destroy`: destruction and the error-or-destroy policy a stream's readable
 //! and writable halves share.
 
-use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, abort_error};
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
 use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};

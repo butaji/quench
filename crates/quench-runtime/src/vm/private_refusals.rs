@@ -127,7 +127,7 @@ impl PrivateRefusal {
 impl Vm {
     /// The display name `#label` of private name `atom`. A name that is no identity (the
     /// compiler's overrides) shows as it is.
-    fn private_display_name(&self, atom: Atom) -> String {
+    pub(in crate::vm) fn private_display_name(&self, atom: Atom) -> String {
         let name = self.atom_name(atom);
         let label = crate::bytecode::private_identity_label(name).unwrap_or(name);
         format!("#{}", label.trim_start_matches('#'))
@@ -137,7 +137,7 @@ impl Vm {
     /// the class redefines does not change it, and `anonymous` for a class without one. An
     /// instance name's home is the prototype (the constructor's home object), whose class is its
     /// own `constructor` slot; a static name's home is the class itself.
-    fn private_class_name(&self, home: Value) -> String {
+    pub(in crate::vm) fn private_class_name(&self, home: Value) -> String {
         let class = match self.heap.function(home) {
             Some(_) => Some(home),
             None => self.own_property(home, self.atom.runtime.constructor),

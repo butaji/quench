@@ -73,7 +73,7 @@ pub(super) fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
 fn between(
     c: &mut Context<'_>,
     args: &[RootId],
-    (from, to, name): (&str, &str, &str),
+    (from, to, name): (&str, &str, &'static str),
     operate: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Call {
     let source = args::path(c, args[0], from)?;
@@ -91,12 +91,12 @@ pub(super) fn link(c: &mut Context<'_>, args: &[RootId]) -> Call {
         c,
         args,
         ("existingPath", "newPath", "link"),
-        std::fs::hard_link,
+        |from, to| std::fs::hard_link(from, to),
     )
 }
 
 pub(super) fn rename(c: &mut Context<'_>, args: &[RootId]) -> Call {
-    between(c, args, ("oldPath", "newPath", "rename"), std::fs::rename)
+    between(c, args, ("oldPath", "newPath", "rename"), |from, to| std::fs::rename(from, to))
 }
 
 pub(super) fn unlink(c: &mut Context<'_>, args: &[RootId]) -> Call {

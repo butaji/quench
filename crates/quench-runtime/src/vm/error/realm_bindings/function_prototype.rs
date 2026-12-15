@@ -11,7 +11,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.install_function_constructor_properties(constructor)?;
         let prototype = self.alloc_function_prototype(global, object_prototype, constructor)?;
-        self.install_function_prototype_members(global, prototype, constructor)?;
+        self.install_function_prototype_members(global, prototype)?;
         let name = self.intern_atom("Function");
         self.set_property_attributes(
             global,
@@ -71,7 +71,6 @@ impl Vm {
         &mut self,
         global: Value,
         prototype: Value,
-        constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
         let length = self.atom.length;

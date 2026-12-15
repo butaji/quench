@@ -42,6 +42,13 @@ enum Phase {
     Ready(Engine),
     Busy(Receiver<transfer::Completed>),
 }
+fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
+    match c.type_error_rooted(message) {
+        Ok(e) => c.throw(e),
+        Err(e) => e,
+    }
+}
+
 fn number(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<usize, RootedError> {
     let v = args
         .get(index)
