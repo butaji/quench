@@ -442,7 +442,8 @@ fn export_frame_value(
 #[inline(never)]
 pub(super) fn lane_complete_to_wasm(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
     quench_runtime::staged::wasm_activation::step_import_return_of(
-        &mut LaneReturn { cx, ip },
+        LaneReturn::live(cx),
+        ip,
         value,
     )
 }
@@ -451,10 +452,7 @@ pub(super) fn lane_complete_to_wasm(cx: *mut LaneContext, ip: Ip, value: Value) 
 #[inline(always)]
 pub(super) fn lane_complete_wasm_activation(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     quench_runtime::staged::wasm_activation::step_wasm_return_of(
-        &mut LaneReturn {
-            cx,
-            ip: std::ptr::null(),
-        },
+        LaneReturn::live(cx),
         value,
     )
 }
