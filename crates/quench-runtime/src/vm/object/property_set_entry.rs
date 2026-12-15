@@ -22,6 +22,20 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
+        let result = self.set_property_program_writes(p, object, atom, value, strict);
+        self.settle_prototype_writes();
+        result
+    }
+
+    /// The writes of `set_property_with_program_mode`, which settles the prototype changes they queue.
+    fn set_property_program_writes(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
         if object.is_null() || object.is_undefined() {
             let key = self.atom_name(atom).to_owned();
             return Err(self.nullish_assignment_error(p, object, &key));

@@ -216,11 +216,11 @@ fn run_held_op<S: ArenaStage>(
             guard,
             watch,
             value,
-        } => holder_read(stage, record, guard, watch, value, miss),
-        IcOp::HeldString { watch, value } => string_read(stage, record, watch, value, miss),
-        IcOp::HeldNumber { watch, value } => number_read(stage, record, watch, value, miss),
+        } => holder_read_watched(stage, record, guard, watch, value, miss),
+        IcOp::HeldString { watch, value } => string_read_watched(stage, record, watch, value, miss),
+        IcOp::HeldNumber { watch, value } => number_read_watched(stage, record, watch, value, miss),
         IcOp::GetterOwn { guard, watch, slot } => {
-            getter_own_read(stage, record, guard, watch, slot, miss)
+            getter_own_read_watched(stage, record, guard, watch, slot, miss)
         }
         other_kinds!(held) => unreachable!("`run_op` routes only held reads here"),
     };
@@ -240,7 +240,7 @@ fn run_own_op<S: Stage>(
             record: id,
             watch,
             value,
-        } => own_constant_read(stage, record, id, watch, value, miss),
+        } => own_constant_read_watched(stage, record, id, watch, value, miss),
         IcOp::ArrayLength { records } => {
             let records = site_word(stage, records);
             super::super::elements::array_length(stage, records, record, miss)

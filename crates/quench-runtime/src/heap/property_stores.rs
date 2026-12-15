@@ -173,7 +173,7 @@ pub(super) fn store_exact_slot(
     }
     // Code that held the object's values as constants retires before the write
     // (`Object::note_constant_write`); the exact shape a cache records leaves the mark out.
-    data.note_constant_write();
+    data.note_constant_write(extras);
     // A plain arena run first, by one payload compare (`Object::plain_arena_start`): the
     // extras-tag and flag tests of `exact_storage` were six instructions per store.
     if let Some(start) = data.plain_arena_start() {

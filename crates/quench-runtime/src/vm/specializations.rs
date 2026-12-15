@@ -140,6 +140,17 @@ impl Specializations {
         Retired { affected, sites }
     }
 
+    /// The prototype dependencies (`Dep::prototype`) that some live frame rests on: what a shared prototype event
+    /// (`ALL_PROTOTYPES`) retires.
+    pub(in crate::vm) fn resting_prototypes(&self) -> Vec<Dep> {
+        registry(|registry| {
+            registry
+                .rested()
+                .filter(|dependency| dependency.space() == quench_rows::Space::PROTOTYPE)
+                .collect()
+        })
+    }
+
     /// Records `entry` as the stub answer of reads of `atom` (`FieldStubs::insert`), enrolled on its receiver's shape.
     pub(in crate::vm) fn record_field_stub(&mut self, atom: Atom, entry: FieldCache) {
         registry(|registry| self.stubs.insert(registry, atom, entry));
@@ -196,6 +207,26 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec
 }
 
 impl Vm {
+    /// Settles the prototype changes the heap queued (`ExtrasArena::push_retired_prototype`): each retires what
+    /// rests on its prototype shape (`Dep::prototype`), and `ALL_PROTOTYPES` retires every resting prototype.
+    /// Every write entry that reaches a prototype's values or layout calls it last, so no quickened row runs
+    /// before its retirement. A single length test when nothing is pending.
+    pub(in crate::vm) fn settle_prototype_writes(&mut self) {
+        if !self.heap.extras_arena().has_retired_prototypes() {
+            return;
+        }
+        for holder in self.heap.extras_arena_mut().take_retired_prototypes() {
+            if holder == crate::heap::extras_arena::ALL_PROTOTYPES {
+                let all = self.specializations().borrow().resting_prototypes();
+                for dependency in all {
+                    self.retire_dependency(dependency);
+                }
+            } else {
+                self.retire_dependency(Dep::prototype(holder));
+            }
+        }
+    }
+
     /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
     /// and shape-derived caches and the method caches, then resets each retired store site's record to a generic field
     /// hint, so it requickens generic on its next run. A site names a function and no program, so the record is reset

@@ -202,7 +202,7 @@ impl Heap {
             // Every proof made under the old epoch, and every chain cell, retires, so the
             // withheld ids are free again: a proof may name a record (a receiver's prototype
             // link, a holder) its cell's subjects do not.
-            advance_prototype_layout_epoch();
+            advance_prototype_layout_epoch(&mut self.extras_arena);
             self.dependencies.retire_cells();
             self.object_records.release_withheld();
         }

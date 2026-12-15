@@ -68,6 +68,7 @@ impl Vm {
             self.heap
                 .property_set_unchecked(object, slot as usize, value)
         };
+        self.settle_prototype_writes();
         true
     }
 

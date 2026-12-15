@@ -486,6 +486,9 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: A
     let Some(index) = vm.hold_getter_hint(owned, atom, base, slot, NO_CALL_LINK) else {
         return false;
     };
-    set_record_hint(cx, ip, GETTER_HINT, index);
+    let Some(dependency) = vm.getter_hint_dependency(index) else {
+        return false;
+    };
+    set_target_hint(cx, ip, GETTER_HINT, index, dependency);
     true
 }

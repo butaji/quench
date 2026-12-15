@@ -164,6 +164,7 @@ impl ArenaStage for Concrete<Arenas> {
 }
 
 impl<A: Copy> Stage for Concrete<A> {
+    const INTERPRETED: bool = true;
     type Proof = ();
     type Cond = bool;
     type Miss = ();

@@ -27,6 +27,10 @@ use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 /// A binding-time domain: the 64-bit words an operation computes on, its conditions, and where
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
 pub trait Stage: Machine + crate::projection::Sealed {
+    /// Whether this stage is the interpreter. Its quickened reads rest on their registry dependency,
+    /// which retires them when a prototype changes (`Vm::settle_prototype_writes`), so they test no
+    /// watch per read; a stage that compiles reads keeps the watch test (`ic_read::watch_holds`).
+    const INTERPRETED: bool = false;
     /// The layout proof a field operation carries (a projection for Emit, `()` for Concrete).
     type Proof: Copy;
     type Cond: Copy;

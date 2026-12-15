@@ -171,19 +171,20 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &impl ExtrasRead) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &mut ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self, extras: &impl ExtrasRead) {
+    fn note_watched_layout_change(&self, extras: &mut ExtrasArena) {
         prototype_values::note_layout_change(self.exact_shape());
+        extras.push_retired_prototype(self.exact_shape());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);
         } else {
-            advance_prototype_layout_epoch();
+            advance_prototype_layout_epoch(extras);
         }
     }
 
@@ -282,7 +283,7 @@ impl Object {
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
         // retire here, and the new word carries no mark.
-        self.note_constant_write();
+        self.note_constant_write(extras);
         let (meta, current) = (self.meta(), self.aux());
         let kept = crate::value_vec::EXOTIC_ACCESS;
         let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM) | (current & kept);

@@ -280,15 +280,16 @@ impl Object {
     /// shape as it subscribed (`watch_prototype_values`), and the mark clears, so later stores
     /// take every fast path again. One test of the header word otherwise.
     #[inline(always)]
-    pub(crate) fn note_constant_write(&mut self) {
+    pub(crate) fn note_constant_write(&mut self, extras: &mut ExtrasArena) {
         if self.holds_constant_mark() {
-            self.clear_constant_mark();
+            self.clear_constant_mark(extras);
         }
     }
 
     #[inline(never)]
-    pub(super) fn clear_constant_mark(&mut self) {
+    pub(super) fn clear_constant_mark(&mut self, extras: &mut ExtrasArena) {
         prototype_values::retire(self.exact_shape());
+        extras.push_retired_prototype(self.exact_shape());
         self.note_shape_layout_change();
         self.set_aux(self.aux() & !crate::value_vec::CONSTANT_FORM);
     }
@@ -299,7 +300,7 @@ impl Object {
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
     ) {
-        self.note_constant_write();
+        self.note_constant_write(extras);
         arena.note_shape_transition(self.shape(), shape);
         if self.was_used_as_prototype(extras) {
             arena.note_prototype_shape_mutation();

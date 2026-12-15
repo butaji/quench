@@ -98,10 +98,19 @@ impl RareTable {
     }
 }
 
-/// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`).
+/// The `retired_prototypes` entry that names every prototype: a shared layout event (collection
+/// freeing a prototype, shape compaction) changed what all prototypes offer.
+pub(crate) const ALL_PROTOTYPES: u32 = u32::MAX;
+
+/// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`), and
+/// the prototype changes still to settle (`retired_prototypes`).
 pub struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
     rare: RareTable,
+    /// The exact shapes of the prototypes whose values were written or whose layout changed, since
+    /// the Vm last settled them (`Vm::settle_prototype_writes`), or `ALL_PROTOTYPES`. Plain data: the
+    /// quickened rows that rest on those shapes retire when the Vm drains it, so no row tests a watch.
+    retired_prototypes: Vec<u32>,
 }
 
 /// The read-only view of extras that a parallel round or sweep shares: the record reader and the
@@ -163,7 +172,25 @@ impl Default for ExtrasArena {
 impl ExtrasArena {
     /// A new arena, or `None` where the system refuses its floor reservation.
     pub(crate) fn new() -> Option<Self> {
-        Some(Self { records: SideArena::new()?, rare: RareTable::new() })
+        Some(Self { records: SideArena::new()?, rare: RareTable::new(), retired_prototypes: Vec::new() })
+    }
+
+    /// Records that the prototypes of exact shape `holder` (or every prototype, `ALL_PROTOTYPES`)
+    /// changed, for the Vm to settle.
+    #[inline(always)]
+    pub(crate) fn push_retired_prototype(&mut self, holder: u32) {
+        self.retired_prototypes.push(holder);
+    }
+
+    /// Whether a prototype change waits to be settled: the one length test a write edge makes.
+    #[inline(always)]
+    pub(crate) fn has_retired_prototypes(&self) -> bool {
+        !self.retired_prototypes.is_empty()
+    }
+
+    /// Takes the pending prototype changes, leaving none.
+    pub(crate) fn take_retired_prototypes(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.retired_prototypes)
     }
 
     /// A new record, `ExtrasRecord::EMPTY`. `None` past the arena's range.

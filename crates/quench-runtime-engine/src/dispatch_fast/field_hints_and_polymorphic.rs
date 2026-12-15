@@ -1,6 +1,7 @@
 //! dispatch_fast: field hints and polymorphic.
 #![allow(unused_imports)]
 use super::*;
+use super::quickening::{FieldSite, PROGRAM_TEXT};
 
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
@@ -18,7 +19,7 @@ pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     if let Ok(index) = u16::try_from(index)
         && index != NO_CALL_LINK
     {
-        set_record_hint(cx, ip, INHERITED_HINT, index);
+        set_target_hint(cx, ip, INHERITED_HINT, index, PROGRAM_TEXT);
     }
 }
 
@@ -35,22 +36,40 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce
     let i = unsafe { &*ip };
     let owned = (unsafe { i.operand.field.shape } == HOLDER_HINT).then(|| i.call_link.get());
     if let Some(index) = hold(owned) {
-        set_record_hint(cx, ip, HOLDER_HINT, index);
+        // SAFETY: the context's VM outlives the lane run.
+        let vm = unsafe { &*(*cx).vm };
+        if let Some(dependency) = vm.holder_hint_dependency(index) {
+            set_target_hint(cx, ip, HOLDER_HINT, index, dependency);
+        }
     }
 }
 
-/// Writes a field record's hint, `shape` and `link`, unless it is a held loop header
-/// (`holds_loop_site`). The one writer of every field hint: it publishes the site's fact first, so
-/// the registry retires the hint with the assumption it rests on (`Vm::retire_dependency`). A hint
-/// whose site refuses the fact is not written; the record keeps its generic hint.
+/// Writes a field record's layout hint, `shape` and `link`, unless it is a held loop header
+/// (`holds_loop_site`). The site's fact rests on the receiver's shape (`Dep::shape`), which the
+/// registry retires with it. A hint whose site refuses the fact is not written; the record keeps
+/// its generic hint.
 #[inline(always)]
 pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16) {
+    write_hint(cx, ip, shape, link, |site| site.publish_shape(shape));
+}
+
+/// Writes a field record's target hint (an entry of a hint table), `shape` and `link`, unless it is a held loop
+/// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), so a
+/// write to that shape retires the record's hint (`Vm::settle_prototype_writes`).
+#[inline(always)]
+pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16, dependency: quench_rows::Dep) {
+    write_hint(cx, ip, shape, link, |site| site.publish_target(u32::from(link), dependency));
+}
+
+/// The one writer of a field record's hint: `publish` publishes the site's fact first, so the registry retires the
+/// hint with the assumption it rests on. A refused fact writes nothing.
+#[inline(always)]
+fn write_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16, publish: impl FnOnce(FieldSite) -> bool) {
     if holds_loop_site(ip) {
         return;
     }
     let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
-    let published = if shape >= OWN_CONSTANT_HINT { site.publish_target(u32::from(link)) } else { site.publish_shape(shape) };
-    if published {
+    if publish(site) {
         // SAFETY: as `requicken`; `ip` is a field read/store record of a live view.
         unsafe {
             (*ip.cast_mut()).operand.field.shape = shape;

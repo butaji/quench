@@ -150,10 +150,10 @@ impl FieldSite {
     }
 
     /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
-    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on the program text, so only the meta assumptions
-    /// (`META_ASSUMPTIONS`) retire it.
-    pub(super) fn publish_target(self, index: u32) -> bool {
-        self.publish(PROGRAM_TEXT, SiteFact::Target(index), Observed::Target(index))
+    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on `dependency`: the prototype shape the hint read
+    /// through (`Dep::prototype`), or the program text for a hint that reads none.
+    pub(super) fn publish_target(self, index: u32, dependency: Dep) -> bool {
+        self.publish(dependency, SiteFact::Target(index), Observed::Target(index))
     }
 
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {

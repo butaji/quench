@@ -20,6 +20,9 @@ pub(super) struct HolderHint {
     pub(super) holder: Value,
     pub(super) value: Value,
     pub(super) watch: crate::heap::PrototypeValueWatch,
+    /// The holder's exact shape when `watch` was taken: the dependency (`Dep::prototype`) the site
+    /// that installs the hint rests on, so a write to that shape retires the hint's record.
+    pub(super) shape: u32,
 }
 
 /// How many times a record's `GetterHint` is made again before its site is left to the general
@@ -38,6 +41,8 @@ pub(super) struct GetterHint {
     slot: u16,
     remakes: u8,
     watch: crate::heap::PrototypeValueWatch,
+    /// The holder's exact shape when `watch` was taken (`HolderHint::shape`).
+    pub(super) shape: u32,
 }
 
 /// The hints of every `GetField` record, by index within their kind.
@@ -130,8 +135,8 @@ impl Vm {
             return None;
         }
         self.heap.mark_prototype(prototype);
-        let watch =
-            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let shape = self.heap.object(prototype)?.exact_shape();
+        let watch = crate::heap::watch_prototype_values(shape)?;
         let hint = GetterHint {
             guard,
             atom,
@@ -139,6 +144,7 @@ impl Vm {
             slot,
             remakes,
             watch,
+            shape,
         };
         self.place_getter_hint(owned, hint, limit)
     }
@@ -163,6 +169,24 @@ impl Vm {
 }
 
 impl Vm {
+    /// The dependency of holder (or string or number) hint `index`: its holder's shape when the hint was taken.
+    pub(crate) fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
+    /// The dependency of own-constant hint `index`: the hinted object's shape when the hint was taken.
+    pub(crate) fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.own.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
+    /// The dependency of getter hint `index`: its holder's shape when the hint was taken.
+    pub(crate) fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.getter.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
     /// `object`: the value the hint recorded, for the hinted object itself while nothing has
     /// written its values or changed its layout. `None` for any other receiver or name.
@@ -177,15 +201,8 @@ impl Vm {
     ) -> Option<Value> {
         let hint = self.field.holder_hints.own.get(usize::from(index))?;
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
-        // SAFETY: the hint's watch is live as long as the hint.
-        (hint.atom == atom).then(|| unsafe {
-            concrete_own_constant_read(
-                receiver,
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch),
-                hint.value,
-            )
-        })?
+        (hint.atom == atom && hint.watch.is_published())
+            .then(|| concrete_own_constant_read(receiver, hint.guard, hint.value))?
     }
 
     /// Makes `value`, the own field `atom` of the direct object `object` that a site keeps
@@ -215,6 +232,7 @@ impl Vm {
             holder: object,
             value,
             watch,
+            shape,
         };
         let own = &mut self.field.holder_hints.own;
         if let Some(index) = owned.filter(|&index| usize::from(index) < own.len()) {
@@ -295,8 +313,8 @@ impl Vm {
     }
 
     /// Whether own-constant hint `index` is held and its watch still published.
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_live(&self, index: u16) -> bool {
         self.field
             .holder_hints

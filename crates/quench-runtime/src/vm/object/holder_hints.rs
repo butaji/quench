@@ -71,14 +71,8 @@ impl Vm {
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        // SAFETY: the hint's watch is live as long as the hint.
-        (hint.atom == atom).then(|| unsafe {
-            crate::staged::holder::concrete_holder_read(
-                receiver,
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch),
-                hint.value,
-            )
+        (hint.atom == atom && hint.watch.is_published()).then(|| {
+            crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value)
         })?
     }
 
@@ -207,14 +201,15 @@ impl Vm {
         limit: u16,
     ) -> Option<u16> {
         self.heap.mark_prototype(prototype);
-        let watch =
-            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let shape = self.heap.object(prototype)?.exact_shape();
+        let watch = crate::heap::watch_prototype_values(shape)?;
         let hint = super::super::holder_hints::HolderHint {
             guard,
             atom,
             holder: prototype,
             value,
             watch,
+            shape,
         };
         if let Some(index) =
             owned.filter(|&index| usize::from(index) < self.field.holder_hints.holder.len())

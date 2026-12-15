@@ -13,17 +13,42 @@ use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
 
-/// The value the hint `(guard, watch, value)` records for the object part at `record`: `None`
-/// (leaving at `miss`) where the record's layout (`Object::guard_word`: the interned pair of
-/// its whole auxiliary word, the exact shape with its storage form, and its prototype link and
-/// flags) differs, or the watch no longer holds. One compare of the layout id proves the shape
-/// and the prototype together.
+/// The watch a watched row tests before it reads (`holder_read_watched` and its kin): the code's
+/// own guard, `Stage::assumption`. An interpreter row never tests it (`Stage::INTERPRETED`): the
+/// dependency its site rests on retires the row when the prototype changes.
+#[inline(always)]
+fn watch_holds<S: Stage>(stage: &mut S, watch: u64, miss: S::Miss) -> Option<()> {
+    if S::INTERPRETED {
+        return Some(());
+    }
+    let watch = stage.site(watch);
+    let holds = stage.assumption(watch);
+    stage.guard(holds, miss)
+}
+
+/// `holder_read` under its watch, for a compiled read: the watch's guard, then the row.
+#[inline(always)]
+pub(crate) fn holder_read_watched<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    guard: u64,
+    watch: u64,
+    value: u64,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    watch_holds(stage, watch, miss)?;
+    holder_read(stage, record, guard, value, miss)
+}
+
+/// The value the hint `(guard, value)` records for the object part at `record`: `None` (leaving
+/// at `miss`) where the record's layout (`Object::guard_word`: the interned pair of its whole
+/// auxiliary word, the exact shape with its storage form, and its prototype link and flags)
+/// differs. One compare of the layout id proves the shape and the prototype together.
 #[inline(always)]
 pub(crate) fn holder_read<S: Stage>(
     stage: &mut S,
     record: S::Word,
     guard: u64,
-    watch: u64,
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -35,24 +60,33 @@ pub(crate) fn holder_read<S: Stage>(
     let guard = stage.site(guard);
     let same = stage.eq_imm(words, guard);
     stage.guard(same, miss)?;
-    let watch = stage.site(watch);
-    let holds = stage.assumption(watch);
-    stage.guard(holds, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
     Some(stage.add_imm(zero, value))
 }
 
-/// The own field the getter hint `(guard, watch, slot)` records for the object part at `record`:
-/// `None` (leaving at `miss`) where the record's layout word differs from `guard` (`holder_read`'s
-/// compare), or the watch on its prototype's values no longer holds. The field is then the tagged
-/// slot `LoadSlot` reads, as a getter's own-field return is.
+/// `getter_own_read` under its watch, for a compiled read.
+#[inline(always)]
+pub(crate) fn getter_own_read_watched<S: ArenaStage>(
+    stage: &mut S,
+    record: S::Word,
+    guard: u64,
+    watch: u64,
+    slot: u16,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    watch_holds(stage, watch, miss)?;
+    getter_own_read(stage, record, guard, slot, miss)
+}
+
+/// The own field the getter hint `(guard, slot)` records for the object part at `record`: `None`
+/// (leaving at `miss`) where the record's layout word differs from `guard` (`holder_read`'s
+/// compare). The field is then the tagged slot `LoadSlot` reads, as a getter's own-field return is.
 #[inline(always)]
 pub(crate) fn getter_own_read<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     guard: u64,
-    watch: u64,
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -64,9 +98,6 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     let guard = stage.site(guard);
     let same = stage.eq_imm(words, guard);
     stage.guard(same, miss)?;
-    let watch = stage.site(watch);
-    let holds = stage.assumption(watch);
-    stage.guard(holds, miss)?;
     let at = Reached {
         shaped: Some(Shaped::of_guard(record)),
         ..Reached::bare(record)
@@ -81,14 +112,9 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     )
 }
 
-/// The value the own-constant hint `(record, watch, value)` records for the object part at
-/// `at`: `None` (leaving at `miss`) for any record but the hinted one, or once the watch on its
-/// values no longer holds. A receiver that is always one object, whose slot the code reads and
-/// nothing rewrites (an enum, a namespace, a module's exports, a configuration object), reads
-/// as its value: one compare of the record's address and the watch's flag. Two objects of one
-/// layout (two enums with the same members) share a layout but never a record.
+/// `own_constant_read` under its watch, for a compiled read.
 #[inline(always)]
-pub(crate) fn own_constant_read<S: Stage>(
+pub(crate) fn own_constant_read_watched<S: Stage>(
     stage: &mut S,
     at: S::Word,
     record: u64,
@@ -96,12 +122,26 @@ pub(crate) fn own_constant_read<S: Stage>(
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    watch_holds(stage, watch, miss)?;
+    own_constant_read(stage, at, record, value, miss)
+}
+
+/// The value the own-constant hint `(record, value)` records for the object part at `at`: `None`
+/// (leaving at `miss`) for any record but the hinted one. A receiver that is always one object,
+/// whose slot the code reads and nothing rewrites (an enum, a namespace, a module's exports, a
+/// configuration object), reads as its value: one compare of the record's address. Two objects of
+/// one layout (two enums with the same members) share a layout but never a record.
+#[inline(always)]
+pub(crate) fn own_constant_read<S: Stage>(
+    stage: &mut S,
+    at: S::Word,
+    record: u64,
+    value: u64,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let record = stage.site(record);
     let same = stage.eq_imm(at, record);
     stage.guard(same, miss)?;
-    let watch = stage.site(watch);
-    let holds = stage.assumption(watch);
-    stage.guard(holds, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
     Some(stage.add_imm(zero, value))
@@ -115,44 +155,62 @@ pub(super) fn site_word<S: Stage>(stage: &mut S, bits: u64) -> S::Word {
     stage.add_imm(zero, bits)
 }
 
-/// The value the string hint `(watch, value)` records for the receiver word `word`: `None`
-/// (leaving at `miss`) for any receiver but a direct string, or once the watch on
-/// `String.prototype`'s values no longer holds.
+/// `string_read` under its watch, for a compiled read.
 #[inline(always)]
-pub(crate) fn string_read<S: Stage>(
+pub(crate) fn string_read_watched<S: Stage>(
     stage: &mut S,
     word: S::Word,
     watch: u64,
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    watch_holds(stage, watch, miss)?;
+    string_read(stage, word, value, miss)
+}
+
+/// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a direct string. The watch on `String.prototype`'s values is the
+/// dependency of the hint's site, not a test here.
+#[inline(always)]
+pub(crate) fn string_read<S: Stage>(
+    stage: &mut S,
+    word: S::Word,
+    value: u64,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let string = super::value::is_direct_string(stage, word);
     stage.guard(string, miss)?;
-    let watch = stage.site(watch);
-    let holds = stage.assumption(watch);
-    stage.guard(holds, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
     Some(stage.add_imm(zero, value))
 }
 
-/// The value the number hint `(watch, value)` records for the receiver word `word`: `None`
-/// (leaving at `miss`) for any receiver but a Number, an int32 or a binary64, or once the watch
-/// on `Number.prototype`'s values no longer holds.
+/// `number_read` under its watch, for a compiled read.
+#[inline(always)]
+pub(crate) fn number_read_watched<S: Stage>(
+    stage: &mut S,
+    word: S::Word,
+    watch: u64,
+    value: u64,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    watch_holds(stage, watch, miss)?;
+    number_read(stage, word, value, miss)
+}
+
+/// The value the number hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a Number, an int32 or a binary64. The watch on `Number.prototype`'s
+/// values is the dependency of the hint's site, not a test here.
 #[inline(always)]
 pub(crate) fn number_read<S: Stage>(
     stage: &mut S,
     word: S::Word,
-    watch: u64,
     value: u64,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let (double, integer) = super::value::number_classes(stage, word);
     let number = stage.any(integer, double);
     stage.guard(number, miss)?;
-    let watch = stage.site(watch);
-    let holds = stage.assumption(watch);
-    stage.guard(holds, miss)?;
     let zero = stage.constant(0);
     let value = stage.site(value);
     Some(stage.add_imm(zero, value))

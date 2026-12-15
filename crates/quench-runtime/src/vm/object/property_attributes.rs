@@ -25,10 +25,12 @@ impl Vm {
             );
             self.heap.set_object_shape(object, next_id);
             self.store_accessor_slot(object, slot, current, attributes, recorded);
+            self.settle_prototype_writes();
             return;
         }
         self.insert_descriptor(object, key, attributes);
         self.retire_dependency(crate::vm::specializations::OBJECT_DESCRIPTORS);
+        self.settle_prototype_writes();
     }
 
     /// The own attributes each key of `update_property_attributes` holds on `object` (of the shape
@@ -110,6 +112,7 @@ impl Vm {
         if shape != original {
             self.heap.set_object_shape(object, shape);
         }
+        self.settle_prototype_writes();
     }
 
     pub(in crate::vm) fn remove_property_attributes(&mut self, object: Value, key: PropertyKey) {
@@ -131,11 +134,13 @@ impl Vm {
                 },
             );
             self.heap.set_object_shape(object, next_id);
+            self.settle_prototype_writes();
             return;
         }
         if self.descriptors.remove(&(object, key)).is_some() {
             self.retire_dependency(crate::vm::specializations::OBJECT_DESCRIPTORS);
         }
+        self.settle_prototype_writes();
     }
 
     /// Keeps the slot of `object`'s property at `slot` as its new `attributes` need it: an

@@ -26,7 +26,7 @@ impl Vm {
 
     pub(super) fn compact_live_shapes(&mut self, live_shapes: Vec<u32>) {
         // Compiled code and proofs name shapes by id, which compaction renumbers.
-        crate::heap::advance_prototype_layout_epoch();
+        crate::heap::advance_prototype_layout_epoch(self.heap.extras_arena_mut());
         self.heap.dependencies_mut().retire_cells();
         self.shape.bound_parts_layout.set(None);
         let old_shapes = std::mem::replace(&mut self.shapes, vec![Shape::root()]);

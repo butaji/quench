@@ -216,7 +216,9 @@ fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext
         let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
         if !matches!(probe, OwnConstantProbe::Ordinary) {
             if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
-                set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
+                if let Some(dependency) = vm.own_constant_dependency(index) {
+                    set_target_hint(cx, ip, OWN_CONSTANT_HINT, index, dependency);
+                }
                 requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }
             r.set(i.a, value);

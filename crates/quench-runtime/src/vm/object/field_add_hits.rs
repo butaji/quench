@@ -25,7 +25,9 @@ impl Vm {
         }
         let (shape, link) = (data.shape(), data.proto_link());
         let site = self.field_cache_index(site);
-        self.try_cached_field_add(object, atom, shape, link, value, site)
+        let added = self.try_cached_field_add(object, atom, shape, link, value, site);
+        self.settle_prototype_writes();
+        added
     }
 
     /// `primary_field_add_hit` while the site's entry for the receiver's shape holds its
@@ -56,6 +58,7 @@ impl Vm {
             },
         };
         self.add_by_transition(object, record_id, atom, transition, value);
+        self.settle_prototype_writes();
         true
     }
 
@@ -286,6 +289,13 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
+        let defined = self.proved_field_define(object, atom, value, site);
+        self.settle_prototype_writes();
+        defined
+    }
+
+    /// The define `proved_field_define_hit` makes, which settles the prototype changes it queues.
+    fn proved_field_define(&mut self, object: Value, atom: Atom, value: Value, site: u16) -> bool {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };

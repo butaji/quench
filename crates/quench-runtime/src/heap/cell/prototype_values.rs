@@ -94,6 +94,7 @@ pub(super) fn reset() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::heap::extras_arena::ExtrasArena;
 
     #[test]
     fn prototype_value_readers_retire_on_their_holder_or_a_global_event_on_this_thread() {
@@ -108,7 +109,9 @@ mod tests {
         let as_reader = |code: &Rc<PublishedCode<()>>| -> Rc<dyn DependentCode> { code.clone() };
         assert!(subscribe_prototype_values(5, &as_reader(&holder_code)));
         assert!(subscribe_prototype_values(6, &as_reader(&other_code)));
-        std::thread::spawn(super::super::advance_prototype_layout_epoch)
+        std::thread::spawn(|| {
+            super::super::advance_prototype_layout_epoch(&mut ExtrasArena::default())
+        })
             .join()
             .unwrap();
         assert!(
@@ -126,7 +129,7 @@ mod tests {
             !other_flag.is_set(),
             "another holder's layout change retires no other reader"
         );
-        super::super::advance_prototype_layout_epoch();
+        super::super::advance_prototype_layout_epoch(&mut ExtrasArena::default());
         assert!(
             other_flag.is_set(),
             "an event every prototype shares retires every prototype value reader"
