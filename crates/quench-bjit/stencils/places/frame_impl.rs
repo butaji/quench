@@ -110,6 +110,11 @@ impl Frame<Concrete> for Places {
         self.heap_typed_length(stage, source)
     }
 
+    #[inline(always)]
+    fn array_append(&mut self, stage: &mut Concrete, array: Register, value: u64) -> Option<()> {
+        self.heap_array_append(stage, array, value)
+    }
+
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
     fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> {

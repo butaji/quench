@@ -1,10 +1,10 @@
 //! The heap frame of a stencil's operand places: the element callouts (`ElementFrame`) and the
-//! array operations' frame answers (`Frame::direct_array`, `array_length`, `typed_length`)
-//! over `Places`. The dense rows read the array records the dispatch payload holds
+//! array operations' frame answers (`Frame::direct_array`, `array_length`, `typed_length`,
+//! `array_append`) over `Places`. The dense rows read the array records the dispatch payload holds
 //! and prove each access's array (`elements::prove_view`); a frame keeps no view, so nothing is
 //! cached between rows. An operation the places cannot decide leaves at the row's miss edge.
 //!
-//! The three `Frame` answers are inherent methods here (`heap_*`), because `Frame<Concrete> for
+//! The four `Frame` answers are inherent methods here (`heap_*`), because `Frame<Concrete> for
 //! Places` is the one impl in `places.rs`; that impl delegates to them (see the report).
 
 use crate::bytecode::{Operand, Register};
@@ -87,6 +87,12 @@ impl ElementFrame<Concrete> for Places {
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.
     #[inline(always)]
     fn typed_values(&self) -> bool {
+        true
+    }
+
+    /// Every b-jit body with an append row is enrolled on `space::INTEGRITY` (`Input::Integrity`), so its code retires when the ordinary-elements fact breaks.
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
         true
     }
 
@@ -188,5 +194,23 @@ impl Places {
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
         Some((int_bits(length as u32 as i32), Representation::Tagged))
+    }
+
+    /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through
+    /// the staged addition (`elements::store_added`), which reads no integrity bit. The gate admits the value's barrier log,
+    /// and the row rests on the ordinary-elements proof (`rests_on_ordinary`).
+    #[inline(always)]
+    pub(crate) fn heap_array_append(
+        &mut self,
+        stage: &mut Concrete,
+        array: Register,
+        value: u64,
+    ) -> Option<()> {
+        let records = self.addition_records(stage)?;
+        let base = self.tagged(stage, array);
+        let length = elements::array_length(stage, records, base, ())?;
+        self.array_store_gate(stage, base, value, ())?;
+        let chain = self.index_free_chain(stage)?;
+        elements::store_added(stage, records, chain, (base, length, value), ())
     }
 }
