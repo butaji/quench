@@ -1,7 +1,6 @@
 //! Embedding reads and writes of primitive and builtin values (Node-API's BigInt, Date and
 //! ArrayBuffer detach calls); none of them runs guest code.
 use super::*;
-use crate::heap::BufferState;
 
 /// What `detach_array_buffer_embedding` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

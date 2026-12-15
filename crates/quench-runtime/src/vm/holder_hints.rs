@@ -1,5 +1,6 @@
 //! The reads `GetField` records keep as their hints beside the site caches: a prototype's
 //! method (`HolderHint`) and a getter's own-field return (`GetterHint`).
+use crate::vm::cache_dependents::{HeldCache, hold_values};
 use quench_rows::ShapeId;
 
 use super::*;

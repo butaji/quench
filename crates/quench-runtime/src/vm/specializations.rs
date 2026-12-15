@@ -4,6 +4,8 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
+use quench_edge::ArgFactBits;
+use std::ops::RangeInclusive;
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};

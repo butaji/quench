@@ -1,5 +1,6 @@
 //! Array builtins: species lookup.
 
+use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 use super::*;
 use quench_edge::ShapeId;
 

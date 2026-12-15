@@ -2,7 +2,6 @@
 //! serialize the release of reference-counted payloads two cells may share.
 
 use super::{BufferBytes, Cell, Object, WasmObjectSlot};
-use crate::heap::BufferState;
 use crate::wasm::WasmHostSignature;
 use std::rc::Rc;
 use std::sync::Mutex;

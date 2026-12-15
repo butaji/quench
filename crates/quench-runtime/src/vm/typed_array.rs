@@ -1,3 +1,4 @@
+use crate::heap::BufferState;
 use super::*;
 use quench_edge::LayoutId;
 

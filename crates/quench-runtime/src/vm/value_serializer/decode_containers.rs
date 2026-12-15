@@ -1,7 +1,6 @@
 //! value serializer: decode containers.
 
 use super::*;
-use crate::heap::BufferState;
 use crate::api::DescriptorFields;
 
 impl Vm {

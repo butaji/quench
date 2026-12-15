@@ -1,7 +1,6 @@
 //! TypedArray element access: element lanes.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     /// `typed_array_get` of a non-BigInt typed array, which allocates nothing: the element,

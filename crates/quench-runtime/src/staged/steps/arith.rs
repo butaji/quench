@@ -3,11 +3,15 @@
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 
-/// The kinds of the value steps a `Binary` or `Unary` row reaches (`generic::operator_step_of`).
-kind_group!(OperatorKinds_ = super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_);
+kind_group!(
+    /// The kinds of the value steps a `Binary` or `Unary` row reaches (`generic::operator_step_of`).
+    OperatorKinds_ = super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_
+);
 
-/// The kinds `step_arith` runs itself: any other kind is unresolved on its row.
-kind_group!(ArithOutsideKinds_ = super::op_kind::kind_types::Number_, super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_);
+kind_group!(
+    /// The kinds `step_arith` runs itself: any other kind is unresolved on its row.
+    ArithOutsideKinds_ = super::op_kind::kind_types::Number_, super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_
+);
 
 /// `step` of a `Binary` or `Unary` row (`RowStep::Arith`): only the operations those decode to.
 #[inline(always)]
@@ -128,6 +132,6 @@ fn step_arith_typeof_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, ARITH_OUTSIDE_KINDS, Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, ArithOutsideKinds_, Step::Unresolved),
     }
 }

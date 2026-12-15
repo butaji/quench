@@ -4,176 +4,38 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
-use crate::staged::op_kind::{KindGroup, kind_group};
-use super::{NumericFrame, NumericStage, Operation, Register, Step};
+use super::op_kind::{KindGroup, admitted, kind_group, kind_types::*};
+use super::{ArenaStage, NumericFrame, NumericStage, Operation, Step};
 
-/// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
+kind_group!(CaptureKinds_ = LoadCapture_, StoreCapture_);
+
+/// A capture read or write. Only an admitted operation can access the frame.
 #[inline(always)]
-kind_group!(CaptureKinds_ = super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_);
-
-pub(super) fn step_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::LoadCapture {
-            destination,
-            depth,
-            slot,
-            root,
-        } => load_capture_of::<KIND, S, F>(stage, frame, destination, depth, slot, root),
-        Operation::StoreCapture {
-            source,
-            depth,
-            slot,
-        } => store_capture_of::<KIND, S, F>(stage, frame, source, depth, slot),
-        Operation::Move { .. } |
-        Operation::LoadConst { .. } |
-        Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } |
-        Operation::LoadLocalChecked { .. } |
-        Operation::StoreLocalChecked { .. } |
-        Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } |
-        Operation::JumpIf { .. } |
-        Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } |
-        Operation::Number { .. } |
-        Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } |
-        Operation::LogicalNot { .. } |
-        Operation::TypeofIndex { .. } |
-        Operation::TypeofTest { .. } |
-        Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } |
-        Operation::NamingSite { .. } |
-        Operation::InstanceOf { .. } |
-        Operation::DirectArray { .. } |
-        Operation::ArrayLength { .. } |
-        Operation::TypedLength { .. } |
-        Operation::ArrayAppend { .. } |
-        Operation::Allocate { .. } |
-        Operation::SuperConstArrayObject2 { .. } |
-        Operation::DefineElement { .. } |
-        Operation::Safepoint { .. } |
-        Operation::GuardIdentity { .. } |
-        Operation::GuardRealm { .. } |
-        Operation::GuardDeclared { .. } |
-        Operation::GuardPrototype { .. } |
-        Operation::GuardShape { .. } |
-        Operation::GuardStores { .. } |
-        Operation::BackEdge { .. } |
-        Operation::IndexSetHelper { .. } |
-        Operation::LoadName { .. } |
-        Operation::Void { .. } |
-        Operation::Unary { .. } |
-        Operation::PropertyKey { .. } |
-        Operation::Equality { .. } |
-        Operation::Binary { .. } |
-        Operation::LoadEnvLocal { .. } |
-        Operation::StoreEnvLocal { .. } |
-        Operation::ArgumentsLength { .. } |
-        Operation::ArgumentGet { .. } |
-        Operation::CloneEnv { .. } |
-        Operation::GlobalTypeof { .. } |
-        Operation::SetFunctionName { .. } |
-        Operation::GlobalWrite { .. } |
-        Operation::GlobalLexicalLoad { .. } |
-        Operation::GlobalLexicalStore { .. } |
-        Operation::Protocol { .. } |
-        Operation::ForInNext { .. } |
-        Operation::EnumeratedGet { .. } |
-        Operation::FieldStoreMiss { .. } |
-        Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop { .. } |
-        Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } |
-        Operation::Nop { .. } |
-        Operation::GetField { .. } |
-        Operation::SetField { .. } |
-        Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } |
-        Operation::FieldAdd { .. } |
-        Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } |
-        Operation::Call { .. } |
-        Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } |
-        Operation::Return { .. } |
-        Operation::Throw { .. } |
-        Operation::ElementRead { .. } |
-        Operation::ElementReadOperand { .. } |
-        Operation::IncDecLocal { .. } |
-        Operation::ElementWrite { .. } |
-        Operation::CompareJump { .. } |
-        Operation::WasmFloat { .. } |
-        Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } |
-        Operation::BranchTable { .. } |
-        Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } |
-        Operation::WasmVector { .. } |
-        Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[super::op_kind::LOAD_CAPTURE, super::op_kind::STORE_CAPTURE],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
-    }
-}
-
-/// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
-/// access takes it.
-#[inline(always)]
-fn load_capture_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    depth: u16,
-    slot: u16,
-    root: bool,
-) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CAPTURE]) } {
+    if let Some(LoadCaptureFields { destination, depth, slot, root }) =
+        admitted::<KIND, LoadCapture_, _, _>(operation)
+    {
         stage.heap_read();
-        match frame.capture_slot(stage, depth, slot, root) {
-            Some((value, fact)) => {
-                frame.write(stage, destination, value, fact);
-                Step::Value(value)
-            }
-            None => Step::Unresolved,
-        }
-    } else {
-        Step::Unresolved
+        let Some((value, fact)) = frame.capture_slot(stage, depth, slot, root) else {
+            return Step::Unresolved;
+        };
+        frame.write(stage, destination, value, fact);
+        return Step::Value(value);
     }
-}
-
-/// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
-#[inline(always)]
-fn store_capture_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    source: Register,
-    depth: u16,
-    slot: u16,
-) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits::<KIND, super::op_kind::kind_types::StoreCapture_>() } {
-        let value = frame.tagged(stage, source);
-        stage.heap_write();
-        match frame.store_capture(stage, depth, slot, value) {
-            Some(()) => Step::Value(value),
-            None => Step::Unresolved,
-        }
-    } else {
-        Step::Unresolved
+    let Some(StoreCaptureFields { source, depth, slot }) =
+        admitted::<KIND, StoreCapture_, _, _>(operation)
+    else {
+        return Step::Unresolved;
+    };
+    let value = frame.tagged(stage, source);
+    stage.heap_write();
+    match frame.store_capture(stage, depth, slot, value) {
+        Some(()) => Step::Value(value),
+        None => Step::Unresolved,
     }
 }
 

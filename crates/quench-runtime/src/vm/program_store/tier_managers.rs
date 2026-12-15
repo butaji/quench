@@ -1,5 +1,6 @@
 //! ProgramStore: per-program JavaScript and Wasm tier state.
 
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
 

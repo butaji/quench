@@ -79,13 +79,13 @@ pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
         FieldPlan::Readable(_) | FieldPlan::Probed { .. } | FieldPlan::Chain(_) => {
             nested_read(stage, frame, (owner, readable), object, plan, miss)
         }
-        super::FieldPlan::Entry { .. } |
-        super::FieldPlan::Known { .. } |
-        super::FieldPlan::Host { .. } |
-        super::FieldPlan::Geometry { .. } |
-        super::FieldPlan::Length { .. } |
-        super::FieldPlan::Private { .. } |
-        super::FieldPlan::Sealed { .. } => callout_read(stage, frame, owner, object, plan, miss),
+        FieldPlan::Entry { .. } |
+        FieldPlan::Known { .. } |
+        FieldPlan::Host { .. } |
+        FieldPlan::Geometry { .. } |
+        FieldPlan::Length { .. } |
+        FieldPlan::Private { .. } |
+        FieldPlan::Sealed { .. } => callout_read(stage, frame, owner, object, plan, miss),
     }
 }
 

@@ -1,5 +1,6 @@
 //! Field store paths: polymorphic, uncached and cached [[Set]] of a named field.
 
+use crate::staged::Strictness;
 use quench_rows::SlotIndex;
 
 use super::*;

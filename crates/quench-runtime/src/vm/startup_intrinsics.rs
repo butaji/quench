@@ -9,7 +9,6 @@
 //! attributes, so the snapshot costs one value per property, and a holder still in that shape
 //! with those values compares without lookups.
 
-use quench_rows::SlotIndex;
 
 use crate::heap::mutation::Integrity;
 use super::*;
