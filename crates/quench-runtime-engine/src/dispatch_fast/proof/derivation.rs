@@ -4,7 +4,6 @@
 use super::*;
 use crate::dispatch_fast::*;
 use quench_runtime::staged::lifetime::Placement;
-use quench_runtime::vm::allocation_forms::form_index;
 
 /// The operands' kinds are settled to the form's general kind (`operand_feedback::form_noted`).
 #[derive(Clone, Copy)]
@@ -53,10 +52,10 @@ pub(crate) fn placed_allocation(
     forms: [LaneRow; quench_runtime::vm::allocation_forms::ALLOCATION_FORMS],
     placement: Placement,
 ) -> Option<(LaneRow, Proved<PlacedAllocation>)> {
-    if kind != forms[0].kind() {
+    if kind != forms[Placement::Collector as usize].kind() {
         return None;
     }
-    Some((forms[form_index(placement)], Proved::holds()))
+    Some((forms[placement as usize], Proved::holds()))
 }
 
 /// A store's site observed a row it moves its record to (`store_site_row`).

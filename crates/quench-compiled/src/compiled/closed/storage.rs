@@ -119,9 +119,9 @@ impl Storage {
     }
 
     /// Even a record with no residual fields needs a distinct address.
-    pub fn bytes(&self, site: Site) -> usize {
+    pub fn bytes<L>(&self, proof: quench_runtime::staged::lifetime::Alloc<L>) -> usize {
         self.records
-            .get(site as usize)
+            .get(proof.site() as usize)
             .map_or(1, |r| r.words.max(1))
             * FIELD_BYTES
     }

@@ -14,9 +14,8 @@ fn lifetimes_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Lifetime)
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
     plans(&stage, &solved)
         .into_iter()
-        .enumerate()
-        .filter(|(_, plan)| plan.owner() == Some(index))
-        .map(|(site, plan)| (stage.allocation(site as u32), plan.lifetime()))
+        .filter(|plan| plan.owner(&stage) == Some(index))
+        .map(|plan| (stage.allocation(plan.site()), plan.lifetime()))
         .collect()
 }
 
@@ -67,4 +66,24 @@ fn each_lifetime_takes_one_placement() {
     assert_eq!(Lifetime::Static.placement(), Placement::StaticData);
     assert_eq!(Lifetime::Region.placement(), Placement::ActivationFrame);
     assert_eq!(Lifetime::Heap.placement(), Placement::Collector);
+}
+
+#[test]
+fn placement_codes_are_the_lane_indices_and_keep_the_image_format() {
+    use quench_runtime::staged::lifetime::PlacementColumns;
+    let expected = [Placement::Collector, Placement::StaticData, Placement::ActivationFrame];
+    assert_eq!(Placement::ALL, expected);
+    let mut bytes = Vec::from([1, 0, 0, 0, 3, 0, 0, 0]);
+    for (pc, placement) in expected.into_iter().enumerate() {
+        assert_eq!(placement as usize, pc);
+        bytes.extend_from_slice(&(pc as u32).to_le_bytes());
+        bytes.push(pc as u8);
+    }
+    let columns = PlacementColumns::decode(&bytes).unwrap();
+    assert_eq!(columns.encode(), bytes);
+    for (pc, placement) in expected.into_iter().enumerate() {
+        assert_eq!(columns.at(0, pc as u32), placement);
+    }
+    *bytes.last_mut().unwrap() = 3;
+    assert!(PlacementColumns::decode(&bytes).is_none());
 }

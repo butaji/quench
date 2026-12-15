@@ -9,7 +9,7 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::lifetime::Placement;
+use quench_runtime::staged::lifetime::AllocationPlan;
 
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
@@ -128,14 +128,14 @@ impl Definer<'_, '_, '_> {
     /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
     /// live (`Lifetime::placement`): static data, the activation's stack frame, or the arena.
     pub(super) fn record(&mut self, site: Site) -> ir::Value {
-        let bytes = self.module.storage.bytes(site);
-        let address = match self.module.plans[site as usize].lifetime().placement() {
-            Placement::StaticData => {
-                let data = self.module.static_record(site, bytes);
+        let address = match self.module.plans[site as usize] {
+            AllocationPlan::Static(proof) => {
+                let data = self.module.static_record(proof);
                 super::super::module::data_address(self.builder, data)
             }
-            Placement::ActivationFrame => code::record_slot(self.builder, types::I64, bytes as u32),
-            Placement::Collector => {
+            AllocationPlan::Region(proof) => code::record_slot(self.builder, proof, types::I64, &self.module.storage),
+            AllocationPlan::Heap(proof) => {
+                let bytes = self.module.storage.bytes(proof);
                 let bytes = code::constant(self.builder, types::I64, bytes as i64);
                 self.edge(Edge::Allocate, &[bytes])[0]
             }

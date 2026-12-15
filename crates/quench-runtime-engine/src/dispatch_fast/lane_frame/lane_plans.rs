@@ -109,6 +109,8 @@ pub(crate) struct LanePlans {
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
+    type Read<'a> = quench_runtime::staged::property::FieldPlan<'a>;
+
     #[inline(always)]
     fn field_plan(
         &self,

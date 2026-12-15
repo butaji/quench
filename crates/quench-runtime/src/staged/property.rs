@@ -30,10 +30,12 @@ use crate::staged::ArenaStage;
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
 pub use plan::{
-    Arm, EntryKind, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, StoreArm, StoreJoin,
+    Arm, EntryKind, FieldPlan, NoPlans, Owner, PlanSource, PrototypeProof, ReadPlan, StoreArm, StoreJoin,
     StorePlan,
 };
 pub use read::receiver;
+#[cfg(stencil_build)]
+pub(crate) use read::{inherited, ops_read};
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
 pub(super) use step::{PROPERTY_KINDS, property_step_of};

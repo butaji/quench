@@ -11,6 +11,7 @@ use crate::places_property::PlannedPlaces;
 use crate::places_view::PlacesView;
 use crate::stage::StencilStage;
 use crate::staged::object::{self, Layout, Slots};
+use crate::staged::property::ReadPlan;
 use crate::staged::region::Region;
 use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
 use crate::typed_ir::Representation;
@@ -116,8 +117,8 @@ impl EnvironmentFrame<Concrete> for Places {
     }
 }
 
-impl<'a, const N: usize> EnvironmentFrame<Concrete> for PlannedPlaces<'a, N> {}
-impl<'a, const N: usize> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, N> {}
+impl<'a, P: ReadPlan> EnvironmentFrame<Concrete> for PlannedPlaces<'a, P> {}
+impl<'a, P: ReadPlan> crate::staged::HostStepFrame<Concrete> for PlannedPlaces<'a, P> {}
 
 impl<'a> EnvironmentFrame<Concrete> for PlacesView<'a> {}
 impl<'a> crate::staged::HostStepFrame<Concrete> for PlacesView<'a> {}

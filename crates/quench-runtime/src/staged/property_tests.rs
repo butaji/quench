@@ -1,5 +1,6 @@
 //! The property rows on the concrete stage, against the heap's own object model.
 
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::ic::IcOp;
 use super::property::{
     Arm, FieldPlan, Owner, PlanSource, StoreArm, StoreJoin, StorePlan, read_with,
@@ -21,6 +22,8 @@ struct Plans {
 }
 
 impl PlanSource for Plans {
+    type Read<'a> = FieldPlan<'a>;
+
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         Some(self.read)
     }
@@ -314,7 +317,7 @@ fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'stat
     };
     let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
     frame.answers = answers;
-    let mut stage = Concrete::new();
+    let mut stage = crate::staged::tests::stage();
     let word = match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,

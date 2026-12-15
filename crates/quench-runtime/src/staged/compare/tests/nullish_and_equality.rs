@@ -68,7 +68,7 @@ fn an_equality_the_words_leave_is_the_vms_decision() {
 /// A constant the frame holds no word for leaves the row to the interpreter.
 #[test]
 fn an_equality_of_a_constant_the_frame_has_no_word_for_is_unresolved() {
-    let mut stage = Concrete::new();
+    let mut stage = crate::staged::tests::stage();
     let mut frame = ConcreteFrame {
         registers: vec![Value::number(1.5).to_bits()],
         heap: None,

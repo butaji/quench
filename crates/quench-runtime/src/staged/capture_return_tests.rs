@@ -1,5 +1,6 @@
 //! The staged Number return on the concrete stage.
 
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Register;
@@ -107,7 +108,7 @@ pub fn frame(registers: Vec<u64>) -> ScopeFrame {
 
 #[test]
 fn a_staged_return_leaves_with_a_number_and_leaves_unresolved_for_any_other_value() {
-    let mut stage = Concrete::new();
+    let mut stage = crate::staged::tests::stage();
     let mut numeric = frame(vec![Value::number(2.5).to_bits()]);
     assert!(matches!(
         step(&mut stage, &mut numeric, Operation::Return { source: 0 }),

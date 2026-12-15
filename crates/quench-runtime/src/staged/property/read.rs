@@ -7,7 +7,7 @@ use super::super::object::{Form, object_record_at};
 use super::super::{ShapeFact, Shaped, Stage, entry, sealed, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
-    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
+    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan, read_with,
 };
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::typed_ir::Representation;
@@ -235,7 +235,7 @@ fn arms<S: ArenaStage>(
 
 /// `ops` over the receiver's record, which is the read of a record-held plan.
 #[inline(always)]
-fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
+pub(crate) fn ops_read<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),
@@ -259,7 +259,14 @@ fn own_read<S: ArenaStage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
-    own_slot(stage, frame, (owner, !readable), &at, (layout, slot, form), miss)
+    own_slot(
+        stage,
+        frame,
+        (owner, !readable),
+        &at,
+        (layout, slot, form),
+        miss,
+    )
 }
 
 /// `ops` over the receiver's record, where they miss the VM's entry lookup of `entry`.
@@ -287,7 +294,7 @@ fn hinted_read<S: ArenaStage, F: PropertyFrame<S>>(
 /// A prototype-held read (`FieldPlan::Inherited`) of `owner`'s `object`: the receiver's exact
 /// shape and the holder its proof names, then the constant the holder held.
 #[inline(always)]
-fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
+pub(crate) fn inherited<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),
@@ -418,7 +425,7 @@ pub(in crate::staged) fn get_field<S: ArenaStage, F: PropertyFrame<S>>(
         Some(slot) => frame.local_base(stage, slot, miss)?,
         None => base_word(stage, frame, base, miss)?,
     };
-    inline_plan(stage, frame, owner, object, plan, miss)
+    plan.read(stage, frame, owner, object, miss)
 }
 
 /// The two own hops of a nested lookup `a.b.c`. Its base is the site's, which the frame names;
@@ -436,33 +443,38 @@ fn nested_field<S: ArenaStage, F: PropertyFrame<S>>(
     nested_hop(stage, frame, middle, second, miss)
 }
 
-/// `plan` read from `owner`'s `object` as `get_field` reads it: the plans the object's own
-/// record and host callouts answer inline, compound/prototype plans through `compound_plan_read`.
-#[inline(always)]
-fn inline_plan<S: ArenaStage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    owner: Owner,
-    object: S::Word,
-    plan: FieldPlan<'_>,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    match plan {
-        FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, false), object, ops, miss),
-        FieldPlan::Own { layout, slot, form } => {
-            own_read(stage, frame, (owner, false), object, (layout, slot, form), miss)
+impl ReadPlan for FieldPlan<'_> {
+    #[inline(always)]
+    fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word> {
+        match self {
+            FieldPlan::Ops(ops) => ops_read(stage, frame, (owner, false), object, ops, miss),
+            FieldPlan::Own { layout, slot, form } => own_read(
+                stage,
+                frame,
+                (owner, false),
+                object,
+                (layout, slot, form),
+                miss,
+            ),
+            FieldPlan::Hinted { ops, entry } => {
+                hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
+            }
+            FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
+            FieldPlan::Known
+            | FieldPlan::Host { .. }
+            | FieldPlan::Geometry { .. }
+            | FieldPlan::Length
+            | FieldPlan::Private { .. }
+            | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, self, miss),
+            _ => compound_plan_read(stage, frame, owner, object, self, miss),
         }
-        FieldPlan::Hinted { ops, entry } => {
-            hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
-        }
-        FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
-        FieldPlan::Known
-        | FieldPlan::Host { .. }
-        | FieldPlan::Geometry { .. }
-        | FieldPlan::Length
-        | FieldPlan::Private { .. }
-        | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, plan, miss),
-        _ => compound_plan_read(stage, frame, owner, object, plan, miss),
     }
 }
 

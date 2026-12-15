@@ -4,17 +4,17 @@ use super::*;
 use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placement;
-use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
+use quench_runtime::vm::allocation_forms::ALLOCATION_FORMS;
 use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
 
 /// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows.
 macro_rules! forms_of {
     ($op:expr) => {
-        [
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME, false),
-            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA, false),
-        ]
+        std::array::from_fn(|index| match Placement::ALL[index] {
+            Placement::Collector => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
+            Placement::StaticData => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA, false),
+            Placement::ActivationFrame => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME, false),
+        })
     };
 }
 

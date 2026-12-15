@@ -1,7 +1,7 @@
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
-use crate::staged::Concrete;
+use crate::staged::{Concrete, Stage};
 
 /// The interpreter's reading of `run`: `None` for a miss.
 fn concrete(heap: &Heap, ops: &[IcOp], object: Value) -> Option<Value> {

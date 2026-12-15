@@ -9,33 +9,6 @@ mod float_layout;
 #[cfg(stencil_build)]
 use float_layout::{BINARY64, binary64_parts};
 
-// Both the interpreter and the stencil compiler mount this module under
-// their word type. Constant folding must agree even for unboxed doubles.
-impl super::Value {
-    /// Read the payload only when the word has an int32 tag.
-    #[inline(always)]
-    pub const fn as_int(self) -> Option<i32> {
-        if super::is_int_bits(self.0) { Some(self.0 as u32 as i32) } else { None }
-    }
-
-    #[inline(always)]
-    fn double_payload(self) -> Option<f64> {
-        super::is_double_bits(self.0).then_some(f64::from_bits(self.0))
-    }
-
-    /// Arithmetic has usually handled the integer pair before this conversion.
-    #[inline(always)]
-    pub fn as_number(self) -> Option<f64> {
-        self.double_payload().or_else(|| self.as_int().map(f64::from))
-    }
-
-    /// A binary64 constant can also denote an exact int32. Preserve negative zero.
-    #[inline(always)]
-    pub fn number_int32(self) -> Option<i32> {
-        self.as_int().or_else(|| exact_int32(self.double_payload()?))
-    }
-}
-
 /// `value` truncated toward zero when it fits `i32`; any other result is some `i32` whose
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN
 /// inputs give `i32::MIN`), skipping the saturation a Rust cast adds.

@@ -2,29 +2,14 @@
 //! `quench-runtime/src/staged/*.rs` compile unchanged under the stencil build: the layout
 //! numbers (`layout.rs`), a bare `Value`, and the stage the rows run on (`StencilStage`).
 
-use crate::layout::value_encoding::{is_double_bits, is_int_bits};
+use crate::layout::value_encoding;
 pub(crate) use crate::layout::words;
 
-/// A tagged word. Only its constants and bit conversions exist here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Value(u64);
+#[path = "../../quench-runtime/src/value/word.rs"]
+mod word;
+pub(crate) use word::Value;
 
 impl Value {
-    pub(crate) const NULL: Self = Self(words::NULL);
-    pub(crate) const UNDEFINED: Self = Self(words::UNDEFINED);
-    pub(crate) const DELETED: Self = Self(words::DELETED);
-    pub(crate) const FALSE: Self = Self(words::FALSE);
-    pub(crate) const TRUE: Self = Self(words::TRUE);
-    pub(crate) const fn to_bits(self) -> u64 {
-        self.0
-    }
-    pub(crate) const fn from_bits(bits: u64) -> Self {
-        Self(bits)
-    }
-    /// What the shared rows' interpreter-side readers ask of a word; no stencil row calls them.
-    pub(crate) const fn is_deleted(self) -> bool {
-        self.0 == words::DELETED
-    }
     pub(crate) const fn heap_index(self) -> Option<u32> {
         if self.0 & words::TAG_MASK == words::HEAP_TAG {
             Some(self.0 as u32)
@@ -32,22 +17,16 @@ impl Value {
             None
         }
     }
-    /// The canonical NaN, as the runtime's `Value::NAN`.
-    pub(crate) const NAN: Self = Self(words::CANONICAL_NAN);
-    /// The runtime's `Value::boolean`.
-    pub(crate) const fn boolean(value: bool) -> Self {
-        if value { Self::TRUE } else { Self::FALSE }
-    }
     /// The runtime's `Value::integer`: the int32 tag and the payload's low 32 bits.
     pub(crate) const fn integer(value: i32) -> Self {
-        Self(crate::layout::value_encoding::int_bits(value))
+        Self::from_bits(crate::layout::value_encoding::int_bits(value))
     }
     /// The runtime's `Value::number`: an integral value within int32 (but not -0) as an
     /// int32, NaN as the canonical NaN, any other double as its bits: `value_encoding::number_bits`,
     /// through `words::canonical`, which the stencil rows also call.
     #[inline(always)]
     pub(crate) fn number(value: f64) -> Self {
-        Self(crate::words::canonical(value))
+        Self::from_bits(crate::words::canonical(value))
     }
 }
 

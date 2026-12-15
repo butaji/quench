@@ -120,10 +120,12 @@ pub(super) struct Module<'a> {
 impl Module<'_> {
     /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and writable,
     /// so the collector scans its words as the image's writable records.
-    pub(super) fn static_record(&self, site: Site, bytes: usize) -> u32 {
+    pub(super) fn static_record(&self, proof: lifetime::Alloc<lifetime::Static>) -> u32 {
+        let site = proof.site();
         if let Some(&known) = self.statics.borrow().get(&site) {
             return known;
         }
+        let bytes = self.storage.bytes(proof);
         let mut data = self.data.borrow_mut();
         let at = data.0.len() as u32;
         data.0.push(word_data(format!("quench_site_{site}"), vec![0; bytes], true));
