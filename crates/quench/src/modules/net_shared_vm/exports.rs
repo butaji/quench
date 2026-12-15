@@ -1,5 +1,6 @@
 //! The native `net` module object and the IP address predicates.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::net_class_shared_vm::Operations;
 use super::*;
 
@@ -15,13 +16,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         .socket_option_keys
         .ok_or_else(|| RootedError::host("socket option metadata missing"))?;
     let key = context.string_rooted("module");
-    install_members(
-        context,
-        options_data,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[module],
-    )?;
+    define_data(context, options_data, &[(Key::Rooted(key), module)], Attrs::of(&[]))?;
     let retained = context.retain(surface_value(&surface, "Socket"))?;
     node_state(context).borrow_mut().net.socket_constructor = Some(retained);
     Ok(module)

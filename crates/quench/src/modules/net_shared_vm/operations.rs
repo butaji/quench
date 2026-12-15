@@ -1,6 +1,7 @@
 //! Guest-facing stream operations: write, end, destroy and server address.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// Argument slots of the stream operations: the callback of a write or destroy, the encoding
 /// of a chunk, and the flag that says a chunk was already accounted.
@@ -227,13 +228,7 @@ pub(crate) fn destroy_operation(
     let had_error = context.truthy_rooted(error)?;
     let value = context.boolean(had_error);
     let key = context.host_function_data()?;
-    install_members(
-        context,
-        socket,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, socket, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     let callback = args
         .get(CALLBACK_SLOT)
         .copied()

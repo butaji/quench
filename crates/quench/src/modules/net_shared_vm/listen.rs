@@ -1,5 +1,6 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::*;
 
@@ -213,13 +214,7 @@ pub(crate) fn connect_operation(
         .ok_or_else(|| RootedError::host("net.connect requires a socket"))?;
     let message = context.object_rooted()?;
     let socket_key = context.string_rooted("socket");
-    install_members(
-        context,
-        message,
-        &[Member::Data(Key::Rooted(socket_key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[socket],
-    )?;
+    define_data(context, message, &[(Key::Rooted(socket_key), socket)], Attrs::ENUMERABLE)?;
     crate::modules::diagnostics_channel_shared_vm::publish_named(
         context,
         "net.client.socket",
@@ -426,34 +421,16 @@ fn define_pipe_error_fields(
     for (name, text) in [("syscall", "listen"), ("address", path)] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        install_members(
-            context,
-            error,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
         let key = context.string_rooted("errno");
         let value = context.number(errno);
-        install_members(
-            context,
-            error,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     let key = context.string_rooted("port");
     let pipe_port = context.number(PIPE_PORT);
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[pipe_port],
-    )?;
+    define_data(context, error, &[(Key::Rooted(key), pipe_port)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 
