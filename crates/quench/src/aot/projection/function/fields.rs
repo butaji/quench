@@ -22,7 +22,7 @@ pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
     pub(super) fn field_plans(
-        &self,
+        &mut self,
         pc: usize,
         instruction: WideInstruction,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
@@ -36,6 +36,14 @@ impl Definer<'_, '_, '_> {
         let sites = field
             .record_sites()
             .map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
+        // A read of a record kept in variables answers with the variable's value, which the row's `Known` plan takes.
+        if let Access::Read(..) = access
+            && let Some((site, _, _)) = self.register_access(pc)
+        {
+            let (variable, rep) = self.field_variable(site, atom)?;
+            let value = self.builder.use_var(variable);
+            return Ok((Some(FieldAt::Known(Some((value, rep)))), None));
+        }
         if let Access::Read(destination, _) = access {
             if self.defines_static(pc, instruction, destination)? {
                 return Ok((Some(FieldAt::Known(None)), None));
@@ -196,37 +204,32 @@ impl Definer<'_, '_, '_> {
         code::constant(self.builder, types::I64, 0)
     }
 
-    /// A field access of a record kept in variables: a read defines its result from the field's variable, a store writes
-    /// the variable from its value's home. Whether the row at `pc` was one. The proof of `Placed::Register` makes every
-    /// use of such a record one of these or a copy, so no row of it reaches memory.
-    pub(super) fn register_field(&mut self, pc: usize, before: &RowFacts) -> Result<bool, Missing> {
+    /// The record a field access at `pc` names, where that record is kept in variables (`Placement::Register`): its site, the
+    /// atom and the access. Its base names no other site.
+    fn register_access(&self, pc: usize) -> Option<(Site, u32, Access)> {
         let module = self.module;
-        let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
-            return Ok(false);
-        };
-        // The site a field base names, where that site's records are kept in variables: its base names no other site.
+        let field = module.world.proven(|proofs| proofs.field_at(self.index, pc))?;
         let register = |site: &Site| module.world.proven(|proofs| proofs.placed(*site)).placement() == Placement::Register;
-        let Some(site) = field.sole_site().filter(register) else {
+        let site = field.sole_site().filter(register)?;
+        Some((site, field.atom(), field.access()))
+    }
+
+    /// A store to a field of a record kept in variables writes the variable from its value's home. Whether the row at
+    /// `pc` was one. The proof of `Placed::Register` makes every use of such a record one of these, a row's read of the
+    /// variable (`field_plans`), or a copy, so no store of it reaches memory. A read is the row's, not this one's.
+    pub(super) fn register_field(&mut self, pc: usize, before: &RowFacts) -> Result<bool, Missing> {
+        let Some((site, atom, Access::Store(source))) = self.register_access(pc) else {
             return Ok(false);
         };
-        let (atom, access) = (field.atom(), field.access());
         let (variable, rep) = self.field_variable(site, atom)?;
-        match access {
-            Access::Read(destination, _) => {
-                let value = self.builder.use_var(variable);
-                self.write(destination, value, rep, before)?;
-            }
-            Access::Store(source) => {
-                // The field's variable takes the value only with the proof that its lifetime may live in a register home.
-                let proof = self.stored(pc, atom)?;
-                let (builder, mut homes) = self.registers(before);
-                let (word, held) = homes
-                    .read(builder, Operand::register(source))
-                    .ok_or(Missing::NoWordOperand)?;
-                let converted = convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?;
-                builder.def_var(variable, StoredValue::with(converted, proof).word());
-            }
-        }
+        // The field's variable takes the value only with the proof that its lifetime may live in a register home.
+        let proof = self.stored(pc, atom)?;
+        let (builder, mut homes) = self.registers(before);
+        let (word, held) = homes
+            .read(builder, Operand::register(source))
+            .ok_or(Missing::NoWordOperand)?;
+        let converted = convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?;
+        builder.def_var(variable, StoredValue::with(converted, proof).word());
         Ok(true)
     }
 
