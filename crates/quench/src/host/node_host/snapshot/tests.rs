@@ -11,6 +11,8 @@ use std::rc::Rc;
 /// The variable that makes a test process the worker of `restored_module_paths_use_the_receiving_process`,
 /// in the directory it names.
 const WORKER: &str = "QUENCH_TEST_MODULE_PATH_SNAPSHOT";
+/// Set on the worker that builds the snapshots, rather than restoring them.
+const BUILD_VARIABLE: &str = "QUENCH_TEST_BUILD_SNAPSHOT";
 const SOURCE: &str = r#"
 const Module = require('node:module');
 const path = require('node:path');
@@ -70,7 +72,7 @@ fn snapshot_worker_output(building: bool, home: Option<&str>, directory: &Path) 
             "--nocapture",
         ]);
     if building {
-        command.env("QUENCH_TEST_BUILD_SNAPSHOT", "1");
+        command.env(BUILD_VARIABLE, "1");
     }
     if let Some(home) = home {
         command.env("HOME", home);
@@ -82,7 +84,7 @@ fn snapshot_worker_output(building: bool, home: Option<&str>, directory: &Path) 
 /// on it.
 fn run_snapshot_worker(directory: PathBuf) {
     let program = Engine::specialize(SOURCE, "restored-paths.js").unwrap();
-    let building = quench_runtime::vm::switches::test_build_snapshot();
+    let building = std::env::var_os(BUILD_VARIABLE).is_some();
     let file = directory.join("bootstrap");
     let mut host = NodeHost::new(vec!["quench".into()]);
     host.building_snapshot = building;

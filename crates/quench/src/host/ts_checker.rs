@@ -8,8 +8,7 @@
 //! cached answer can be stale; a stale fact costs a fallback at entry, never a wrong result.
 //!
 //! Opt-in: `QUENCH_TS_CHECKER=<worker binary>`. `QUENCH_TS_FACTS_DIR` sets the cache folder
-//! (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`), and
-//! `QUENCH_TS_CHECKER_WAIT=1` waits for the worker on a cache miss.
+//! (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`).
 
 mod protocol;
 
@@ -46,7 +45,6 @@ use std::sync::OnceLock;
 struct Checker {
     worker: PathBuf,
     facts: PathBuf,
-    wait: bool,
 }
 
 /// The user's cache directory (`XDG_CACHE_HOME` when non-empty, else `$HOME/.cache`).
@@ -67,12 +65,7 @@ fn checker() -> Option<&'static Checker> {
             let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
                 .map(PathBuf::from)
                 .or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")))?;
-            let wait = quench_runtime::vm::switches::ts_checker_wait();
-            Some(Checker {
-                worker,
-                facts,
-                wait,
-            })
+            Some(Checker { worker, facts })
         })
         .as_ref()
 }
@@ -97,13 +90,10 @@ pub(crate) fn prepare(path: &Path, compiled: &str, body: Range<usize>, disk_offs
     let Some(sites) = quench_runtime::Engine::typescript_parameter_sites(text) else {
         return;
     };
-    if sites.is_empty()
-        || ask(checker, &path, &facts, text, &sites, disk_offset_utf16).is_err()
-        || !checker.wait
-    {
+    if sites.is_empty() {
         return;
     }
-    install(&facts, compiled, body.start as u32);
+    let _started = ask(checker, &path, &facts, text, &sites, disk_offset_utf16);
 }
 
 fn version_key(path: &Path, text: &str) -> u64 {
@@ -153,8 +143,8 @@ fn install(facts: &Path, compiled: &str, shift: u32) -> bool {
     true
 }
 
-/// Start a worker that writes `facts` for `sites` of `text`, the file's text from
-/// `disk_offset_utf16`; waits for it when the checker is set to.
+/// Start a detached worker that writes `facts` for `sites` of `text`, the file's text from
+/// `disk_offset_utf16`. The worker is not waited for.
 fn ask(
     checker: &Checker,
     path: &Path,
@@ -182,9 +172,6 @@ fn ask(
     let mut input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
     writeln!(input, "{request}")?;
     drop(input);
-    if checker.wait {
-        child.wait()?;
-    }
     Ok(())
 }
 

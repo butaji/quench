@@ -1,6 +1,6 @@
 //! The process's two diagnostic settings, each read once.
 //!
-//! `QUENCH_TRACE` names reports (`Channel`); `QUENCH_DEV` names temporary development
+//! `QUENCH_TRACE` names reports (`Trace`); `QUENCH_DEV` names temporary development
 //! experiments (`Dev`). Each is a comma list of names, and a name that takes an argument,
 //! such as a path, is written `name=value`: `QUENCH_TRACE=gc,js-jit,jit-dump=/tmp/jit`.
 //! Reports never change what a program computes; experiments are off in every measured
@@ -76,7 +76,7 @@ macro_rules! setting {
 
 setting! {
     /// One diagnostic report, named in `QUENCH_TRACE`.
-    "QUENCH_TRACE", Channel {
+    "QUENCH_TRACE", Trace {
         /// Every loaded program's finished bytecode, printed at exit; `bytecode=lanes` prints
         /// each function's lane view instead (`Vm::report_lane_plan`): which handler each record runs.
         Bytecode = "bytecode",
@@ -99,8 +99,6 @@ setting! {
 setting! {
     /// One temporary development experiment, named in `QUENCH_DEV`; none is on by default.
     "QUENCH_DEV", Dev {
-        /// The memory-first heap policy in place of the default.
-        MemoryFirst = "memory-first",
         /// A requested compile runs on the requesting thread and installs at once, as in tests:
         /// instruction counts then see the code a run installs.
         SyncCompile = "sync-compile",

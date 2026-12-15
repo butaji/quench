@@ -132,7 +132,7 @@ pub(super) fn plan_rows(
     for pc in 0..instructions.len() {
         let Some(rows) = plan(pc, instructions, returns, world) else {
             // `QUENCH_TRACE=wasm-jit` names the first instruction a function has no rows for.
-            if quench_runtime::trace::Channel::WasmJit.on() {
+            if quench_runtime::trace::Trace::WasmJit.on() {
                 eprintln!(
                     "QUENCH_WASM_BJIT_REJECT pc={pc} op={:?}",
                     instructions[pc].op()

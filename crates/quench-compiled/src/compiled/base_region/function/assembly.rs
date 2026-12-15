@@ -249,7 +249,7 @@ fn plan_rows(
 /// census by row kind (`checks_certificate::b_jit_exit_kinds`); none unless dumping or tracing `jones`.
 fn row_labels(decoded: &[Decoded]) -> Vec<String> {
     if super::super::super::diagnostics::native_dump_directory().is_some()
-        || quench_runtime::trace::Channel::Jones.on()
+        || quench_runtime::trace::Trace::Jones.on()
     {
         decoded
             .iter()

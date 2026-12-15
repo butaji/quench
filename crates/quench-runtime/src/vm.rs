@@ -50,7 +50,6 @@ pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
-pub mod switches;
 pub mod tier_events;
 pub mod tier_machine;
 pub mod wasm;

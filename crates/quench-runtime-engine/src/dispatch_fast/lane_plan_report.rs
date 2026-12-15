@@ -11,7 +11,7 @@ impl Vm {
     /// the handler the stored view holds after the run (`-` where no run derived one).
     #[cfg(feature = "lane")]
     pub(crate) fn report_lane_plan(&mut self) {
-        if quench_runtime::trace::Channel::Bytecode.value()
+        if quench_runtime::trace::Trace::Bytecode.value()
             != Some(quench_runtime::vm::inspection::LANE_PLAN)
         {
             return;

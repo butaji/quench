@@ -11,7 +11,7 @@ use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
-use crate::trace::Channel;
+use crate::trace::Trace;
 use crate::vm::cost_facts;
 use std::rc::{Rc, Weak};
 
@@ -129,7 +129,7 @@ impl CodeReaders {
 #[cold]
 #[inline(never)]
 fn report_retire(affected: &AffectedFrames) {
-    if !Channel::Laws.on() {
+    if !Trace::Laws.on() {
         return;
     }
     let dep = affected.dependency;

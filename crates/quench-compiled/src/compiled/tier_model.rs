@@ -8,7 +8,7 @@ use super::tier_policy::{Priors, Tiers};
 use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, entry_saving, next_depth, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::{Capped, UJit};
-use quench_runtime::trace::Channel;
+use quench_runtime::trace::Trace;
 use quench_runtime::vm::cost_facts;
 
 /// The part per thousand of a compile's time that waits on the running program: the table's
@@ -66,7 +66,7 @@ pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
 #[cold]
 #[inline(never)]
 fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
-    if !Channel::Laws.on() {
+    if !Trace::Laws.on() {
         return;
     }
     let saving = u64::try_from(entry_saving(table, unit, Depth::Stencil, Depth::Full)).unwrap_or(0);

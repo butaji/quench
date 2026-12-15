@@ -29,7 +29,7 @@ pub fn mutable_array_elements<'a>(
 }
 
 fn quench_runtime_trace_on() -> bool {
-    crate::trace::Channel::JsJit.on()
+    crate::trace::Trace::JsJit.on()
 }
 
 /// `elements`' value at `index`, below its length, set in place where the backing takes it —

@@ -56,15 +56,10 @@ pub(crate) fn process_memory_policy() -> Option<MemoryPolicy> {
     PROCESS_MEMORY_POLICY.get().copied()
 }
 
-/// Selects the process's memory policy once: the default, or memory-first under the
-/// `QUENCH_DEV=memory-first` experiment, which child processes inherit with the environment.
+/// Selects the process's memory policy once: the default.
 pub(crate) fn select_memory_policy() -> MemoryPolicy {
     *PROCESS_MEMORY_POLICY.get_or_init(|| {
-        let policy = if quench_runtime::trace::Dev::MemoryFirst.on() {
-            MemoryPolicy::MemoryFirst
-        } else {
-            MemoryPolicy::default()
-        };
+        let policy = MemoryPolicy::default();
         crate::allocator_policy::apply(policy);
         policy
     })
