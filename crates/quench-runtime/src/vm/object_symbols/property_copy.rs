@@ -326,7 +326,6 @@ impl Vm {
                     shapes.target_shape,
                     (shapes.source_shape, shapes.target_proto),
                 )
-                .filter(|entry| entry.cell.holds())
                 .map(|entry| entry.shape),
         }
     }

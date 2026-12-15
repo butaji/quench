@@ -144,10 +144,10 @@ struct ProgramEntry {
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
     /// The one object each receiver-only literal site evaluates to while it cannot escape
     /// (`RegExpLiteralSite::receiver`, `Vm::regexp_literal_receiver`).
-    regexp_receivers: Vec<Option<crate::vm::cache_dependents::FuseCache<Value>>>,
+    regexp_receivers: Vec<Option<crate::vm::cache_dependents::HeldCache<Value>>>,
     /// The one object each callee-argument literal site shares while it cannot escape
     /// (`Vm::regexp_literal_argument_of`).
-    regexp_arguments: Vec<Option<crate::vm::cache_dependents::FuseCache<RegExpArgumentShare>>>,
+    regexp_arguments: Vec<Option<crate::vm::cache_dependents::HeldCache<RegExpArgumentShare>>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,

@@ -17,9 +17,9 @@ use std::rc::Rc;
 // retire this thread's code.
 //
 // Interpreter caches hold their own dependency (`watch_prototype_values`), on the holder's
-// values and layout alone: a cache that read the value through a chain holds the chain's cell
-// as well (`heap::ChainCell`), so a layout change of another prototype leaves it standing. No
-// epoch is compared per use.
+// values and layout alone: a cache that read the value through a chain holds the chain's layouts
+// as well (`Dependencies::hold_layouts`), so a layout change of another prototype leaves it
+// standing. No epoch is compared per use.
 thread_local! {
     /// Per holder shape, the watch interpreter caches share (`watch_prototype_values`).
     static PROTOTYPE_VALUE_WATCHES: std::cell::RefCell<Vec<Option<PrototypeValueWatch>>> = const { std::cell::RefCell::new(Vec::new()) };

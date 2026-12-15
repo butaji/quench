@@ -2,7 +2,7 @@ use super::wtf16::FlatUnits;
 use super::*;
 use crate::code_dependencies::IntactFuse;
 use crate::staged::string_replace::{self, Piece};
-use crate::vm::cache_dependents::FuseCache;
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_fuse};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -100,16 +100,15 @@ pub(super) struct RegExpIntrinsics {
 }
 
 /// Where RegExps of one shape, whose prototype is the realm's `%RegExp.prototype%`, find
-/// their `exec` while `cell` holds: no own `exec`, and the prototype's in a data slot. The
-/// prototype was marked when the proof was made and the cell is its own (`Vm::chain_cell`),
-/// so a change to its layout retires the proof, and another prototype's leaves it; shape
-/// compaction retires every cell, so a proof never names a renumbered shape. The slot's value
-/// may change in place, so each use reads it.
+/// their `exec` while the proof's entry stands: no own `exec`, and the prototype's in a data slot.
+/// The entry holds the layout of the prototype (`Vm::watched_hold_chain`) and the RegExpExec fuse,
+/// so a change to the layout, or a break of the fuse, empties it; a layout change of another
+/// prototype leaves it standing. The slot's value may change in place, so each use reads it.
 /// The exec proofs of the RegExp shapes a realm's searches met (`RegExpExecProof`), one per
 /// shape: literals cloned from a site and RegExps made by the constructor can differ in shape,
 /// and one slot made a loop alternating them prove its exec again at every call.
 pub(super) struct ExecProofs {
-    entries: [std::cell::RefCell<Option<FuseCache<RegExpExecProof>>>; EXEC_PROOFS],
+    entries: [std::cell::RefCell<Option<HeldCache<RegExpExecProof>>>; EXEC_PROOFS],
     next: std::cell::Cell<u8>,
 }
 
@@ -123,8 +122,8 @@ impl ExecProofs {
         }
     }
 
-    /// The proof for RegExps of `shape` whose cell still holds. A held proof names the builtin exec: its
-    /// RegExpExec fuse retires it at the pop (`FuseCache`).
+    /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
+    /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
     #[inline(always)]
     pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
@@ -132,23 +131,32 @@ impl ExecProofs {
             entry
                 .as_ref()?
                 .with(|proof| *proof)
-                .filter(|proof| proof.shape == shape && proof.cell.holds())
+                .filter(|proof| proof.shape == shape)
         })
     }
 
     /// Records `proof`, which the caller proved while RegExpExec holds for the prototype, over the entry of its
-    /// shape, else one whose cell retired, else the oldest. `false` where the reader table is full.
-    pub(super) fn record(&self, proof: RegExpExecProof) -> bool {
-        let Some(cache) = FuseCache::new(proof, &[IntactFuse::RegExpExec]) else {
+    /// shape, else one emptied, else the oldest. `chain` holds the entry on the prototype's layout; `false` where
+    /// it or the reader table is full.
+    pub(super) fn record(
+        &self,
+        proof: RegExpExecProof,
+        chain: impl FnOnce(&std::rc::Rc<ClearOnRetire>) -> bool,
+    ) -> bool {
+        let Some(cache) = HeldCache::hold(proof, |dependent| {
+            chain(dependent) && hold_fuse(dependent, IntactFuse::RegExpExec)
+        }) else {
             return false;
         };
         let at = self
             .entries
             .iter()
             .position(|entry| {
-                entry.borrow().as_ref().and_then(|old| old.with(|old| *old)).is_none_or(|old| {
-                    old.shape == proof.shape || !old.cell.holds()
-                })
+                entry
+                    .borrow()
+                    .as_ref()
+                    .and_then(|old| old.with(|old| *old))
+                    .is_none_or(|old| old.shape == proof.shape)
             })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get()) % EXEC_PROOFS;
@@ -163,7 +171,6 @@ impl ExecProofs {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
     pub(super) shape: u32,
-    pub(super) cell: crate::heap::ChainCell,
     exec_slot: usize,
 }
 
@@ -254,8 +261,9 @@ pub(super) struct RegExpSymbolLayout {
     receiver: u32,
     prototype: u32,
     slot: u32,
-    /// Published while the method and `exec` read at these shapes are the builtins' (`steady_layouts_proven`).
-    steady: Option<crate::heap::PrototypeValueWatch>,
+    /// Held while the method and `exec` read at these shapes are the builtins' (`steady_layouts_proven`): emptied at
+    /// a write to the prototype's values of `prototype`'s shape.
+    steady: Option<HeldCache<()>>,
 }
 
 /// The receiver shapes a program's RegExps commonly share, each proven once: a literal's,

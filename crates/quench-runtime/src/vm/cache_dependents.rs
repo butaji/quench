@@ -70,34 +70,43 @@ pub(crate) fn hold_fuse(dependent: &Rc<ClearOnRetire>, fuse: IntactFuse) -> bool
     crate::code_dependencies::subscribe_fuse(fuse, &code)
 }
 
-/// A cache entry that the fuses it rests on empty: its value sits in a slot that the entry's dependent takes out when
-/// one of the fuses breaks, at that write. A read of the entry therefore needs no check of the fuses. The entry holds
-/// its dependent, which holds the slot weakly.
-pub(crate) struct FuseCache<T: 'static> {
+/// A cache entry that its dependent empties when a fact it rests on retires, at that write: its value sits in a slot
+/// the dependent takes out. A read of the entry therefore needs no check of the facts. The entry holds its dependent,
+/// which holds the slot weakly.
+pub(crate) struct HeldCache<T: 'static> {
     slot: Rc<RefCell<Option<T>>>,
     _dependent: Rc<ClearOnRetire>,
 }
 
-impl<T: 'static> FuseCache<T> {
-    /// Keeps `value` while each of `fuses` holds. The caller proved each fuse recorded for its holder, so a break of
-    /// it reaches the dependent. `None` where the reader table is full.
-    pub(crate) fn new(value: T, fuses: &[IntactFuse]) -> Option<Self> {
+impl<T: 'static> HeldCache<T> {
+    /// Keeps `value` while the facts `subscribe` holds the dependent on hold. The caller proved each fact, so a
+    /// retirement of it reaches the dependent. `None` where `subscribe` fails (the reader table is full).
+    pub(crate) fn hold(value: T, subscribe: impl FnOnce(&Rc<ClearOnRetire>) -> bool) -> Option<Self> {
         let slot = Rc::new(RefCell::new(Some(value)));
         let dependent = ClearOnRetire::clearing(&slot, |slot| {
             slot.take();
         });
-        fuses
-            .iter()
-            .all(|&fuse| hold_fuse(&dependent, fuse))
-            .then_some(Self {
-                slot,
-                _dependent: dependent,
-            })
+        subscribe(&dependent).then_some(Self {
+            slot,
+            _dependent: dependent,
+        })
+    }
+
+    /// `hold` on the fuses `fuses`: keeps `value` while each of them holds (`hold_fuse`).
+    pub(crate) fn fuses(value: T, fuses: &[IntactFuse]) -> Option<Self> {
+        Self::hold(value, |dependent| {
+            fuses.iter().all(|&fuse| hold_fuse(dependent, fuse))
+        })
     }
 
     /// `read` of the value, while the entry has not been emptied.
     pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
         self.slot.borrow().as_ref().map(read)
+    }
+
+    /// Whether the entry has not been emptied.
+    pub(crate) fn is_held(&self) -> bool {
+        self.slot.borrow().is_some()
     }
 }
 

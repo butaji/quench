@@ -71,8 +71,6 @@ pub struct LaneStack {
     pub wasm_storage_bytes: usize,
     /// The call targets and memos resolved once and read at each later call (`ResolvedCalls`).
     pub resolved: ResolvedCalls,
-    /// Constructors' plans (`initialize_fields_in_lane`, `planned_receiver_in_lane`).
-    pub construct_plans: ConstructPlans,
     /// The store sites a general store called a setter at (`setters::met_setter`), one bit per
     /// cache index modulo `SETTER_SITE_BITS`; empty until the first such call, so a
     /// VM that never meets a setter holds none of it. Only a filter: a clear bit sends the
@@ -240,7 +238,6 @@ impl Default for LaneStack {
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
             linked: unlinked_site_callees(),
             resolved: ResolvedCalls::default(),
-            construct_plans: ConstructPlans::default(),
             setter_sites: Vec::new(),
             native_stack: crate::stack::StackLimit::CLOSED,
             steps: Vec::new(),

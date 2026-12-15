@@ -63,8 +63,7 @@ impl Vm {
         let memoized = self
             .shape
             .plain_assign
-            .get(target_shape, (source_shape, target_proto))
-            .filter(|entry| entry.cell.holds());
+            .get(target_shape, (source_shape, target_proto));
         let (Some(entry), Some(slots)) = (memoized, self.shape.enumerable_keys.get(source_shape))
         else {
             return false;

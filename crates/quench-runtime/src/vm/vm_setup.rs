@@ -107,11 +107,12 @@ impl Vm {
         self.private.site_homes.clear();
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
+        self.shape.iteration_fuses = Default::default();
         self.proof.array_species.take();
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
-        self.proof.iterator_absence.set(None);
+        self.proof.iterator_absence.take();
         self.proof.then_absence = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();
@@ -192,9 +193,8 @@ impl Vm {
     fn reset_program_tables(&mut self, program: &Rc<ResidualProgram>) {
         self.programs.reset(program.clone());
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof =
-            std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
+        self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
+        self.proof.instanceof = std::array::from_fn(|_| None);
         *self.proof.in_presences.borrow_mut() = [None; in_presence::IN_PRESENCES];
         self.shape.closure = Default::default();
         self.shape.function_name.clear();

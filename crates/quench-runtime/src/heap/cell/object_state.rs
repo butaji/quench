@@ -430,7 +430,7 @@ impl Object {
             .has(ElementFacts::SIDE_DESCRIPTORS)
     }
     /// A prototype's side descriptors can name keys its shape lacks, which retires the
-    /// proofs (its subject's, `ChainCell`) that found them absent.
+    /// proofs (held on its layout) that found them absent.
     pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, elements, ElementFacts::SIDE_DESCRIPTORS);

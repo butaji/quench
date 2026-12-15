@@ -279,8 +279,8 @@ impl Vm {
     }
 
     /// `regexp_builtin_exec_matcher`'s lookups past its proof, recording where they found
-    /// `exec` while the prototype they read is a watched prototype, under its cell, so a later
-    /// change to its layout retires the proof.
+    /// `exec` while the prototype they read is a watched prototype, held on its layout, so a later
+    /// change to it retires the proof.
     #[cold]
     #[inline(never)]
     pub(super) fn prove_regexp_exec(
@@ -306,14 +306,11 @@ impl Vm {
             .fuses()
             .intact(IntactFuse::RegExpExec, intrinsics.prototype)
             == Some(true);
-        if let Some(cell) = self.watched_chain_cell(intrinsics.prototype, 1)
-            && fuse_holds
-        {
-            intrinsics.exec_proof.record(RegExpExecProof {
-                shape,
-                cell,
-                exec_slot,
-            });
+        if fuse_holds {
+            intrinsics.exec_proof.record(
+                RegExpExecProof { shape, exec_slot },
+                |dependent| self.watched_hold_chain(intrinsics.prototype, 1, dependent),
+            );
         }
         Some(exec_slot)
     }

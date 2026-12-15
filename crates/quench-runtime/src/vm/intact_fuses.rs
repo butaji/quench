@@ -5,7 +5,18 @@
 use super::property_key::PropertyKey;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
-use crate::vm::cache_dependents::FuseCache;
+use crate::vm::cache_dependents::HeldCache;
+
+/// The iteration memos (`Vm::iteration_fuses_intact`): one per kind of iteration a use may take.
+pub(crate) const ITERATION_MEMOS: usize = 4;
+/// The memo of an ordinary array's fresh iteration (`Vm::fresh_array_iteration_intact`).
+pub(crate) const ARRAY_ITERATION_MEMO: usize = 0;
+/// The memo of a primitive string's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const STRING_ITERATION_MEMO: usize = 1;
+/// The memo of a Set's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const SET_ITERATION_MEMO: usize = 2;
+/// The memo of a Map's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const MAP_ITERATION_MEMO: usize = 3;
 
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
@@ -27,7 +38,7 @@ impl Vm {
     }
 
     /// `fuse_intact_at` of `holder`, where the proof is recorded: a break of the fuse reaches
-    /// whatever subscribes to it (`FuseCache`). An unwatched holder proves without a record.
+    /// whatever subscribes to it (`HeldCache`). An unwatched holder proves without a record.
     pub(super) fn fuse_recorded_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         self.fuse_intact_at(fuse, holder)
             && self.heap.dependencies().fuses().intact(fuse, holder) == Some(true)
@@ -39,9 +50,36 @@ impl Vm {
         self.fuse_recorded_at(fuse, holder)
     }
 
+    /// Whether each `(fuse, holder)` of `pair` is intact at its holder, the iteration of one kind
+    /// (`ITERATION_MEMOS`'s `memo` slot). The answer for the pair of holders is kept under the
+    /// two fuses (`HeldCache`), so a use reads the memo and no fuse.
+    pub(super) fn iteration_fuses_intact(&mut self, memo: usize, pair: [(IntactFuse, Value); 2]) -> bool {
+        let key = (pair[0].1, pair[1].1);
+        if self.shape.iteration_fuses[memo]
+            .as_ref()
+            .is_some_and(|held| held.with(|held| *held == key) == Some(true))
+        {
+            return true;
+        }
+        self.prove_iteration_fuses(memo, pair)
+    }
+
+    /// `iteration_fuses_intact` past its memo: the proof, memoized where each fuse is recorded for its holder.
+    #[cold]
+    #[inline(never)]
+    fn prove_iteration_fuses(&mut self, memo: usize, pair: [(IntactFuse, Value); 2]) -> bool {
+        let intact = pair.iter().all(|&(fuse, holder)| self.fuse_intact_at(fuse, holder));
+        if intact && pair.iter().all(|&(fuse, holder)| self.fuse_recorded_at(fuse, holder)) {
+            let key = (pair[0].1, pair[1].1);
+            self.shape.iteration_fuses[memo] =
+                HeldCache::fuses(key, &[pair[0].0, pair[1].0]);
+        }
+        intact
+    }
+
     /// The current realm's object that holds `fuse`'s method.
     #[inline(always)]
-    fn fuse_holder(&self, fuse: IntactFuse) -> Value {
+    pub(super) fn fuse_holder(&self, fuse: IntactFuse) -> Value {
         match fuse {
             // `ArraySpecies` is proved for the constructor `Array.prototype.constructor` holds
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
@@ -158,7 +196,7 @@ impl Vm {
 
     /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
     /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
-    /// is kept under those two fuses (`FuseCache`), so a use reads the memo and no fuse.
+    /// is kept under those two fuses (`HeldCache`), so a use reads the memo and no fuse.
     fn shape_iteration_intact(&mut self, shape: u32) -> bool {
         let memoized = self
             .shape
@@ -178,18 +216,21 @@ impl Vm {
             return false;
         }
         if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
-            self.shape.array_iteration = FuseCache::new(shape, &FUSES);
+            self.shape.array_iteration = HeldCache::fuses(shape, &FUSES);
         }
         true
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on
     /// the realm's `Array.prototype`, no own `@@iterator`) yields its elements without running
-    /// guest code: the realm's array iterator and its `next` are intact.
+    /// guest code: the realm's array iterator and its `next` are intact (`iteration_fuses_intact`).
     #[inline]
     pub fn fresh_array_iteration_intact(&mut self) -> bool {
-        self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+        let pair = [
+            (IntactFuse::ArrayIterator, self.fuse_holder(IntactFuse::ArrayIterator)),
+            (IntactFuse::ArrayIteratorNext, self.fuse_holder(IntactFuse::ArrayIteratorNext)),
+        ];
+        self.iteration_fuses_intact(ARRAY_ITERATION_MEMO, pair)
     }
 
     /// The length of `list` when spreading it yields its stored elements without running

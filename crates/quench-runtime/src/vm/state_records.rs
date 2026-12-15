@@ -23,9 +23,13 @@ pub struct ShapeLayouts {
     pub(super) function_name: provenance::FunctionNameShapes,
     /// An array shape with no own `@@iterator` while the array iteration fuses hold
     /// (`Vm::array_iteration_intact`).
-    pub(super) array_iteration: Option<crate::vm::cache_dependents::FuseCache<u32>>,
+    pub(super) array_iteration: Option<crate::vm::cache_dependents::HeldCache<u32>>,
     /// A Set or Map shape with no own `@@iterator` (`Vm::intact_iteration_kind`).
     pub(super) collection_iteration: Option<u32>,
+    /// Per iteration kind, the holders of its fuses it was proved at, held on the fuses
+    /// (`Vm::iteration_fuses_intact`).
+    pub(super) iteration_fuses: [Option<crate::vm::cache_dependents::HeldCache<(Value, Value)>>;
+        crate::vm::intact_fuses::ITERATION_MEMOS],
     pub(super) for_in: object_static::ForInMemo,
     /// What `JSON.stringify`'s plain writer keeps between calls: its text buffer, which a
     /// payload's text would otherwise regrow from empty on each call, and its member plans
@@ -82,6 +86,7 @@ impl ShapeLayouts {
             function_name: Default::default(),
             array_iteration: None,
             collection_iteration: None,
+            iteration_fuses: Default::default(),
             for_in: Default::default(),
             json_plain: Default::default(),
             promise_then_memo: Default::default(),

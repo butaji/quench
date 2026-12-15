@@ -34,7 +34,7 @@
 //! (`lane_allocations::regexp_argument_key`), which no live frame shares.
 use super::*;
 use crate::code_dependencies::IntactFuse;
-use crate::vm::cache_dependents::FuseCache;
+use crate::vm::cache_dependents::{HeldCache, hold_fuse, hold_values};
 
 impl Vm {
     pub(in crate::vm) fn regexp_literal(
@@ -163,7 +163,7 @@ impl Vm {
     /// The object of receiver-only literal site `site_index` (`RegExpLiteralSite::receiver`):
     /// one per site while `RegExp.prototype.test` and `exec` are the intrinsics, so only the
     /// builtins ever see it, and its flags hold neither `g` nor `y`, so they never write its
-    /// `lastIndex`. The object is kept under those two fuses (`FuseCache`): a break of either
+    /// `lastIndex`. The object is kept under those two fuses (`HeldCache`): a break of either
     /// empties the site, and the next evaluation makes a fresh object, which no earlier use
     /// can reach. Each evaluation is then a fresh object in every observable way.
     fn regexp_literal_receiver(
@@ -183,7 +183,7 @@ impl Vm {
             if !meta.flags.contains(RegExpFlags::GLOBAL) && !meta.flags.contains(RegExpFlags::STICKY));
         if stateless && self.regexp_builtins_intact() {
             let fuses = [IntactFuse::RegExpTest, IntactFuse::RegExpExec];
-            if let Some(cache) = FuseCache::new(object, &fuses) {
+            if let Some(cache) = HeldCache::fuses(object, &fuses) {
                 self.programs
                     .cache_regexp_literal_receiver(program, site_index, cache);
             }
@@ -240,27 +240,27 @@ impl Vm {
         let receiver = self
             .object_data(object)
             .map(|data| (data.shape(), data.proto()));
-        match proof.zip(receiver) {
-            Some(((constructor, watch), receiver)) => {
-                let realm = self.realm.globals;
-                let share = crate::vm::program_store::RegExpArgumentShare {
-                    object,
-                    receiver,
-                    frame,
-                    realm,
-                    constructor,
-                    watch,
-                };
-                match FuseCache::new(share, &[IntactFuse::RegExpSpecies]) {
-                    Some(cache) => {
-                        self.programs
-                            .cache_regexp_literal_argument(program, site_index, cache)
-                    }
-                    None => self
-                        .programs
-                        .forget_regexp_literal_argument(program, site_index),
-                }
-            }
+        let Some(((constructor, holder_shape), receiver)) = proof.zip(receiver) else {
+            return self
+                .programs
+                .forget_regexp_literal_argument(program, site_index);
+        };
+        let share = crate::vm::program_store::RegExpArgumentShare {
+            object,
+            receiver,
+            frame,
+            realm: self.realm.globals,
+            constructor,
+            holder_shape,
+        };
+        let held = HeldCache::hold(share, |dependent| {
+            hold_values(dependent, holder_shape)
+                && hold_fuse(dependent, IntactFuse::RegExpSpecies)
+        });
+        match held {
+            Some(cache) => self
+                .programs
+                .cache_regexp_literal_argument(program, site_index, cache),
             None => self
                 .programs
                 .forget_regexp_literal_argument(program, site_index),
@@ -286,38 +286,29 @@ impl Vm {
         frame: usize,
         site_index: usize,
     ) -> Option<Value> {
-        let (object, held_frame, realm, published) = self
+        let (object, held_frame, realm) = self
             .programs
             .regexp_literal_argument(program, site_index)?
-            .with(|share| {
-                (
-                    share.object,
-                    share.frame,
-                    share.realm,
-                    share.watch.is_published(),
-                )
-            })?;
-        if held_frame != frame || realm != self.realm.globals || !published {
+            .with(|share| (share.object, share.frame, share.realm))?;
+        if held_frame != frame || realm != self.realm.globals {
             return None;
         }
         let (_, last_index) = self.regexp_last_index_value(object)?;
         (last_index.as_number() == Some(0.0)).then_some(object)
     }
 
-    /// The constructor and watch the share of literal site `site_index` was proved under, for a
+    /// The constructor and holder shape the share of literal site `site_index` was proved under, for a
     /// fresh `object` of the receiver layout (shape and prototype) that proof covered, while it
-    /// stands: the realm, the watch on the prototype's values and the `@@species` fuse hold as
-    /// `regexp_argument_share_hit` reads them. No own property shadowing a builtin and the
-    /// `lastIndex` slot are facts of the receiver's shape, the builtins facts of the watched
-    /// values, so only `lastIndex`'s value is read again.
+    /// stands: a share still held has its facts (the realm, the prototype's values, the `@@species`
+    /// fuse) unchanged, since a change empties it. No own property shadowing a builtin and the
+    /// `lastIndex` slot are facts of the receiver's shape, so only `lastIndex`'s value is read again.
     fn regexp_argument_share_reproof(
         &mut self,
         program: ProgramId,
         site_index: usize,
         object: Value,
-    ) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
-        // A share still held is one whose `@@species` fuse has not broken (`FuseCache`).
-        let (receiver, realm, constructor, watch) = self
+    ) -> Option<(Value, u32)> {
+        let (receiver, realm, constructor, holder_shape) = self
             .programs
             .regexp_literal_argument(program, site_index)?
             .with(|share| {
@@ -325,38 +316,32 @@ impl Vm {
                     share.receiver,
                     share.realm,
                     share.constructor,
-                    share.watch.clone(),
+                    share.holder_shape,
                 )
             })?;
         let layout = self
             .object_data(object)
             .map(|data| (data.shape(), data.proto()));
-        let holds = layout == Some(receiver) && realm == self.realm.globals && watch.is_published();
+        let holds = layout == Some(receiver) && realm == self.realm.globals;
         let (_, last_index) = self.regexp_last_index_value(object).filter(|_| holds)?;
-        (last_index.as_number() == Some(0.0)).then_some((constructor, watch))
+        (last_index.as_number() == Some(0.0)).then_some((constructor, holder_shape))
     }
 
-    /// The realm's RegExp constructor and a watch on the values of `RegExp.prototype`, where
-    /// the fresh literal `object` meets the builtin conditions of `regexp_literal_argument_of`:
-    /// its prototype's `@@replace`, `@@match`, `@@search` and `@@split` are this realm's
-    /// builtins, its `exec`, `flags` and flag getters the builtins, its `constructor` the
-    /// realm's RegExp, whose `@@species` is the intrinsic getter. The watch is taken before
-    /// the values are read, so any later write to them retires it.
-    fn regexp_argument_share_proof(
-        &mut self,
-        object: Value,
-    ) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
+    /// The realm's RegExp constructor and the exact shape of `RegExp.prototype`, where the fresh
+    /// literal `object` meets the builtin conditions of `regexp_literal_argument_of`: its
+    /// prototype's `@@replace`, `@@match`, `@@search` and `@@split` are this realm's builtins, its
+    /// `exec`, `flags` and flag getters the builtins, its `constructor` the realm's RegExp, whose
+    /// `@@species` is the intrinsic getter. The caller holds the share on that shape's values
+    /// after these reads, with no write between them.
+    fn regexp_argument_share_proof(&mut self, object: Value) -> Option<(Value, u32)> {
         use crate::code_dependencies::IntactFuse;
         let constructor = self.regexp_intrinsic_constructor();
-        // Proving the fuse may make the constructor a watched prototype, which changes a
-        // layout and so retires a watch taken before it.
         if !self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor) {
             return None;
         }
         let prototype = self.object_data(object)?.proto();
         self.heap.mark_prototype(prototype);
-        let watch =
-            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let holder_shape = self.heap.object(prototype)?.exact_shape();
         self.verify_regexp_builtin_layout(object, prototype)?;
         self.regexp_symbol_methods_held(object)?;
         let constructor_atom = self.atom.runtime.constructor;
@@ -371,9 +356,8 @@ impl Vm {
             .is_some_and(|(_, value)| value.as_number() == Some(0.0));
         (constructor_held
             && last_index_zero
-            && watch.is_published()
             && self.fuse_recorded_at(IntactFuse::RegExpSpecies, constructor))
-        .then_some((constructor, watch))
+        .then_some((constructor, holder_shape))
     }
 
     /// Whether the prototype of `object` holds this realm's builtin `@@replace`, `@@match`,

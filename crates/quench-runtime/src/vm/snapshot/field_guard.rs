@@ -196,6 +196,7 @@ macro_rules! vm_field_guard {
                 typed_array_geometry: _,
                 array_iteration: _,
                 collection_iteration: _,
+                iteration_fuses: _,
                 for_in: _,
                 json_plain: _,
                 promise_then_memo: _,

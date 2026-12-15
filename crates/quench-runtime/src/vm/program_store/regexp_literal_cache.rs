@@ -1,13 +1,13 @@
 //! ProgramStore: regexp literal cache.
 
 use super::*;
-use crate::vm::cache_dependents::FuseCache;
+use crate::vm::cache_dependents::HeldCache;
 
 /// The one object a callee-argument RegExp literal site shares (`Vm::regexp_literal_argument_of`),
 /// and what keeps it unobservable: it is answered again only in `frame`, the frame of the
 /// evaluation that made it (`lane_allocations::regexp_argument_key`), while the current realm is
-/// `realm`, `watch` (on the values of `RegExp.prototype`) is published and the `@@species` fuse of
-/// `constructor` holds.
+/// `realm`. The share is held (`HeldCache`) on the values of `RegExp.prototype`'s shape and on the
+/// `@@species` fuse of `constructor`, so a write to either empties it.
 pub(crate) struct RegExpArgumentShare {
     pub(crate) object: Value,
     /// The layout `object` was proved under: its shape and prototype.
@@ -15,7 +15,8 @@ pub(crate) struct RegExpArgumentShare {
     pub(crate) frame: usize,
     pub(crate) realm: Value,
     pub(crate) constructor: Value,
-    pub(crate) watch: crate::heap::PrototypeValueWatch,
+    /// The exact shape of `RegExp.prototype`, whose values the share holds.
+    pub(crate) holder_shape: u32,
 }
 
 impl ProgramStore {
@@ -104,7 +105,7 @@ impl ProgramStore {
         &mut self,
         id: ProgramId,
         site: usize,
-        cache: FuseCache<Value>,
+        cache: HeldCache<Value>,
     ) {
         if let Some(entry) = self.entry_mut(id) {
             *grown_slot(&mut entry.regexp_receivers, site) = Some(cache);
@@ -112,12 +113,12 @@ impl ProgramStore {
     }
 
     /// The share of callee-argument literal `site` of program `id` (`Vm::regexp_literal_argument_of`), held
-    /// while its fuse holds.
+    /// while its facts hold.
     pub(crate) fn regexp_literal_argument(
         &self,
         id: ProgramId,
         site: usize,
-    ) -> Option<&FuseCache<RegExpArgumentShare>> {
+    ) -> Option<&HeldCache<RegExpArgumentShare>> {
         self.entry(id)?.regexp_arguments.get(site)?.as_ref()
     }
 
@@ -127,7 +128,7 @@ impl ProgramStore {
         &mut self,
         id: ProgramId,
         site: usize,
-        cache: FuseCache<RegExpArgumentShare>,
+        cache: HeldCache<RegExpArgumentShare>,
     ) {
         if let Some(entry) = self.entry_mut(id) {
             *grown_slot(&mut entry.regexp_arguments, site) = Some(cache);

@@ -178,24 +178,63 @@ pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttribute
 /// The shape an empty object of a shape reaches by a plain copy (`Vm::copy_plain_properties`)
 /// of a source of the keyed shape: its enumerable data properties added in order.
 pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
-/// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, the cell of
-/// the target prototype's chain it was proved over (`heap::ChainCell`), and, for a source whose contiguous slot words
-/// encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
+/// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, and, for a source whose contiguous
+/// slot words encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
 /// under (`words`), so the words may be copied as they are.
 #[derive(Clone, Copy)]
 pub(super) struct PlainAssignShape {
     /// The shape the copy reached.
     pub(super) shape: u32,
-    /// The cell of the target prototype's chain the copy proved intercepts none of the keys.
-    pub(super) cell: crate::heap::ChainCell,
     /// The owner epoch under which the source's words are the reached shape's words, if proved.
     pub(super) words: Option<u64>,
 }
 
 /// `PlainCopyShapeMemo` for `Set` (`Object.assign`): keyed also by the target's prototype,
-/// whose chain the copy proved intercepts none of the keys, and valid while that chain's cell
-/// holds (`heap::ChainCell`).
-pub(super) type PlainAssignShapeMemo = ShapeMemo<(u32, super::Value), PlainAssignShape>;
+/// whose chain the copy proved intercepts none of the keys. Each entry is held on that chain's
+/// layouts (`HeldShapeMemo`).
+pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(u32, super::Value), PlainAssignShape>;
+
+/// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
+/// the fact empties at the write, so a hit reads the entry and tests no fact.
+pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy> {
+    entries: std::cell::RefCell<Vec<Option<(u32, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
+}
+
+impl<K: Copy + Eq + Hash, V: Copy> Default for HeldShapeMemo<K, V> {
+    fn default() -> Self {
+        Self {
+            entries: Default::default(),
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash, V: Copy> HeldShapeMemo<K, V> {
+    /// The memoized answer for `key` in `shape`, while its entry stands.
+    #[inline(always)]
+    pub(super) fn get(&self, shape: u32, key: K) -> Option<V> {
+        let entries = self.entries.borrow();
+        let (recorded, recorded_key, held) = entries
+            .get(direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES))?
+            .as_ref()?;
+        if *recorded != shape || *recorded_key != key {
+            return None;
+        }
+        held.with(|value| *value)
+    }
+
+    /// Records `held`, the answer for `key` in `shape`, in its direct-mapped entry.
+    pub(super) fn record(&self, shape: u32, key: K, held: crate::vm::cache_dependents::HeldCache<V>) {
+        let mut entries = self.entries.borrow_mut();
+        if entries.is_empty() {
+            entries.resize_with(SHAPE_MEMO_ENTRIES, || None);
+        }
+        entries[direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)] = Some((shape, key, held));
+    }
+
+    pub(super) fn clear(&self) {
+        self.entries.borrow_mut().clear();
+    }
+}
 /// The shape an empty ordinary target of the keyed shape takes when it adopts a source of the
 /// second key's shape (`Vm::adopt_source_shape`), a source whose shape is a chain of default
 /// string-key data adds from the root. Keyed by the target's shape, which must be the root, and
