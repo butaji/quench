@@ -28,10 +28,12 @@ pub(super) const CLOSED_WORLD: u32 = 0;
 #[derive(Clone, Copy)]
 struct ClosedWorld;
 
+/// The subject is why the program is open (`ResidualProgram::dynamic_code`), or none: the edge checks that reason,
+/// so the proof never holds the program itself.
 impl quench_rows::Fact for ClosedWorld {
-    type Subject = ResidualProgram;
-    fn holds(self, program: &ResidualProgram) -> bool {
-        program.dynamic_code().is_none()
+    type Subject = Option<&'static str>;
+    fn holds(self, open_because: &Option<&'static str>) -> bool {
+        open_because.is_none()
     }
 }
 
@@ -43,12 +45,17 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 /// program is outside the contract.
 pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
-    use quench_rows::{Edge, Generation, Stamp};
+    use quench_edge::Edge;
+    use quench_rows::binding::EdgeMint;
+    use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
-    match proof {
-        Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
-        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default().to_string())),
+    let open_because = program.dynamic_code();
+    match Edge.prove(ClosedWorld, open_because) {
+        Some(proven) => {
+            let proof = Proof::new(CLOSED_WORLD, proven, stamp);
+            Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
+        }
+        None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),
     }
 }
 

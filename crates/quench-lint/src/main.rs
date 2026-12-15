@@ -7,7 +7,8 @@
 //! (`magic`), when data is laid out against data-oriented design (`data_layout`), or when
 //! code tests a function's address for identity (`fn_identity`), when a fast path carries its
 //! slow path inline (`fast_paths`), or when statements are packed
-//! onto long lines (`line_packing`, reported by `--packing`, never gating). Every measure runs
+//! onto long lines (`line_packing`, reported by `--packing`, never gating), or when the edge's sealing
+//! trait is implemented outside quench-edge (`edge_seal`). Every measure runs
 //! on the source as rustfmt lays it out (`normalize`), so reformatting cannot move one.
 //!
 //! usage: quench-lint [--update | --lower] [--packing] [ROOT...]
@@ -18,6 +19,7 @@ mod concepts;
 mod data_layout;
 mod decision_trees;
 mod duplicates;
+mod edge_seal;
 mod fast_paths;
 mod fingerprints;
 mod fn_identity;
@@ -125,6 +127,7 @@ struct Scan {
     trees: decision_trees::DecisionTrees,
     packed: shape::Measures,
     concepts: concepts::Found,
+    sealed: Vec<String>,
 }
 
 impl Scan {
@@ -152,6 +155,7 @@ impl Scan {
                 &mut found.trees,
             );
             found.concepts.scan(&file, &source, traits);
+            edge_seal::scan(&file, &source.syntax, &mut found.sealed);
         }
         Ok(found)
     }
@@ -161,6 +165,7 @@ impl Scan {
         self.trees.merge(part.trees);
         self.concepts.merge(part.concepts);
         self.packed.extend(part.packed);
+        self.sealed.extend(part.sealed);
         // Per-file measures use last write. The inline count spans all files.
         if let Some(count) = part.oversized.remove(fast_paths::TOTAL) {
             *self
@@ -271,7 +276,7 @@ fn main() -> ExitCode {
         line_packing::report(&found.packed);
     }
     let violations =
-        found.repeated.report() + found.trees.report() + settle(&found.oversized, &request);
+        found.repeated.report() + found.trees.report() + edge_seal::report(&found.sealed) + settle(&found.oversized, &request);
     report_violations(violations, files.len())
 }
 

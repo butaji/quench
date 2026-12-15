@@ -4,7 +4,7 @@
 
 use core::convert::Infallible;
 
-use crate::binding::{Dep, Dyn, Edge, Fact, Generation, Stamp};
+use crate::binding::{Dep, Fact, Generation, Stable, Stamp, Static, check};
 use crate::projection::{Facts, Projection};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
@@ -136,8 +136,9 @@ impl Fact for Even {
 
 /// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that 4 is even, which is fact 1.
 /// Its stamps are `(dep, generation)` once each.
-pub fn observed(edge: &Edge<'_>, dep: Dep, generation: Generation) -> Snapshot {
-    let (stable, proven) = edge.promote(Even, Dyn::new(4), dep, generation).expect("4 is even");
+pub fn observed(dep: Dep, generation: Generation) -> Snapshot {
+    let stable = Stable::lift(Static::new(4), dep, generation);
+    let proven = check(Even, 4).expect("4 is even");
     let stamp = Stamp { dependency: dep, generation };
     Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
 }

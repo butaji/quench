@@ -4,7 +4,7 @@
 //!   (tagless final: the interpreter, the b-jit and the u-jit/AOT are three interpretations of the same row).
 //! - A **binding time** (`binding`) is a type: `Static`, `Stable` (static while a dependency holds, at a generation)
 //!   and `Dyn`. Nothing converts `Dyn` to `Static` or `Stable`; the only promotion takes a `Proven` fact, and a
-//!   `Proven` is made only at an edge (`Edge::check`), so a residual cannot check again what an edge proved.
+//!   `Proven` is made only at an edge (`EdgeMint::prove`), so a residual cannot check again what an edge proved.
 //! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `guard` (a row under a proven fact, a quickened
 //!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
 //!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
@@ -54,7 +54,7 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Edge, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
+pub use binding::{Dep, Dyn, EdgeMint, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
 pub use combinator::{Combinator, GuardedLeaf, compose};
 pub use cost::Cost;
 pub use depth::{Depth, DepthCap};

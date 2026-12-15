@@ -1,8 +1,6 @@
 //! Binding times as types. A value known when the code is built is `Static`; one known while a dependency holds is
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
-//! through a `Proven` fact, which only an edge makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
-
-use core::marker::PhantomData;
+//! through a `Proven` fact, which only an edge's mint (`EdgeMint`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,52 +197,61 @@ impl<T> Dyn<T> {
 
 /// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
 pub trait Fact: Copy {
-    type Subject;
-    /// Whether `subject` has this fact; run only by `Edge::check`.
+    /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
+    type Subject: Clone;
+    /// Whether `subject` has this fact; run only by an edge's mint (`EdgeMint::prove`).
     fn holds(self, subject: &Self::Subject) -> bool;
 }
 
-/// The point where a fact is checked: an entry, a mutation, a call boundary. Facts proven here travel with values.
-pub struct Edge<'edge> {
-    _scope: PhantomData<&'edge mut ()>,
+/// The seal of the edge's mint. Only quench-edge implements it (quench-lint rejects any other impl), so
+/// `EdgeMint` is implemented there alone and every public proof comes from quench-edge's checks.
+#[doc(hidden)]
+pub mod __edge {
+    pub trait Sealed {}
 }
 
-impl<'edge> Edge<'edge> {
-    /// Runs `body` with an edge: the proofs it makes cannot leave it (`'edge`).
-    pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
-        body(&Edge { _scope: PhantomData })
+/// The edge's mint: its provided methods check a fact and mint its proof. The implementor is quench-edge's `Edge`.
+pub trait EdgeMint: __edge::Sealed {
+    /// The proof that `subject` has `fact`, or `None` where it does not hold.
+    fn prove<F: Fact>(&self, fact: F, subject: F::Subject) -> Option<Proven<F>> {
+        check(fact, subject)
     }
-    /// Promote exactly the subject checked at this edge. The proof can also
-    /// enter a snapshot, but cannot be reused to promote a different value.
-    pub fn promote<F: Fact, D: Dependency>(
+
+    /// Promotes exactly the subject checked here: a `Dyn` becomes `Stable` only with the proof that it holds.
+    fn promote<F: Fact, D: Dependency>(
         &self,
         fact: F,
         value: Dyn<F::Subject>,
         dependency: D,
         generation: Generation,
-    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
-        let Some(proof) = self.check(fact, value.get()) else {
+    ) -> Result<(Stable<F::Subject, D>, Proven<F>), Dyn<F::Subject>> {
+        let Some(proof) = self.prove(fact, value.get().clone()) else {
             return Err(value);
         };
         Ok((Stable { value: value.0, dependency, generation }, proof))
     }
-
-    /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
-    pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
-    }
 }
 
-/// A fact an edge proved. It has no public constructor: holding one is the proof.
-#[derive(Clone, Copy)]
-pub struct Proven<'edge, F: Fact> {
+/// The check every mint runs. Crate-private: outside this crate a proof comes only from `EdgeMint`.
+pub(crate) fn check<F: Fact>(fact: F, subject: F::Subject) -> Option<Proven<F>> {
+    fact.holds(&subject).then(|| Proven { fact, subject })
+}
+
+/// A fact an edge proved of a subject. No public constructor: holding one is the proof.
+#[derive(Clone)]
+pub struct Proven<F: Fact> {
     fact: F,
-    _edge: PhantomData<&'edge ()>,
+    subject: F::Subject,
 }
 
-impl<F: Fact> Proven<'_, F> {
+impl<F: Fact> Proven<F> {
+    /// The fact, carrying any data it names.
     pub fn fact(&self) -> F {
         self.fact
+    }
+    /// The subject the proof holds of (for a value fact, the raw word).
+    pub fn subject(&self) -> &F::Subject {
+        &self.subject
     }
 }
 
@@ -262,16 +269,9 @@ mod tests {
     }
 
     #[test]
-    fn promotion_needs_an_edge_proof() {
-        Edge::scope(|edge| {
-            let value = Dyn::new(3.0);
-            let (stable, _) = edge.promote(Int32, value, Dep::owner(Space(9), 7), Generation::INITIAL)
-                .expect("3 is an int32");
-            assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency(), Dep::owner(Space(9), 7));
-            assert_eq!(stable.generation(), Generation::INITIAL);
-            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(Space(9), 7), Generation::INITIAL);
-            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
-        });
+    fn a_proof_exists_only_where_the_fact_holds() {
+        let proof = check(Int32, 3.0).expect("3 is an int32");
+        assert_eq!(*proof.subject(), 3.0);
+        assert!(check(Int32, 0.5).is_none());
     }
 }

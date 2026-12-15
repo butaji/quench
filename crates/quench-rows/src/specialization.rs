@@ -1,11 +1,11 @@
 //! Specialization as one shared abstraction: what a site has been proven to see (its shape, its operand kinds, its
 //! call target, its integer range), bound to the dependency and generation it rests on. The interpreter's quickened
 //! forms, its inline caches, the b-jit, the u-jit and AOT all read a site's `Specialization`; none keeps its own
-//! feedback, memo or site table. `observe` is the only constructor: it checks the fact at an edge (`Edge::check`) and
-//! stamps it with the registry's current generation, so a specialization is a proof, a snapshot is built from
+//! feedback, memo or site table. `observe` is the only constructor: it stamps a fact an edge proved (`EdgeMint::prove`)
+//! with the registry's current generation, so a specialization is a proof, a snapshot is built from
 //! specializations (`Specialization::proof`), and a change to its dependency retires every entry built on it.
 
-use crate::binding::{Dep, Edge, Fact, Stamp};
+use crate::binding::{Dep, Fact, Proven, Stamp};
 use crate::region::Instr;
 use crate::registry::Registry;
 use crate::snapshot::Proof;
@@ -138,25 +138,22 @@ impl Specialization {
     }
 }
 
-/// The edge: checks `fact` against what `site` saw and, if it holds, stamps it with `dependency`'s current
-/// generation. The only constructor of `Specialization`.
+/// The one constructor of `Specialization`: stamps the proof of a site's fact with `dependency`'s current generation.
+/// The proof comes only from an edge's mint, so a specialization is always a checked fact.
 pub fn observe(
-    edge: &Edge<'_>,
     registry: &impl Registry,
     site: impl Into<Site>,
     dependency: Dep,
-    fact: SiteFact,
-    seen: &Observed,
+    proven: Proven<SiteFact>,
 ) -> Option<Specialization> {
-    let site = site.into();
+    let fact = proven.fact();
     let id = fact.id()?;
-    let proven = edge.check(fact, seen)?;
     let stamp = Stamp {
         dependency,
         generation: registry.generation(dependency),
     };
     Some(Specialization {
-        site,
+        site: site.into(),
         fact,
         proof: Proof::new(id, proven, stamp),
     })
