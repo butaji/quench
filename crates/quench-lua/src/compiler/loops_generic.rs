@@ -39,7 +39,7 @@ impl Compiler {
         self.pop_scope();
     }
 
-    fn emit_for_in_nil_check(&mut self, first_var: VarStorage, ctrl: VarStorage) -> usize {
+    fn emit_for_in_nil_check(&mut self, first_var: VarStorage, ctrl: VarStorage) -> Pc {
         let saved = self.fn_mut().next_reg;
         let v1 = self.load_storage_to_reg(first_var);
         let cu = self.prog.const_undefined();

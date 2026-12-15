@@ -170,7 +170,7 @@ impl Compiler {
         count: u16,
         dst: Register,
         tail: bool,
-    ) -> usize {
+    ) -> Pc {
         let this_reg = self.fn_mut().undefined_register();
         self.fn_mut().code.call(
             call_result(dst, tail),
