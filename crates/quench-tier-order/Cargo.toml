@@ -8,5 +8,9 @@ description = "The tier order (no-jit > b-jit > u-jit >= aot, default cheapest) 
 [dependencies]
 quench-rows = { path = "../quench-rows" }
 
+[build-dependencies]
+# The build names the links a measured bench breaks with the same function the const assertion reads.
+quench-rows = { path = "../quench-rows" }
+
 [lints]
 workspace = true
