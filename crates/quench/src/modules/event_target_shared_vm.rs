@@ -26,7 +26,9 @@ mod registry;
 mod target;
 
 pub(crate) use class::install;
-pub(super) use class::{Member, Shallow, custom_inspect, install_members, install_tag_and_inspect};
+pub(super) use class::{
+    Attrs, Member, MethodData, Shallow, custom_inspect, install_members, install_tag_and_inspect,
+};
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{
     dispatch_event, hybrid_dispatch, queue_listener_error, rethrow_listener_error,
