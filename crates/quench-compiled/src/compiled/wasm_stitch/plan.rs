@@ -316,15 +316,10 @@ pub(super) fn access_code(access: Access) -> Option<u32> {
         .map(|index| index as u32)
 }
 
-/// The rows of a load or store of the memory the frame runs over: `a = load[b][c + imm]`,
-/// `store[b][c + imm] = a`, `b` naming that memory (`plan` admits no other binding). An offset
-/// past 31 bits, which the row's 32-bit hole cannot hold, has none.
-pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec<Planned>> {
-    let (kind, access) = match memory {
-        Memory::Load(access) => (codes::LOAD, access),
-        Memory::Store(access) => (codes::STORE, access),
-        _ => return None,
-    };
+/// The rows of a load (`kind` `LOAD`) or store (`STORE`) of the memory the frame runs over:
+/// `a = load[b][c + imm]`, `store[b][c + imm] = a`, `b` naming that memory (`plan` admits no other
+/// binding). An offset past 31 bits, which the row's 32-bit hole cannot hold, has none.
+pub(super) fn access_rows(instruction: WideInstruction, kind: u8, access: Access) -> Option<Vec<Planned>> {
     let offset = instruction.imm();
     (offset <= i32::MAX as u32).then_some(())?;
     let holes = [

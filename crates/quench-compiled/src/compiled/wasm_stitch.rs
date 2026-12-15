@@ -11,6 +11,7 @@
 
 use super::CONTEXT_MEMORY_LENGTH;
 use super::stitcher::{self, Behind};
+use super::wasm_memory_walk::memory;
 use super::wasm_numeric_walk::{NumericSink, numeric};
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
@@ -141,11 +142,9 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         &mut self,
         pc: usize,
         instruction: WideInstruction,
-        step: quench_runtime::staged::wasm_memory::Memory,
+        step: Memory,
     ) -> Self::Out {
-        memory(instruction, step)
-            .or_else(|| bulk(instruction, step))
-            .or_else(|| instance_op(pc, instruction, step, self.world))
+        memory(self, instruction, step).or_else(|| instance_op(pc, instruction, step, self.world))
     }
 
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out {
@@ -369,7 +368,6 @@ pub use assembly::{stitch, stitch_naming};
 
 #[path = "wasm_stitch_memory.rs"]
 pub mod wasm_stitch_memory;
-use self::wasm_stitch_memory::bulk;
 #[path = "wasm_stitch_gc.rs"]
 pub mod wasm_stitch_gc;
 #[path = "wasm_stitch_global.rs"]
