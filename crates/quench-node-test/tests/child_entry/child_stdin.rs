@@ -40,15 +40,7 @@ fn cli_stdin_preserves_source_arguments_and_commonjs_origin() {
         );
     }
 }
-
-#[test]
-#[cfg(unix)]
-fn open_stdin_repeats_public_getter_and_preserves_resume_receiver() {
-    let source = r#"const trace=[];const second={};const first={resume(){trace.push(this===first)}};let reads=0;
-Object.defineProperty(process,'stdin',{configurable:true,get(){trace.push('get');return ++reads===1?first:second}});
-console.log(JSON.stringify([process.openStdin.call(null)===second,process.openStdin.name,process.openStdin.length,trace]));"#;
-    compare_node_source_within(source, &[], Duration::from_secs(10));
-}
+regression!(open_stdin_repeats_public_getter_and_preserves_resume_receiver);
 
 #[test]
 fn child_stdin_backpressure_preserves_bytes_and_finishes_synchronously_drained_tail() {
@@ -84,24 +76,7 @@ child.on('close',(code)=>{assert.strictEqual(code,0);assert.strictEqual(callback
         assert!(observation.stderr.is_empty());
     }
 }
-
-#[test]
-fn descriptor_read_write_forwarding_does_not_invoke_public_argument_iterators() {
-    compare_node_stream_source(
-        r#"
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const directory=fs.mkdtempSync(path.join(os.tmpdir(),'quench-fs-iterator-')),file=path.join(directory,'file');fs.writeFileSync(file,'---');
-const fd=fs.openSync(file,'r+'),source=Buffer.from('Q'),target=Buffer.alloc(1),prototype=Object.getPrototypeOf([][Symbol.iterator]()),descriptor=Object.getOwnPropertyDescriptor(prototype,'next'),marker={},out=[],poison=function(){throw marker};
-try {
- Object.defineProperty(prototype,'next',{...descriptor,value:poison});
- try{out[0]=fs.writeSync(fd,source,0,1,0)}catch(error){out[0]=error===marker?'iterator-marker':error.message}
- out[3]=prototype.next===poison;
- try{out[1]=fs.readSync(fd,target,0,1,0)}catch(error){out[1]=error===marker?'iterator-marker':error.message}
- out[4]=prototype.next===poison;
-}finally{Object.defineProperty(prototype,'next',descriptor);fs.closeSync(fd);fs.rmSync(directory,{recursive:true,force:true})}
-out[2]=target[0];console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(descriptor_read_write_forwarding_does_not_invoke_public_argument_iterators);
 
 #[test]
 fn child_stdin_destruction_closes_pipe_and_precedes_exit_observers() {

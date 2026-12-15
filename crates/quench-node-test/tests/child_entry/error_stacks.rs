@@ -73,141 +73,14 @@ fn error_constructors_capture_stack_at_the_node_observable_phase() {
         Duration::from_secs(5),
     );
 }
-
-#[test]
-fn system_error_names_and_validation_match_node() {
-    let source = r#"const {getSystemErrorName}=require('util');
-const numbers=[...Array.from({length:140},(_,i)=>-i-1),...Array.from({length:16},(_,i)=>-3000-i),-4094,-4095,-99999];
-const result=numbers.map(value=>[value,getSystemErrorName(value)]);
-for(const value of [0,1,1.5,-1.5,NaN,-Infinity,undefined,'x',-0,-9007199254740992,-1e100]){
- try{result.push(['invalid',getSystemErrorName(value)])}catch(error){result.push(['invalid',error.name,error.code,error.message])}
-}
-console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(source, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn handled_exceptions_do_not_read_stack_or_coerce_thrown_values() {
-    let source = r#"
-      let reads=0,coercions=0;
-      const marker={get message(){reads++;throw 1},toString(){coercions++;throw 2}};
-      try{throw marker}catch(error){console.log(error===marker,reads,coercions)}
-      const error=new Error('handled');
-      Object.defineProperty(error,'stack',{get(){reads++;throw 3}});
-      error.toString=()=>{coercions++;throw 4};
-      process.on('uncaughtException',value=>console.log(value===error,reads,coercions));
-      process.nextTick(()=>{throw error});
-    "#;
-    compare_node_source_within(source, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn canceled_preconnect_write_matches_node_callback_error() {
-    let source = r#"const net=require('net');const result=[];
-const server=net.createServer(socket=>socket.destroy()).listen(0,()=>{
- const socket=net.connect(server.address().port);const marker=new Error('destroy marker');
- let calls=0;
- socket.on('error',error=>result.push(['event',error===marker]));
- socket.write('abc',error=>{calls++;result.push(['callback',calls,error.name,error.code,error.message,Object.keys(error)]);});
- socket.destroy(marker);server.close();
-});process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
-"#;
-    compare_node_source_within(source, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn coded_argument_errors_preserve_prototype_shape_and_constant_code_rendering() {
-    const SOURCE: &str = r#"
-const {getEventListeners}=require('events'),assert=require('assert');
-let first,second;try{getEventListeners('INVALID_EMITTER')}catch(error){first=error}try{getEventListeners(42)}catch(error){second=error}
-assert(first instanceof TypeError);assert.strictEqual(first.constructor,TypeError);
-const prototype=Object.getPrototypeOf(first),symbol=Object.getOwnPropertySymbols(prototype)[0];
-const result=[first.name,first.code,first.message,String(first),Reflect.ownKeys(first),
- prototype===Object.getPrototypeOf(second),prototype===TypeError.prototype,
- Reflect.ownKeys(prototype).map(key=>typeof key==='symbol'?key.description:key),
- prototype[symbol],first.toString.name,first.toString.length,Object.hasOwn(first.toString,'prototype')];
-for(const name of ['code','message']){const d=Object.getOwnPropertyDescriptor(first,name);result.push([d.writable,d.enumerable,d.configurable])}
-first.code='changed';result.push(String(first));
-result.push(first.toString.call({name:'Custom',message:'marker',get code(){throw 'code must be captured'}}));
-const marker={};assert.throws(()=>first.toString.call({get name(){throw marker}}),error=>error===marker);
-console.log(JSON.stringify(result));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn getter_stack_frames_preserve_original_names_and_inline_source_labels() {
-    compare_node_source_with_args(
-        r#"
-const saved=Error.prepareStackTrace;Error.prepareStackTrace=(_,frames)=>frames.slice(0,2).map(f=>[f.getFunctionName(),f.getFileName()]);
-const object={get x(){return new Error('getter').stack}},getter=Object.getOwnPropertyDescriptor(object,'x').get;Object.defineProperty(getter,'name',{value:'changed getter'});
-function invoke(value){return value.x}try{console.log(JSON.stringify(invoke(object)))}finally{Error.prepareStackTrace=saved}
-"#,
-        &[],
-    );
-}
-
-#[test]
-fn callsites_share_native_prototypes_and_supported_methods_preserve_descriptors_and_brands() {
-    compare_node_source_with_args(
-        r#"
-Error.prepareStackTrace=(_,frames)=>frames;function Frame(){return new Error};const first=Frame().stack,second=Frame().stack,site=first[0],proto=Object.getPrototypeOf(site),C=proto.constructor,out=[];
-const methods=['getColumnNumber','getEvalOrigin','getFileName','getFunctionName','getLineNumber','getMethodName','getThis','getTypeName','isConstructor','isEval','isNative','toString'];
-out.push(Reflect.ownKeys(site),Object.getPrototypeOf(first[1])===proto,Object.getPrototypeOf(second[0])===proto,C.name,C.length,Function.prototype.toString.call(C),Object.getOwnPropertyDescriptor(C,'prototype'),Object.getOwnPropertyDescriptor(proto,'constructor'));
-for(const key of methods){const f=proto[key];out.push([key,f.name,f.length,Function.prototype.toString.call(f),Object.getOwnPropertyDescriptor(proto,key)]);}
-for(const value of [undefined,null,1,'x',true,Symbol('s'),1n,{},()=>{},proto,new Proxy({}, {})])try{proto.getFileName.call(value)}catch(e){out.push([e.name,e.message])}
-for(const invoke of [()=>C(),()=>new C])try{invoke()}catch(e){out.push([e.name,e.message])}
-const get=require('internal/test/binding').internalBinding('util').getConstructorName;out.push(get(site));Object.defineProperty(C,'name',{value:'Changed'});proto.constructor=null;out.push(get(site));
-console.log(JSON.stringify(out));
-"#,
-        &["--expose-internals", "--no-warnings"],
-    );
-}
-
-#[test]
-fn callsite_function_identity_obeys_strict_frame_visibility_and_ignores_name_getters() {
-    compare_node_source_with_args(
-        r#"
-Error.prepareStackTrace=(_,frames)=>frames;
-function Loose(){return new Error}
-function Strict(){'use strict';return Loose()}
-function StrictLeaf(){'use strict';return new Error}
-function Outer(){return StrictLeaf()}
-const out=[];
-for(const [invoke,expected] of [[Loose,[Loose]],[Strict,[Loose,Strict]],[Outer,[StrictLeaf,Outer]]]){
- const sites=invoke().stack;out.push(sites.slice(0,expected.length).map((site,index)=>[site.getFunction()===expected[index],site.getFunction()===undefined,site.getThis()===undefined]));
-}
-const site=Loose().stack[0];Object.defineProperty(Loose,'name',{get(){throw Error('name getter')}});out.push(site.getFunction()===Loose);
-const method=Object.getPrototypeOf(site).getFunction;out.push(method.name,method.length,Function.prototype.toString.call(method),Object.getOwnPropertyDescriptor(Object.getPrototypeOf(site),'getFunction'));
-for(const receiver of [{},undefined])try{method.call(receiver)}catch(e){out.push([e.name,e.message])}
-console.log(JSON.stringify(out));
-"#,
-        &[],
-    );
-}
-
-#[test]
-fn callsite_method_names_follow_receiver_descriptors_without_getters_or_proxy_traps() {
-    compare_node_source_with_args(
-        r#"
-Error.prepareStackTrace=(_,frames)=>frames[0];function Original(){return new Error().stack}
-const out=[];
-for(const object of [{Original},{renamed:Original},{a:Original,b:Original},Object.create({inherited:Original}),Object.defineProperty({},'hidden',{value:Original}),{0:Original},Object.defineProperty({},'Original',{value:Original})]){
- const key=Reflect.ownKeys(object)[0]??'inherited';const site=object[key]();out.push([key,site.getFunctionName(),site.getMethodName()]);
-}
-const strict={go:function Named(){'use strict';return new Error().stack}};out.push(strict.go().getMethodName());
-const object={get value(){return new Error().stack}};out.push(object.value.getMethodName());
-let calls=0;const proxy=new Proxy({alias:Original},{get(){calls++;throw Error('trap')},ownKeys(){calls++;throw Error('keys')},getPrototypeOf(){calls++;throw Error('prototype')}});out.push(Original.call(proxy).getMethodName(),calls);
-const changing={old:Original};const site=changing.old();delete changing.old;changing.new=Original;out.push(site.getMethodName());
-Object.defineProperty(Original,'name',{get(){calls++;throw Error('function name')}});out.push(site.getMethodName(),calls);
-const wide={'\ud800':Original};out.push(wide['\ud800']().getMethodName());
-const numeric={0(){return new Error().stack}};out.push(numeric[0]().getMethodName());
-console.log(JSON.stringify(out));
-"#,
-        &[],
-    );
-}
+regression!(system_error_names_and_validation_match_node);
+regression!(handled_exceptions_do_not_read_stack_or_coerce_thrown_values);
+regression!(canceled_preconnect_write_matches_node_callback_error);
+regression!(coded_argument_errors_preserve_prototype_shape_and_constant_code_rendering);
+regression!(getter_stack_frames_preserve_original_names_and_inline_source_labels);
+regression!(callsites_share_native_prototypes_and_supported_methods_preserve_descriptors_and_brands);
+regression!(callsite_function_identity_obeys_strict_frame_visibility_and_ignores_name_getters);
+regression!(callsite_method_names_follow_receiver_descriptors_without_getters_or_proxy_traps);
 
 #[test]
 fn callsite_type_names_and_constructor_flags_follow_actual_activation_and_receiver_identity() {
