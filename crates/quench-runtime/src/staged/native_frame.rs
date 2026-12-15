@@ -141,13 +141,14 @@ pub fn push_native_frame<S: Stage>(
 /// (the depth and innermost window, `None` for one less than the depth and the header's caller registers); else
 /// Rust observed the frame (`LaneStack::spill_plain`, `native_frames::link_header`) and `observed`, the cold path,
 /// pops it where Rust keeps it (`LaneStack::pop_observed_header`). The body top returns to `index` and the values'
-/// top to `window`.
+/// top to `window`; the popped frame's invalidation slot (`invalidations`, at `index`) is zeroed.
 #[inline(always)]
 pub fn pop_native_frame<S: Stage>(
     stage: &mut S,
     tops: &impl LaneWords<S>,
     window: S::Word,
     index: S::Word,
+    invalidations: S::Word,
     restore: Option<(S::Word, S::Word)>,
     observed: impl FnOnce(&mut S),
 ) {
@@ -164,7 +165,18 @@ pub fn pop_native_frame<S: Stage>(
         observed,
     );
     set_body_top(stage, tops, index);
+    clear_invalidation(stage, invalidations, index);
     set_values(stage, tops, window);
+}
+
+/// Zeroes the invalidation slot of the frame at `index` (`LaneStack::invalidation_table`) as it pops, so no index
+/// reads the word of a frame that is gone.
+#[inline(always)]
+fn clear_invalidation<S: Stage>(stage: &mut S, invalidations: S::Word, index: S::Word) {
+    let offset = stage.mul_imm(index, word_bytes(1));
+    let at = stage.add(invalidations, offset);
+    let zero = stage.imm_word(0_u64.into());
+    stage.store_u64(Region::Frame.mutable(), at, 0, zero);
 }
 
 /// Whether the frame at `window` carries `NATIVE_FLAG` in its packed context word.

@@ -426,6 +426,7 @@ fn note_native_this(vm: &Vm, callee: *const DirectCallee, window: usize) {
 /// Drops the native frames a terminated run left, with their windows.
 pub(crate) fn discard_frames(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
+    let before = vm.lane_stack.activation_count();
     let headers = vm.lane_stack.header_native_depth();
     let (count, len) = (
         vm.lane_stack.record_native_depth_in_run(headers),
@@ -449,6 +450,8 @@ pub(crate) fn discard_frames(cx: *mut LaneContext) {
             vm.lane_stack.records_mut().set_len(len - count);
         }
     }
+    let after = vm.lane_stack.activation_count();
+    vm.lane_stack.clear_invalidations(after, before);
     // SAFETY: the window belonged to the outermost discarded native record, now gone.
     if let Some(window) = outer {
         unsafe { vm.lane_stack.values.release_window(window) };

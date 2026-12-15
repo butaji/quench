@@ -142,6 +142,7 @@ impl LaneStack {
         let activation = self.records_mut().pop()?;
         self.wasm_storage_bytes -= activation.frame_storage_bytes();
         let payload = self.pop_record_side(&activation);
+        self.clear_top_invalidation();
         self.unseal_plain();
         self.drop_owned_from(self.activation_count());
         Some(ActivationView::of_record(&activation, payload))
@@ -303,6 +304,20 @@ impl LaneStack {
     #[inline(always)]
     fn current_admission(&self) -> Admission {
         Admission(self.admission.0 & !Admission::CONDITIONS)
+    }
+}
+
+impl LaneStack {
+    /// Zeroes the invalidation slots of the frames `from..to` (`invalidation_table`), which popped: a slot names
+    /// the word of a frame that stands, so a caller index never reads a frame that is gone.
+    pub(crate) fn clear_invalidations(&mut self, from: usize, to: usize) {
+        self.invalidation_table[from..to].fill(0);
+    }
+
+    /// Zeroes the invalidation slot of the innermost frame, which the pop just removed: the count names its index.
+    pub(crate) fn clear_top_invalidation(&mut self) {
+        let top = self.activation_count();
+        self.clear_invalidations(top, top + 1);
     }
 }
 

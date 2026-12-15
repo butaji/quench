@@ -60,6 +60,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             &a.tops,
             a.top as u64,
             a.frames,
+            word_at(a.payload, JS_STEP_INVALIDATION_TABLE),
             Some((a.depth, a.registers)),
             #[inline(always)]
             |_| {
