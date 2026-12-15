@@ -97,9 +97,9 @@ fn is_transition(shapes: &[Shape], child: ShapeId, parent: ShapeId, key: ShapeTr
 impl ShapeTransitionIndex {
     /// Publish a transition and its facts together, even for uncached shapes.
     #[inline]
-    pub(super) fn append(&mut self, shapes: &mut Vec<Shape>, child: Shape) {
+    pub(super) fn append(&mut self, shapes: &mut Vec<Shape>, child: Shape) -> ShapeId {
         self.names.include(&child);
-        shapes.push(child);
+        Shape::push(shapes, child)
     }
 
     #[inline]
@@ -264,7 +264,6 @@ impl ShapeTransitionIndex {
 mod tests {
     use super::*;
     use crate::bytecode::Atom;
-    use quench_edge::ShapeMint;
     use crate::vm::{
         DEFAULT_SHAPE_ATTRIBUTES, DataAttributes, DictionaryTrigger, ROOT_SHAPE,
     };
@@ -273,14 +272,12 @@ mod tests {
     /// it, returning both ids.
     fn push_add_and_dictionary(
         shapes: &mut Vec<Shape>,
-        ids: &mut ShapeMint,
         key: PropertyKey,
         attributes: DataAttributes,
     ) -> (ShapeId, ShapeId) {
         let root = ROOT_SHAPE;
-        let added = ids.mint();
         let facts = shapes[0].facts;
-        shapes.push(Shape::child(
+        let added = Shape::push(shapes, Shape::child(
             Some(root),
             ShapeTransition::Add {
                 key,
@@ -291,9 +288,8 @@ mod tests {
             None,
             facts,
         ));
-        let dictionary = ids.mint();
         let facts = shapes[added.index()].facts;
-        shapes.push(Shape::child(
+        let dictionary = Shape::push(shapes, Shape::child(
             Some(added),
             ShapeTransition::Dictionary {
                 trigger: DictionaryTrigger::PropertyCount,
@@ -306,12 +302,12 @@ mod tests {
     }
 
     fn assert_restored_origin(dictionary: bool) {
-        let (mut shapes, mut ids) = Shape::table_and_ids();
+        let mut shapes = Shape::table();
         let mut index = ShapeTransitionIndex::default();
         let root = ROOT_SHAPE;
         let attributes = DEFAULT_SHAPE_ATTRIBUTES.data().unwrap();
         let key = PropertyKey::string(Atom::from_raw(0));
-        let (added, wrapped) = push_add_and_dictionary(&mut shapes, &mut ids, key, attributes);
+        let (added, wrapped) = push_add_and_dictionary(&mut shapes, key, attributes);
         let child = if dictionary { wrapped } else { added };
         let add = ShapeTransitionKey::Add(key, attributes);
         index.insert(&mut shapes, root, add, child);
@@ -320,7 +316,7 @@ mod tests {
         let second = PropertyKey::string(Atom::from_raw(1));
         let other = ShapeTransitionKey::Add(second, attributes);
         assert_eq!(index.get(&shapes, root, other), None);
-        let (sibling, _) = push_add_and_dictionary(&mut shapes, &mut ids, second, attributes);
+        let (sibling, _) = push_add_and_dictionary(&mut shapes, second, attributes);
         index.insert(&mut shapes, root, other, sibling);
         assert_eq!(index.children().count(), 2);
         let restored =

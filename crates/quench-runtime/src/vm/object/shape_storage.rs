@@ -12,10 +12,8 @@ impl Vm {
         transition: ShapeTransition,
         storage_len: usize,
     ) -> ShapeId {
-        let next = self.shape_ids.mint();
         let child = self.grown_shape(parent, transition, storage_len);
-        debug_assert_eq!(next.index(), self.shapes.len());
-        self.shape.transitions.append(&mut self.shapes, child);
+        let next = self.shape.transitions.append(&mut self.shapes, child);
         let parent_length = self.shapes[parent.index()].storage_len();
         self.heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));

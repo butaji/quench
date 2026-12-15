@@ -377,12 +377,14 @@ impl Shape {
         table
     }
 
-    /// A shape table holding the root shape, and the mint that numbers its entries: the root is
-    /// the first id minted, and each later entry the next.
-    pub(in crate::vm) fn table_and_ids() -> (Vec<Self>, ShapeMint) {
-        let mut ids = ShapeMint::new();
-        ids.mint();
-        (Self::table(), ids)
+    /// Publish an entry and return its dense id in one operation. The table
+    /// itself carries the next index across reset, restore and compaction.
+    #[inline]
+    pub(in crate::vm) fn push(table: &mut Vec<Self>, child: Self) -> ShapeId {
+        let next = u32::try_from(table.len()).expect("shape table exceeds u32");
+        let id = quench_edge::ShapeMint::resumed(next).mint();
+        table.push(child);
+        id
     }
 
     /// The shape this one extends; `None` for the root.
