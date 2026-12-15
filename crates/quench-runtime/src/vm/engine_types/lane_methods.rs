@@ -8,6 +8,7 @@ use quench_rows::Dep;
 
 #[path = "lane_methods/inputs.rs"]
 mod inputs;
+pub(super) use inputs::record_departures;
 #[path = "lane_methods/leaves.rs"]
 mod leaves;
 pub use leaves::LaneLeaves;

@@ -186,7 +186,11 @@ fn lane_dependencies_retire_at_holder_departures_only() {
                 ty: Type::INT32,
                 layout: None,
             }],
-            departure_shapes: if holder { vec![1] } else { Vec::new() },
+            departure_shapes: if holder {
+                vec![quench_rows::Dep::shape(quench_edge::ShapeId::from_raw(1))]
+            } else {
+                Vec::new()
+            },
             field_caches: Vec::new(),
             callees: Vec::new(),
         };
