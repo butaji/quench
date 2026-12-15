@@ -39,7 +39,7 @@ use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
     RegisterList, StoreReceiver, Traits, WideInstruction,
 };
-use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
+use quench_runtime::staged::{Concrete, Form, Step, op_kind::kind_types::BackEdge_, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::{CallRecord, FrameHandle, Live, PendingGeneralCall};
@@ -501,7 +501,7 @@ pub(crate) fn native_complete_in_lane(
 pub(crate) fn loop_edge_step(cx: *mut LaneContext, frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
     let stage = &mut read_stage(cx);
     matches!(
-        step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()),
+        step_back_edge_of::<BackEdge_, _, _>(stage, frame, ()),
         Step::Value(_)
     )
 }

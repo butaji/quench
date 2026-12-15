@@ -52,7 +52,7 @@ pub(super) fn heap_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    heap_step_of::<{ op_kind::Any_ }, S, F>(stage, frame, operation)
+    heap_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// The step of an operation whose frame answer defined `word`; a declined answer leaves the row.
@@ -120,7 +120,7 @@ pub(super) fn allocation_step<S: Stage, F: AllocationFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    allocation_step_of::<{ op_kind::Any_ }, S, F>(stage, frame, operation)
+    allocation_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// An array literal's element definition over a frame's definer (`AllocationFrame::define_element`).
@@ -150,7 +150,7 @@ pub(super) fn element_define_step<S: Stage, F: AllocationFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    element_define_step_of::<{ op_kind::Any_ }, S, F>(stage, frame, operation)
+    element_define_step_of::<op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// A host helper callout (the element store's helper) over the frame's proof.

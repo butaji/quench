@@ -12,7 +12,7 @@
 
 use crate::bytecode::Operand;
 use crate::codes::*;
-use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
+use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
     step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,

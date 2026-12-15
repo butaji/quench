@@ -1,5 +1,6 @@
 //! The bitwise row: `& | ^ << >> >>>` of two operands' ToInt32, with the zero-fill shift's Number fallback.
 
+use std::marker::PhantomData;
 use super::*;
 use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};
 
@@ -34,7 +35,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
             operation,
             mode: ArithmeticMode::Canonical,
         }),
-        Kind::<numeric::kind::Bitwise_>,
+        PhantomData::<numeric::kind::Bitwise_>,
     )
     .is_some();
     if done || holds_int(D) || operation != NumberBitwise::ShiftRightUnsigned {

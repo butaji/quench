@@ -349,7 +349,7 @@ pub(crate) type Outcome = Option<NumberWord>;
 
 /// Runs `operation` on Concrete over a frame holding `left` and `right` in registers 0 and 1; the
 /// result is register 2, or the predicate word a relation returns. The Number arm of the staged
-/// step (`op_kind::NUMBER`), the arm `step` takes for an `Operation::Number`.
+/// step (`op_kind::kind_types::Number_`), the arm `step` takes for an `Operation::Number`.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
     let is_relation = matches!(
         operation,

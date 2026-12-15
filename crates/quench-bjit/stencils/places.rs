@@ -17,7 +17,9 @@ use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
     Step, strings, value,
 };
+use crate::staged::op_kind::KindGroup;
 use crate::staged::{NumberOperation, numeric};
+use std::marker::PhantomData;
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
 
@@ -25,15 +27,13 @@ pub(crate) const DEST: Register = 0;
 pub(crate) const LEFT: Register = HOLE_A as Register;
 pub(crate) const RIGHT: Register = HOLE_B as Register;
 
-/// The variant `K` of the `NumberOperation` a row runs (`numeric::kind`), so `staged` instantiates only its arm.
-pub(crate) struct Kind<const K: u8>;
 
 /// The staged Number operation over the row's places: its word, `None` where it left.
 #[inline(always)]
-pub(crate) fn number_step<const KIND: u8>(
+pub(crate) fn number_step<KIND: KindGroup>(
     frame: &mut Places,
     operation: NumberOperation,
-    _: Kind<KIND>,
+    _: PhantomData<KIND>,
 ) -> Option<u64> {
     match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
         Step::Value(word) => Some(word),

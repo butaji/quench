@@ -1,6 +1,7 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
 use super::{Frame, Stage, Step};
+use crate::staged::op_kind::KindGroup;
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;

@@ -316,7 +316,7 @@ pub(crate) fn planned_frame<'a, const N: usize>(
 /// The staged global-name operation `operation` (`LoadName` or `GlobalWrite`) run over `places` where
 /// the name is the global lexical binding at `address` (`GlobalBinding::Lexical`): the step it made.
 #[inline(always)]
-pub(crate) fn run_lexical<const KIND: u16>(
+pub(crate) fn run_lexical<KIND: crate::staged::op_kind::KindGroup>(
     stage: &mut Concrete,
     places: &mut Places,
     address: u64,

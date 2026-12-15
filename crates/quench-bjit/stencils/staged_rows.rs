@@ -15,13 +15,14 @@
 //! hopping past the helper step the planner lays behind the row. `staged_row!` is unused: it would define a second symbol
 //! for a row `heap_name` already names.
 
+use std::marker::PhantomData;
 use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
     STAGED_VOID, any_double,
 };
-use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step};
+use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step};
 use crate::stage::StencilStage;
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
@@ -48,7 +49,7 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
         mode: crate::staged::ArithmeticMode::Canonical,
     });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
-        number_step(&mut frame, remainder, Kind::<numeric::kind::Remainder_>).is_some()
+        number_step(&mut frame, remainder, PhantomData::<numeric::kind::Remainder_>).is_some()
     } else {
         false
     };
@@ -92,7 +93,7 @@ pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
             destination: DEST,
             source: Operand::register(LEFT),
         }),
-        Kind::<numeric::kind::BitwiseNot_>,
+        PhantomData::<numeric::kind::BitwiseNot_>,
     ).is_some();
     finish(frame, done)
 }

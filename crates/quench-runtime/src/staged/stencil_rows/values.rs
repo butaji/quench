@@ -78,7 +78,7 @@ const fn relation_value_of(kind: u8) -> NumberRelation {
 /// A relation of code `kind` as a value (`NumberOperation::RelationValue`) in `domain`, its Boolean into `destination`,
 /// run as its Number step.
 #[inline(always)]
-pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_relation_value_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     kind: u8,
