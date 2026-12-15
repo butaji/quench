@@ -58,11 +58,7 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
         .unwrap();
     assert_eq!(interpreted_output.borrow().as_slice(), ["87325000"]);
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
+        let (mut compiled, compiled_output) = compiled_vm(policy, true);
         compiled.execute(&program).unwrap();
 
         assert_eq!(
@@ -125,11 +121,7 @@ fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
     let program = Engine::specialize(source, "osr-wrapping-shift-zero.js").unwrap();
     let function_id = function_named(&program, "shiftedZero");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.set_memory_policy(policy);
-        vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        vm.programs.enable_js_jit_diagnostics();
+        let (mut vm, output) = compiled_vm(policy, true);
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["200"], "{policy:?}");
         if crate::compiled::loop_tier_compiles(policy) {

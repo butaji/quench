@@ -27,10 +27,7 @@ fn shared_osr_indexes_the_row_a_loop_reads_each_iteration() {
     "#;
     let program = Engine::specialize(source, "osr-row.js").unwrap();
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
         assert_eq!(
             output.borrow().as_slice(),
@@ -67,10 +64,7 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
     let program = Engine::specialize(source, "osr-field-arrays.js").unwrap();
     let function_id = function_named(&program, "mix");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, compiled_output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
 
         assert_eq!(

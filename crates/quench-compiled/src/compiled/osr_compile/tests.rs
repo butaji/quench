@@ -31,6 +31,19 @@ fn assert_osr_ran(vm: &quench_runtime::vm::Vm) {
     );
 }
 
+/// Runs `source` compiled with lane methods on, asserts that it throws `expected` and that the
+/// lane OSR path ran.
+fn assert_throws_after_osr(source: &str, file: &str, expected: i32) {
+    let program = quench_runtime::Engine::specialize(source, file).unwrap();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
+    let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
+    assert_eq!(
+        error.thrown_value(),
+        Some(quench_runtime::Value::integer(expected))
+    );
+    assert_osr_ran(&vm);
+}
+
 /// Runs `source` compiled, with OSR diagnostics, to the value it throws, and the native
 /// region runs of the function named `name`.
 fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::Value>, u64) {

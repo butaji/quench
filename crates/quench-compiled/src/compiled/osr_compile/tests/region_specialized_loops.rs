@@ -5,16 +5,11 @@ use super::*;
 /// The lane-ABI code the region specializer planned executes the loop correctly.
 #[test]
 fn a_loop_compiled_by_the_region_specializer_runs() {
-    let program = quench_runtime::Engine::specialize(
+    assert_throws_after_osr(
         "function run(){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){s=s+i;} } return s; } throw run();",
-        "lane-osr.js").unwrap();
-    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
-    let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-    assert_eq!(
-        error.thrown_value(),
-        Some(quench_runtime::Value::integer(9_900_000))
+        "lane-osr.js",
+        9_900_000,
     );
-    assert_osr_ran(&vm);
 }
 
 /// A loop taking a Number remainder runs through the lane unit's shared remainder, keeping
@@ -90,31 +85,21 @@ fn a_float_unary_loop_runs_through_the_lane_unit() {
 /// A loop reading a static own field lowers through the lane unit's field sites.
 #[test]
 fn a_field_loop_compiled_by_the_region_specializer_runs() {
-    let program = quench_runtime::Engine::specialize(
+    assert_throws_after_osr(
         "function helper(o){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ s=(s+i+o.x)|0; } } return s; } throw helper({x:1});",
-        "lane-osr-field.js").unwrap();
-    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
-    let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-    assert_eq!(
-        error.thrown_value(),
-        Some(quench_runtime::Value::integer(10_100_000))
+        "lane-osr-field.js",
+        10_100_000,
     );
-    assert_osr_ran(&vm);
 }
 
 /// A loop indexing a dense record array lowers through the lane unit's array views.
 #[test]
 fn an_array_loop_compiled_by_the_region_specializer_runs() {
-    let program = quench_runtime::Engine::specialize(
+    assert_throws_after_osr(
         "function helper(arr){ let s=0; for(let k=0;k<2000;k++){ for(let i=0;i<100;i++){ s=(s+i+arr[i&3])|0; } } return s; } throw helper([1,2,3,4]);",
-        "lane-osr-array.js").unwrap();
-    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, true);
-    let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-    assert_eq!(
-        error.thrown_value(),
-        Some(quench_runtime::Value::integer(10_400_000))
+        "lane-osr-array.js",
+        10_400_000,
     );
-    assert_osr_ran(&vm);
 }
 
 /// A loop reading a typed array takes the typed element views its entry observed.
