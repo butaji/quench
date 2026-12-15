@@ -9,8 +9,8 @@ use super::extras_arena::ExtrasRead;
 /// The state a visit writes to: the work list and object roots of a child walk, the
 /// prototypes pushed last, and the weak map entries a newly marked value may release.
 pub(crate) trait MarkVisitor {
-    /// The state `Heap::object_children` and its kin write to (`parts`).
-    fn parts(&mut self) -> VisitParts<'_>;
+    /// Runs `f` on the parts a child walk writes to (`Heap::object_children` and its kin).
+    fn with_parts<T>(&mut self, f: impl FnOnce(VisitParts<'_>) -> T) -> T;
     /// Releases the weak map values that wait on `value`, a newly marked value (`cell` is its
     /// legacy cell, when it has one). `is_marked` answers whether a value is marked.
     fn weak_entry(&mut self, value: Value, cell: Option<&Cell>, is_marked: &dyn Fn(Value) -> bool);
@@ -80,20 +80,22 @@ fn trace_iterator<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id
     if !space.mark_iterator(id) {
         return;
     }
+    let space = &*space;
     let iterator = space.iterator(id);
-    let parts = v.parts();
-    Heap::object_children(
-        value,
-        &iterator.object,
-        space.properties(),
-        space.extras(),
-        space.elements(),
-        parts.work,
-        parts.object_roots,
-        parts.trace_kind,
-        parts.last_proto,
-    );
-    Heap::iterator_edges(iterator, space.iterator_helpers(), space.generators(), parts.work);
+    v.with_parts(|mut parts| {
+        Heap::object_children(
+            value,
+            &iterator.object,
+            space.properties(),
+            space.extras(),
+            space.elements(),
+            parts.work,
+            &mut parts.object_roots,
+            parts.trace_kind,
+            parts.last_proto,
+        );
+        Heap::iterator_edges(iterator, space.iterator_helpers(), space.generators(), parts.work);
+    });
     notify_marked(space, v, value);
 }
 
@@ -145,13 +147,13 @@ impl TraceSpace for Heap {
 }
 
 impl<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> MarkVisitor for MarkCtx<'_, '_, R> {
-    fn parts(&mut self) -> VisitParts<'_> {
-        VisitParts {
+    fn with_parts<T>(&mut self, f: impl FnOnce(VisitParts<'_>) -> T) -> T {
+        f(VisitParts {
             work: &mut *self.work,
             object_roots: &mut *self.object_roots,
             trace_kind: self.trace_kind,
             last_proto: &mut self.last_proto,
-        }
+        })
     }
 
     fn weak_entry(&mut self, value: Value, cell: Option<&Cell>, is_marked: &dyn Fn(Value) -> bool) {

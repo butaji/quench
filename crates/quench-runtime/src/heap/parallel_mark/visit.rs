@@ -2,6 +2,7 @@
 //! functions and strings), and the state a visit writes to (`Visit`).
 
 use super::*;
+use crate::heap::trace_walk::{MarkVisitor, VisitParts};
 use crate::heap::{small_strings, string_parts};
 
 /// What one value's visit writes to: the worklist, the batch the collector applies, the object
@@ -12,6 +13,26 @@ pub(super) struct Visit<'a> {
     pub(super) object_roots: Option<&'a ParallelObjectRootTrace<'a>>,
     pub(super) trace_kind: GcTraceKind,
     pub(super) last_proto: &'a mut PushedProtos,
+    /// The keys weak map values wait for (`ParallelMarkBatch::ephemeron_owners`).
+    pub(super) ephemerons: &'a weak::EphemeronWork,
+}
+
+impl MarkVisitor for Visit<'_> {
+    fn with_parts<T>(&mut self, f: impl FnOnce(VisitParts<'_>) -> T) -> T {
+        let mut roots = object_roots_sink(self.object_roots, &mut self.batch.object_roots);
+        f(VisitParts {
+            work: &mut *self.work,
+            object_roots: &mut roots,
+            trace_kind: self.trace_kind,
+            last_proto: &mut *self.last_proto,
+        })
+    }
+
+    fn weak_entry(&mut self, value: Value, _cell: Option<&Cell>, _is_marked: &dyn Fn(Value) -> bool) {
+        if self.ephemerons.awaits_key(value) {
+            self.batch.ephemeron_owners.push(value);
+        }
+    }
 }
 
 impl Visit<'_> {

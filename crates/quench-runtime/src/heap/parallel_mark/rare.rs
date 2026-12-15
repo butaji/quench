@@ -3,6 +3,7 @@
 //! (`ParallelMarkView::mark_rare_value`).
 use super::visit::{Visit, object_roots_sink};
 use super::*;
+use crate::heap::trace_walk::{self, TraceSpace};
 
 impl<'heap> ParallelMarkView<'heap> {
     /// `mark_value` for the kinds it does not visit inline (iterators, collections, promises,
@@ -16,15 +17,16 @@ impl<'heap> ParallelMarkView<'heap> {
         visit: &mut Visit<'_>,
     ) {
         match reference {
-            HeapReference::IteratorRecord(id) => self.mark_rare_iterator(value, id, visit),
+            HeapReference::IteratorRecord(_)
+            | HeapReference::V128Record(_)
+            | HeapReference::SymbolRecord(_) => {
+                let mut space = *self;
+                trace_walk::trace_kind(&mut space, value, reference, visit);
+            }
             HeapReference::CollectionRecord(id) => self.mark_rare_collection(value, id, visit),
             HeapReference::PromiseRecord(id) => self.mark_rare_promise(value, id, visit),
             HeapReference::AwaitRecord(id) => self.mark_rare_await(id, visit.work),
-            // A vector holds no heap edges: marking one is the whole visit.
-            HeapReference::V128Record(id) => self.mark_rare_vector(id),
             HeapReference::EnvironmentRecord(id) => self.mark_rare_environment(value, id, visit),
-            // A symbol holds no edges: marking it is the whole visit, and a weak key may wait on it.
-            HeapReference::SymbolRecord(id) => self.mark_rare_symbol(value, id, visit.batch),
             // A Wasm GC object's payload holds the references it keeps: marking it pushes them.
             HeapReference::WasmGcRecord(id) => {
                 self.mark_rare_wasm_gc(value, id, visit.work, visit.batch)
@@ -37,18 +39,6 @@ impl<'heap> ParallelMarkView<'heap> {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
         }
-    }
-
-    /// `mark_rare_value` of an iterator: marked with its object children and edges.
-    fn mark_rare_iterator(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.iterators.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let iterator = unsafe { self.iterators.get(id) };
-        visit.object_children(value, &iterator.object, self.properties, &self.extras, &self.elements);
-        Heap::iterator_edges(iterator, self.iterator_helpers, self.generators, visit.work);
-        self.note_marked_key(value, visit.batch);
     }
 
     /// `mark_rare_value` of a collection: marked with its object children and entries.
@@ -84,11 +74,6 @@ impl<'heap> ParallelMarkView<'heap> {
         unsafe { self.awaits.get(id) }.extend_roots(work);
     }
 
-    /// `mark_rare_value` of a vector: marked, and nothing more.
-    fn mark_rare_vector(&self, id: RecordId) {
-        self.v128s.mark_if_new(id);
-    }
-
     /// `mark_rare_value` of an environment: marked with its children, or set aside for the
     /// collector's serial visit when its readers read what their closures read.
     fn mark_rare_environment(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
@@ -107,14 +92,6 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         let scope = crate::heap::environment_scopes::scope_view_in(self.environment_scopes, environment.scope);
         Heap::environment_children(environment, scope, &self.environments_runs, visit.work, visit.last_proto);
-    }
-
-    /// `mark_rare_value` of a symbol: marked, and a weak key may wait on it.
-    fn mark_rare_symbol(&self, value: Value, id: RecordId, batch: &mut ParallelMarkBatch) {
-        if !self.symbols.mark_if_new(id) {
-            return;
-        }
-        self.note_marked_key(value, batch);
     }
 
     /// `mark_rare_value` of a Wasm GC object: marked with the references its payload keeps.
@@ -165,5 +142,53 @@ impl<'heap> ParallelMarkView<'heap> {
         } else {
             self.note_marked_key(value, visit.batch);
         }
+    }
+}
+
+impl<'heap> TraceSpace for ParallelMarkView<'heap> {
+    type Extras = ExtrasReader<'heap>;
+    type Elements = ElementReader;
+
+    fn mark_symbol(&mut self, id: RecordId) -> bool {
+        self.symbols.mark_if_new(id)
+    }
+
+    fn mark_vector(&mut self, id: RecordId) -> bool {
+        self.v128s.mark_if_new(id)
+    }
+
+    fn mark_iterator(&mut self, id: RecordId) -> bool {
+        self.iterators.mark_if_new(id)
+    }
+
+    fn iterator(&self, id: RecordId) -> &IteratorRecord {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.iterators.get(id) }
+    }
+
+    fn properties(&self) -> &ValueArena {
+        self.properties
+    }
+
+    fn extras(&self) -> &ExtrasReader<'heap> {
+        &self.extras
+    }
+
+    fn elements(&self) -> &ElementReader {
+        &self.elements
+    }
+
+    fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper> {
+        self.iterator_helpers
+    }
+
+    fn generators(&self) -> &BoxSlab<GeneratorRecord> {
+        self.generators
+    }
+
+    /// A parallel walk defers weak entries to the collector (`Visit::weak_entry`), which
+    /// never asks which values are marked.
+    fn mark_test(&self) -> impl Fn(Value) -> bool + '_ {
+        |_| unreachable!("a parallel walk defers its weak entries to the collector")
     }
 }
