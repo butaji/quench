@@ -21,7 +21,7 @@ use quench_rows::call_facts::ReturnFact;
 mod keys;
 mod returns;
 mod witness;
-use keys::object_fact;
+use keys::{frame_facts, object_fact};
 use witness::*;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
@@ -473,6 +473,7 @@ fn settle(
         if !reached.contains(k) {
             continue;
         }
+        row.leave = Some(frame_facts(&held, exact));
         row.relies = !held.established.is_empty();
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat = row.proven

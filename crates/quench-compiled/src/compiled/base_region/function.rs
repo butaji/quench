@@ -101,6 +101,11 @@ pub struct Body {
     /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
     /// (`LaneMethod::returns`).
     pub returns: quench_rows::call_facts::ReturnFact,
+    /// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
+    /// (`assembly::leave_facts`); the leave at that PC carries them (`ExitTable::of_code`).
+    pub leaves: Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]>,
+    /// The facts the body's entry assumes of its receivers (`link::entry::entry_facts`).
+    pub entry: quench_runtime::vm::engine_types::FrameFacts,
 }
 
 #[path = "function/body_facts.rs"]

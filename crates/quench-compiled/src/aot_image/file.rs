@@ -12,13 +12,13 @@ use super::{
 };
 use crate::compiled::ahead_build_id;
 use quench_runtime::vm::engine_types::{
-    ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, FrameMap, Home, WasmRows,
+    ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, FrameFacts, FrameMap, Home, WasmRows,
 };
 use quench_runtime::vm::native_code::relocatable_code::{
     PATCHABLE, RelocKind, RelocatableCode, Relocation,
 };
 
-const MAGIC: &[u8; 8] = b"QAOT\0\0\0\x09";
+const MAGIC: &[u8; 8] = b"QAOT\0\0\0\x0a";
 /// The memory slot of Wasm rows whose entry reads no memory.
 const NO_MEMORY_SLOT: u32 = u32::MAX;
 /// The shape prototype a shape with none names.
@@ -180,7 +180,8 @@ fn put_function(out: &mut Vec<u8>, function: &AotFunction) {
     }
 }
 
-/// A lane body's exit table: its sigs (kind, then each stored value's unit register and scratch slot), then its sites.
+/// A lane body's exit table: its sigs (kind, each stored value's unit register and scratch slot, then the frame
+/// facts), then its sites.
 fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
     put_count(out, exits.sigs.len());
     for sig in &exits.sigs {
@@ -191,6 +192,7 @@ fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
             out.extend(slot.to_le_bytes());
             out.extend(at.to_le_bytes());
         }
+        put_frame_facts(out, &sig.facts);
     }
     put_count(out, exits.sites.len());
     for site in &exits.sites {
@@ -207,6 +209,35 @@ fn put_base(out: &mut Vec<u8>, base: &BaseImage) {
     put_halves(out, &base.pc_offsets);
     put_halves(out, &base.generic);
     out.extend(base.scratch.to_le_bytes());
+}
+
+/// Frame facts: each proved register with its language bits and its exact shape, which is a flag byte then the shape,
+/// its optional link and its optional layout, each behind a flag byte.
+fn put_frame_facts(out: &mut Vec<u8>, facts: &FrameFacts) {
+    put_count(out, facts.regs.len());
+    for &(register, fact) in facts.regs.iter() {
+        out.extend(register.to_le_bytes());
+        out.extend(fact.languages.to_le_bytes());
+        match fact.shape {
+            None => out.push(0),
+            Some(shape) => {
+                out.push(1);
+                out.extend(shape.shape.to_le_bytes());
+                put_optional(out, shape.link);
+                put_optional(out, shape.layout);
+            }
+        }
+    }
+}
+
+fn put_optional(out: &mut Vec<u8>, word: Option<u32>) {
+    match word {
+        None => out.push(0),
+        Some(word) => {
+            out.push(1);
+            out.extend(word.to_le_bytes());
+        }
+    }
 }
 
 fn put_halves(out: &mut Vec<u8>, values: &[u32]) {

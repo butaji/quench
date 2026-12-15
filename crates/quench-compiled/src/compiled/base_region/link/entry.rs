@@ -1,6 +1,8 @@
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::arg_facts::{ExactShape, direct_object};
 use quench_rows::guard::{Assumes, Shape, Unassumed};
+use quench_runtime::vm::engine_types::FrameFacts;
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.
@@ -231,6 +233,20 @@ fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = loop_shape_rows(layout)?;
     rows.extend(stores_identity_rows(layout)?);
     Ok(rows)
+}
+
+/// The facts the body's entry assumes of its receivers: each shape-checked receiver's exact shape and layout, whether the
+/// entry tests it (`loop_shape_rows`) or a caller's key proves it (`ShapeProto::param`). A frame proving them enters past
+/// the checks they name.
+pub fn entry_facts(layout: &Layout) -> FrameFacts {
+    FrameFacts::of(layout.shapes.iter().map(|proto| {
+        let shape = ExactShape {
+            shape: proto.shape,
+            link: None,
+            layout: proto.layout,
+        };
+        (proto.register, direct_object(Some(shape)))
+    }))
 }
 
 /// The entry shape checks of the loop receivers (`Heap::Shape`, `Heap::ShapeFlat`): the receivers that are no argument

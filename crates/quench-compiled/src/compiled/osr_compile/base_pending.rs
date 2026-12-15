@@ -206,6 +206,7 @@ fn base_pending(
             super::super::Crossing::Lean
         },
         resumes: body.resumes,
+        entry_facts: body.entry,
         facts,
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),

@@ -193,6 +193,9 @@ pub struct Decoded {
     /// What the call row's callees' bodies prove of the value the call returns (`Callees::call_returns`): the destination of
     /// the call takes it as its proof (`proofs::returns::called`). `UNKNOWN` on every other row.
     pub returns: quench_rows::call_facts::ReturnFact,
+    /// The frame facts a leave at this row holds before it (`proofs::keys::frame_facts`); `None` where no path reaches
+    /// the row.
+    pub leave: Option<quench_runtime::vm::engine_types::FrameFacts>,
 }
 
 impl Decoded {
@@ -239,6 +242,7 @@ impl Decoded {
         arg_facts: ArgFacts::forget(Forget::Unsettled),
         call: CallEffects::UNKNOWN,
         returns: ReturnFact::forget(Forget::NotACall),
+        leave: None,
     };
 
     pub fn number(

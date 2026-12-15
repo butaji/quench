@@ -46,6 +46,7 @@ impl LaneMethod {
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
         entry: EntryFacts,
+        exits: ExitTable,
         view: &crate::compiled::lane_interface::LaneView,
     ) -> Option<Self> {
         let placed = place_base_body(function, &body)?;
@@ -59,6 +60,7 @@ impl LaneMethod {
             (closed, realm_bound),
             invalidation,
             entry,
+            exits,
         ))
     }
 }
@@ -73,6 +75,7 @@ fn base_lane_method(
     (closed, realm_bound): (bool, bool),
     invalidation: Invalidation,
     entry_facts: EntryFacts,
+    exits: ExitTable,
 ) -> LaneMethod {
     let (memory, entry, rows) = placed;
     LaneMethod {
@@ -87,7 +90,7 @@ fn base_lane_method(
         recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
-        exits: ExitTable::default(),
+        exits,
         scratch_width: window_width(&body.frames, registers),
         framed: true,
         caller_registers: registers,
@@ -297,6 +300,7 @@ impl Vm {
             .iter()
             .all(|callee| self.same_realm_user_target(callee.callee).is_some());
         let keyed = std::mem::take(&mut callees.keyed);
+        let exits = ExitTable::of_code(code, &built.leaves);
         let Some(method) = LaneMethod::of_base_body(
             self.programs.tiers(),
             built,
@@ -306,11 +310,12 @@ impl Vm {
             (closed, realm_bound),
             invalidation,
             entry,
+            exits,
             caller,
         ) else {
             return LaneBodyOutcome::Declined;
         };
-        let outcome = self.install_base_method(method, code, caller, Slot::of(key));
+        let outcome = self.install_base_method(method, caller, Slot::of(key));
         if matches!(outcome, LaneBodyOutcome::Published(_)) {
             adopt_keyed(caller, keyed);
         }
@@ -320,7 +325,6 @@ impl Vm {
     fn install_base_method(
         &mut self,
         mut method: LaneMethod,
-        code: &[WideInstruction],
         caller: &crate::compiled::lane_interface::LaneView,
         slot: Slot,
     ) -> LaneBodyOutcome {
@@ -329,10 +333,6 @@ impl Vm {
         if !method.amortizes_entry() && !caller.called_by_bodies() {
             refuse(self, Refusal::NotAmortized);
             return LaneBodyOutcome::Short;
-        }
-        // Recovery uses the exit word itself. Only the trace reads per-PC descriptions.
-        if self.programs.js_jit_diagnostics_enabled() {
-            method.exits = ExitTable::of_code(code);
         }
         bind_callees(method.calls.callees(), caller);
         match slot {

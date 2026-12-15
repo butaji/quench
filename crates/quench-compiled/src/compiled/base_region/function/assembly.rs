@@ -2,6 +2,7 @@
 //! (`place_rows`), and the body they make (`body_of`).
 
 use super::*;
+use super::super::link::entry::entry_facts;
 use quench_rows::call_facts::ReturnFact;
 use quench_runtime::vm::pinned::Pinned;
 
@@ -298,7 +299,24 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         sites: rows.inlined_sites,
         integrity: held_integrity(&rows.decoded),
         returns: rows.returns,
+        leaves: leave_facts(layout, &rows.decoded, &rows.reached),
+        entry: entry_facts(layout),
     }
+}
+
+/// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
+/// (`Body::leaves`).
+fn leave_facts(
+    layout: &Layout,
+    decoded: &[Decoded],
+    reached: &Bits,
+) -> Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]> {
+    decoded
+        .iter()
+        .enumerate()
+        .filter(|(k, row)| reached.contains(*k) && leaves(layout, row) && !layout.inlined(*k as u32))
+        .map(|(k, row)| (k as u32, row.leave.clone().unwrap_or_default()))
+        .collect()
 }
 
 /// Each row planned on its own, in order, over its reached flag and its reprs and kinds.

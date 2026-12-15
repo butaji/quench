@@ -43,6 +43,8 @@ pub struct PendingOsrRegion {
     pub crossing: super::Crossing,
     /// Where a run may re-enter the code mid-region.
     pub resumes: super::base_region::ResumeTable,
+    /// The facts the region's entry assumes of its registers (`Body::entry`).
+    pub entry_facts: quench_runtime::vm::engine_types::FrameFacts,
     /// What its code owns of its calls (`CallCode`): known at the start for a b-jit region, made
     /// from the plan the lowering took (`directs`) for a Cranelift one.
     pub calls: Option<CallCode>,

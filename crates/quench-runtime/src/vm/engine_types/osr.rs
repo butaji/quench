@@ -89,6 +89,9 @@ pub struct CompiledOsrRegion {
     pub crossing: Crossing,
     /// Where a run may re-enter the code mid-region (stencil regions only).
     pub resumes: ResumeTable,
+    /// The facts its entry assumes of its registers (`FrameFacts`): a frame proving them enters the code past the checks
+    /// they make, which a frame holding none does not.
+    pub entry_facts: FrameFacts,
     /// What its code owns of its calls: the callees it runs as their own rows, whose registers
     /// follow the activation's (`CallCode`).
     pub calls: CallCode,
@@ -117,6 +120,9 @@ pub struct CompiledOsrRegion {
 pub struct ExitSig {
     pub kind: ExitKind,
     pub live: FrameMap,
+    /// What the frame's registers are proved to hold at this leave (`FrameFacts`, the compile-time facts of the
+    /// leave's PC): a target the frame resumes into checks them, not the frame's values.
+    pub facts: FrameFacts,
 }
 
 /// One leave of a unit: its sig, its place, its dense site id, the first unit PC that leaves there, and its missing fact.
