@@ -95,27 +95,8 @@ impl Vm {
 
     fn install_plain_date_time_getters(&mut self, prototype: Value) -> Result<(), JsError> {
         for (name, native) in DATE_TIME_GETTERS {
-            self.install_plain_date_time_getter(prototype, name, native)?;
+            self.install_getter(prototype, name, native)?;
         }
-        Ok(())
-    }
-
-    fn install_plain_date_time_getter(
-        &mut self,
-        prototype: Value,
-        name: &str,
-        native: Native,
-    ) -> Result<(), JsError> {
-        let getter = self.native_value(native);
-        self.set_builtin_function_name(getter, &format!("get {name}"))?;
-        let atom = self.intern_atom(name);
-        self.set_property_with_attributes(
-            prototype,
-            atom,
-            Value::UNDEFINED,
-            PropertyAttributes::builtin_accessor(Some(getter), None),
-        )?;
-
         Ok(())
     }
 
