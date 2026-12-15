@@ -80,7 +80,7 @@ impl Compiler {
                 let t = self.compile_expr_to_reg(table);
                 let k = self.compile_expr_to_reg(key);
                 let v = self.compile_expr_to_reg(value);
-                self.fn_mut().code.emit_set_index(v, t, k);
+                self.fn_mut().code.emit_set_index(v, t, k, false);
                 self.fn_mut().next_reg = saved;
                 Ok(true)
             }
@@ -119,7 +119,7 @@ impl Compiler {
                     .emit_set_field(val_reg, *table, site, atom);
             }
             EvalLValue::Index { table, key } => {
-                self.fn_mut().code.emit_set_index(val_reg, *table, *key);
+                self.fn_mut().code.emit_set_index(val_reg, *table, *key, false);
             }
         }
         Ok(())
@@ -141,7 +141,7 @@ impl Compiler {
             VarLookup::Local { slot, .. } => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(val_reg, Register::from_raw(0), 0, u32::from(slot));
+                    .emit_store_local(val_reg, Register::from_raw(0), false, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);

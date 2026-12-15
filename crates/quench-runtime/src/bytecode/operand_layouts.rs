@@ -19,7 +19,10 @@ impl FieldLayout {
     pub const fn reads_register(self) -> bool {
         matches!(
             self,
-            Self::Register | Self::RegisterWindowBase | Self::LoopWindowBase | Self::ReadWriteRegister
+            Self::Register
+                | Self::RegisterWindowBase
+                | Self::LoopWindowBase
+                | Self::ReadWriteRegister
         )
     }
 
@@ -63,7 +66,7 @@ pub enum InstructionField {
 }
 
 impl InstructionField {
-    pub const ALL: &'static [Self] = &[Self::A, Self::B, Self::C];
+    pub const ALL: &'static [Self; 3] = &[Self::A, Self::B, Self::C];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

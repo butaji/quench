@@ -1,8 +1,8 @@
 //! The registers an instruction reads, derived from the opcode field layouts.
 use super::instruction::WideInstruction;
-use super::{InstructionField, Operand};
+use super::{InstructionField, Operand, Register};
 
-pub(crate) fn used_registers(instruction: WideInstruction) -> Vec<u16> {
+pub(crate) fn used_registers(instruction: WideInstruction) -> Vec<Register> {
     InstructionField::ALL
         .iter()
         .copied()
@@ -10,7 +10,7 @@ pub(crate) fn used_registers(instruction: WideInstruction) -> Vec<u16> {
             let layout = instruction.op().field_layout(field);
             let value = instruction.field_value(field);
             if layout.reads_register() {
-                Some(value)
+                Some(Register::from_raw(value))
             } else if layout.is_operand_field() {
                 Operand(value).register_index()
             } else {

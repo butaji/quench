@@ -76,7 +76,7 @@ pub fn compile_chunk_with_custom_env(
     });
     let cl_reg = wrapper_fn.alloc_reg();
     wrapper_fn.code.emit_make_closure(cl_reg, chunk_id);
-    wrapper_fn.code.emit_return(cl_reg, RETURN_ONE_VALUE);
+    wrapper_fn.code.emit_return(cl_reg, RETURN_ONE_VALUE != 0);
 
     let chunk_fn = FnState::new(chunk_id, Some(0), 1, true, scan);
     compiler.fn_stack.push(wrapper_fn);

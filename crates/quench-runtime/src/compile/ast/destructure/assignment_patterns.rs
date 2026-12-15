@@ -1,6 +1,7 @@
 //! Destructuring compilation: assignment patterns.
 
 use super::*;
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn assign_pattern(
@@ -41,13 +42,7 @@ impl FunctionCompiler<'_, '_> {
         let reference = self.prepare_assignment_name(atom);
         excluded.push(self.literal(Constant::String(property.binding.name.as_str().into())));
         let cache = self.owner.cache_site();
-        self.emit(
-            Op::GetField,
-            selected,
-            FieldBase::register(value).0,
-            cache,
-            atom,
-        );
+        self.get_field(selected, value, cache, atom);
         if let Some(init) = &property.init {
             self.assign_default_value_named(selected, init, Some(atom));
         }

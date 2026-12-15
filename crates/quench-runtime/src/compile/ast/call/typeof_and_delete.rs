@@ -1,6 +1,7 @@
 //! Call expression compilation: typeof and delete.
 
 use super::*;
+use crate::bytecode::Emit as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn unary(&mut self, value: &UnaryExpression<'_>) -> Register {
@@ -38,13 +39,7 @@ impl FunctionCompiler<'_, '_> {
             if !self.binds_name(atom) {
                 let input = self.reg();
                 let cache = self.owner.cache_site();
-                self.emit(
-                    Op::LoadNameTypeof,
-                    input,
-                    Register::from_raw(0),
-                    cache,
-                    atom,
-                );
+                self.emit_load_name_typeof(input, cache, atom);
                 return input;
             }
         }
@@ -161,8 +156,7 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         let dst = self.reg();
-        let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
-        self.emit(delete, dst, target, key, 0);
+        self.emit_delete(dst, target, key, self.strict);
         dst
     }
 
@@ -175,13 +169,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let atom = self.owner.atom(identifier.name.as_str());
         let result = self.reg();
-        self.emit(
-            Op::DeleteName,
-            result,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            atom,
-        );
+        self.emit_delete_name(result, atom);
         result
     }
 

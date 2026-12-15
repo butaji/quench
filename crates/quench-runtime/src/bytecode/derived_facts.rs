@@ -81,7 +81,7 @@ impl ResidualProgram {
                 .instructions()
                 .filter(|instruction| instruction.op().loads_name())
                 .find_map(
-                    |instruction| match self.atom_name(instruction.atom_index() as usize) {
+                    |instruction| match self.atom_name(instruction.atom_index().index()) {
                         Some("eval") => Some("eval"),
                         Some("Function") => Some("the Function constructor"),
                         _ => None,

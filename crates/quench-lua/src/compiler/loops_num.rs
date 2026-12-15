@@ -32,7 +32,7 @@ impl Compiler {
         let prep = self
             .fn_mut()
             .code
-            .emit_counted_loop_prep(window, u16::from(is_static), 0);
+            .emit_counted_loop_prep(window, is_static, 0);
         let visible = self.fn_mut().alloc_reg();
         self.fn_mut().code.emit_move(visible, window);
         let loop_idx = self.push_loop();

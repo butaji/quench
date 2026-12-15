@@ -23,7 +23,7 @@ impl Compiler {
         main_fn.code.emit_load_name(tmp, g_site, g_atom);
         main_fn
             .code
-            .emit_store_local(tmp, Register::from_raw(0), 0, u32::from(env_slot));
+            .emit_store_local(tmp, Register::from_raw(0), false, u32::from(env_slot));
         main_fn.next_reg = tmp;
         self.fn_stack.push(main_fn);
         let flow = self.compile_block_stmts(&block.stmts);

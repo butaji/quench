@@ -232,7 +232,7 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
 /// `operation` is one.
 pub fn set_field_store<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Option<Register>, u32, u16, bool)> {
+) -> Option<(Register, Option<Register>, Atom, u16, bool)> {
     match operation {
         Some(Operation::SetField {
             value,
@@ -383,6 +383,7 @@ pub enum ElementAccess {
         value: Register,
         base: Register,
         key: Register,
+        strict: bool,
     },
 }
 

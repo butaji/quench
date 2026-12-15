@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::Emit as _;
 use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
@@ -96,13 +97,12 @@ impl FunctionCompiler<'_, '_> {
             BinaryOperator::StrictEquality
         };
         let constant = self.constant_operand(constant);
-        self.emit(
-            Op::JumpBinaryFalse,
-            operator as u16,
-            Operand::register(value).0,
-            constant.0,
-            0,
-        )
+        self.jump_unless(
+            operator as u32,
+            Operand::register(value),
+            constant,
+            crate::bytecode::Pc::UNPATCHED,
+        ).into()
     }
 
     pub(super) fn emit_optional_prefix(
@@ -246,8 +246,7 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         if let Some((receiver, key)) = reference {
-            let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
-            self.emit(delete, result, receiver, key, 0);
+            self.emit_delete(result, receiver, key, self.strict);
         }
         self.close_optional_chain(parent_chain);
         result

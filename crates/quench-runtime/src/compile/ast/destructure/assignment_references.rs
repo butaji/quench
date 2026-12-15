@@ -41,13 +41,7 @@ impl FunctionCompiler<'_, '_> {
             return self.load_atom(atom);
         };
         let value = self.reg();
-        self.emit(
-            Op::LoadResolvedName,
-            value,
-            environment,
-            u16::from(self.strict),
-            atom,
-        );
+        self.emit_load_resolved_name(value, environment, self.strict, atom);
         value
     }
 
@@ -62,7 +56,7 @@ impl FunctionCompiler<'_, '_> {
     fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
         let value = self.reg();
         let cache = self.owner.cache_site();
-        self.emit_get_field(value, base.0, cache, atom);
+        self.emit_get_field(value, base.0, cache, atom.raw());
         value
     }
 
@@ -268,30 +262,27 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_set(base, key, value, receiver),
             AssignmentReference::PrivateField { object, atom } => {
-                self.emit(
-                    Op::CheckPrivate,
-                    object,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    atom,
-                );
+                self.emit_check_private(object, atom);
                 let site = self.owner.cache_site();
                 self.emit_set_field(value, object, site, atom);
             }
             AssignmentReference::Index { object, key } => {
-                let store = self.strict_form(Op::SetIndex, Op::SetIndexStrict);
-                self.emit(store, value, object, key, 0);
+                self.emit_set_index(value, object, key, self.strict);
             }
         }
     }
 
     /// Stores into the binding `atom`: through the resolved `environment` when the name resolves
     /// at run time, otherwise as an ordinary name.
-    fn store_name_reference(&mut self, atom: Atom, environment: Option<Register>, value: Register) {
+    pub(super) fn store_name_reference(
+        &mut self,
+        atom: Atom,
+        environment: Option<Register>,
+        value: Register,
+    ) {
         match environment {
             Some(environment) => {
-                let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
-                self.emit(store, value, environment, Register::from_raw(0), atom);
+                self.emit_store_resolved_name(value, environment, self.strict, atom);
             }
             None => self.store_atom(atom, value),
         }
@@ -319,13 +310,7 @@ impl FunctionCompiler<'_, '_> {
         let environment = if resolve_reference {
             let resolved = self.reg();
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::ResolveName,
-                resolved,
-                u16::from(capture_global_reference),
-                cache,
-                atom,
-            );
+            self.emit_resolve_name(resolved, capture_global_reference, cache, atom);
             Some(resolved)
         } else {
             None

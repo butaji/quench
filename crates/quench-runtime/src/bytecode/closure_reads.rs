@@ -193,7 +193,7 @@ impl ClosureReads {
                 .map(|(function, reads)| {
                     FunctionReads::new(
                         function.parent,
-                        function.kind.is_arrow(),
+                        function.is_arrow,
                         reads.map(|mut reads| {
                             reads.sort_unstable();
                             reads.dedup();
@@ -268,7 +268,7 @@ impl ClosureReads {
         {
             return false;
         }
-        if closure.kind.is_arrow() && reads_lexical() {
+        if closure.is_arrow && reads_lexical() {
             return false;
         }
         let mut owner = closure.enclosing();

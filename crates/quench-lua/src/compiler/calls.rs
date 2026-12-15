@@ -126,7 +126,7 @@ impl Compiler {
             [value] if !value.is_multival() => {
                 let reg = self.compile_expr_to_reg(value);
                 self.emit_close_list(close);
-                self.fn_mut().code.emit_return(reg, RETURN_ONE_VALUE);
+                self.fn_mut().code.emit_return(reg, RETURN_ONE_VALUE != 0);
             }
             _ => self.compile_multi_return(values, close),
         }
@@ -139,7 +139,7 @@ impl Compiler {
         let this = self.fn_mut().undefined_register();
         if values.is_empty() {
             self.emit_close_list(close);
-            self.fn_mut().code.emit_return(this, RETURN_NO_VALUES);
+            self.fn_mut().code.emit_return(this, RETURN_NO_VALUES != 0);
             return;
         }
         let result = CallResult::Returned(Register::from_raw(0));
@@ -200,7 +200,7 @@ impl Compiler {
                 .code
                 .emit_load_local(dst, 0, 0, u32::from(slot));
         } else {
-            self.fn_mut().code.emit_make_array(dst, 0, 0, 0);
+            self.fn_mut().code.emit_make_array(dst, false, false, 0);
         }
     }
 }

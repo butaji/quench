@@ -97,7 +97,7 @@ impl Function {
         (loads_undefined_constant(completion, constants) && completion.returns_from_frame())
             || (completion.op().traits().has(Traits::RETURN_VALUE)
                 && !completion.returns_no_values()
-                && completion.register_a() >= self.params
+                && completion.register_a().raw() >= self.params
                 && match scan.temporaries.value(completion.register_a()) {
                     Some(value) => {
                         value == InitializerValue::Constant(InitializerConstant::Undefined)
@@ -313,13 +313,7 @@ impl Function {
         else {
             return None;
         };
-        let shaped = forwards_this_method(method, apply, this, arguments, call, arguments_slot)
-            && returns_undefined(undefined, completion, constants);
-        shaped.then(|| ForwardedThisMethod {
-            method: (method.imm(), method.c()),
-            apply: (apply.imm(), apply.c()),
-            call_pc: FORWARDED_THIS_METHOD_CALL,
-            call_result: call.a(),
-        })
+        returns_undefined(undefined, completion, constants).then_some(())?;
+        forwards_this_method(method, apply, this, arguments, call, arguments_slot)
     }
 }

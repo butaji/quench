@@ -54,7 +54,7 @@ pub const fn row_step(op: Op) -> RowStep {
         Some(Decoder::Local) => RowStep::Local,
         Some(Decoder::Names) | Some(Decoder::Proved) => RowStep::Names,
         Some(Decoder::Property) => match op {
-            Op::Delete | Op::DeleteStrict => RowStep::Keyed,
+            Op::Delete => RowStep::Keyed,
             _ => RowStep::Property,
         },
         Some(Decoder::Element) => RowStep::Keyed,

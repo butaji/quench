@@ -59,9 +59,12 @@ impl<'a> ScanCursor<'a> {
         let register = self.temporary_load(load, Traits::THIS_LEAF)?;
         if !check.op().checks_private_brand()
             || check.register_in(InstructionField::A) != Some(register)
-            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
+            || !set
+                .op()
+                .field_store()
+                .is_some_and(|store| store.receiver == StoreReceiver::Register)
             || set.register_b() != register
-            || set.imm() != check.imm()
+            || set.atom_index() != check.atom_index()
             || set.register_a() == register
         {
             return None;
@@ -148,7 +151,9 @@ impl InitializerScan {
         let [load] = cursor.window::<1>()?;
         let register = cursor.temporary_load(load, Traits::CAPTURE_LOAD)?;
         let loads = self.home.is_none()
-            && self.receiver_register().is_some_and(|receiver| receiver != register);
+            && self
+                .receiver_register()
+                .is_some_and(|receiver| receiver != register);
         loads.then(|| {
             self.temporaries.forget(register);
             self.home = Some((register, load.imm()));
@@ -170,13 +175,13 @@ impl InitializerScan {
             || self
                 .stores
                 .iter()
-                .any(|stored| stored.atom == define.imm() && stored.home.is_some())
+                .any(|stored| stored.atom == define.atom_index() && stored.home.is_some())
         {
             return None;
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: define.atom_index(),
             site: 0,
             value,
             home: Some(capture),
@@ -188,7 +193,7 @@ impl InitializerScan {
     /// it passes (the receiver holds the field) and the store, of a parameter or a temporary.
     pub(super) fn private_field_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let (register, set) = cursor.private_assignment()?;
-        let atom = set.imm();
+        let atom = set.atom_index();
         let home = self
             .stores
             .iter()
@@ -263,7 +268,7 @@ impl InitializerScan {
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: define.atom_index(),
             site: define.c(),
             value,
             home: None,
@@ -329,7 +334,7 @@ impl InitializerScan {
             return None;
         }
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: set.atom_index(),
             site: set.c(),
             value: InitializerValue::Parameter {
                 parameter: p.raw(),
@@ -354,7 +359,7 @@ impl InitializerScan {
             None => self.temporaries.value(set.register_a())?,
         };
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: set.atom_index(),
             site: set.c(),
             value,
             home: None,
@@ -386,7 +391,7 @@ pub(super) fn conditional_jump_shaped(
     jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
         && copy.op().copies_register()
         && copy.register_b() == p
-        && copy.result_register() >= cursor.params
+        && copy.result_register().raw() >= cursor.params
         && skip.op().traits().has(Traits::UNCONDITIONAL_JUMP)
         && skip.jump_target() == cursor.target(CONDITIONAL_STORE_OFFSET)
 }

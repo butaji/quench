@@ -1,3 +1,5 @@
+mod flag_encoding;
+
 use super::*;
 
 /// A `Function` running `$code` with the given source positions, locals, registers and root
