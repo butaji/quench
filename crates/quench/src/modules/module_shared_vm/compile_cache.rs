@@ -21,10 +21,10 @@ fn compile_cache_result(
 ) -> Result<RootId, RootedError> {
     let result = context.object_rooted()?;
     let status = context.number(status);
-    set(context, result, "status", status)?;
+    set_checked(context, result, "status", status, "install module.")?;
     if let Some(message) = message {
         let message = context.string_rooted(message);
-        set(context, result, "message", message)?;
+        set_checked(context, result, "message", message, "install module.")?;
     }
     Ok(result)
 }

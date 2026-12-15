@@ -107,7 +107,7 @@ fn shift_optional_operands(
         *callback = arguments_value;
         *arguments = undefined;
         *options = undefined;
-    } else if !nullish(context, arguments_value)
+    } else if !is_nullish(context, arguments_value)
         && context.is_object_rooted(arguments_value)?
         && !context.is_array_rooted(arguments_value)?
     {
@@ -127,14 +127,14 @@ fn check_operands(
     options: RootId,
     callback: RootId,
 ) -> Result<(), RootedError> {
-    if !nullish(context, options)
+    if !is_nullish(context, options)
         && (!context.is_object_rooted(options)? || context.is_array_rooted(options)?)
     {
         return Err(super::super::util_shared_vm::argument_type_error(
             context, options, "options", "object",
         )?);
     }
-    if !nullish(context, callback) && !context.is_callable_rooted(callback)? {
+    if !is_nullish(context, callback) && !context.is_callable_rooted(callback)? {
         return Err(super::super::util_shared_vm::argument_type_error(
             context, callback, "callback", "function",
         )?);
@@ -147,14 +147,14 @@ fn argument_array(
     context: &mut NativeContext<'_>,
     arguments: RootId,
 ) -> Result<RootId, RootedError> {
-    if nullish(context, arguments) {
+    if is_nullish(context, arguments) {
         return context.array_rooted(&[]);
     }
     if !context.is_array_rooted(arguments)? {
         return Ok(arguments);
     }
     let length = get(context, arguments, "length")?;
-    let length = number(context, length).unwrap_or(0.0) as usize;
+    let length = number_option(context, length).unwrap_or(0.0) as usize;
     let values = (0..length)
         .map(|index| get(context, arguments, &index.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
@@ -179,7 +179,7 @@ fn exec_file_options(
     ] {
         set(context, options, name, value)?;
     }
-    if !nullish(context, source_options) {
+    if !is_nullish(context, source_options) {
         for key in context.enumerable_own_keys_rooted(source_options, true, true)? {
             let value = context.get_property_rooted(source_options, key)?;
             context.set_property_rooted(options, key, value, options)?;
@@ -216,8 +216,8 @@ fn attach_child_listeners(
         } else {
             (child, event)
         };
-        if !nullish(context, emitter) {
-            if matches!(event, "stdout" | "stderr") && !nullish(context, encoding) {
+        if !is_nullish(context, emitter) {
+            if matches!(event, "stdout" | "stderr") && !is_nullish(context, encoding) {
                 call_method(context, emitter, "setEncoding", &[encoding])?;
             }
             let name = context.string_rooted(name);
@@ -232,7 +232,7 @@ fn arm_timeout(
     state: RootId,
     timeout: RootId,
 ) -> Result<(), RootedError> {
-    if number(context, timeout).is_some_and(|timeout| timeout > 0.0) {
+    if number_option(context, timeout).is_some_and(|timeout| timeout > 0.0) {
         let kind = context.string_rooted("timeout");
         let data = context.array_rooted(&[state, kind])?;
         let handler = context

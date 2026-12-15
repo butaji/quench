@@ -184,7 +184,7 @@ fn spawn_env_pairs(
     options: RootId,
 ) -> Result<RootId, RootedError> {
     let pairs = property(context, options, "envPairs")?;
-    if !is_undefined_root(context, pairs) && !context.is_array_rooted(pairs)? {
+    if !is_undefined(context, pairs) && !context.is_array_rooted(pairs)? {
         return Err(
             crate::modules::util_shared_vm::argument_type_error_with_expected(
                 context,
@@ -224,7 +224,7 @@ fn spawn_argv(
     receiver: RootId,
 ) -> Result<RootId, RootedError> {
     let argv = property(context, options, "args")?;
-    let spawnargs = if is_undefined_root(context, argv) {
+    let spawnargs = if is_undefined(context, argv) {
         context.array_rooted(&[])?
     } else {
         if !context.is_array_rooted(argv)? {
@@ -289,7 +289,7 @@ fn link_spawn_backend(
         let argv0 = context.string_rooted(argv0);
         set_checked(context, backend, "argv0", argv0, CHILD_RESULT_OWNER)?;
     }
-    if !is_undefined_root(context, pairs) {
+    if !is_undefined(context, pairs) {
         set_spawn_env(context, backend, pairs)?;
     }
     Ok(())

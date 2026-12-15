@@ -46,8 +46,8 @@ fn parent_accessors(
     let mut deprecated = Vec::new();
     for target in [parent_get, parent_set] {
         let data = context.null_object_rooted()?;
-        set(context, data, "target", target)?;
-        set(context, data, "warned", warned)?;
+        set_checked(context, data, "target", target, "install module.")?;
+        set_checked(context, data, "warned", warned, "install module.")?;
         deprecated.push(context.host_function_named_with_data(
             crate::host::shared_vm::operation!("moduleParentDeprecated"),
             "deprecated",
@@ -74,7 +74,7 @@ pub(super) fn install_prototype_methods(
     ] {
         let method = context.host_constructor(operation)?;
         name_function(context, method, name)?;
-        set(context, prototype, name, method)?;
+        set_checked(context, prototype, name, method, "install module.")?;
     }
     Ok(())
 }
@@ -97,9 +97,9 @@ pub(super) fn install_builtin_names(
         .map(|name| context.string_rooted(name))
         .collect::<Vec<_>>();
     let names = context.array_rooted(&names)?;
-    set(context, module, "builtinModules", names)?;
+    set_checked(context, module, "builtinModules", names, "install module.")?;
     let is_builtin = context.host_function(crate::host::shared_vm::operation!("isBuiltin"))?;
-    set(context, module, "isBuiltin", is_builtin)
+    set_checked(context, module, "isBuiltin", is_builtin, "install module.")
 }
 
 /// `createRequire`, `_nodeModulePaths`, `globalPaths`, `runMain` and `_stat`.
@@ -116,12 +116,12 @@ pub(super) fn install_module_loader(
     let stat = context.host_function(crate::host::shared_vm::operation!(
         "fsBindingInternalModuleStat",
     ))?;
-    set(context, module, "createRequire", create_require)?;
-    set(context, module, "_nodeModulePaths", paths)?;
+    set_checked(context, module, "createRequire", create_require, "install module.")?;
+    set_checked(context, module, "_nodeModulePaths", paths, "install module.")?;
     install_global_paths(context, module)?;
     let run_main = context.host_function(crate::host::shared_vm::operation!("moduleRunMain"))?;
-    set(context, module, "runMain", run_main)?;
-    set(context, module, "_stat", stat)
+    set_checked(context, module, "runMain", run_main, "install module.")?;
+    set_checked(context, module, "_stat", stat, "install module.")
 }
 
 /// `module.constants`, whose `compileCacheStatus` holds the cache statuses.
@@ -133,10 +133,10 @@ pub(super) fn install_constants(
     let status = context.object_rooted()?;
     for (name, value) in COMPILE_CACHE_STATUS {
         let value = context.number(*value);
-        set(context, status, name, value)?;
+        set_checked(context, status, name, value, "install module.")?;
     }
-    set(context, constants, "compileCacheStatus", status)?;
-    set(context, module, "constants", constants)
+    set_checked(context, constants, "compileCacheStatus", status, "install module.")?;
+    set_checked(context, module, "constants", constants, "install module.")
 }
 
 /// The compile-cache functions of `module`.
@@ -159,7 +159,7 @@ pub(super) fn install_compile_cache_functions(
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        set(context, module, name, function)?;
+        set_checked(context, module, name, function, "install module.")?;
     }
     Ok(())
 }
@@ -182,7 +182,7 @@ pub(super) fn install_path_hooks(
         ("_load", crate::host::shared_vm::operation!("moduleLoad")),
     ] {
         let function = context.host_function_named_with_data(operation, name, module)?;
-        set(context, module, name, function)?;
+        set_checked(context, module, name, function, "install module.")?;
     }
     Ok(())
 }

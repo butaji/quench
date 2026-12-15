@@ -4,12 +4,12 @@ use super::code_units::utf8_decoder;
 use super::keypress::install_keypress_decoder;
 use super::slot::Slot;
 use super::{
-    arguments, call_slot, invalid_type, invalid_value, is_function, number_of, text, thrown,
+    call_slot, invalid_type, invalid_value, is_function, number_option, text, thrown,
     DEFAULT_PROMPT, ESCAPE_CODE_TIMEOUT, HISTORY_SIZE, MIN_CRLF_DELAY, NO_HISTORY_ENTRY, TAB_SIZE,
 };
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, put_slot, Context,
-    Outcome,
+    arg, call_method, captures, closure, first_args, get, is_nullish, is_undefined, put, put_slot,
+    Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{
     next_tick, number, on, once, put_bool, put_number, truthy_member, Class,
@@ -64,7 +64,7 @@ fn argument_settings(
 
 /// `InterfaceConstructor(input, output, completer, terminal)`.
 fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let [input, output, completer, terminal] = arguments(c, args);
+    let [input, output, completer, terminal] = first_args::<4>(c, args);
     put_defaults(c, this)?;
     let mut settings = argument_settings(c, input, output, completer, terminal);
     if !is_nullish(c, input) && truthy_member(c, input, "input")? {
@@ -163,7 +163,7 @@ fn read_escape_code_timeout(
     if is_undefined(c, timeout) {
         return Ok(());
     }
-    if number_of(c, timeout).is_some_and(f64::is_finite) {
+    if number_option(c, timeout).is_some_and(f64::is_finite) {
         put(c, this, "escapeCodeTimeout", timeout)
     } else {
         let current = get(c, this, "escapeCodeTimeout")?;
@@ -201,7 +201,7 @@ fn check_settings(c: &mut Context<'_>, settings: &mut Settings) -> Result<(), Ro
 
 /// `historySize` is a number, and not negative.
 fn check_history_size(c: &mut Context<'_>, history_size: RootId) -> Result<(), RootedError> {
-    match number_of(c, history_size) {
+    match number_option(c, history_size) {
         None => Err(invalid_type(
             c,
             history_size,
@@ -402,7 +402,7 @@ pub(crate) fn interface_constructor(c: &mut Context<'_>, this: RootId, args: &[R
 /// (one argument) is adapted to the callback form.
 pub(crate) fn legacy_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let [class] = captures(c)?;
-    let mut args: [RootId; INTERFACE_ARGUMENTS] = arguments(c, args);
+    let mut args: [RootId; INTERFACE_ARGUMENTS] = first_args(c, args);
     if c.new_target_rooted().is_none()
         && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?)
     {

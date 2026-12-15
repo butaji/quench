@@ -1,8 +1,9 @@
 //! Moving text in and out of a Buffer: `fill`, `write`, `toString` and the `*Write` and
 //! `*Slice` encoding methods, and `toJSON`.
 use super::*;
-use crate::modules::buffer_binding_shared_vm::writable_prefix;
 use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
+use crate::modules::buffer_binding_shared_vm::writable_prefix;
+use crate::modules::js::number_option;
 
 /// The lowest code unit a one-character `fill` string keeps its byte value for, as ASCII.
 const FILL_ASCII_LIMIT: u16 = 0x80;
@@ -29,7 +30,7 @@ pub(super) fn fill_buffer(
     if checked && stop > length {
         return Err(out_of_bounds(c, None)?);
     }
-    if let Some(number) = number_of(c, value) {
+    if let Some(number) = number_option(c, value) {
         return fill_number(c, buffer, number, start, stop, length);
     }
     fill_binding(c, buffer, value, start, stop, text_encoding)
@@ -154,7 +155,7 @@ fn fill_binding(
         missing,
         &[buffer, value, start_value, stop_value, encoding_value],
     )?;
-    match number_of(c, result) {
+    match number_option(c, result) {
         Some(FILL_INVALID_VALUE) => Err(crate::modules::util_shared_vm::argument_value_error(
             c,
             value,

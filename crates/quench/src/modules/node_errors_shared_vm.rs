@@ -21,13 +21,15 @@ pub(crate) enum ErrorClass {
     Error,
     TypeError,
     RangeError,
+    SyntaxError,
 }
 impl ErrorClass {
-    fn create(self, context: &mut NativeContext<'_>, message: &str) -> Result<RootId, RootedError> {
+    pub(crate) fn create(self, context: &mut NativeContext<'_>, message: &str) -> Result<RootId, RootedError> {
         match self {
             Self::Error => context.error_rooted(message),
             Self::TypeError => context.type_error_rooted(message),
             Self::RangeError => context.range_error_rooted(message),
+            Self::SyntaxError => context.syntax_error_rooted(message),
         }
     }
 }

@@ -1,14 +1,16 @@
 //! The `question` methods: the callback form and the promise form.
 
 use super::slot::Slot;
-use super::{arguments, call_slot, is_function, text};
-use crate::modules::js::{arg, call_method, captures, closure, get, put_slot, Context, Outcome};
+use super::{call_slot, is_function, text};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, first_args, get, put_slot,
+};
 use crate::modules::stream_shared_vm::{put_bool, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
 /// `readline.Interface.prototype.question(query[, options], cb)`.
 pub(crate) fn question(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let [query, options, callback] = arguments(c, args);
+    let [query, options, callback] = first_args(c, args);
     let mut callback = if is_function(c, options) {
         options
     } else {

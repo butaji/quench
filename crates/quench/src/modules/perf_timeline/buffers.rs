@@ -43,7 +43,7 @@ fn start_of(c: &mut Context<'_>, entry: RootId) -> f64 {
     };
     get(c, record, "startTime")
         .ok()
-        .and_then(|start| number_of(c, start))
+        .and_then(|start| number_option(c, start))
         .unwrap_or(f64::NAN)
 }
 

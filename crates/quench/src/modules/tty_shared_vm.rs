@@ -143,8 +143,9 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
 /// `ERR_TTY_INIT_FAILED`: `uv_tty_init` refused a descriptor that is not a terminal.
 fn init_failed(c: &mut Context<'_>) -> RootedError {
     let built = (|| {
+        let errno = -libc::EINVAL;
         let (code, description) = super::util_system_error_shared_vm::system_error_entry(
-            f64::from(-libc::EINVAL),
+            f64::from(errno),
         )
         .ok_or_else(|| RootedError::host("EINVAL missing from the uv error table"))?;
         const SYSCALL: &str = "uv_tty_init";

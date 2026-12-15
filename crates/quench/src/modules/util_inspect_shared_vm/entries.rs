@@ -7,6 +7,7 @@ use super::primitives::primitive_text;
 use super::text::{plural, push_remaining};
 use super::*;
 use crate::modules::console_shared_vm::ENTRY_INDENTATION;
+use crate::modules::js::number_option;
 use quench_runtime::{BuiltinData, PromiseSnapshot};
 
 /// `numberRegExp`'s largest array index: arrays hold at most 2^32 - 1 elements.
@@ -370,7 +371,7 @@ impl Inspector {
 /// `array.length` as a count.
 pub(super) fn array_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     let length = get(c, value, "length")?;
-    Ok(number_of(c, length).unwrap_or_default().max(0.0) as usize)
+    Ok(number_option(c, length).unwrap_or_default().max(0.0) as usize)
 }
 
 /// Whether the first `count` elements are numbers or bigints (`groupArrayElements`' order).

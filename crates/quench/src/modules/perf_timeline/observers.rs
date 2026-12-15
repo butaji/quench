@@ -115,7 +115,7 @@ fn observation_kind(
     single_type: RootId,
 ) -> Result<f64, RootedError> {
     let kind = get(c, state, "kind")?;
-    match number_of(c, kind) {
+    match number_option(c, kind) {
         None => {
             let kind = if !is_undefined(c, single_type) {
                 OBSERVE_SINGLE

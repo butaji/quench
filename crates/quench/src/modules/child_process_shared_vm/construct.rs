@@ -109,7 +109,7 @@ fn construct_argv(
     } else {
         undefined
     };
-    let argv0 = if is_undefined_root(context, argv0) {
+    let argv0 = if is_undefined(context, argv0) {
         file
     } else {
         argv0

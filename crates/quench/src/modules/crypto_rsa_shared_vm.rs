@@ -8,6 +8,8 @@ use super::{
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
 };
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 

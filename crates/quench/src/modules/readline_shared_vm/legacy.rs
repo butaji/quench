@@ -3,12 +3,12 @@
 use super::construction::INTERFACE_ARGUMENTS;
 use super::install::{LATE_METHODS, METHODS};
 use super::slot::Slot;
-use super::{arguments, slot, text};
+use super::{slot, text};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
     install_members,
 };
-use crate::modules::js::{arg, call_method, get, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, first_args, get};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -46,7 +46,7 @@ pub(crate) fn field_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
 /// `createInterface(input, output, completer, terminal)`, closing over the class.
 pub(crate) fn create_interface(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let class = c.host_function_data()?;
-    let args: [RootId; INTERFACE_ARGUMENTS] = arguments(c, args);
+    let args: [RootId; INTERFACE_ARGUMENTS] = first_args(c, args);
     c.construct_rooted(class, class, &args)
 }
 

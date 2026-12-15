@@ -104,7 +104,7 @@ pub(crate) fn timed_complete(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Ou
 fn complete_timed_call(c: &mut Context<'_>, call: RootId) -> Result<(), RootedError> {
     let data = get(c, call, "timerified")?;
     let start = get(c, call, "start")?;
-    let start = number_of(c, start).unwrap_or_default();
+    let start = number_option(c, start).unwrap_or_default();
     let duration = elapsed_ms(c) - start;
     let histogram = get(c, data, "histogram")?;
     if !is_undefined(c, histogram) {

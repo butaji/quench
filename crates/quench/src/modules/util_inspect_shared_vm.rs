@@ -15,7 +15,7 @@ mod shape;
 mod tables;
 mod text;
 
-use crate::modules::js::{Context, get, number_option};
+use crate::modules::js::{Context, get};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 use inspector::{Extras, Formatter, Inspector};
 use quench_runtime::{RootId, RootedError, ValueType};

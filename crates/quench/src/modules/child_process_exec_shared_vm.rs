@@ -3,7 +3,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{THIRD_ARGUMENT, call_method, is_nullish, number_option};
+use crate::modules::js::{THIRD_ARGUMENT, call_method, get, is_nullish, number_option, set};
 
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -349,17 +349,4 @@ fn limit_range(number: f64, integer: bool) -> &'static str {
     } else {
         ">= 0"
     }
-}
-
-use crate::modules::js::get;
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
 }

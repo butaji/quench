@@ -9,7 +9,7 @@ fn mark_time(c: &mut Context<'_>, value: RootId) -> Result<Option<f64>, RootedEr
     if is_undefined(c, value) {
         return Ok(None);
     }
-    if let Some(time) = number_of(c, value) {
+    if let Some(time) = number_option(c, value) {
         if time < 0.0 {
             return Err(invalid_timestamp(c, value));
         }

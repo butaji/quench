@@ -121,7 +121,7 @@ pub(crate) fn flush_stdio(
     let state = node_state(context);
     let streams = flushable_streams(&state, id);
     for stream in streams.into_iter().flatten() {
-        if is_null_root(context, stream) {
+        if is_null(context, stream) {
             continue;
         }
         let key = context.string_rooted("resume");

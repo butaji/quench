@@ -60,7 +60,7 @@ impl<W: Copy, F: Family> Id<W, F> {
     /// stride. The one place a staged id becomes an address.
     #[inline(always)]
     pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
-        let offset = stage.mul_imm(self.index(), F::STRIDE);
+        let offset = stage.mul_imm(self.index, F::STRIDE);
         let base = family_base::<S, F>(stage);
         stage.add(base, offset)
     }

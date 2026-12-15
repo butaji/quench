@@ -3,9 +3,9 @@
 
 use super::sockets::set_request_socket;
 use super::{Member, SCHEDULINGS};
-use crate::modules::http_shared_vm::{arguments, class, function, get_slot, put_slot, Class, Slot};
+use crate::modules::http_shared_vm::{Class, Slot, class, function, get_slot, put_slot};
 use crate::modules::js::{
-    call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    Context, Outcome, call_method, first_args, get, is_nullish, is_string, is_undefined, put,
 };
 use crate::modules::stream_shared_vm::{number, truthy_member};
 use quench_runtime::{RootId, RootedError};
@@ -162,7 +162,7 @@ pub(super) fn add_request(
     this: RootId,
     args: &[RootId],
 ) -> Result<(), RootedError> {
-    let [request, options] = arguments(c, args);
+    let [request, options] = first_args(c, args);
     let options = if is_string(c, options) {
         legacy_options(c, args)?
     } else {
@@ -195,7 +195,7 @@ pub(super) fn add_request(
 /// The options object a legacy `addRequest(req, host, port, localAddress)` call implies.
 fn legacy_options(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedError> {
     let legacy = c.null_object_rooted()?;
-    let [_, host, port, local] = arguments(c, args);
+    let [_, host, port, local] = first_args(c, args);
     put(c, legacy, "host", host)?;
     put(c, legacy, "port", port)?;
     put(c, legacy, "localAddress", local)?;

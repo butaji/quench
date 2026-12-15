@@ -61,8 +61,9 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, node_state, put};
+use crate::modules::js::{Context, Outcome, get, get_slot, node_state, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::js::number_option;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -164,10 +165,6 @@ fn is_function(c: &Context<'_>, value: RootId) -> bool {
 
 fn is_number(c: &Context<'_>, value: RootId) -> bool {
     matches!(c.value_type_rooted(value), Some(ValueType::Number))
-}
-
-fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
 }
 
 fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {

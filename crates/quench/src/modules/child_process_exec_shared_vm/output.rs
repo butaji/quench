@@ -19,8 +19,8 @@ pub(super) fn chunk_event(
     let length = chunk_length(context, state, kind, value)?;
     let count_name = format!("{kind}Length");
     let prior = get(context, state, &count_name)?;
-    let prior = number(context, prior).unwrap_or(0.0);
-    let length = number(context, length).unwrap_or(0.0);
+    let prior = number_option(context, prior).unwrap_or(0.0);
+    let length = number_option(context, length).unwrap_or(0.0);
     let total = prior + length;
     let count = context.number(total);
     set(context, state, &count_name, count)?;
@@ -60,7 +60,7 @@ fn chunk_length(
 /// The maxBuffer limit, which is `Infinity` when unset.
 fn max_buffer(context: &mut NativeContext<'_>, state: RootId) -> Result<f64, RootedError> {
     let limit = get(context, state, "maxBuffer")?;
-    Ok(number(context, limit).unwrap_or_else(|| {
+    Ok(number_option(context, limit).unwrap_or_else(|| {
         if context
             .rooted_value(limit)
             .is_some_and(|value| value.is_undefined())
@@ -107,7 +107,7 @@ pub(super) fn collected_output(
             configured
         } else {
             let emitter = get(context, child, stream)?;
-            if nullish(context, emitter) {
+            if is_nullish(context, emitter) {
                 context.undefined()
             } else {
                 get(context, emitter, "readableEncoding")?
@@ -152,7 +152,7 @@ pub(super) fn close_streams(
     let child = get(context, state, "child")?;
     for stream in ["stdout", "stderr"] {
         let emitter = get(context, child, stream)?;
-        if !nullish(context, emitter) {
+        if !is_nullish(context, emitter) {
             call_method(context, emitter, "destroy", &[])?;
         }
     }

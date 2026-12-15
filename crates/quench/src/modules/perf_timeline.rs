@@ -9,9 +9,10 @@ use super::event_target_shared_vm::missing_args;
 
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_inspect, define_tag, getter, illegal_constructor,
-    inspect_as, method, milestone_ms, number_of, plain_object, receiver_slot, slot, to_text,
+    inspect_as, method, milestone_ms, plain_object, receiver_slot, slot, to_text,
     type_error_arg, validate_function, validate_number,
 };
+use crate::modules::js::number_option;
 use crate::modules::event_target_shared_vm::{Attrs, Member, Method, MethodData, install_members};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::modules::util_shared_vm::validate_object;

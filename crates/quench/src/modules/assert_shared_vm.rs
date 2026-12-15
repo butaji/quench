@@ -167,6 +167,22 @@ fn is_object_like(c: &Context<'_>, value: RootId) -> bool {
     )
 }
 
+/// The realm's `builtin_cache` entry under `key`, if one was stored.
+fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
+    node_state(c).borrow().apis.builtin_cache.get(key).copied()
+}
+
+/// Stores `value` in the realm's `builtin_cache` under `key`.
+fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<(), RootedError> {
+    let retained = c.retain(value)?;
+    node_state(c)
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(key.into(), retained);
+    Ok(())
+}
+
 /// Every assertion's host function.
 pub(crate) fn call(
     c: &mut Context<'_>,

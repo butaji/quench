@@ -4,7 +4,7 @@ use super::code_units::{char_length_at, char_length_left, decode_chunk};
 use super::cursor::{command, move_cursor};
 use super::interface_methods::cursor_position;
 use super::slot::Slot;
-use super::{call_slot, member_units, now, number_of, put_units, text, units_of};
+use super::{call_slot, member_units, now, number_option, put_units, text, units_of};
 use crate::modules::js::{
     arg, call_method, get, get_slot, is_undefined, put, put_slot, Context, Outcome,
 };
@@ -107,7 +107,7 @@ fn buffer_partial(
 /// When the last `\r` arrived, or `0`.
 pub(super) fn saw_return_at(c: &mut Context<'_>, this: RootId) -> Result<f64, RootedError> {
     let value = get_slot(c, this, Slot::SawReturnAt)?;
-    Ok(number_of(c, value).unwrap_or(0.0))
+    Ok(number_option(c, value).unwrap_or(0.0))
 }
 
 pub(super) fn line_and_cursor(

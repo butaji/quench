@@ -12,6 +12,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, Key, Method, MethodData,
 };
 use crate::modules::js::node_state;
+use crate::modules::js::number_option;
 use crate::modules::js::{
     Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put,
 };
@@ -30,7 +31,7 @@ pub(super) use crate::modules::js::define_to_string_tag as define_tag;
 pub(crate) use helpers::now;
 pub(super) use helpers::{
     api_member, attach_slot, class, define_inspect, elapsed_ms, getter, illegal_constructor,
-    inspect_as, intrinsic, invalid_this, method, milestone_ms, number_of, plain_object,
+    inspect_as, intrinsic, invalid_this, method, milestone_ms, plain_object,
     receiver_slot, shared_api, slot, to_text, type_error_arg,
 };
 use performance::{brand, create_performance, performance_class, required};

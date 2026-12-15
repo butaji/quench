@@ -1,10 +1,10 @@
 //! The cursor commands: `cursorTo`, `moveCursor`, `clearLine` and `clearScreenDown`.
 
 use super::{
-    arguments, invalid_value, is_function, is_number, number_of, text, thrown,
+    invalid_value, is_function, is_number, number_option, text, thrown,
     CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
 };
-use crate::modules::js::{arg, call_method, is_nullish, is_undefined, Context, Outcome};
+use crate::modules::js::{arg, call_method, first_args, is_nullish, is_undefined, Context, Outcome};
 use crate::modules::node_errors_shared_vm;
 use crate::modules::stream_shared_vm::next_tick;
 use crate::modules::util_shared_vm::validate_function;
@@ -81,30 +81,30 @@ fn position_text(
 
 /// `cursorTo(stream, x[, y][, callback])`.
 pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, x, mut y, mut callback] = arguments(c, args);
+    let [stream, x, mut y, mut callback] = first_args::<4>(c, args);
     optional_callback(c, callback)?;
     if is_function(c, y) {
         callback = y;
         y = c.undefined();
     }
     for (value, name) in [(x, "x"), (y, "y")] {
-        if number_of(c, value).is_some_and(f64::is_nan) {
+        if number_option(c, value).is_some_and(f64::is_nan) {
             return Err(invalid_value(c, value, name));
         }
     }
     if is_nullish(c, stream) || (!is_number(c, x) && !is_number(c, y)) {
         return no_command(c, callback);
     }
-    let Some(column) = number_of(c, x) else {
+    let Some(column) = number_option(c, x) else {
         return Err(missing_column(c));
     };
-    let data = position_text(c, column, number_of(c, y))?;
+    let data = position_text(c, column, number_option(c, y))?;
     write_command(c, stream, &data, callback)
 }
 
 /// `moveCursor(stream, dx, dy[, callback])`.
 pub(crate) fn move_cursor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, dx, dy, callback] = arguments(c, args);
+    let [stream, dx, dy, callback] = first_args::<4>(c, args);
     optional_callback(c, callback)?;
     if is_nullish(c, stream) || !(c.truthy_rooted(dx)? || c.truthy_rooted(dy)?) {
         return no_command(c, callback);
@@ -117,7 +117,7 @@ pub(crate) fn move_cursor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 
 /// `clearLine(stream, dir[, callback])`.
 pub(crate) fn clear_line(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [stream, direction, callback] = arguments(c, args);
+    let [stream, direction, callback] = first_args::<3>(c, args);
     optional_callback(c, callback)?;
     if is_nullish(c, stream) {
         return no_command(c, callback);

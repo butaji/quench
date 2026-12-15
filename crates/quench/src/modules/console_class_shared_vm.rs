@@ -6,7 +6,7 @@
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use super::console_shared_vm::Stream;
-use crate::modules::js::{Context, arg, get, node_state, put};
+use crate::modules::js::{Context, arg, get, memo, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "console_class_shared_vm/methods.rs"]

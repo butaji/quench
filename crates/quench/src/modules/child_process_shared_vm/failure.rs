@@ -1,6 +1,7 @@
 //! Spawn failure and success as the guest observes them: the error and close of a child that
 //! never started, and the `spawn` event of one that did, each delivered on the next tick.
 use super::*;
+use crate::modules::js::is_undefined;
 
 /// The argument position of a failed spawn's tail arguments, after the child and the started
 /// record.
@@ -39,7 +40,7 @@ pub(crate) fn spawn_failed(
 /// Clears a spawn's timeout, which the constructor installed on the child.
 fn clear_spawn_timeout(context: &mut NativeContext<'_>, child: RootId) -> Result<(), RootedError> {
     let timeout = property(context, child, "__quenchTimeout")?;
-    if !is_undefined_root(context, timeout) {
+    if !is_undefined(context, timeout) {
         let global = context.global_root()?;
         let clear_timeout = property(context, global, "clearTimeout")?;
         let undefined = context.undefined();

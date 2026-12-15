@@ -42,7 +42,7 @@ pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, Root
             crate::host::shared_vm::operation!("moduleExtensionDefault"),
             "",
         )?;
-        set(context, extensions, extension, handler)?;
+        set_checked(context, extensions, extension, handler, "install module.")?;
         cache(context, format!("{EXTENSIONS_KEY}{extension}"), handler)?;
     }
     cache(context, EXTENSIONS_KEY.to_owned(), extensions)?;

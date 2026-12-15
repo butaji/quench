@@ -1,6 +1,7 @@
 //! The openings of every other shape: functions, objects, brands, errors, buffers and the rest.
 
 use super::*;
+use crate::modules::js::number_option;
 
 impl Inspector {
     pub(super) fn open_function(
@@ -67,7 +68,7 @@ impl Inspector {
     ) -> Result<Opened, RootedError> {
         let valid = match c.builtin_data_rooted(probe.value)? {
             Some(BuiltinData::Primitive { value: time, .. }) => {
-                number_of(c, time).is_some_and(|time| !time.is_nan())
+                number_option(c, time).is_some_and(|time| !time.is_nan())
             }
             _ => false,
         };

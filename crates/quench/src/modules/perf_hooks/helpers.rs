@@ -100,10 +100,6 @@ pub(in crate::modules) fn to_text(
     c.to_string(text)
 }
 
-pub(in crate::modules) fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
-}
-
 /// A method `name` of `length` parameters that runs `op`, as a member of a table.
 pub(in crate::modules) const fn method(
     name: &'static str,
@@ -180,7 +176,7 @@ pub(in crate::modules) fn inspect_as(
     projection: impl FnOnce(&mut Context<'_>) -> Outcome,
 ) -> Outcome {
     let depth = arg(c, args, 0);
-    if number_of(c, depth).is_some_and(|depth| depth < 0.0) {
+    if number_option(c, depth).is_some_and(|depth| depth < 0.0) {
         return Ok(receiver);
     }
     let options = arg(c, args, 1);

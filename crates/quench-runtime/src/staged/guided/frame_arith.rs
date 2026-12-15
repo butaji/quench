@@ -196,19 +196,12 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         Some((top::<S>(word), cond.map(top_cond::<S>)))
     }
     #[cfg(not(stencil_build))]
-    fn static_operands(
-        &mut self,
-        stage: &mut Guided<S>,
-        operands: [Operand; 2],
-    ) -> Option<crate::staged::compare::PairFact> {
-        self.inner.static_operands(stage.inner(), operands)
-    }
-    #[cfg(not(stencil_build))]
     fn pointer_words(
         &mut self,
         stage: &mut Guided<S>,
         operands: [Operand; 2],
-    ) -> Option<PointerWords<GuidedWord<S>>> {
+    ) -> Option<crate::staged::compare::PointerWords<GuidedWord<S>>> {
+        use crate::staged::compare::PointerWords;
         Some(match self.inner.pointer_words(stage.inner(), operands)? {
             PointerWords::Words { words, nullish } => PointerWords::Words {
                 words: words.map(top::<S>),
@@ -240,21 +233,6 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
     ) -> Option<([GuidedWord<S>; 2], bool)> {
         let (words, maybe) = self.inner.absent_words(stage.inner(), operands)?;
         Some((words.map(top::<S>), maybe))
-    }
-    #[cfg(not(stencil_build))]
-    fn absent_equal(
-        &mut self,
-        stage: &mut Guided<S>,
-        operands: [Operand; 2],
-        strict: bool,
-    ) -> Option<GuidedCond<S>> {
-        self.inner
-            .absent_equal(stage.inner(), operands, strict)
-            .map(top_cond::<S>)
-    }
-    #[cfg(not(stencil_build))]
-    fn identity_typed(&mut self, stage: &mut Guided<S>, operands: [Operand; 2]) -> bool {
-        self.inner.identity_typed(stage.inner(), operands)
     }
 }
 

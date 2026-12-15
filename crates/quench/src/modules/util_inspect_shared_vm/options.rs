@@ -7,6 +7,7 @@ use super::tables::{
 };
 use super::*;
 use crate::modules::console_format_shared_vm::{DEFAULT_DEPTH, DEFAULT_MAX_ARRAY_LENGTH};
+use crate::modules::js::number_option;
 
 /// `inspect(value, showHidden, depth, colors)`: the position of the legacy `depth` argument.
 const LEGACY_DEPTH_ARGUMENT: usize = 2;
@@ -102,7 +103,7 @@ impl Options {
         name: &str,
         value: RootId,
     ) -> Result<(), RootedError> {
-        let number = number_of(c, value);
+        let number = number_option(c, value);
         let truthy = c.truthy_rooted(value)?;
         match name {
             "depth" | "maxArrayLength" | "maxStringLength" | "breakLength" | "compact" => {

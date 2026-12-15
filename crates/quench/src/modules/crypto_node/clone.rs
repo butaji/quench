@@ -12,6 +12,7 @@ use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
 use crate::modules::js::{Context, get, put};
 use quench_runtime::{RootId, RootedError};
+use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -194,7 +195,7 @@ fn replace_keys(
     seen.push((value, copy, false));
     let mut found = false;
     let mut entries = Vec::new();
-    for_each_child::<()>(c, value, |c, key, child| {
+    let ControlFlow::Continue(()) = for_each_child::<Infallible>(c, value, |c, key, child| {
         let (child, child_found) = replace_keys(c, child, seen)?;
         found |= child_found;
         entries.push((PropertyKey::Rooted(key), child));
@@ -227,7 +228,7 @@ pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
             }
         }
         seen.push(value);
-        for_each_child::<()>(c, value, |c, key, child| {
+        let ControlFlow::Continue(()) = for_each_child::<Infallible>(c, value, |c, key, child| {
             let revived = walk(c, child, seen)?;
             if !c.strict_equal_rooted(child, revived)? {
                 define_data(c, value, &[(PropertyKey::Rooted(key), revived)], Attrs::ENUMERABLE)?;

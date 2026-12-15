@@ -24,10 +24,9 @@ mod temperature;
 #[path = "projection/tier.rs"]
 mod tier;
 
-use super::DependencyGraph;
 use quench_rows::lifecycle::{Decline, specialize};
 use quench_rows::spec::{Analysis, Refused, Staged, Then};
-use files::FileSpec;
+use crate::aot::closed_world::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
 use std::path::Path;

@@ -11,9 +11,9 @@ mod sockets;
 
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use super::{arguments, current, function, Class};
+use super::{current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
-use crate::modules::js::{arg, get, put, Context, Outcome};
+use crate::modules::js::{arg, first_args, get, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::RootId;
 
@@ -128,12 +128,12 @@ fn method_member(c: &mut Context<'_>, member: MethodMember, this: RootId, args: 
             Ok(c.undefined())
         }
         MethodMember::CreateSocket => {
-            let [request, options, callback] = arguments(c, args);
+            let [request, options, callback] = first_args(c, args);
             pools::create_socket(c, this, request, options, callback)?;
             Ok(c.undefined())
         }
         MethodMember::RemoveSocket => {
-            let [socket, options] = arguments(c, args);
+            let [socket, options] = first_args(c, args);
             pools::remove_socket(c, this, socket, options)?;
             Ok(c.undefined())
         }
