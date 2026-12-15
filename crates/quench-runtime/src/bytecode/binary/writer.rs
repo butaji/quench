@@ -110,8 +110,6 @@ impl BinaryWriter {
     #[inline]
     pub(crate) fn u32(&mut self, value: u32) { if self.packed { self.leb(value) } else { self.wire.u32(value) } }
     #[inline]
-    pub(crate) fn u64(&mut self, value: u64) { self.wire.u64(value); }
-    #[inline]
     pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.wire.raw(value.as_bytes()); }
     #[inline]
     pub(crate) fn strings(&mut self, values: &AtomTable) { self.u32(values.len() as u32); for value in values.iter() { self.string(value); } }

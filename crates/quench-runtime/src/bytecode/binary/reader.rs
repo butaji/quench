@@ -164,8 +164,6 @@ impl<'a> BinaryReader<'a> {
         }
     }
     #[inline]
-    pub(crate) fn u64(&mut self) -> Result<u64, String> { Ok(self.wire.u64()?) }
-    #[inline]
     pub(crate) fn string(&mut self) -> Result<String, String> {
         self.str_ref().map(str::to_owned)
     }

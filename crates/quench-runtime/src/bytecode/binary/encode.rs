@@ -45,7 +45,7 @@ fn write_program_header(
 ) -> BinaryWriter {
     let mut out = BinaryWriter::new();
     out.wire.raw(RESIDUAL_MAGIC);
-    out.u64(crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
+    out.wire.u64(crate::bytecode::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
     out.u8(u8::from(program.specialized));
     out.u8(program.kind.binary_tag());
     out.u8(program.key_rule.binary_tag());

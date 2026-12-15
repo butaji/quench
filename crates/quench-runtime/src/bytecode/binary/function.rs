@@ -38,7 +38,7 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
         };
         out.u8(tag.binary_tag());
         match field.value {
-            FieldConstant::Number(number) => out.u64(number.to_bits()),
+            FieldConstant::Number(number) => out.wire.u64(number.to_bits()),
             FieldConstant::String(atom) => out.atom(atom),
             _ => {}
         }

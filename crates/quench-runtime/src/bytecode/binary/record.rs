@@ -43,7 +43,7 @@ pub(super) fn write_deferred_entry(
 ) {
     out.u32(u32::try_from(record.len()).expect("a function record fits u32 bytes"));
     out.u32(u32::try_from(record.start).expect("deferred records fit u32 bytes"));
-    out.u64(compact_checksum(&region[record]));
+    out.wire.u64(compact_checksum(&region[record]));
 }
 
 /// Whether names resolve statically in a function's enclosing function `parent`
