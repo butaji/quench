@@ -93,7 +93,17 @@ pub fn rise<L: Lattice>(held: &mut L, seen: L, admit: impl FnOnce(&L, &L) -> boo
 mod tests {
     use super::{Lattice, Rise, assert_laws, rise};
     use crate::call_facts::{ArgFact, ExactShape, NUMBER_LANGUAGE, OBJECT_LANGUAGE};
-    use quench_edge::ShapeId;
+    use quench_edge::{ArgFactBits, ShapeId};
+
+    #[test]
+    fn call_argument_kinds_are_a_bounded_lattice() {
+        assert_laws(&[
+            ArgFactBits::NONE,
+            ArgFactBits { numbers: 0b1, int32s: 0 },
+            ArgFactBits { numbers: 0b11, int32s: 0b1 },
+            ArgFactBits { numbers: 0b10, int32s: 0b10 },
+        ]);
+    }
 
     /// A three-rung chain, the shape of the field and operand lattices.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
