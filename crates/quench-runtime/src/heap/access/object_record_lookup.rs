@@ -304,8 +304,8 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras, _)) = self.widened_object_arenas(arguments) {
-            object.set_window_depth(extras, depth);
+        if let Some(mut edge) = self.object_mutation(arguments) {
+            edge.set_window_depth(depth);
         }
     }
 

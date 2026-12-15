@@ -33,6 +33,12 @@ impl Heap {
 }
 
 impl Mutation<'_> {
+    /// Records the window depth of this `arguments` object. No dependency reads it: a lookup
+    /// checks the activation at that depth against the object on each use.
+    pub fn set_window_depth(&mut self, depth: usize) {
+        self.object.set_window_depth(self.extras, depth);
+    }
+
     /// Sets the stack slot that an error or call site's `stack` accessor reads at each access.
     pub fn set_stack_data(&mut self, data: StackData) {
         self.object.set_stack_data(self.extras, self.elements, data);

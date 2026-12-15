@@ -3,7 +3,7 @@
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use quench_rows::SlotIndex;
-use super::{HookSet, MetaHook};
+use super::{HookSet, MetaHook, PrimitiveCell};
 use crate::heap::DescriptorHooks;
 use smallvec::SmallVec;
 
@@ -52,15 +52,31 @@ impl Vm {
     /// Makes `descriptor` the string primitives' metatable, and its `__index` table their
     /// prototype (`primitive_meta_prototype`).
     pub(crate) fn set_string_prototype(&mut self, descriptor: Value) {
-        self.proto.string_meta = descriptor;
-        self.proto.string = self.primitive_meta_prototype(descriptor);
-        self.retire_dependency(super::super::specializations::META_HOOKS);
+        self.set_primitive_meta(PrimitiveCell::String, descriptor);
     }
 
     /// `set_string_prototype` for number primitives.
     pub(crate) fn set_number_prototype(&mut self, descriptor: Value) {
-        self.proto.number_meta = descriptor;
-        self.proto.number = self.primitive_meta_prototype(descriptor);
+        self.set_primitive_meta(PrimitiveCell::Number, descriptor);
+    }
+
+    /// Writes the metatable of primitive `cell`, then the prototype its `__index` gives it.
+    fn set_primitive_meta(&mut self, cell: PrimitiveCell, descriptor: Value) {
+        match cell {
+            PrimitiveCell::String => self.proto.string_meta = descriptor,
+            PrimitiveCell::Number => self.proto.number_meta = descriptor,
+        }
+        let prototype = self.primitive_meta_prototype(descriptor);
+        self.set_primitive_prototype(cell, prototype);
+    }
+
+    /// The one write of a primitive's prototype cell. It retires the META_HOOKS dependents that
+    /// read the cell, so every writer goes through here; the raw field is not written elsewhere.
+    pub(in crate::vm) fn set_primitive_prototype(&mut self, cell: PrimitiveCell, prototype: Value) {
+        match cell {
+            PrimitiveCell::String => self.proto.string = prototype,
+            PrimitiveCell::Number => self.proto.number = prototype,
+        }
         self.retire_dependency(super::super::specializations::META_HOOKS);
     }
 
@@ -94,10 +110,10 @@ impl Vm {
     /// the primitives' reads take the hook from then on.
     pub(in crate::vm) fn note_primitive_meta_index_write(&mut self, descriptor: Value) {
         if descriptor == self.proto.string_meta {
-            self.proto.string = Value::NULL;
+            self.set_primitive_prototype(PrimitiveCell::String, Value::NULL);
         }
         if descriptor == self.proto.number_meta {
-            self.proto.number = Value::NULL;
+            self.set_primitive_prototype(PrimitiveCell::Number, Value::NULL);
         }
     }
 

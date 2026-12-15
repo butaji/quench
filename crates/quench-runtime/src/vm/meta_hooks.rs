@@ -4,6 +4,13 @@ use super::property_key::PropertyKey;
 use super::specializations::{META_HOOKS, PROTOTYPE_AFTER_NIL};
 use super::*;
 
+/// A primitive kind whose prototype cell and metatable the VM holds (`Prototypes`).
+#[derive(Clone, Copy)]
+pub(in crate::vm) enum PrimitiveCell {
+    String,
+    Number,
+}
+
 mod descriptor;
 mod invoke;
 mod metatable_slot;

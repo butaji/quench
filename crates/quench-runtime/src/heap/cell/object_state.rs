@@ -72,7 +72,8 @@ impl Object {
         self.rare(extras)?.stack_data.as_ref()
     }
 
-    pub(crate) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
+    /// The raw stack-data write; `Mutation::set_stack_data` routes it.
+    pub(in crate::heap) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
         self.rare_mut(extras, elements).stack_data = Some(data);
     }
 
@@ -369,7 +370,9 @@ impl Object {
     pub(crate) fn window_depth(&self, extras: &impl ExtrasRead) -> Option<usize> {
         self.rare(extras)?.window_depth.map(|depth| depth as usize)
     }
-    pub fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
+    /// The raw window-depth write; `Mutation::set_window_depth` routes it. No cached proof reads it:
+    /// `LaneStack::window_parameter` checks the depth's activation against the object on each use.
+    pub(in crate::heap) fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
         if let Some(rare) = self.rare_existing_mut(extras) {
             rare.window_depth = u32::try_from(depth).ok();
         }
