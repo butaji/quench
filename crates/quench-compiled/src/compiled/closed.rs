@@ -23,7 +23,7 @@ mod edges;
 pub use edges::EdgeEmitter;
 mod element_grow;
 pub use element_grow::ElementGrow;
-use element_grow::{store_past_length, write_element};
+use element_grow::grow_element;
 mod elements;
 mod views;
 mod calls;

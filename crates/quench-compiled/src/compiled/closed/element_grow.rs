@@ -1,8 +1,7 @@
 //! The growth of a growing array's store (`ElementStore::grow`): a key past the array's length makes room through the
-//! growth edge (`Homes::grow`), and the write goes on among the values the header then holds. The store row's two
-//! paths (in place, and grown) share the write (`write_element`).
+//! growth edge (`Homes::grow`). The store row decides the branch (`ElementFrame::growth_within`) and writes in place
+//! through the frame's ordinary element write (`elements::write_element`); this module holds only the edge.
 use super::*;
-use quench_runtime::staged::optic::{ElementLens, Lens};
 
 use crate::compiled::object_slots::Emit;
 
@@ -20,48 +19,26 @@ pub struct ElementGrow {
     pub absent: ir::Value,
 }
 
-/// The write of `word` at `index` among `elements`: the element's place, past the word the key indexes.
-pub(super) fn write_element(
-    stage: &mut Emit<'_, '_>,
-    elements: ir::Value,
-    index: ir::Value,
-    place: staged::sealed::Place,
-    value: quench_facts::held::StoredValue<ir::Value>,
-) {
-    let address = staged::sealed::element(stage, elements, index);
-    ElementLens(place).put(stage, address, value);
-}
-
-/// A growing array's store of `word` at `grow`'s key, which lies past the length word where `grow` says: a key inside
-/// it writes in place, and a key past it calls the growth edge (`Homes::grow`), which writes the element's word
-/// itself. The word is the cold call's argument and dies there, so nothing lives across the call: a store whose
-/// value the caller wrote again after the call spilled it on both paths (navier-stokes' `set_bnd`: 80 of its 588
-/// instructions moved spilled values). Either way the key lies within the length when it writes, so its int32
-/// index is its narrowing.
-pub(super) fn store_past_length<H: Homes>(
+/// The growth edge of a store past the length: a cold call (`Homes::grow`) makes room for the key and writes the
+/// element's `word` itself. The word is the call's argument and dies there, so nothing lives across the call: a store
+/// whose value the caller wrote again after the call spilled it on both paths (navier-stokes' `set_bnd`: 80 of its 588
+/// instructions moved spilled values).
+pub(super) fn grow_element<H: Homes>(
     stage: &mut Emit<'_, '_>,
     homes: &mut H,
     grow: ElementGrow,
     place: staged::sealed::Place,
-    value: quench_facts::held::StoredValue<ir::Value>,
+    word: ir::Value,
 ) {
-    let word = value.word();
-    let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
-    let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
-    let in_place = stage.builder.create_block();
-    let past = closed_code::cold_block(stage.builder);
-    let settled = stage.builder.create_block();
-    branch(stage.builder, within, in_place, past);
-    stage.builder.switch_to_block(in_place);
-    let elements = homes.grown_values(stage.builder, grow.register);
-    write_element(stage, elements, index, place, value);
-    closed_code::jump(stage.builder, settled, &[]);
-    stage.builder.switch_to_block(past);
     debug_assert_eq!(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
     let element = staged::closed_access::element_word(stage.builder, place.held, word);
+    let past = closed_code::cold_block(stage.builder);
+    let settled = stage.builder.create_block();
+    closed_code::jump(stage.builder, past, &[]);
+    stage.builder.switch_to_block(past);
     homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(settled);

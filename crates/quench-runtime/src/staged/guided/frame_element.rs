@@ -396,6 +396,14 @@ impl<S: ArenaStage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<
             .planned_element_store(stage.inner(), base, key, value)
             .map(top::<S>)
     }
+    #[cfg(not(stencil_build))]
+    fn growth_within(&self, stage: &mut Guided<S>) -> Option<GuidedCond<S>> {
+        self.inner.growth_within(stage.inner()).map(top_cond::<S>)
+    }
+    #[cfg(not(stencil_build))]
+    fn grow_store(&mut self, stage: &mut Guided<S>, value: Register) -> Option<GuidedWord<S>> {
+        self.inner.grow_store(stage.inner(), value).map(top::<S>)
+    }
     fn index_free_chain(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.index_free_chain(stage.inner()).map(top::<S>)
     }

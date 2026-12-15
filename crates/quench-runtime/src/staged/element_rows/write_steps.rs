@@ -101,6 +101,27 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves
 /// named names (`ElementFrame::named_key`), or the element its plan places (`planned_element_store`). `None` where
 /// they decide none, and the store takes its view.
+/// The store the frame's plan writes whole, growing the array where the plan grows it (`ElementFrame::growth_within`):
+/// a key within the length writes in place, a key past it takes the frame's growth edge (`grow_store`), which writes
+/// the element itself. Both arms are the frame's, so the frame sits in a cell that each arm borrows in turn.
+#[cfg(not(stencil_build))]
+#[inline]
+fn planned_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (value, base, key): (Register, Register, Register),
+) -> Option<S::Word> {
+    let Some(within) = frame.growth_within(stage) else {
+        return frame.planned_element_store(stage, base, key, value);
+    };
+    let frame = std::cell::RefCell::new(frame);
+    stage.choose_leaving(
+        within,
+        |stage| frame.borrow_mut().planned_element_store(stage, base, key, value),
+        |stage| frame.borrow_mut().grow_store(stage, value),
+    )
+}
+
 #[cfg(not(stencil_build))]
 #[inline]
 fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
@@ -109,9 +130,7 @@ fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (value, base, key): (Register, Register, Register),
 ) -> Option<Option<S::Word>> {
     let Some(atom) = frame.named_key(Operand::register(key)) else {
-        return frame
-            .planned_element_store(stage, base, key, value)
-            .map(Some);
+        return planned_store(stage, frame, (value, base, key)).map(Some);
     };
     let (miss, site) = (frame.miss(), crate::bytecode::SHARED_UNCACHED_SITE);
     let stored = super::super::property_write::set_field(

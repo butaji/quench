@@ -99,6 +99,24 @@ pub trait ElementFrame<S: ArenaStage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
+    /// The test that the key of a store the frame's plan grows lies within the array's length (`ElementStore::grow`):
+    /// within, the store writes in place (`planned_element_store`); past it, `grow_store` makes room. `None` where
+    /// the plan grows nothing, and the store takes its ordinary path.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    fn growth_within(&self, _stage: &mut S) -> Option<S::Cond> {
+        None
+    }
+
+    /// The store of register `value` past the length of a growing array (`growth_within` does not hold): the growth
+    /// edge makes room for the key among the array's words and writes the element; the stored word. `None` where the
+    /// frame grows nothing.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    fn grow_store(&mut self, _stage: &mut S, _value: Register) -> Option<S::Word> {
+        None
+    }
+
     /// The word of the held index-free chain proof (`heap::index_free_chain_link_address`): the
     /// encoded prototype link of `Array.prototype` while the proof covers its chain, else zero.
     /// An element store that adds an element in place (`elements::store_added`) matches the
