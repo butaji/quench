@@ -50,6 +50,7 @@ impl Objects {
             nullish,
             value_of,
             message,
+            empty: Some(set.empty_text()),
             string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
             texts: set.texts().to_vec(),
             names,

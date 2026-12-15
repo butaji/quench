@@ -360,6 +360,12 @@ impl<'a> ProgramSet<'a> {
         Some(TextId(index as u32))
     }
 
+    /// The text id of the empty string, which every set holds (`unify_texts` appends it): the message an Error record
+    /// holds where its construction passed none (`error_class::MESSAGE_WORD`).
+    pub fn empty_text(&self) -> TextId {
+        self.find_text("").expect("every set holds the empty string")
+    }
+
     /// The global text table, by global text id (`text_of`).
     pub fn texts(&self) -> &[Option<Rc<str>>] {
         &self.texts
@@ -447,6 +453,9 @@ fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Opt
         }
         maps.push(map);
     }
+    // Appended past every pool index, so no pool index's id shifts: a construction with no message holds the empty string.
+    let empty: Rc<str> = Rc::from("");
+    table.add(Some(&empty), true);
     (table.texts, maps)
 }
 

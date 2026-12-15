@@ -110,7 +110,8 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The record a construction the solve proves makes at `site` (`Target::Allocated`). An Error record holds the call's
-    /// message, its first argument, at the place the storage gives it; an array keeps its elements (`allocate_array`).
+    /// message, its first argument (or the empty string, where the call passed none), at the place the storage gives it;
+    /// an array keeps its elements (`allocate_array`).
     pub(super) fn allocate_made(
         &mut self,
         site: Site,
@@ -120,20 +121,48 @@ impl Definer<'_, '_, '_> {
         if self.module.storage.error_class(site).is_none() {
             return self.allocate_array(site).map_err(Missing::Storage);
         }
-        let no_message = || Missing::Storage("an Error record built with no message".into());
-        let message = arguments.next().ok_or_else(no_message)?;
-        // The message is held by the record, so it must outlive the activation the record is built in.
-        self.returnable_at(message)?;
-        let place: Place = self.module.storage.error_message(site).ok_or_else(no_message)?;
+        // A construction with no message, or with `undefined` as its constant message, holds the empty string.
+        let message = arguments.next().filter(|&register| !self.undefined_message(register));
+        if let Some(register) = message {
+            // The message is held by the record, so it must outlive the activation the record is built in.
+            self.returnable_at(register)?;
+        }
+        let no_place = || Missing::Storage("an Error record with no message place".into());
+        let place: Place = self.module.storage.error_message(site).ok_or_else(no_place)?;
         let proof = self.proof_of(site);
         // A record kept in registers has no memory for its message word, so its message cannot be stored.
         if proof.placement() == Placement::Register {
             return Err(Missing::Storage("an Error record kept in registers".into()));
         }
         let emitted = self.record(proof);
-        let word = self.operand(Operand::register(message), Rep::Word, before)?;
+        let word = self.message_word(message, before)?;
         code::field_write(self.builder, emitted.record().word(), place, word);
         Ok(emitted)
+    }
+
+    /// Whether register `register` holds `undefined` as a constant: the message a construction with none is given, which
+    /// the record holds as the empty string (`held_undefined`, the solve's criterion too).
+    fn undefined_message(&self, register: Register) -> bool {
+        self.proven(|proofs| proofs.held_undefined(self.index, self.row, register))
+    }
+
+    /// The word an Error record's message word holds: the message register's value, or the empty string where the
+    /// construction passed none (`message` is `None`).
+    fn message_word(&mut self, message: Option<Register>, before: &RowFacts) -> Result<ir::Value, Missing> {
+        match message {
+            Some(register) => self.operand(Operand::register(register), Rep::Word, before),
+            None => self.empty_word(),
+        }
+    }
+
+    /// The word of the empty string: the address of its static data, which the closed program declares once.
+    fn empty_word(&mut self) -> Result<ir::Value, Missing> {
+        let text = self.module.set.empty_text();
+        let data = self
+            .module
+            .string_data(text)
+            .ok_or_else(|| Missing::Storage("the empty string has no data".into()))?;
+        Ok(data_address(self.builder, data))
     }
 
     /// Stores `value` into `dest`, a home of lifetime `D`. The bound `V: Holds<D>` is the rule: a value may be held only
