@@ -129,11 +129,13 @@ modules!(
 pub(crate) mod projection;
 pub mod row_names;
 pub mod site_bits;
-mod staged;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/composition.rs"]
 mod composition;
+#[cfg(not(stencil_family = "regexp"))]
 mod wasm;
+#[path = "staged_root.rs"]
+mod staged;
 /// The status of a Wasm call past the context's stack limit (its first word), which the entry
 /// returns before it touches the stack, as the u-jit's entry does.
 #[cfg(all(
@@ -176,6 +178,7 @@ pub(crate) use facade::{
     Value, ValueType, bytecode, float_layout, heap, operations, typed_ir, units, value, value_vec,
     vm,
 };
+#[cfg(not(stencil_family = "regexp"))]
 pub(crate) use wasm::{WasmTrap, WasmType};
 
 use words::{Out, S};
