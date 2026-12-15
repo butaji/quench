@@ -234,13 +234,8 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, f64_from_bits, bits)
     }
     fn box_number(&mut self, number: Float64<Self::Word>) -> Self::Word {
-        let (inner, abstract_word) = number.word();
-        paired!(
-            self,
-            box_number,
-            (Float64::by_fact(Held::tested(inner))),
-            (Float64::by_fact(Held::tested(abstract_word)))
-        )
+        let (inner, abstract_word) = number.split();
+        paired!(self, box_number, (inner), (abstract_word))
     }
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word {
         paired!(self, clamp_u8, a)
@@ -283,9 +278,6 @@ impl<S: Stage> Stage for Guided<S> {
     }
     fn immediate_store_open(&mut self) -> Self::Cond {
         paired!(self, immediate_store_open, (), ())
-    }
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond {
-        paired!(self, assumption, (watch.inner), (watch.bits))
     }
     fn not(&mut self, cond: Self::Cond) -> Self::Cond {
         paired!(self, not, cond)

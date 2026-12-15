@@ -7,7 +7,7 @@
 //! A native that reaches guest code which observes the frames ends with the status the lane
 //! left with, which `complete_call` takes to the frame's `unfinished` edge.
 
-use crate::staged::CallKind;
+use crate::staged::{AllocKind, CallKind};
 use super::invoke::{CallFrame, callee_this, fill_arguments};
 use super::plan::{DirectPlan, NativeId};
 use super::protocol::complete_call;
@@ -49,6 +49,8 @@ pub(super) fn enter_native<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
     let arguments = native_arguments(stage, frame, file, miss, (site, &plan))?;
     if !native.beside {
+        // Linking makes the lane's activations frames: each is a record the call allocates.
+        stage.allocate(AllocKind::Record);
         frame.call_link(stage, miss)?;
     }
     stage.call(CallKind::Host);

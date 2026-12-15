@@ -175,8 +175,8 @@ impl Vm {
     }
 
     /// The operands of inherited hint `index` for a read of `atom` (`IcOp::Held`): the layout id
-    /// of the receivers its proof last answered, the watch on its answer and the answer's bits;
-    /// `None` where no proved entry of that atom is held, or its slot holds no constant yet.
+    /// of the receivers its proof last answered and the answer's bits; `None` where no proved
+    /// entry of that atom is held, its slot holds no constant yet, or its constant's watch retired.
     /// `others`: a function, array or builtin receiver reads it too, which the entry answers
     /// only where functions may stand on its chain and a builtin's own lookup is its shape's.
     #[inline(always)]
@@ -185,7 +185,7 @@ impl Vm {
         index: u16,
         atom: Atom,
         others: bool,
-    ) -> Option<(u64, u64, u64)> {
+    ) -> Option<(u64, u64)> {
         let cache = self.heap.dependencies().inherited_get(u32::from(index))?;
         if cache.atom != atom || !cache.proved {
             return None;
@@ -199,25 +199,21 @@ impl Vm {
         {
             return None;
         }
-        let (watch, value) = Self::inherited_answer_operands(cache)?;
-        Some((u64::from(cache.proved_layout), watch, value.to_bits()))
+        let value = Self::inherited_answer(cache)?;
+        Some((u64::from(cache.proved_layout), value.to_bits()))
     }
 
-    /// The watch and the constant an inherited entry's read answers with. An absent name answers
-    /// `undefined` while the proof holds, which the read tests each time: its watch is one never
-    /// retired.
-    fn inherited_answer_operands(cache: &InheritedFieldCache) -> Option<(u64, Value)> {
-        let (watch, value) = match cache.answer {
-            InheritedFieldAnswer::Absent => (
-                super::super::holder_hints::never_retired(),
-                Value::UNDEFINED,
-            ),
-            InheritedFieldAnswer::Slot(_) => (
-                std::rc::Rc::as_ptr(cache.constant_watch.as_ref()?),
-                cache.constant,
-            ),
-        };
-        Some((watch as u64, value))
+    /// The constant an inherited entry's read answers with while its answer holds. An absent name
+    /// answers `undefined` while the proof holds; a slot's constant holds while its watch does.
+    fn inherited_answer(cache: &InheritedFieldCache) -> Option<Value> {
+        match cache.answer {
+            InheritedFieldAnswer::Absent => Some(Value::UNDEFINED),
+            InheritedFieldAnswer::Slot(_) => cache
+                .constant_watch
+                .as_ref()
+                .is_some_and(|watch| watch.is_published())
+                .then_some(cache.constant),
+        }
     }
 
     /// The value inherited entry `index` answers for `object` while its proof holds: its

@@ -1,6 +1,8 @@
 //! Holder, string and number hints: operands, hit tests and the steps that hold them.
 
 use super::*;
+use super::super::holder_hints::HintCell;
+use crate::code_dependencies::DependentCode;
 use quench_edge::LayoutId;
 
 /// Each field of the record's mode holds a one-based hint index. Empty arms
@@ -29,7 +31,7 @@ impl Vm {
     }
 
     /// Resolve the receiver once for the primary hint and all alternative prototypes.
-    /// Each candidate still requires the staged layout proof and a live watch.
+    /// Each candidate still requires the staged layout proof and a live hint cell.
     #[inline]
     pub fn holder_hint_hit(
         &self,
@@ -49,18 +51,13 @@ impl Vm {
     }
 
     /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
-    /// word, its watch's address and its value's bits; `None` where no hint of that atom is held.
-    /// The watch lives as long as the hint, which outlives the read it is given to.
+    /// word and its value's bits; `None` where no hint of that atom is held.
     #[inline(always)]
-    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u64)> {
+    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom).then(|| {
-            (
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        hint.cell
+            .answers(atom)
+            .then(|| (hint.guard, hint.value.to_bits()))
     }
 
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
@@ -72,15 +69,9 @@ impl Vm {
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        // SAFETY: the hint's watch is live as long as the hint.
-        (hint.atom == atom).then(|| unsafe {
-            crate::staged::holder::concrete_holder_read(
-                receiver,
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch),
-                hint.value,
-            )
-        })?
+        hint.cell
+            .answers(atom)
+            .then(|| crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value))?
     }
 
     /// Keep the primary hint while it is live. Update only the first free or
@@ -99,40 +90,32 @@ impl Vm {
         Some((mode & !mask) | (u64::from(index + 1) << shift))
     }
 
-    /// Whether the holder hint `index` is held and its watch still published.
+    /// Whether the holder hint `index` is held and its cell still published.
     #[inline]
     pub fn holder_hint_live(&self, index: u16) -> bool {
         self.field
             .holder_hints
             .holder
             .get(usize::from(index))
-            .is_some_and(|hint| hint.watch.is_published())
+            .is_some_and(|hint| hint.cell.is_published())
     }
 
-    /// The operands of string hint `index` for a read of `atom` (`IcOp::HeldString`): its watch's
-    /// address and its value's bits; `None` where no `String.prototype` hint of that atom is held.
+    /// The operand of string hint `index` for a read of `atom` (`IcOp::HeldString`): its value's
+    /// bits; `None` where no `String.prototype` hint of that atom is held.
     #[inline(always)]
-    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
+    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.proto.string).then(|| {
-            (
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        (hint.holder == self.proto.string && hint.cell.answers(atom))
+            .then(|| hint.value.to_bits())
     }
 
-    /// The operands of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its watch's
-    /// address and its value's bits; `None` where no `Number.prototype` hint of that atom is held.
+    /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
+    /// bits; `None` where no `Number.prototype` hint of that atom is held.
     #[inline(always)]
-    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
+    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
         let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.atom == atom && hint.holder == self.proto.number).then(|| {
-            (
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.value.to_bits(),
-            )
-        })
+        (hint.holder == self.proto.number && hint.cell.answers(atom))
+            .then(|| hint.value.to_bits())
     }
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own
@@ -197,7 +180,7 @@ impl Vm {
     /// Makes `value`, which `prototype` answered for a read of `atom` from a receiver of
     /// exact shape `receiver`, a record's hint: in place of `owned`, the hint the record
     /// holds, else as a new one; its index, `None` once the indices reach `limit`. The
-    /// prototype is marked first, so a change to its values retires the hint's watch.
+    /// prototype is marked first, so a change to its values retires the hint's cell.
     fn hold_prototype_hint(
         &mut self,
         owned: Option<u16>,
@@ -208,14 +191,12 @@ impl Vm {
         limit: u16,
     ) -> Option<u16> {
         self.heap.mark_prototype(prototype);
-        let watch =
-            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let cell = HintCell::enroll(self.heap.object(prototype)?.exact_shape(), atom)?;
         let hint = super::super::holder_hints::HolderHint {
             guard,
-            atom,
             holder: prototype,
             value,
-            watch,
+            cell,
         };
         if let Some(index) =
             owned.filter(|&index| usize::from(index) < self.field.holder_hints.holder.len())

@@ -57,7 +57,7 @@ use crate::stage::StencilStage;
 use crate::staged::call_outcome::{CallOutcome, Word};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
-use crate::staged::{Held, Stage, Step};
+use crate::staged::{Held, Pinned, Stage, Step};
 use crate::words::{Out, S, dead, hole64, leaving};
 use crate::{Row, Value};
 use core::mem::transmute;
@@ -251,7 +251,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
         _ => {
-            let number = crate::staged::Float64::of_number(&mut stage, Held::tested(word));
+            let number = crate::staged::Float64::of_number(&mut stage, Held::pinned(word, Pinned::float64()));
             s.f[(P - PINF) as usize] = f64::from_bits(number.word());
         }
     }

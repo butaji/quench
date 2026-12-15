@@ -30,7 +30,10 @@ mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
 pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, TypedView, Weaker, Word};
-pub use held::{Held, int32_of_representation, int32_of_type, number_of_representation, number_of_type, object_of_type};
+pub use held::{
+    Held, Pinned, Tested, int32_of_representation, int32_of_type, number_of_representation, number_of_type,
+    object_of_type,
+};
 pub use id::{FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint, SiteId, SpaceId};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;

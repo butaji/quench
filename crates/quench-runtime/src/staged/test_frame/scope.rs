@@ -1,7 +1,7 @@
 //! The names, environment, global and host-step callouts of `TestFrame` (on when `names` is set and
 //! they answer), and its Number, allocation and operator callouts.
 
-use quench_edge::Held;
+use quench_edge::{Held, Pinned};
 use super::*;
 use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32};
 
@@ -288,7 +288,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
         match self.hooks.numbers {
             Numbers::Words(words) => {
                 let (fact, word) = self.number_word(operand)?;
-                Some(Int32::by_fact(Held::tested((words.int)(fact, word))))
+                Some(Int32::by_fact(Held::pinned((words.int)(fact, word), Pinned::int32())))
             }
             Numbers::Checked | Numbers::Raw => {
                 let value = Value::from_bits(self.operand_word(operand)?);
@@ -307,7 +307,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
             return self.int_operand(stage, operand, miss);
         }
         let word = self.to_int32_word(operand)?;
-        Some(Int32::by_fact(Held::tested(word)))
+        Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
 
     fn number_operand(
@@ -320,11 +320,11 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
             Numbers::Words(words) => {
                 let (fact, word) = self.number_word(operand)?;
                 let bits = (words.number)(fact, word);
-                Some(Float64::by_fact(Held::tested(bits)))
+                Some(Float64::by_fact(Held::pinned(bits, Pinned::float64())))
             }
             Numbers::Raw => {
                 let word = self.operand_word(operand)?;
-                Some(Float64::by_fact(Held::tested(word)))
+                Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
             }
             Numbers::Checked => {
                 let value = Value::from_bits(self.operand_word(operand)?);

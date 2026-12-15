@@ -100,6 +100,9 @@ fn instance_of_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     };
     if const { op_kind::admits(KIND, &[op_kind::INSTANCE_OF]) } {
         let (value, constructor) = (frame.tagged(stage, value), frame.tagged(stage, constructor));
+        // The chain walk reads the heap, and the VM's fallback runs `Symbol.hasInstance`, which is guest code.
+        stage.heap_read();
+        stage.call(CallKind::Guest);
         let Some(holds) = frame.instance_of(stage, value, constructor) else {
             return Step::Unresolved;
         };

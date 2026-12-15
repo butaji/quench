@@ -95,7 +95,7 @@ pub(super) fn polymorphic_read(
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`FieldPlan::Hinted`,
 /// `POLYMORPHIC_SITE`), past the record's own hint: the site's inline entries, own or of the
 /// immediate prototype (`hinted_polymorphic_field_hit`). An own hit becomes the record's hint; a
-/// prototype's hit holds the prototype hint (`hold_holder_hint`), kept while its watch is live, and
+/// prototype's hit holds the prototype hint (`hold_holder_hint`), kept while its cell is live, and
 /// a record whose hint is a prototype's first tests that hint (`holder_hint_hit`).
 #[inline]
 pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {

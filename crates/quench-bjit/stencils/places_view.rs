@@ -117,6 +117,6 @@ pub(crate) fn entry_typed<const KIND: u8>(
     let values = entry::entry_word(&mut stage, record, offset);
     let length = entry::entry_word(&mut stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
     Some(ElementView::Typed(
-        crate::staged::Viewed::by_fact(typed_view_entry_guard((values, length)), native).view(),
+        typed_view_entry_guard((values, length), native).view(),
     ))
 }

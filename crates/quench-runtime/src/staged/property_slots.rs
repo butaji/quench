@@ -2,7 +2,6 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
-use quench_edge::Held;
 use super::super::Stage;
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
@@ -154,7 +153,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<super::super::Shaped<S::Word>> {
     if frame.proven_shape(stage, owner) == Some(id) {
-        return Some(super::super::Shaped::by_fact(Held::tested(at.record)));
+        return Some(super::super::Shaped::of_guard(at.record));
     }
     let shaped = ic::guard_image_layout(stage, at, id & !ic::SYMBOLIC_SHAPE, miss)?;
     frame.prove_shape(stage, owner, (id, shaped), direct);

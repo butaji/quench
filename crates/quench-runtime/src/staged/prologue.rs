@@ -9,7 +9,7 @@
 //! answers neither (the general path never sees these records), so both defaults leave the entry
 //! `Unresolved` there, to the record's own hand body.
 
-use super::{Frame, Operation, Stage, Step};
+use super::{CallKind, Frame, Operation, Stage, Step};
 
 /// The effects an activation's entry makes on its frame.
 pub trait PrologueFrame<S: Stage>: Frame<S> {
@@ -52,11 +52,18 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
         Operation::Prologue {
             function,
             parameters,
-        } => frame.tier_prologue(stage, function, parameters),
+        } => {
+            // The tier enters the function's compiled body, which runs guest code.
+            stage.call(CallKind::Guest);
+            frame.tier_prologue(stage, function, parameters)
+        }
         Operation::BodyEntry {
             function,
             binds_this,
-        } => frame.body_entry(stage, function, binds_this),
+        } => {
+            stage.call(CallKind::Guest);
+            frame.body_entry(stage, function, binds_this)
+        }
         _ => None,
     };
     match control {

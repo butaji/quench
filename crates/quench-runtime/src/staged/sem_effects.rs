@@ -86,4 +86,13 @@ mod tests {
         assert!(effects_of(|stage| stage.call(CallKind::Guest)).contains(Effects::CALLS_JS));
         assert!(!effects_of(|stage| stage.call(CallKind::Helper)).contains(Effects::CALLS_JS));
     }
+
+    #[test]
+    fn an_opcode_names_its_effects_by_its_row() {
+        use crate::bytecode::Op;
+        use crate::staged::op_summary::effects_of_op;
+        assert!(effects_of_op(Op::GetField).contains(HEAP_READ));
+        assert!(effects_of_op(Op::Call).contains(Effects::CALLS_JS));
+        assert_eq!(effects_of_op(Op::WasmI32Add), Effects::PURE);
+    }
 }

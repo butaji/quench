@@ -245,11 +245,6 @@ impl Stage for Concrete {
         true
     }
     #[inline(always)]
-    fn assumption(&mut self, watch: u64) -> bool {
-        // SAFETY: the operand is the address of a live watch (`staged::holder::concrete_holder_read`).
-        unsafe { (*(watch as *const crate::code_dependencies::PublishedCode<()>)).is_published() }
-    }
-    #[inline(always)]
     fn table(&mut self, table: Table) -> u64 {
         match table {
             Table::PropertyValues => self.tables[0],

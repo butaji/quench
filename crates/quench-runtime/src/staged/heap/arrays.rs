@@ -40,6 +40,7 @@ fn direct_array_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::DIRECT_ARRAY]) } {
+        stage.heap_read();
         match frame.direct_array(stage, source) {
             Some(()) => Step::Value(stage.constant(0)),
             None => Step::Unresolved,
@@ -64,6 +65,7 @@ fn array_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::ARRAY_LENGTH]) } {
+        stage.heap_read();
         match frame.array_length(stage, source) {
             Some((value, fact)) => {
                 frame.write(stage, destination, value, fact);
@@ -91,6 +93,7 @@ fn typed_length_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::TYPED_LENGTH]) } {
+        stage.heap_read();
         match frame.typed_length(stage, source) {
             Some((value, fact)) => {
                 frame.write(stage, destination, value, fact);
@@ -115,6 +118,10 @@ fn array_append_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     };
     if const { op_kind::admits(KIND, &[op_kind::ARRAY_APPEND]) } {
         let word = frame.tagged(stage, value);
+        // The append writes the backing; the VM's fallback grows it, which allocates storage.
+        stage.heap_read();
+        stage.heap_write();
+        stage.allocate(AllocKind::Storage);
         defined_step(word, frame.array_append(stage, array, word))
     } else {
         unreachable!()

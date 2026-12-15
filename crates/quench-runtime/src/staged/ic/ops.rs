@@ -211,16 +211,10 @@ fn run_held_op<S: Stage>(
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
-        IcOp::Held {
-            guard,
-            watch,
-            value,
-        } => holder_read(stage, record, guard, watch, value, miss),
-        IcOp::HeldString { watch, value } => string_read(stage, record, watch, value, miss),
-        IcOp::HeldNumber { watch, value } => number_read(stage, record, watch, value, miss),
-        IcOp::GetterOwn { guard, watch, slot } => {
-            getter_own_read(stage, record, guard, watch, slot, miss)
-        }
+        IcOp::Held { guard, value } => holder_read(stage, record, guard, value, miss),
+        IcOp::HeldString { value } => string_read(stage, record, value, miss),
+        IcOp::HeldNumber { value } => number_read(stage, record, value, miss),
+        IcOp::GetterOwn { guard, slot } => getter_own_read(stage, record, guard, slot, miss),
         other_kinds!(held) => unreachable!("`run_op` routes only held reads here"),
     };
     core::ops::ControlFlow::Break(read)
@@ -235,11 +229,9 @@ fn run_own_op<S: Stage>(
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
-        IcOp::OwnConstant {
-            record: id,
-            watch,
-            value,
-        } => own_constant_read(stage, record, id, watch, value, miss),
+        IcOp::OwnConstant { record: id, value } => {
+            own_constant_read(stage, record, id, value, miss)
+        }
         IcOp::ArrayLength { records } => {
             let records = site_word(stage, records);
             super::super::elements::array_length(stage, records, record, miss)

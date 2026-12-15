@@ -91,6 +91,7 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
             frame.read(stage, value)
         }
     };
+    stage.heap_write();
     super::sealed::write(stage, record, place, word);
     Some(word)
 }

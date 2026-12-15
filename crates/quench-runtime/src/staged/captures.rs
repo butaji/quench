@@ -52,6 +52,7 @@ fn load_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     root: bool,
 ) -> Step<S::Word, F::Control> {
     if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CAPTURE]) } {
+        stage.heap_read();
         match frame.capture_slot(stage, depth, slot, root) {
             Some((value, fact)) => {
                 frame.write(stage, destination, value, fact);
@@ -75,6 +76,7 @@ fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_CAPTURE]) } {
         let value = frame.tagged(stage, source);
+        stage.heap_write();
         match frame.store_capture(stage, depth, slot, value) {
             Some(()) => Step::Value(value),
             None => Step::Unresolved,

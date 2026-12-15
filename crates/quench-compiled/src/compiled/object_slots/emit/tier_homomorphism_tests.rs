@@ -10,7 +10,7 @@
 //! on every state of that pair. The b-jit stencil run is not compared: it needs the stencil build
 //! (`QUENCH_NO_STENCILS` unset) and an in-process stencil loader.
 
-use quench_edge::Held;
+use quench_edge::{Held, Pinned};
 use quench_runtime::staged::{NumericStage as _, Stage as _};
 use quench_runtime::staged::machine::MachineScalar as _;
 use crate::compiled_ext_traits::*;
@@ -283,7 +283,7 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
                 word,
             ),
         };
-        Some(Int32::by_fact(Held::tested(word)))
+        Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     fn number_operand(
         &mut self,
@@ -295,7 +295,7 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
             (word, Domain::Int32) => stage.i32_to_f64(word),
             (word, Domain::Float64) => word,
         };
-        Some(Float64::by_fact(Held::tested(word)))
+        Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     fn prove_number(
         &mut self,
@@ -313,7 +313,7 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
         operand: Operand,
     ) -> Option<Int32<ir::Value>> {
         let (word, domain) = self.operand(operand);
-        (domain == Domain::Int32).then(|| Int32::by_fact(Held::tested(word)))
+        (domain == Domain::Int32).then(|| Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     fn miss(&self) -> ir::Block {
         self.miss

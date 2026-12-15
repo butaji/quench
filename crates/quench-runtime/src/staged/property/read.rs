@@ -2,7 +2,6 @@
 //! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
-use quench_edge::Held;
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
 use super::super::{CallKind, Shaped, Stage, entry, sealed, value};
@@ -69,7 +68,7 @@ pub(super) fn proven_arm<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = Reached {
-        shaped: Some(Shaped::by_fact(Held::tested(at.record))),
+        shaped: Some(Shaped::of_guard(at.record)),
         ..at
     };
     ic::run(stage, arm.ops, at, records, miss)

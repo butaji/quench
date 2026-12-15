@@ -72,7 +72,10 @@ pub mod proof;
 #[cfg(not(stencil_build))]
 mod row_queries;
 mod word_ops;
-pub use proof::{Float64, Held, HeldLayouts, HeldShapes, HeldViews, Int32, IntOf, Linked, NumberOf, Shaped, Viewed};
+pub use proof::{
+    Float64, Held, HeldLayouts, HeldShapes, HeldViews, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested,
+    Viewed,
+};
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
 pub mod field_cache_layout;

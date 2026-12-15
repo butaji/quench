@@ -146,10 +146,9 @@ impl RecordPlan {
     /// which equals the object's own word (`Vm::own_constant_word_operands`): one compare of the
     /// register, no record addressed.
     #[inline(always)]
-    pub(crate) fn own_constant(object: u64, watch: u64, value: u64) -> Self {
+    pub(crate) fn own_constant(object: u64, value: u64) -> Self {
         let read = quench_runtime::staged::ic::IcOp::OwnConstant {
             record: object,
-            watch,
             value,
         };
         Self {
@@ -200,22 +199,16 @@ impl RecordPlan {
         plan
     }
 
-    /// The read through a prototype hint whose operands are `guard`, `watch` and `value`
-    /// (`IcOp::Held`).
+    /// The read through a prototype hint whose operands are `guard` and `value` (`IcOp::Held`).
     #[inline(always)]
     pub(crate) fn held(
         guard: u64,
-        watch: u64,
         value: u64,
         records: u64,
         other: Option<*const Vm>,
     ) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let held = IcOp::Held {
-            guard,
-            watch,
-            value,
-        };
+        let held = IcOp::Held { guard, value };
         Self {
             ops: [held, held],
             len: 1,
@@ -320,12 +313,12 @@ impl RecordPlan {
         }
     }
 
-    /// The read of a string receiver through a `String.prototype` hint whose operands are
-    /// `watch` and `value` (`IcOp::HeldString`), from the receiver's word.
+    /// The read of a string receiver through a `String.prototype` hint whose operand is `value`
+    /// (`IcOp::HeldString`), from the receiver's word.
     #[inline(always)]
-    pub(crate) fn held_string(watch: u64, value: u64) -> Self {
+    pub(crate) fn held_string(value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let held = IcOp::HeldString { watch, value };
+        let held = IcOp::HeldString { value };
         Self {
             ops: [held, held],
             len: 1,
@@ -341,12 +334,12 @@ impl RecordPlan {
         }
     }
 
-    /// The read of a number receiver through a `Number.prototype` hint whose operands are `watch`
-    /// and `value` (`IcOp::HeldNumber`), from the receiver's word.
+    /// The read of a number receiver through a `Number.prototype` hint whose operand is `value`
+    /// (`IcOp::HeldNumber`), from the receiver's word.
     #[inline(always)]
-    pub(crate) fn held_number(watch: u64, value: u64) -> Self {
+    pub(crate) fn held_number(value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let held = IcOp::HeldNumber { watch, value };
+        let held = IcOp::HeldNumber { value };
         Self {
             ops: [held, held],
             len: 1,
@@ -363,11 +356,11 @@ impl RecordPlan {
     }
 
     /// The own field a getter's hint returns (`IcOp::GetterOwn`), over the object records the lane
-    /// bound: the receiver's layout `guard`, the watch on its prototype and the slot `slot`.
+    /// bound: the receiver's layout `guard` and the slot `slot`.
     #[inline(always)]
-    pub(crate) fn getter(guard: u64, watch: u64, slot: u16, records: u64) -> Self {
+    pub(crate) fn getter(guard: u64, slot: u16, records: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let read = IcOp::GetterOwn { guard, watch, slot };
+        let read = IcOp::GetterOwn { guard, slot };
         Self {
             ops: [read, read],
             len: 1,

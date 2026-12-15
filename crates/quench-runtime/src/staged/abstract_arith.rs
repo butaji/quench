@@ -8,7 +8,7 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
-use quench_edge::{Held, int32_of_type, number_of_type};
+use quench_edge::{int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -344,7 +344,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
             let mut word = Float64::of_int(stage, int).word();
             word.reals = Reals::of_ints(slot.ty.int_range().unwrap_or(IntRange::FULL));
             self.read_number(operand, word);
-            return Some(Float64::by_fact(Held::tested(word)));
+            return Some(Float64::of_row(word));
         }
         let number = Float64::by_fact(number_of_type(slot.ty, slot.value)?);
         self.read_number(operand, slot.value);
@@ -370,7 +370,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         }
         let number = slot.ty.is_subtype(Type::NUMBER).then_some(slot.value)?;
         let word = super::NumericStage::to_int32(stage, number, miss)?;
-        Some(Int32::by_fact(Held::tested(word)))
+        Some(Int32::of_row(word))
     }
     fn prove_number(
         &mut self,

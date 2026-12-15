@@ -58,13 +58,41 @@ impl Value {
 #[path = "../../quench-runtime/src/typed_ir/binding.rs"]
 mod binding;
 #[path = "../../quench-edge/src/lattice.rs"]
-mod lattice;
+pub(crate) mod lattice;
 // The edge's dense ids (`ShapeId`), included unchanged for the lattice's direct-object shape.
 #[path = "../../quench-edge/src/id.rs"]
 #[allow(dead_code)]
-mod id;
+pub(crate) mod id;
 #[path = "../../quench-edge/src/types.rs"]
-mod types;
+pub(crate) mod types;
+// The edge's held words and the proofs they name (`quench-edge/src/{held,fact,kind,predicate,proof,site}.rs`), the
+// files the runtime's staged rows reach through `quench_edge`. Their `crate::` paths resolve at the stencil root
+// (`rows.rs`), which re-exports these modules by name.
+#[path = "../../quench-edge/src/fact.rs"]
+#[allow(dead_code)]
+pub(crate) mod fact;
+#[path = "../../quench-edge/src/held.rs"]
+#[allow(dead_code)]
+pub(crate) mod held;
+#[path = "../../quench-edge/src/kind.rs"]
+#[allow(dead_code)]
+pub(crate) mod kind;
+#[path = "../../quench-edge/src/predicate.rs"]
+#[allow(dead_code)]
+pub(crate) mod predicate;
+#[path = "../../quench-edge/src/proof.rs"]
+#[allow(dead_code)]
+pub(crate) mod proof;
+#[path = "../../quench-edge/src/site.rs"]
+#[allow(dead_code)]
+pub(crate) mod site;
+/// The `quench_edge` names the runtime's staged proof rows name (`staged/proof.rs`).
+pub(crate) mod edge {
+    pub(crate) use super::fact::{DirectObject, Int32, Number, TypedView};
+    pub(crate) use super::held::{Held, Pinned, Tested};
+    pub(crate) use super::proof::Proven;
+    pub(crate) use super::site::SiteFact;
+}
 pub(crate) use crate::layout::value_encoding as encoding;
 pub(crate) use types::ValueType;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.

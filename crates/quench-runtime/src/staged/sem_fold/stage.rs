@@ -125,10 +125,6 @@ impl<S: Summary> Stage for Summarized<S> {
     fn immediate_store_open(&mut self) -> AbstractCond {
         self.inner.immediate_store_open()
     }
-    fn assumption(&mut self, watch: u64) -> AbstractCond {
-        self.note(Primitive::Guard);
-        self.inner.assumption(watch)
-    }
     fn guard(&mut self, cond: AbstractCond, miss: ()) -> Option<()> {
         self.note(Primitive::Guard);
         self.inner.guard(cond, miss)
