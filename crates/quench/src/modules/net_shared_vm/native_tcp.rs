@@ -1,11 +1,13 @@
 //! Native TCP handle lifecycle: create, bind, listen, connect, close and receive.
 use crate::modules::handle_state::RefState;
+use crate::modules::tcp_owned::TcpOwned;
 use super::*;
+use std::ops::{Deref, DerefMut};
 
 pub(crate) fn native_tcp_create(transport: &mut Transport) -> std::io::Result<u64> {
     let socket = crate::modules::tcp_owned::TcpOwned::new()?;
     let id = transport.id().map_err(std::io::Error::other)?;
-    transport.native_tcp_unbound.insert(id, socket);
+    transport.native_tcp_unbound.insert(id, NativeTcp::new(socket));
     Ok(id)
 }
 pub(crate) fn native_tcp_bind(
@@ -46,7 +48,7 @@ pub(crate) fn native_tcp_listen(
         .remove(&id)
         .expect("validated live socket");
     let referenced = socket.referenced.has_ref();
-    let mut listener = Listener::new(ListenerSocket::Tcp(socket.into_listener()));
+    let mut listener = Listener::new(ListenerSocket::Tcp(socket.socket.into_listener()));
     listener.referenced = RefState::from(referenced);
     transport.listeners.insert(id, listener);
     Ok(())
@@ -216,8 +218,33 @@ pub(crate) fn queue_native_write(
     Ok(())
 }
 
+/// A native TCP handle before it listens or connects: its descriptor and the reference state
+/// the handle keeps until it becomes a listener or a socket.
+pub(crate) struct NativeTcp {
+    pub(crate) socket: TcpOwned,
+    pub(crate) referenced: RefState,
+}
+impl NativeTcp {
+    pub(crate) fn new(socket: TcpOwned) -> Self {
+        Self {
+            socket,
+            referenced: RefState::Referenced,
+        }
+    }
+}
+impl Deref for NativeTcp {
+    type Target = TcpOwned;
+    fn deref(&self) -> &TcpOwned {
+        &self.socket
+    }
+}
+impl DerefMut for NativeTcp {
+    fn deref_mut(&mut self) -> &mut TcpOwned {
+        &mut self.socket
+    }
+}
 pub(crate) struct NativeConnecting {
-    pub(crate) socket: crate::modules::tcp_owned::TcpOwned,
+    pub(crate) socket: NativeTcp,
     pub(crate) request: RootId,
 }
 pub(crate) fn native_tcp_connect(
@@ -267,7 +294,7 @@ pub(super) fn request_socket_close(transport: &mut Transport, id: u64, reference
     transport.closing_sockets.push_front((
         CloseTarget::Stream(id),
         ClosingSocket {
-            referenced,
+            referenced: RefState::from(referenced),
             phase: SocketClosePhase::Requested,
         },
     ));
@@ -282,7 +309,7 @@ pub(crate) fn request_udp_close(transport: &mut Transport, id: u64, referenced: 
     transport.closing_sockets.push_front((
         CloseTarget::Datagram(id),
         ClosingSocket {
-            referenced,
+            referenced: RefState::from(referenced),
             phase: SocketClosePhase::Requested,
         },
     ));
@@ -393,7 +420,7 @@ fn install_received(transport: &mut Transport, id: u64, received: ReceivedDescri
             transport.sockets.insert(id, stream);
         }
         ReceivedDescriptor::Bound(socket) => {
-            transport.native_tcp_unbound.insert(id, socket);
+            transport.native_tcp_unbound.insert(id, NativeTcp::new(socket));
         }
     }
 }

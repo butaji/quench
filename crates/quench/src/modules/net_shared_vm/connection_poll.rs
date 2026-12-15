@@ -164,7 +164,7 @@ pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEv
         let status = match result {
             Ok(()) => {
                 let referenced = connection.socket.referenced.has_ref();
-                let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.into_stream()));
+                let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.socket.into_stream()));
                 transport
                     .sockets
                     .insert(id, SharedSocket::new(stream, ReadDemand::Idle, referenced));
