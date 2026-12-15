@@ -1,7 +1,7 @@
 //! JS truth tests and fused comparison branches.
 
 use super::*;
-use crate::bytecode::{ConditionCompiler, Test};
+use crate::bytecode::{ConditionCompiler, Pc, Test};
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn condition(&mut self, value: &Expression<'_>) -> ConditionExits {
@@ -34,11 +34,11 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
         }
     }
 
-    fn patch_test(&mut self, jump: usize) {
-        self.patch(jump);
+    fn patch_test(&mut self, jump: Pc) {
+        self.patch(jump.into());
     }
 
-    fn unconditional_jump(&mut self) -> usize {
+    fn unconditional_jump(&mut self) -> Pc {
         self.emit(
             Op::Jump,
             Register::from_raw(0),
@@ -46,15 +46,17 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         )
+        .into()
     }
 
-    fn truth_jump(&mut self, value: &Expression<'a>, when: bool) -> usize {
+    fn truth_jump(&mut self, value: &Expression<'a>, when: bool) -> Pc {
         let test = self.expression(value);
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
         self.emit(op, test, Register::from_raw(0), Register::from_raw(0), 0)
+            .into()
     }
 
-    fn comparison_exit(&mut self, value: &Expression<'a>) -> Option<usize> {
+    fn comparison_exit(&mut self, value: &Expression<'a>) -> Option<Pc> {
         let Expression::BinaryExpression(binary) = value else {
             return None;
         };
@@ -62,16 +64,28 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
             return None;
         }
         if let Some(test) = self.typeof_test(binary) {
-            return Some(self.emit(
-                Op::JumpFalse,
-                test,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0,
-            ));
+            return Some(
+                self.emit(
+                    Op::JumpFalse,
+                    test,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                )
+                .into(),
+            );
         }
         let (left, right) = self.binary_operands(binary);
         let (operator, left, right) = constant_right(binary.operator as u32, left, right);
-        Some(self.emit(Op::JumpBinaryFalse, operator as u16, left.0, right.0, 0))
+        Some(
+            self.emit(
+                Op::JumpBinaryFalse,
+                Register::from_raw(operator as u16),
+                left,
+                right,
+                0,
+            )
+            .into(),
+        )
     }
 }

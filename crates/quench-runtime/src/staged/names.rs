@@ -3,7 +3,7 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
-use crate::staged::ArenaStage;
+use super::{AllocKind, ArenaStage, callout::defining};
 use super::op_kind::{self, kind_group};
 use super::{NumericFrame, NumericStage, Register, Step};
 
@@ -99,11 +99,6 @@ impl Protocol {
 /// (`dispatch_fast::specialize_environment_window`) carries its register count above them.
 pub(crate) const ENVIRONMENT_CLONE_PLAN_MASK: u32 = u16::MAX as u32;
 
-/// The kinds the routes of `step_of` run: every name, environment and iteration row but the
-/// delegated ones.
-kind_group!(RoutedKinds_ = op_kind::kind_types::LoadEnvLocal_, op_kind::kind_types::StoreEnvLocal_, op_kind::kind_types::ArgumentsLength_, op_kind::kind_types::ArgumentGet_, op_kind::kind_types::GlobalTypeof_, op_kind::kind_types::SetFunctionName_, op_kind::kind_types::GlobalWrite_, op_kind::kind_types::GlobalLexicalLoad_, op_kind::kind_types::GlobalLexicalStore_, op_kind::kind_types::LoadName_, op_kind::kind_types::Protocol_, op_kind::kind_types::ForInNext_, op_kind::kind_types::EnumeratedGet_, op_kind::kind_types::CloneEnv_, op_kind::kind_types::IteratorCleanupPush_, op_kind::kind_types::IteratorCleanupPop_);
-
-/// The kinds of the spread and super calls, which `delegated_step_of` routes; the captures' are `captures::CaptureKinds_`.
 use super::captures::CaptureKinds_;
 kind_group!(SpreadKinds_ = op_kind::kind_types::SpreadCall_, op_kind::kind_types::SuperCall_);
 

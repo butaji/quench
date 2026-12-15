@@ -3,7 +3,6 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
-use op_kind::{admitted, kind_types::*};
 
 /// The array and typed-array operations over a frame's heap: each answer is the frame's
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves

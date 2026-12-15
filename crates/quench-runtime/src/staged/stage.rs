@@ -309,7 +309,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// The effect a row declares: a callee of `kind` runs here.
     fn call(&mut self, kind: CallKind);
     /// The effect a row declares: storage of `kind` is allocated here, and a collection may come due.

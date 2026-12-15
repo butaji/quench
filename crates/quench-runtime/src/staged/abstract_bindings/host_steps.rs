@@ -75,7 +75,7 @@ impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
     fn name_call(
         &mut self,
         stage: &mut T,
-        atom: u32,
+        atom: crate::bytecode::Atom,
         _site: u16,
     ) -> Option<[(AbstractValue, Type); 2]> {
         let stage = stage.abstract_half();

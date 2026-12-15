@@ -146,11 +146,11 @@ impl<S: Summary> Stage for Summarized<S> {
         self.note(Primitive::Alu);
         self.inner.number_truthy(bits)
     }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in(&mut self, shape: AbstractValue, shapes: &[quench_edge::ShapeId]) -> AbstractCond {
         self.note(Primitive::Alu);
         self.inner.shape_in(shape, shapes)
     }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[quench_edge::ShapeId]) -> AbstractCond {
         self.note(Primitive::Alu);
         self.inner.shape_in_site(shape, shapes)
     }

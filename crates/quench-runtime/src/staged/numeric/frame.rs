@@ -267,17 +267,17 @@ impl<S: Stage> NumberProof<S> for Proven<S::Word> {
 
 /// The interpreter's Number proof: a tagged value a `Value<Number>` checked, its word.
 #[cfg(not(stencil_build))]
-impl NumberProof<Concrete> for quench_edge::Value<quench_edge::Number> {
+impl<A: Copy> NumberProof<Concrete<A>> for quench_edge::Value<quench_edge::Number> {
     #[inline(always)]
-    fn word(self, _stage: &mut Concrete) -> u64 {
+    fn word(self, _stage: &mut Concrete<A>) -> u64 {
         self.word()
     }
 }
 
 /// The b-jit place proof: a binary64 the place holds, its IEEE bits.
-impl NumberProof<Concrete> for Float64<u64> {
+impl<A: Copy> NumberProof<Concrete<A>> for Float64<u64> {
     #[inline(always)]
-    fn word(self, _stage: &mut Concrete) -> u64 {
+    fn word(self, _stage: &mut Concrete<A>) -> u64 {
         self.word()
     }
 }
