@@ -363,3 +363,22 @@ fn only_a_single_read_can_exclude_a_later_capture_store() {
         assert_eq!(result == super::NIL, absent, "{calls} returned {result:?}");
     }
 }
+
+#[test]
+fn storage_factories_keep_the_owning_callers_apart() {
+    let bodies = project(
+        "local function alloc(n) local t={} t.n=n return t end
+         local function init(owner) owner.data=alloc(10) end
+         local a,b={},{}
+         init(a) init(b)
+         a.data[1]=true
+         b.data[1]={x=1}
+         return a.data[1]",
+    );
+    let records: Vec<_> = bodies.iter().flatten()
+        .filter(|body| body.source == 1)
+        .map(|body| body.returned.value.points)
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert_ne!(records[0], records[1]);
+}

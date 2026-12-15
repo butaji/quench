@@ -104,10 +104,14 @@ impl Argument {
     #[cold]
     pub(super) fn of(stage: &Abstract, edge: CallEdge<'_>) -> Option<Self> {
         let CallEdge { at, arguments: args } = edge;
-        // A factory with no arguments has no value to partition on.
-        // Its lexical call edge is finite even through recursion.
-        if args.is_empty() && stage.typed_keys() {
-            return Some(Self::Origin { caller: at.0, pc: at.1 });
+        // A capacity argument has no object identity. Keep the caller's
+        // summary across such an edge, without keying on the numeric value.
+        // The per-source version limit also bounds recursive contexts.
+        if stage.typed_keys()
+            && (args.is_empty() || matches!(args, [size] if size.ty != Type::NEVER && size.ty.is_subtype(Type::NUMBER)))
+        {
+            let caller = stage.readers.summary().unwrap_or(at.0);
+            return Some(Self::Origin { caller, pc: at.1 });
         }
         let string = Type::language(crate::ValueType::String);
         let object = Type::language(crate::ValueType::Object);
