@@ -8,7 +8,7 @@ use wast::{QuoteWat, WastExecute, WastInvoke};
 
 use crate::wast_protocol::{LinkError, Outcome};
 use crate::wast_values::shared_arg;
-use quench_wasm::Module;
+use quench_wasm::{Engine, Module, Validated};
 
 #[path = "shared_wast/host.rs"]
 mod host;
@@ -33,7 +33,7 @@ enum Export {
 // to the last successful module. Named aliases share the same instance state.
 enum Instance {
     Ready {
-        module: Rc<Module<'static>>,
+        module: Rc<Validated<Module<'static>>>,
         exports: HashMap<String, Export>,
         lowered: Option<WasmInstance>,
     },
@@ -43,7 +43,7 @@ type InstanceRef = Rc<RefCell<Instance>>;
 
 struct Definition {
     name: Option<String>,
-    module: Result<Rc<Module<'static>>, String>,
+    module: Result<Rc<Validated<Module<'static>>>, String>,
 }
 
 pub(crate) struct Store {
@@ -127,7 +127,7 @@ impl Store {
 
     fn instantiate_bindings<'a>(
         runtime: &mut Runtime<ScriptHost>,
-        module: &Module,
+        module: &Validated<Module>,
         lowered: &'a mut Option<WasmInstance>,
     ) -> Result<&'a WasmInstance, String> {
         if lowered.is_none() {
@@ -179,7 +179,7 @@ impl Store {
     fn install(
         &mut self,
         name: Option<&str>,
-        module: Result<Rc<Module<'static>>, String>,
+        module: Result<Rc<Validated<Module<'static>>>, String>,
     ) -> Result<(), String> {
         let prepared = module.and_then(|module| {
             self.prepare(module).map_err(|error| match error {
@@ -202,23 +202,17 @@ impl Store {
     pub(crate) fn instantiate_quote(
         &mut self,
         module: &mut QuoteWat<'_>,
-        _features: WasmFeatures,
+        features: WasmFeatures,
     ) -> Result<(), String> {
         let name = module.name().map(|id| id.name().to_owned());
-        let decoded = module
-            .encode()
-            .map(|bytes| Rc::new(Module::from_validated(bytes)))
-            .map_err(|error| error.to_string());
+        let decoded = compile_quote(module, features).map(Rc::new);
         self.install(name.as_deref(), decoded)
     }
 
-    pub(crate) fn define_quote(&mut self, module: &mut QuoteWat<'_>, _features: WasmFeatures) {
+    pub(crate) fn define_quote(&mut self, module: &mut QuoteWat<'_>, features: WasmFeatures) {
         self.definitions.push(Definition {
             name: module.name().map(|id| id.name().to_owned()),
-            module: module
-                .encode()
-                .map(|bytes| Rc::new(Module::from_validated(bytes)))
-                .map_err(|error| error.to_string()),
+            module: compile_quote(module, features).map(Rc::new),
         });
     }
 
@@ -326,11 +320,23 @@ impl Store {
     }
 }
 
+/// Encodes a wast module and validates it under `features`.
+fn compile_quote(
+    module: &mut QuoteWat<'_>,
+    features: WasmFeatures,
+) -> Result<Validated<Module<'static>>, String> {
+    let bytes = module.encode().map_err(|error| error.to_string())?;
+    Engine::new()
+        .compile_with_features(&bytes, features)
+        .map(Validated::into_owned)
+        .map_err(|error| error.to_string())
+}
+
 /// Calls `export` (named `name` in the script) of an instance of `module` with `args`.
 fn call_export(
     runtime: &mut Runtime<ScriptHost>,
     export: Export,
-    module: &Rc<Module<'static>>,
+    module: &Rc<Validated<Module<'static>>>,
     lowered: &mut Option<WasmInstance>,
     name: &str,
     args: &[WasmValue],

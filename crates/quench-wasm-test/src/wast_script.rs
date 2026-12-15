@@ -3,7 +3,7 @@
 use crate::legacy_try::unfold_if_legacy;
 use crate::shared_wast::Store;
 use crate::wast_protocol;
-use quench_wasm::{ModuleStatus, features_for_path, inspect_binary_with};
+use quench_wasm::{WasmError, features_for_path, inspect_binary_with};
 use wasmparser::WasmFeatures;
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
@@ -179,14 +179,14 @@ fn score_malformed(
     let kind = "assert_malformed".to_string();
     let expected = format!("malformed ({expected_message})");
     match inspect_quote_with(module, features) {
-        ModuleStatus::ParseError(got) | ModuleStatus::ValidateError(got) => DirectiveResult {
+        Err(error) => DirectiveResult {
             line,
             kind,
             passed: true,
             expected,
-            got,
+            got: error.to_string(),
         },
-        ModuleStatus::Valid => DirectiveResult {
+        Ok(()) => DirectiveResult {
             line,
             kind,
             passed: false,
@@ -205,21 +205,14 @@ fn score_invalid(
     let kind = "assert_invalid".to_string();
     let expected = format!("invalid ({expected_message})");
     match inspect_quote_with(module, features) {
-        ModuleStatus::ValidateError(got) => DirectiveResult {
+        Err(error) => DirectiveResult {
             line,
             kind,
             passed: true,
             expected,
-            got,
+            got: error.to_string(),
         },
-        ModuleStatus::ParseError(got) => DirectiveResult {
-            line,
-            kind,
-            passed: true,
-            expected,
-            got: format!("malformed: {got}"),
-        },
-        ModuleStatus::Valid => DirectiveResult {
+        Ok(()) => DirectiveResult {
             line,
             kind,
             passed: false,
@@ -237,7 +230,7 @@ fn score_valid_module(
     instantiate: bool,
 ) -> DirectiveResult {
     match inspect_quote_with(module, features) {
-        ModuleStatus::Valid => {
+        Ok(()) => {
             if instantiate {
                 if let Err(got) = store.instantiate_quote(module, features) {
                     return module_result(line, false, got);
@@ -245,8 +238,7 @@ fn score_valid_module(
             }
             module_result(line, true, "valid".to_string())
         }
-        ModuleStatus::ParseError(got) => module_result(line, false, format!("malformed: {got}")),
-        ModuleStatus::ValidateError(got) => module_result(line, false, format!("invalid: {got}")),
+        Err(error) => module_result(line, false, error.to_string()),
     }
 }
 
@@ -317,17 +309,15 @@ fn assertion_kind(directive: &WastDirective<'_>) -> &'static str {
 }
 
 /// Encode a wast module then inspect with `features` (quench-wasm's one validation).
-fn inspect_quote_with(module: &mut QuoteWat<'_>, features: WasmFeatures) -> ModuleStatus {
-    match module.encode() {
-        Err(error) => ModuleStatus::ParseError(error.to_string()),
-        Ok(bytes) => inspect_binary_with(&bytes, features),
-    }
+fn inspect_quote_with(module: &mut QuoteWat<'_>, features: WasmFeatures) -> Result<(), WasmError> {
+    let bytes = module.encode().map_err(WasmError::Text)?;
+    inspect_binary_with(&bytes, features)
 }
 
 #[cfg(test)]
 mod tests {
     use super::run_wast;
-    use quench_wasm::{ModuleStatus, inspect_binary};
+    use quench_wasm::{WasmError, inspect_binary};
 
     #[test]
     fn assert_malformed_binary_passes() {
@@ -396,7 +386,7 @@ mod tests {
     #[test]
     fn inspect_binary_classifies_empty_as_parse_error() {
         match inspect_binary(b"") {
-            ModuleStatus::ParseError(_) => {}
+            Err(WasmError::Parse(_)) => {}
             other => panic!("expected parse error, got {other:?}"),
         }
     }
@@ -404,7 +394,7 @@ mod tests {
     #[test]
     fn inspect_binary_accepts_empty_module() {
         let bytes = wat_bytes("(module)");
-        assert_eq!(inspect_binary(&bytes), ModuleStatus::Valid);
+        assert!(inspect_binary(&bytes).is_ok());
     }
 
     #[test]

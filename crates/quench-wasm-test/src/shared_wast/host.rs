@@ -1,7 +1,7 @@
 //! The script host and the `spectest` resources every wast module may import.
 
 use quench_runtime::{Host, Runtime, WasmHostFunctionId, WasmHostValue, WasmType};
-use quench_wasm::Module;
+use quench_wasm::{Engine, Module, Validated};
 use wasmparser::WasmFeatures;
 
 pub(super) const SPECTEST_FUNCTIONS: &[(&str, &[WasmType])] = &[
@@ -74,7 +74,7 @@ pub fn mode_named(name: &str) -> Option<quench_runtime::ExecutionMode> {
 }
 
 /// The host resources every wast module may import (the `spectest` module): both memory kinds, tables and globals.
-pub(super) fn spectest_module() -> Module<'static> {
+pub(super) fn spectest_module() -> Validated<Module<'static>> {
     let source = format!(
         "(module (table (export \"table\") {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (table (export \"table64\") i64 {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (memory (export \"memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX}) (memory (export \"shared_memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX} shared) (global (export \"global_i32\") i32 (i32.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_i64\") i64 (i64.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_f32\") f32 (f32.const {SPECTEST_FLOAT_GLOBAL})) (global (export \"global_f64\") f64 (f64.const {SPECTEST_FLOAT_GLOBAL})))"
     );
@@ -84,14 +84,10 @@ pub(super) fn spectest_module() -> Module<'static> {
     let bytes = wat.encode().expect("static spectest resource encoding");
     // Host resources include both memory kinds. This fixture's features do
     // not broaden the independently validated feature set of guest modules.
-    assert_eq!(
-        quench_wasm::inspect_binary_with(
-            &bytes,
-            quench_wasm::core_features() | WasmFeatures::THREADS
-        ),
-        quench_wasm::ModuleStatus::Valid
-    );
-    Module::from_validated(bytes)
+    Engine::new()
+        .compile_with_features(&bytes, quench_wasm::core_features() | WasmFeatures::THREADS)
+        .map(Validated::into_owned)
+        .expect("static spectest resource validates")
 }
 
 /// Configures `runtime` for the execution mode the spec runner selects for its workers.
