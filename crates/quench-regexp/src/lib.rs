@@ -171,6 +171,8 @@ pub struct Regex {
     /// The normalized source `complete` and its tree lower from.
     source: Box<str>,
     flags: RegExpFlags,
+    /// Whether `flags` is a Unicode mode (`u` or `v`), where a subject is read by code point.
+    unicode: bool,
     capture_names: Vec<String>,
     has_named_groups: bool,
 }

@@ -94,9 +94,8 @@ fn ascii_match_ranges(
     ranges: &mut smallvec::SmallVec<[Range<usize>; 8]>,
 ) -> Option<()> {
     if global {
-        return matcher
-            .find_all_ranges_ascii(bytes, |range| ranges.push(range))
-            .then_some(());
+        matcher.find_all_ranges_ascii(bytes, |range| ranges.push(range));
+        return Some(());
     }
     ranges.extend(matcher.find_range_ascii(bytes, 0, false)?);
     Some(())
