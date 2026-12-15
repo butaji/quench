@@ -3,7 +3,7 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 use super::ArenaStage;
 use super::object::{
@@ -40,10 +40,10 @@ pub enum IcOp<'a> {
     /// hint), else the read misses: one compare of the record's own word proves the exact
     /// shape, the storage form, the prototype link and the flags, and the `LoadSlot` after it
     /// reads the form's layout, which the id's table entry names, with no test.
-    GuardLayout(u32),
+    GuardLayout(LayoutId),
     /// `GuardLayout` of a layout whose storage form the site fixed (a generated row's site
     /// fact): the form is a constant of the row, so the load after it reads no table entry.
-    GuardFormed { id: u32, form: u32 },
+    GuardFormed { id: LayoutId, form: u32 },
     /// The record's whole auxiliary word, its exact shape and its storage-form bits, is this shape's with no
     /// form bit set, else the read misses: one compare proves the shape and that the values are a plain arena
     /// run (no extras, not inline, not narrow), so the `LoadSlot` after it reads the run with no form test. A

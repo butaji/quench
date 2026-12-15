@@ -82,7 +82,7 @@ pub enum FieldPlan<'a> {
     /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
     /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
     Own {
-        layout: u32,
+        layout: quench_edge::LayoutId,
         slot: u16,
         form: Option<u32>,
     },

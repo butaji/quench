@@ -38,7 +38,7 @@ pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     owned: (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (layout, slot, form): (u32, u16, Option<u32>),
+    (layout, slot, form): (quench_edge::LayoutId, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
     // `run_owned`'s arm of the same two ops.

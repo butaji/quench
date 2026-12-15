@@ -2,7 +2,7 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};
@@ -91,7 +91,7 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct): (Owner, bool),
     at: &Reached<S::Word, S::Cond>,
-    (word, form): (u32, Option<u32>),
+    (word, form): (LayoutId, Option<u32>),
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {

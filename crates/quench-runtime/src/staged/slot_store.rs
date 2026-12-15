@@ -45,7 +45,7 @@ pub(crate) fn admitted_word<S: ArenaStage>(
     // id matched (a cleared hint names no layout). Values behind extras are a flat run the
     // caller addresses through the extras (`store::own_store`, `proved_own_layout`), unless
     // the registry has readers of them (`object::values_unobserved`): the VM's store retires them.
-    let form = super::ic::layout_form(layout.raw());
+    let form = super::ic::layout_form(layout);
     if form & (OBJECT.narrow_form | OBJECT.extras_form) != 0 {
         let admitted = if form & OBJECT.narrow_form != 0 {
             let never = stage.constant(0);
