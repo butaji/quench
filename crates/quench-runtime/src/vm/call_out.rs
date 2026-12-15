@@ -404,7 +404,7 @@ impl Vm {
         i: WideInstruction,
     ) -> Result<(), JsError> {
         let row = Operation::<u64, ()>::decode(i, crate::staged::DecodeContext::of(p))
-            .expect("a value step decodes");
+            .unwrap_or_else(|| panic!("a value step decodes: {:?}", i.op()));
         self.staged_row(p, site, row, i.op())
     }
 
