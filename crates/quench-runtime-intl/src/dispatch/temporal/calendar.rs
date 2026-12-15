@@ -75,52 +75,33 @@ impl Vm {
             CalendarProjectionNative::TemporalPlainMonthDayMonthCodeGetter => {
                 self.plain_month_day_month_code(p, this)
             }
-            CalendarProjectionNative::TemporalPlainYearMonthCalendarIdGetter => {
-                self.plain_year_month_calendar_id(p, this)
+            CalendarProjectionNative::TemporalPlainYearMonthReferenceISODayGetter => {
+                self.plain_year_month_reference_iso_day(p, this)
             }
-            CalendarProjectionNative::TemporalPlainYearMonthYearGetter => {
-                self.plain_year_month_year(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthMonthGetter => {
-                self.plain_year_month_month(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthMonthCodeGetter => {
-                self.plain_year_month_month_code(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthEraGetter => {
-                self.plain_year_month_era(p, this)
-            }
-            _ => self.temporal_calendar_projection_route_getters_2(p, call, this),
+            _ => self.temporal_plain_year_month_calendar_route(p, call, this),
         }
     }
 
-    fn temporal_calendar_projection_route_getters_2(
+    fn temporal_plain_year_month_calendar_route(
         &mut self,
         p: &ResidualProgram,
         call: CalendarProjectionNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        match call {
-            CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter => {
-                self.plain_year_month_era_year(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthReferenceISODayGetter => {
-                self.plain_year_month_reference_iso_day(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthDaysInMonthGetter => {
-                self.plain_year_month_days_in_month(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthDaysInYearGetter => {
-                self.plain_year_month_days_in_year(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthMonthsInYearGetter => {
-                self.plain_year_month_months_in_year(p, this)
-            }
-            CalendarProjectionNative::TemporalPlainYearMonthInLeapYearGetter => {
-                self.plain_year_month_in_leap_year(p, this)
-            }
+        let getter = match call {
+            CalendarProjectionNative::TemporalPlainYearMonthCalendarIdGetter => CalendarGetter::CalendarId,
+            CalendarProjectionNative::TemporalPlainYearMonthYearGetter => CalendarGetter::Year,
+            CalendarProjectionNative::TemporalPlainYearMonthMonthGetter => CalendarGetter::Month,
+            CalendarProjectionNative::TemporalPlainYearMonthMonthCodeGetter => CalendarGetter::MonthCode,
+            CalendarProjectionNative::TemporalPlainYearMonthEraGetter => CalendarGetter::Era,
+            CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter => CalendarGetter::EraYear,
+            CalendarProjectionNative::TemporalPlainYearMonthDaysInMonthGetter => CalendarGetter::DaysInMonth,
+            CalendarProjectionNative::TemporalPlainYearMonthDaysInYearGetter => CalendarGetter::DaysInYear,
+            CalendarProjectionNative::TemporalPlainYearMonthMonthsInYearGetter => CalendarGetter::MonthsInYear,
+            CalendarProjectionNative::TemporalPlainYearMonthInLeapYearGetter => CalendarGetter::InLeapYear,
             _ => unreachable!("the route families before this one route their natives"),
-        }
+        };
+        self.calendar_getter(p, this, getter, Self::plain_year_month_calendar_view)
     }
 
     fn temporal_calendar_projection_arithmetic_route(

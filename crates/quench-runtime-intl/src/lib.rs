@@ -117,6 +117,7 @@ pub(crate) mod intl_prelude {
     pub(crate) use crate::intl_plural_rules::IntlPluralRulesResolvedVm;
     pub(crate) use crate::temporal_date_projection::{TemporalPlainMonthDayVm, TemporalPlainYearMonthVm};
     pub(crate) use crate::temporal_date_time::getters::TemporalDateTimeGettersVm;
+    pub(crate) use crate::temporal::calendar_getters::{CalendarGetter, CalendarGettersVm, CalendarView};
     pub(crate) use crate::temporal_date_time::with::TemporalDateTimeWithVm;
     pub(crate) use crate::temporal_plain_time::{
         TemporalPlainTimeDifferenceVm, TemporalPlainTimeStringVm, TemporalPlainTimeWithVm,

@@ -1,8 +1,5 @@
 use crate::intl_prelude::*;
-use crate::temporal_date::{
-    IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date, iso_day_of_week, iso_day_of_year,
-    iso_days_in_month, iso_days_in_year, temporal_iso_week,
-};
+use crate::temporal_date::{IsoDate, checked_iso_date};
 use crate::temporal_date_projection::TemporalDateProjectionVm;
 use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
 
@@ -15,7 +12,6 @@ pub(crate) mod native;
 pub(crate) mod with;
 
 
-const MONTH_CODE_DIGITS: usize = 2;
 const SECOND_FIELD: usize = 2;
 const MILLISECOND_FIELD: usize = 3;
 const MICROSECOND_FIELD: usize = 4;
