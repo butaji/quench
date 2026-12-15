@@ -11,7 +11,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 const CONSOLE: &str = "\0node/console/global";
 
 use crate::modules::keys::STDERR;
-use crate::{modules::js::node_state, modules::keys::STDOUT};
+use crate::{modules::js::{memo, node_state}, modules::keys::STDOUT};
 /// Set once `internal/util/inspect.js` has loaded: from then on its options
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
 /// non-string argument to the SDK.
@@ -115,9 +115,10 @@ fn cache(context: &mut NativeContext<'_>, name: &str, value: RootId) -> Result<(
 
 /// The global console, made on first use.
 pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(console) = cached(context, CONSOLE) {
-        return Ok(console);
-    }
+    memo(context, CONSOLE, build_facade)
+}
+
+fn build_facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     // `{ __proto__: {} }`, as `internal/console/global.js` makes it.
     let console = context.object_rooted()?;
     let prototype = context.object_rooted()?;
@@ -134,7 +135,6 @@ pub(crate) fn facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let tag = lookup_property(context, symbol, "toStringTag")?;
     let tag_value = context.string_rooted("console");
     define_data(context, console, &[(Key::Rooted(tag), tag_value)], Attrs::CONFIGURABLE)?;
-    cache(context, CONSOLE, console)?;
     Ok(console)
 }
 

@@ -7,6 +7,7 @@ use super::{
     },
     crypto_secret_material::Material,
 };
+use super::crypto_asymmetric_shared_vm::number;
 use crate::modules::js::{Context, is_nullish};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
@@ -54,9 +55,6 @@ use abi::{
     PUBLIC_KIND, RSA_BITS, RSA_EXPONENT, RSA_FIELDS, RSA_PSS_FIELDS, RSA_PSS_VARIANT,
     STANDARD_GROUP_GENERATOR, WEBCRYPTO_MODE,
 };
-fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
-    Ok(c.to_number(value)? as u32)
-}
 fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     c.string_text(value)?.ok_or_else(|| {
         throw_plain_coded(

@@ -31,7 +31,7 @@ use raw::{import_raw, raw_format};
 use std::sync::Arc;
 use store::import_store_uri;
 
-fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
+pub(crate) fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
     Ok(c.to_number(value)? as u32)
 }
 
