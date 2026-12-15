@@ -1,4 +1,6 @@
 //! Inputs shared by the library generator and the stencil compiler.
+#[path = "../stencils/heap_row_list.rs"]
+mod heap_row_list;
 #[macro_use]
 #[path = "../stencils/row_catalog.rs"]
 mod row_catalog;
