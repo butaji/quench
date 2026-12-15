@@ -55,6 +55,43 @@ impl Vm {
         );
     }
 
+    /// Whether `value` is a Proxy or a typed array: the exotic holders whose cells only a slot
+    /// holds, which no index proof walks past.
+    pub(in crate::vm) fn is_proxy_or_typed_array(&self, value: Value) -> bool {
+        matches!(
+            self.heap.get(value),
+            Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
+        )
+    }
+
+    /// Walks the prototype chain from `first` to each holder and its record: `visit` answers
+    /// `Some` to end the walk with that answer, `None` to go on. A Proxy or typed array, or a
+    /// holder with no record, ends the walk with `false`; the chain's end with `true`.
+    fn walk_prototypes(
+        &self,
+        first: Option<Value>,
+        mut visit: impl FnMut(Value, &Object) -> Option<bool>,
+    ) -> bool {
+        let mut current = first;
+        while let Some(holder) = current.filter(|value| !value.is_null()) {
+            // A direct object or array record is neither a Proxy nor a typed array, whose
+            // cells only a slot holds.
+            let record =
+                holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
+            if !record && self.is_proxy_or_typed_array(holder) {
+                return false;
+            }
+            let Some(data) = self.object_data(holder) else {
+                return false;
+            };
+            if let Some(answer) = visit(holder, data) {
+                return answer;
+            }
+            current = Some(data.proto());
+        }
+        true
+    }
+
     /// Whether OrdinarySet of array index `index` on `object`, which holds no own property
     /// there, ends in a plain data definition on `object`: no prototype answers it with an
     /// accessor, read-only data or an exotic [[Set]] (proxy, typed array, module namespace).
@@ -64,35 +101,17 @@ impl Vm {
             return true;
         }
         let mut atom = None;
-        let mut current = first;
-        while let Some(holder) = current.filter(|value| !value.is_null()) {
-            // A direct object or array record is neither a Proxy nor a typed array, whose
-            // cells only a slot holds.
-            let record =
-                holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
-            if !record
-                && matches!(
-                    self.heap.get(holder),
-                    Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-                )
-            {
-                return false;
-            }
-            let Some(data) = self.object_data(holder) else {
-                return false;
-            };
+        self.walk_prototypes(first, |holder, data| {
             if data.is_module_namespace(&self.heap.extras_arena) {
-                return false;
+                return Some(false);
             }
-            if !self.object_lacks_own_index(holder, data, index) {
-                let atom = *atom.get_or_insert_with(|| self.lookup_array_index_atom(index));
-                if let Some(attributes) = self.own_index_attributes(holder, index, atom) {
-                    return !attributes.accessor && attributes.writable;
-                }
+            if self.object_lacks_own_index(holder, data, index) {
+                return None;
             }
-            current = Some(data.proto());
-        }
-        true
+            let atom = *atom.get_or_insert_with(|| self.lookup_array_index_atom(index));
+            self.own_index_attributes(holder, index, atom)
+                .map(|attributes| !attributes.accessor && attributes.writable)
+        })
     }
 
     /// Whether no prototype of `object` holds array index `index` or could answer it outside
@@ -101,10 +120,7 @@ impl Vm {
     pub(in crate::vm) fn inherited_index_absent(&self, object: Value, index: usize) -> bool {
         let mut current = self.object_data(object).map(|data| data.proto());
         while let Some(holder) = current.filter(|value| !value.is_null()) {
-            if matches!(
-                self.heap.get(holder),
-                Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-            ) {
+            if self.is_proxy_or_typed_array(holder) {
                 return false;
             }
             let Some(data) = self.object_data(holder) else {
@@ -151,29 +167,9 @@ impl Vm {
         if first.is_some_and(|first| self.chain_holds_no_index(first)) {
             return true;
         }
-        let mut current = first;
-        while let Some(holder) = current.filter(|value| !value.is_null()) {
-            // A direct object or array record is neither a Proxy nor a typed array, whose
-            // cells only a slot holds.
-            let record =
-                holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
-            if !record
-                && matches!(
-                    self.heap.get(holder),
-                    Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-                )
-            {
-                return false;
-            }
-            let Some(data) = self.object_data(holder) else {
-                return false;
-            };
-            if self.holder_may_hold_index(holder, data) {
-                return false;
-            }
-            current = Some(data.proto());
-        }
-        true
+        self.walk_prototypes(first, |holder, data| {
+            self.holder_may_hold_index(holder, data).then_some(false)
+        })
     }
 
     /// Whether an object `holder` (its object `data`) may hold an index the walk of

@@ -141,10 +141,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.prototype_from_new_target(p, new_target, |vm, _, realm| {
             Ok(vm
-                .realm
-                .intrinsics
-                .regexp_intrinsics
-                .get(&realm)
+                .regexp_record_in(realm)
                 .map(|intrinsics| intrinsics.prototype)
                 .unwrap_or(vm.proto.regexp))
         })
