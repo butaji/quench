@@ -392,6 +392,3 @@ const fn static_operation<const OPCODE: usize>() -> Option<StaticJsOperation> {
         None => None,
     }
 }
-
-#[path = "engine_calls/signatures.rs"]
-pub mod signatures;

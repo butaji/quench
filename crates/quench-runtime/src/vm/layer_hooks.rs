@@ -28,7 +28,15 @@ macro_rules! engine_hooks {
                 }
             )*
         }
+        /// The type of each engine entry, which its definition is checked against.
+        #[allow(non_camel_case_types)]
+        pub mod signatures {
+            use super::*;
+            $($(#[$meta])* pub type $name = engine_hooks!(@type $safety ($($ty),*) $(-> $ret)?);)*
+        }
     };
+    (@type safe ($($ty:ty),*) $(-> $ret:ty)?) => { fn($($ty),*) $(-> $ret)? };
+    (@type unsafe ($($ty:ty),*) $(-> $ret:ty)?) => { unsafe fn($($ty),*) $(-> $ret)? };
 }
 pub(crate) use engine_hooks;
 
@@ -86,9 +94,10 @@ macro_rules! layer_hooks {
             )*
         }
         /// The type of each layer entry, which its definition is checked against.
+        #[allow(non_camel_case_types)]
         pub mod signatures {
             use super::*;
-            $(#[allow(non_camel_case_types)] pub type $name = layer_hooks!(@type $safety ($($ty),*) $ret);)*
+            $(pub type $name = layer_hooks!(@type $safety ($($ty),*) $ret);)*
         }
     };
     (@entry safe [$($meta:tt)*] $name:ident $symbol:ident ($($arg:ident: $ty:ty),*) $ret:ty) => {
@@ -139,9 +148,10 @@ macro_rules! intl_hooks {
             }
         )*
         /// The type of each Intl entry, which its definition is checked against.
+        #[allow(non_camel_case_types)]
         pub mod intl_signatures {
             use super::*;
-            $(#[allow(non_camel_case_types)] pub type $name = fn($vm_ty, $p_ty $(, $ty)*) -> Result<$ok, JsError>;)*
+            $(pub type $name = fn($vm_ty, $p_ty $(, $ty)*) -> Result<$ok, JsError>;)*
         }
     };
 }
