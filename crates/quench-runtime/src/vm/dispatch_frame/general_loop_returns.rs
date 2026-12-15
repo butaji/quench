@@ -206,23 +206,32 @@ impl Vm {
         pending: &mut CallRecord,
     ) {
         s.frame = pending.caller;
-        if let Some(saved) = pending.caller_program.take() {
-            s.executing = ExecutingProgram {
-                id: saved.id,
-                retained: saved.retained,
-            };
+        if self.restore_caller_executing(&mut s.executing, s.frame, pending.caller_program.take()) {
             s.adopt_executing();
-            self.set_active_program(s.executing.id);
-        } else if self.frames[s.frame].program != s.executing.id {
-            let caller_program = self.frames[s.frame].program;
-            s.executing = ExecutingProgram {
-                id: caller_program,
-                retained: self.programs.get(caller_program),
-            };
-            s.adopt_executing();
-            self.set_active_program(caller_program);
         }
         self.active.registers = self.frames[s.frame].registers.as_mut_ptr();
+    }
+
+    /// Makes the caller's program executing again where it differs from `executing`: the program the
+    /// call set aside, else the frame's own. Whether `executing` changed.
+    pub(super) fn restore_caller_executing(
+        &mut self,
+        executing: &mut ExecutingProgram,
+        frame: usize,
+        set_aside: Option<SavedProgram>,
+    ) -> bool {
+        let (id, retained) = match set_aside {
+            Some(saved) => (saved.id, saved.retained),
+            None if self.frames[frame].program != executing.id => {
+                let program = self.frames[frame].program;
+                (program, self.programs.get(program))
+            }
+            None => return false,
+        };
+        executing.id = id;
+        executing.retained = retained;
+        self.set_active_program(id);
+        true
     }
 
     /// Resumes the caller's code at its PC, with the cursor it kept or one derived anew.

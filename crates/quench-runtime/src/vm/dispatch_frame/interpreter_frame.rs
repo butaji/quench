@@ -16,6 +16,7 @@ use crate::staged::{
 };
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
+use crate::vm::call_out::vm_frame_checks;
 use crate::vm::{ProgramId, StepResult, Vm};
 use crate::{JsError, Value};
 
@@ -348,45 +349,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         self.case_index_of(value, start, count)
     }
 
-    /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
-    #[inline(always)]
-    fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
-        let program = self.program;
-        let result = self
-            .vm()
-            .require_iterator_result(program, Value::from_bits(word));
-        super::super::call_out::stash_raise(&mut self.raised, result)
-    }
-
-    /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
-    #[inline(always)]
-    fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
-        let program = self.program;
-        let result = self
-            .vm()
-            .require_object_coercible(program, Value::from_bits(word));
-        super::super::call_out::stash_raise(&mut self.raised, result);
-    }
-
-    /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
-    #[inline(always)]
-    fn set_function_name(
-        &mut self,
-        _stage: &mut Concrete<Arenas>,
-        function: u64,
-        name: Atom,
-        site: u16,
-    ) -> Option<()> {
-        let program = self.program;
-        let result = self
-            .vm()
-            .set_function_name(
-                program,
-                Value::from_bits(function),
-                (name, site),
-            );
-        super::super::call_out::stash_raise(&mut self.raised, result)
-    }
+    vm_frame_checks!();
 
     /// `IteratorCleanupPush`: the running frame's cleanup stack takes `iterator` with its `done` register.
     #[inline(always)]
