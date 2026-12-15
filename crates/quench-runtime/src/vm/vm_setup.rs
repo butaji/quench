@@ -160,8 +160,7 @@ impl Vm {
         *self.method.caches.borrow_mut() =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.method.megamorphic.borrow_mut().clear();
-        self.method.owners.borrow_mut().clear();
-        self.method.resting.borrow_mut().clear();
+        self.method.facts.clear();
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();

@@ -9,7 +9,9 @@ use quench_rows::ShapeId;
 use super::{FieldKey, FieldRest, NO_FIELD_RECEIVER, Value, Vm};
 use crate::code_dependencies::{DependentCode, IntactFuse, PrototypeChain};
 use crate::heap::ProtoLink;
+use rustc_hash::FxHashMap;
 use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::rc::{Rc, Weak};
 
 /// The one dependent of every VM cache: it runs its clear once, when it retires; a retired dependent is not
@@ -50,7 +52,64 @@ impl DependentCode for ClearOnRetire {
             (self.clear)();
         }
     }
+}
 
+/// The facts a cache's entries rest on: the live dependent of each fact `K`, and the places `P` of the entries that
+/// rest on each, once. A dependent's retirement takes the places resting on its fact, so it holds them rather than
+/// the owner, and the owner's map of dependents forms no cycle.
+pub(crate) struct OwnedFacts<K, P> {
+    owners: RefCell<FxHashMap<K, Rc<ClearOnRetire>>>,
+    resting: Rc<RefCell<FxHashMap<K, Vec<P>>>>,
+}
+
+impl<K, P> Default for OwnedFacts<K, P> {
+    fn default() -> Self {
+        Self {
+            owners: Default::default(),
+            resting: Default::default(),
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash + 'static, P: Copy + PartialEq + 'static> OwnedFacts<K, P> {
+    /// Records that the entry at `place` rests on `key`, once.
+    pub(crate) fn rest(&self, key: K, place: P) {
+        let mut resting = self.resting.borrow_mut();
+        let places = resting.entry(key).or_default();
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+
+    /// The live dependent of `key`, published at its first fill and again after a write retired it. A new one takes
+    /// the places resting on `key` when it retires and hands them, with `key`, to `clear`; `hold` subscribes it to the
+    /// facts of `key`. `None` where `hold` fails (the reader table is full).
+    pub(crate) fn dependent(
+        &self,
+        key: K,
+        clear: impl Fn(K, Vec<P>) + 'static,
+        hold: impl FnOnce(&Rc<ClearOnRetire>) -> bool,
+    ) -> Option<Rc<ClearOnRetire>> {
+        if let Some(dependent) = self.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
+            return Some(Rc::clone(dependent));
+        }
+        let resting = Rc::clone(&self.resting);
+        let dependent = ClearOnRetire::new(move || {
+            let places = resting.borrow_mut().remove(&key).unwrap_or_default();
+            clear(key, places);
+        });
+        if !hold(&dependent) {
+            return None;
+        }
+        self.owners.borrow_mut().insert(key, Rc::clone(&dependent));
+        Some(dependent)
+    }
+
+    /// Drops every owned dependent and every resting place.
+    pub(crate) fn clear(&self) {
+        self.owners.borrow_mut().clear();
+        self.resting.borrow_mut().clear();
+    }
 }
 
 fn subscribe_values(shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
@@ -178,22 +237,24 @@ impl Vm {
     /// (`hold_rests`); its clear empties the entries resting on the key (`FieldFactTables::forget_resting_on`).
     /// `None` where the reader table is full.
     pub(in crate::vm) fn field_fact_dependent(&mut self, key: FieldKey) -> Option<Rc<ClearOnRetire>> {
-        if let Some(dependent) = self.field.owners.borrow().get(&key).filter(|dependent| dependent.is_published()) {
-            return Some(Rc::clone(dependent));
-        }
-        let dependent = ClearOnRetire::clearing(&self.field.tables, move |tables| {
-            tables.borrow_mut().forget_resting_on(key);
-        });
-        let code: Rc<dyn DependentCode> = dependent.clone();
-        if !self.hold_rests(Rests(key), &code) {
-            return None;
-        }
-        self.field.owners.borrow_mut().insert(key, Rc::clone(&dependent));
-        Some(dependent)
+        let facts = Rc::clone(&self.field.facts);
+        let tables = Rc::downgrade(&self.field.tables);
+        facts.dependent(
+            key,
+            move |fact, places| {
+                if let Some(tables) = tables.upgrade() {
+                    tables.borrow_mut().forget_resting_on(fact, &places);
+                }
+            },
+            |dependent| {
+                let code: Rc<dyn DependentCode> = dependent.clone();
+                self.hold_rests(Rests(key), &code)
+            },
+        )
     }
 
     /// Records that the entry at `rest` rests on `key`, so the key's dependent empties it when the key's fact retires.
     pub(in crate::vm) fn rest_on(&self, key: FieldKey, rest: FieldRest) {
-        self.field.tables.borrow_mut().rest(key, rest);
+        self.field.facts.rest(key, rest);
     }
 }

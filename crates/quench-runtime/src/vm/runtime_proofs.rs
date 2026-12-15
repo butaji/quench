@@ -18,8 +18,7 @@ pub struct RuntimeProofs {
     pub(super) array_species: std::rc::Rc<std::cell::RefCell<Option<array::ArraySpeciesProof>>>,
     /// An array shape no `@@isConcatSpreadable` reaches, while the cell of `Array.prototype`
     /// and `Object.prototype` holds (`Vm::concat_spreadable_absent`).
-    pub(super) concat_spreadable:
-        std::rc::Rc<std::cell::RefCell<Option<(ShapeId, std::rc::Rc<super::cache_dependents::ClearOnRetire>)>>>,
+    pub(super) concat_spreadable: std::rc::Rc<std::cell::RefCell<Option<HeldCache<ShapeId>>>>,
     pub(super) species_slot: std::cell::RefCell<Option<object_get::SpeciesSlotProof>>,
     /// That an iterator prototype's chain lacks a name (`Vm::iterator_lacks_property`): the
     /// prototype and the name (`PropertyKey::key32`), held on the chain it was proved over.
@@ -29,7 +28,7 @@ pub struct RuntimeProofs {
     pub(super) then_absence: Option<HeldCache<Value>>,
     /// The last proof that a promise's species constructor is `%Promise%` (`promise_species_proved`).
     pub(super) promise_species:
-        std::rc::Rc<std::cell::RefCell<Option<promise::PromiseSpeciesProof>>>,
+        std::rc::Rc<std::cell::RefCell<Option<HeldCache<promise::PromiseSpeciesProof>>>>,
     /// Non-dictionary constructor shapes verified to have no own `@@hasInstance` and a
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.

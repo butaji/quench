@@ -154,8 +154,8 @@ pub struct FieldSites {
     /// The add sets, keyed adds, accessor and inherited entries, behind one cell: a fact's dependent
     /// (`Vm::field_fact_dependent`) holds it weakly and empties the entries resting on its fact.
     pub(super) tables: Rc<std::cell::RefCell<FieldFactTables>>,
-    /// The live dependent of each fact key (`FieldKey`), by key.
-    pub(super) owners: std::cell::RefCell<FxHashMap<FieldKey, Rc<super::cache_dependents::ClearOnRetire>>>,
+    /// The live dependent of each fact key (`FieldKey`), and the entries resting on each (`OwnedFacts`).
+    pub(super) facts: Rc<super::cache_dependents::OwnedFacts<FieldKey, FieldRest>>,
     pub(super) megamorphic_indices: site_table::CacheSiteTable<u32>,
     /// The cache sites whose per-site entries (`field_caches`, `megamorphic_field_indices`,
     /// `field_add_indices`, `inherited_field_indices`) were written since the last retirement,
@@ -183,7 +183,7 @@ macro_rules! each_field_site_table {
             inherited_indices,
             accessor_indices,
             tables: _,
-            owners: _,
+            facts: _,
             add_chains: _,
             cache_writes: _,
             megamorphic: _,
@@ -227,7 +227,7 @@ impl FieldSites {
             add_indices: Default::default(),
             add_chains: Default::default(),
             tables: Rc::new(std::cell::RefCell::new(FieldFactTables::new())),
-            owners: Default::default(),
+            facts: Default::default(),
             megamorphic_indices: Default::default(),
             cache_writes: Some(Vec::new()),
             megamorphic: vec![],
@@ -239,7 +239,7 @@ impl FieldSites {
     /// shape ids, so shape compaction renumbers them away (`forget_shape_keyed_caches`), and a program's install
     /// replaces the cache sites they index (`reset_field_caches`).
     pub(in crate::vm) fn clear_fact_entries(&mut self) {
-        self.owners.get_mut().clear();
+        self.facts.clear();
         *self.tables.borrow_mut() = FieldFactTables::new();
         self.add_chains.clear();
     }
@@ -302,10 +302,9 @@ impl FieldSites {
 pub struct MethodSites {
     pub(super) caches: Rc<std::cell::RefCell<method_cache::MethodCacheTable>>,
     pub(super) megamorphic: Rc<std::cell::RefCell<Vec<MethodCacheSet>>>,
-    /// The live dependent of each fact key (`method_cache::MethodKey`), by key.
-    pub(super) owners: std::cell::RefCell<FxHashMap<method_cache::MethodKey, Rc<super::cache_dependents::ClearOnRetire>>>,
-    /// The sites that recorded an entry resting on each fact key, each once: a retire visits only these.
-    pub(super) resting: Rc<std::cell::RefCell<FxHashMap<method_cache::MethodKey, Vec<usize>>>>,
+    /// The live dependent of each fact key (`method_cache::MethodKey`), and the sites that recorded an entry resting
+    /// on each, once (`OwnedFacts`): a retire visits only those sites.
+    pub(super) facts: super::cache_dependents::OwnedFacts<method_cache::MethodKey, usize>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.
