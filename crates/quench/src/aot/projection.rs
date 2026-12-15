@@ -113,12 +113,12 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     }
     let cached = Cached::of(entry)?;
     let image = cached.resolve(entry)?;
-    if quench_runtime::trace::Channel::Jones.on() {
+    if quench_runtime::trace::Trace::Jones.on() {
         if let Ok(census) = std::fs::read_to_string(&cached.census) {
             eprint!("{census}");
         }
     }
-    if quench_runtime::trace::Channel::JsJit.on() {
+    if quench_runtime::trace::Trace::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }

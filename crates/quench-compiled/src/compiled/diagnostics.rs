@@ -10,7 +10,7 @@ pub(super) fn write_perf_map(
     bytes: &[u8],
     spans: &[(usize, usize, usize)],
 ) {
-    if !quench_runtime::trace::Channel::PerfMap.on() {
+    if !quench_runtime::trace::Trace::PerfMap.on() {
         return;
     }
     use std::io::Write;
@@ -31,7 +31,7 @@ pub(super) fn write_perf_map(
 /// instruction-level profiles to native code.
 #[quench_macros::test_visible]
 pub(super) fn native_dump_directory() -> Option<&'static std::path::Path> {
-    quench_runtime::trace::Channel::JitDump
+    quench_runtime::trace::Trace::JitDump
         .value()
         .map(std::path::Path::new)
 }

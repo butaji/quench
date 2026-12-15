@@ -44,18 +44,12 @@ pub(super) fn without_unneeded_interface(
     }
 }
 
-/// Removes the offline symbols of the staged image, unless `QUENCH_KEEP_SYMBOLS` keeps the symbol
-/// table, so a profiler or debugger names the runtime's functions.
-pub(super) fn remove_offline_symbols_unless_kept(
-    staged: &Path,
-    report: &mut Value,
-) -> Result<(), String> {
-    if !quench_runtime::vm::switches::keep_symbols() {
-        let payload = quench_runtime::native_link::remove_offline_symbols(staged)?;
-        report["symbol_audit_stage"] = json!("before_symbol_removal");
-        report["binary_bytes"] = json!(payload.binary_bytes);
-        report["payload_reduction"] = json!(payload);
-    }
+/// Removes the offline symbols of the staged image and records the removal in the report.
+pub(super) fn remove_offline_symbols(staged: &Path, report: &mut Value) -> Result<(), String> {
+    let payload = quench_runtime::native_link::remove_offline_symbols(staged)?;
+    report["symbol_audit_stage"] = json!("before_symbol_removal");
+    report["binary_bytes"] = json!(payload.binary_bytes);
+    report["payload_reduction"] = json!(payload);
     Ok(())
 }
 
