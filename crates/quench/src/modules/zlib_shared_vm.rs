@@ -9,10 +9,10 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
     install_members,
 };
-use crate::modules::js::{Context, Outcome, call_method, closure, get, put};
+use crate::modules::js::{Context, Outcome, call_method, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
-use quench_runtime::{DescriptorFields, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 use self::buffers::flush_buffers;
 use self::families::Family;
@@ -142,25 +142,6 @@ fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
 // The module
 // ---------------------------------------------------------------------------------------
 
-fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter.unwrap_or_else(|| c.undefined())),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(target, key, fields)?;
-    Ok(())
-}
-
 fn abstract_class(c: &mut Context<'_>, name: &str, parent: RootId) -> Outcome {
     let constructor =
         c.host_constructor_named(crate::host::shared_vm::operation!("zlibAbstract"), name)?;
@@ -182,8 +163,21 @@ const CLOSED_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
     key: Key::Name("_closed"),
     getter: crate::host::shared_vm::marked_operation!("zlibClosed"),
     setter: None,
-    data: MethodData::Plain,
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
     naming: AccessorName::Bare,
+})];
+
+/// The deprecated `bytesRead` accessor; its getter and setter are both named `deprecated`.
+const BYTES_READ_ACCESSOR: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name("bytesRead"),
+    getter: crate::host::shared_vm::marked_operation!("zlibBytesRead"),
+    setter: Some(crate::host::shared_vm::marked_operation!(
+        "zlibSetBytesRead"
+    )),
+    getter_data: MethodData::Capture(0),
+    setter_data: MethodData::Capture(1),
+    naming: AccessorName::Exact("deprecated"),
 })];
 
 /// `Zlib.prototype.params`, `zlib.crc32` and the other functions named as their keys.
@@ -203,20 +197,17 @@ const CRC32_METHOD: [Member; 1] = [Member::method(
 /// The `_closed` getter and the deprecated `bytesRead` accessor of `ZlibBase.prototype`.
 fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     install_members(c, prototype, &CLOSED_ACCESSOR, Attrs::ENUMERABLE, &[])?;
+    // The getter and the setter each warn once, so each closes over its own `[warned]`.
     let warned = c.boolean(false);
-    let getter = closure(
+    let getter_warned = c.array_rooted(&[warned])?;
+    let setter_warned = c.array_rooted(&[warned])?;
+    install_members(
         c,
-        crate::host::shared_vm::operation!("zlibBytesRead"),
-        "deprecated",
-        &[warned],
-    )?;
-    let setter = closure(
-        c,
-        crate::host::shared_vm::operation!("zlibSetBytesRead"),
-        "deprecated",
-        &[warned],
-    )?;
-    accessor(c, prototype, "bytesRead", getter, Some(setter))
+        prototype,
+        &BYTES_READ_ACCESSOR,
+        Attrs::ENUMERABLE,
+        &[getter_warned, setter_warned],
+    )
 }
 
 /// The methods of `ZlibBase.prototype`, each bound to its host operation and named by the

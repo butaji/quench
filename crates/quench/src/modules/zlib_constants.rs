@@ -1,5 +1,8 @@
 //! `internalBinding('zlib')`'s mode ABI and `internalBinding('constants').zlib`
 //! (src/node_zlib.cc `node_zlib_mode`, `DefineZlibConstants`).
+use crate::modules::event_target_shared_vm::{
+    Attr, Attrs, DataValue, Key, Member, install_members,
+};
 use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -276,16 +279,24 @@ pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, Roote
         return Ok(value);
     }
     let object = context.object_rooted()?;
-    for (name, number) in ZLIB_CONSTANTS {
-        let number = if number.is_nan() {
-            vernum(&super::zlib_native_codec::version())
-        } else {
-            *number
-        };
-        let key = context.string_rooted(name);
-        let value = context.number(number);
-        context.define_data_property_rooted(object, key, value, false, true, false)?;
-    }
+    let members: Vec<Member> = ZLIB_CONSTANTS
+        .iter()
+        .map(|&(name, number)| {
+            let number = if number.is_nan() {
+                vernum(&super::zlib_native_codec::version())
+            } else {
+                number
+            };
+            Member::Data(Key::Name(name), DataValue::Number(number))
+        })
+        .collect();
+    install_members(
+        context,
+        object,
+        &members,
+        Attrs::of(&[Attr::Enumerable]),
+        &[],
+    )?;
     let retained = context.retain(object)?;
     shared
         .borrow_mut()

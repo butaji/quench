@@ -8,9 +8,12 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::event_target_shared_vm::{
+    Attr, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, THIRD_ARGUMENT,
-    define, node_state,
+    node_state,
 };
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
@@ -146,7 +149,8 @@ fn register(c: &mut Context<'_>, receiver: RootId, value: Value) -> Result<RootI
     };
     let key = c.host_function_data()?;
     let slot = c.number(index as f64);
-    if let Err(error) = c.define_data_property_rooted(receiver, key, slot, false, false, false) {
+    let slot_member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+    if let Err(error) = install_members(c, receiver, &[slot_member], Attrs::of(&[]), &[slot]) {
         shared.borrow_mut().modules.crypto_hashes.handles[index] = None;
         shared.borrow_mut().modules.crypto_hashes.free.push(index);
         c.release_host_weak_root(identity);
@@ -377,36 +381,48 @@ const CLASSES: [(&str, MarkedOperation, &[(&str, MarkedOperation)]); 2] = [
 fn class(
     c: &mut Context<'_>,
     slot_key: RootId,
-    name: &str,
+    name: &'static str,
     operation: MarkedOperation,
-    methods: &[(&str, MarkedOperation)],
+    methods: &[(&'static str, MarkedOperation)],
 ) -> Result<RootId, RootedError> {
     let constructor = c.host_constructor_with_data(operation.id(), slot_key)?;
-    let key = c.string_rooted("name");
     let text = c.string_rooted(name);
-    c.define_data_property_rooted(constructor, key, text, false, false, true)?;
+    let name_member = Member::Data(Key::Name("name"), DataValue::Capture(0));
+    install_members(c, constructor, &[name_member], Attrs::CONFIGURABLE, &[text])?;
     let prototype = c.object_rooted()?;
-    for (name, operation) in methods {
-        let function = c.host_function_named_with_data(operation.id(), name, slot_key)?;
-        define(c, prototype, name, function)?;
-    }
-    let key = c.string_rooted("constructor");
-    c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
-    let key = c.string_rooted("prototype");
-    c.define_data_property_rooted(constructor, key, prototype, true, false, false)?;
+    let members: Vec<Member> = methods
+        .iter()
+        .map(|&(name, operation)| {
+            Member::Method(Method::named(name, operation, MethodData::Capture(0)))
+        })
+        .collect();
+    install_members(c, prototype, &members, Attrs::ENUMERABLE, &[slot_key])?;
+    let constructor_member = Member::Data(Key::Name("constructor"), DataValue::Capture(0));
+    install_members(
+        c,
+        prototype,
+        &[constructor_member],
+        Attrs::HIDDEN,
+        &[constructor],
+    )?;
+    let prototype_member = Member::Data(Key::Name("prototype"), DataValue::Capture(0));
+    let writable = Attrs::of(&[Attr::Writable]);
+    install_members(c, constructor, &[prototype_member], writable, &[prototype])?;
     Ok(constructor)
 }
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let slot_key = c.private_symbol_rooted(Some("nativeHashSlot"));
     for (name, operation, methods) in CLASSES {
         let constructor = class(c, slot_key, name, operation, methods)?;
-        define(c, binding, name, constructor)?;
+        let member = Member::Data(Key::Name(name), DataValue::Capture(0));
+        install_members(c, binding, &[member], Attrs::ENUMERABLE, &[constructor])?;
     }
-    let function = c.host_function_named(
-        crate::host::shared_vm::operation!("cryptoNativeOneShotDigest"),
+    let one_shot = Member::Method(Method::named(
         "oneShotDigest",
-    )?;
-    define(c, binding, "oneShotDigest", function)
+        marked_operation!("cryptoNativeOneShotDigest"),
+        MethodData::Plain,
+    ));
+    install_members(c, binding, &[one_shot], Attrs::ENUMERABLE, &[])
 }
 /// The hash portion of the native crypto binding, independent of TLS and stream policy.
 pub(crate) fn binding(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

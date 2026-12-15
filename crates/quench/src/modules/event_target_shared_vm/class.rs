@@ -185,13 +185,16 @@ impl Method {
     }
 }
 
-/// An accessor member: its key, getter operation, optional setter operation and function data.
+/// An accessor member: its key, getter and optional setter operations, each with its own function data.
 #[derive(Clone, Copy)]
 pub(in crate::modules) struct Accessor {
     pub(in crate::modules) key: Key,
     pub(in crate::modules) getter: MarkedOperation,
     pub(in crate::modules) setter: Option<MarkedOperation>,
-    pub(in crate::modules) data: MethodData,
+    /// The data the getter's function carries.
+    pub(in crate::modules) getter_data: MethodData,
+    /// The data the setter's function carries; unused when there is no setter.
+    pub(in crate::modules) setter_data: MethodData,
     pub(in crate::modules) naming: AccessorName,
 }
 
@@ -245,7 +248,8 @@ impl Member {
             key: Key::Name(name),
             getter,
             setter,
-            data: MethodData::Index(index),
+            getter_data: MethodData::Index(index),
+            setter_data: MethodData::Index(index),
             naming: AccessorName::Keyed,
         })
     }
@@ -306,14 +310,24 @@ fn define_member(
     attrs: Attrs,
 ) -> Result<(), RootedError> {
     let key = key_value(c, key)?;
-    c.define_data_property_rooted(
+    let defined = c.define_data_property_rooted(
         holder,
         key,
         value,
         attrs.has(Attr::Writable),
         attrs.has(Attr::Enumerable),
         attrs.has(Attr::Configurable),
-    )
+    )?;
+    check_defined(defined)
+}
+
+/// `Ok` when the define succeeded; a refused define is a host error, as the hand installs report.
+fn check_defined(defined: bool) -> Result<(), RootedError> {
+    if defined {
+        Ok(())
+    } else {
+        Err(RootedError::host("cannot install a class member"))
+    }
 }
 
 /// The property key a `Key` denotes.
@@ -357,7 +371,7 @@ fn install_method(
     if let Some(length) = method.length {
         let key = c.string_rooted("length");
         let length = c.number(f64::from(length));
-        c.define_data_property_rooted(function, key, length, false, false, true)?;
+        check_defined(c.define_data_property_rooted(function, key, length, false, false, true)?)?;
     }
     define_member(c, holder, method.key, function, attrs)?;
     Ok(function)
@@ -407,13 +421,19 @@ fn install_accessor(
         AccessorName::Bare => ("get".to_owned(), "set".to_owned()),
         AccessorName::Exact(name) => (name.to_owned(), name.to_owned()),
     };
-    let get_fn = function_with_data(c, accessor.getter, &get_name, accessor.data, captures)?;
+    let get_fn = function_with_data(
+        c,
+        accessor.getter,
+        &get_name,
+        accessor.getter_data,
+        captures,
+    )?;
     let set_fn = match accessor.setter {
-        Some(setter) => function_with_data(c, setter, &set_name, accessor.data, captures)?,
+        Some(setter) => function_with_data(c, setter, &set_name, accessor.setter_data, captures)?,
         None => c.undefined(),
     };
     let key = key_value(c, accessor.key)?;
-    c.define_property_fields_rooted(
+    let defined = c.define_property_fields_rooted(
         holder,
         key,
         DescriptorFields {
@@ -424,7 +444,7 @@ fn install_accessor(
             ..Default::default()
         },
     )?;
-    Ok(())
+    check_defined(defined)
 }
 
 /// `Symbol.toStringTag` and `util.inspect.custom` on a class prototype, whose constructor's
@@ -443,12 +463,22 @@ pub(in crate::modules) fn install_tag_and_inspect(
         let registry = get(c, symbol, "for")?;
         let description = c.string_rooted("nodejs.util.inspect.custom");
         let key = c.call_rooted(registry, symbol, &[description])?;
-        let function = c.host_function_named(operation.id(), "[nodejs.util.inspect.custom]")?;
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+        let inspect = Member::Method(
+            Method::keyed(Key::Rooted(key), operation, MethodData::Plain)
+                .with_function_name(FunctionName::Exact("[nodejs.util.inspect.custom]")),
+        );
+        install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])?;
     }
     let key = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(tag);
-    c.define_data_property_rooted(prototype, key, value, false, false, true)?;
+    let to_string_tag = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+    install_members(
+        c,
+        prototype,
+        &[to_string_tag],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
     Ok(())
 }
 
@@ -638,7 +668,8 @@ fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
     )?;
     let brand = get(c, data, "brandKey")?;
     let yes = c.boolean(true);
-    c.define_data_property_rooted(target, brand, yes, true, true, true)?;
+    let brand_member = Member::Data(Key::Rooted(brand), DataValue::Capture(0));
+    install_members(c, target, &[brand_member], Attrs::ENUMERABLE, &[yes])?;
     put(c, data, "eventTargetCtor", target)
 }
 

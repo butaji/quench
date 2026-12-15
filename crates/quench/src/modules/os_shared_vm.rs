@@ -3,6 +3,9 @@
 
 const OS_INSTALL_OWNER: &str = "install os.";
 
+use crate::modules::event_target_shared_vm::{
+    Attr, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -185,11 +188,14 @@ pub(crate) fn signal_constants(
     inventory: &[(&str, libc::c_int)],
 ) -> Result<RootId, RootedError> {
     let signals = context.null_object_rooted()?;
+    let mut members = Vec::with_capacity(inventory.len());
     for (name, number) in inventory {
         let key = context.string_rooted(name);
-        let value = context.number(f64::from(*number));
-        context.define_data_property_rooted(signals, key, value, false, true, false)?;
+        let value = DataValue::Number(f64::from(*number));
+        members.push(Member::Data(Key::Rooted(key), value));
     }
+    let attrs = Attrs::of(&[Attr::Enumerable]);
+    install_members(context, signals, &members, attrs, &[])?;
     if !context.prevent_extensions_rooted(signals)? {
         return Err(RootedError::host("cannot seal OS signal constants"));
     }
@@ -214,16 +220,24 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     for (index, &(export, kind)) in EXPORTS.iter().enumerate() {
         let function = export_function(context, export, kind, index, to_primitive)?;
         let key = context.string_rooted(export);
-        context.define_data_property_rooted(module, key, function, true, true, true)?;
+        let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+        install_members(context, module, &[member], Attrs::ENUMERABLE, &[function])?;
     }
     let constants = super::os_binding_shared_vm::constants(context)?;
-    let key = context.string_rooted("constants");
-    context.define_data_property_rooted(module, key, constants, false, true, false)?;
-    for (name, value) in [("EOL", "\n"), ("devNull", "/dev/null")] {
-        let key = context.string_rooted(name);
-        let value = context.string_rooted(value);
-        context.define_data_property_rooted(module, key, value, false, true, true)?;
-    }
+    let constants_member = Member::Data(Key::Name("constants"), DataValue::Capture(0));
+    install_members(
+        context,
+        module,
+        &[constants_member],
+        Attrs::of(&[Attr::Enumerable]),
+        &[constants],
+    )?;
+    let text = [
+        Member::Data(Key::Name("EOL"), DataValue::Text("\n")),
+        Member::Data(Key::Name("devNull"), DataValue::Text("/dev/null")),
+    ];
+    let attrs = Attrs::of(&[Attr::Enumerable, Attr::Configurable]);
+    install_members(context, module, &text, attrs, &[])?;
     Ok(module)
 }
 
@@ -240,9 +254,8 @@ fn export_function(
     match kind {
         Export::Operation { operation, length } => {
             let function = context.host_function_named(operation.id(), export)?;
-            let key = context.string_rooted("length");
-            let length = context.number(f64::from(length));
-            context.define_data_property_rooted(function, key, length, false, false, true)?;
+            let length = Member::Data(Key::Name("length"), DataValue::Number(f64::from(length)));
+            install_members(context, function, &[length], Attrs::CONFIGURABLE, &[])?;
             Ok(function)
         }
         Export::Fact {
@@ -252,8 +265,15 @@ fn export_function(
             let operation = crate::host::shared_vm::operation!("osFact");
             let function = context.host_function_named_with_data(operation, name, data)?;
             if primitive {
-                let converter = context.host_function_named_with_data(operation, "", data)?;
-                context.set_property_rooted(function, to_primitive, converter, function)?;
+                let converter = Member::Method(
+                    Method::keyed(
+                        Key::Rooted(to_primitive),
+                        crate::host::shared_vm::marked_operation!("osFact"),
+                        MethodData::Index(index as f64),
+                    )
+                    .with_function_name(FunctionName::Empty),
+                );
+                install_members(context, function, &[converter], Attrs::ENUMERABLE, &[])?;
             }
             Ok(function)
         }
