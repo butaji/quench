@@ -59,11 +59,13 @@ pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u1
 }
 
 /// Writes a field record's target hint (an entry of a hint table), `shape` and `link`, unless it is a held loop
-/// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), so a
-/// write to that shape retires the record's hint (`Vm::settle_prototype_writes`).
+/// header. Its site's fact rests on `dependency`: the prototype shape the hint read through (`Dep::prototype`), and
+/// the record subscribes to it, so a write to that shape resets the record's hint at the write (`RecordHint`).
 #[inline(always)]
 pub(super) fn set_target_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16, dependency: quench_rows::Dep) {
-    write_hint(cx, ip, shape, link, |site| site.publish_target(u32::from(link), dependency));
+    write_hint(cx, ip, shape, link, |site| {
+        site.publish_target(u32::from(link), dependency) && site.subscribe_hint(dependency)
+    });
 }
 
 /// The one writer of a field record's hint: `publish` publishes the site's fact first, so the registry retires the

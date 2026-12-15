@@ -10,9 +10,7 @@ mod shape_writes;
 
 impl Vm {
     pub fn set_property(&mut self, object: Value, atom: Atom, value: Value) -> Result<(), JsError> {
-        let written = self.set_shape_property(object, PropertyKey::string(atom), value);
-        self.settle_prototype_writes();
-        written
+        self.set_shape_property(object, PropertyKey::string(atom), value)
     }
 
     /// `set_property`, then `set_property_attributes`: the host's way to install a property
@@ -30,12 +28,10 @@ impl Vm {
             && self.property_shape_slot(object_data.shape(), key).is_none()
         {
             let created = self.create_shape_data_property(object, key, value, data);
-            self.settle_prototype_writes();
             return created.map(|_| ());
         }
         self.set_property(object, atom, value)?;
         self.set_property_attributes(object, key, attributes);
-        self.settle_prototype_writes();
         Ok(())
     }
 

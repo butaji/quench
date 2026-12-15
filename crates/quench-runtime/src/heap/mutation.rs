@@ -115,7 +115,7 @@ impl Object {
 impl Mutation<'_> {
     /// Makes `proto` the object's prototype (`[[SetPrototypeOf]]` after its checks).
     pub fn set_prototype(&mut self, proto: Value) {
-        self.object.note_constant_write(self.extras);
+        self.object.note_constant_write();
         self.object.note_prototype_layout_change(self.extras);
         self.object.note_shape_layout_change();
         self.object.set_proto(proto);

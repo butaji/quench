@@ -95,6 +95,7 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
+        self.sweep_retired();
         let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
@@ -114,6 +115,7 @@ impl Specializations {
     /// assumptions (`META_ASSUMPTIONS`), replacing the site's previous fact (whose frame is freed). `false` where the
     /// stamp is already stale.
     pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
+        self.sweep_retired();
         let site = specialization.site();
         registry(|registry| {
             let stamps = fact_stamps(specialization, &*registry);
@@ -140,15 +142,16 @@ impl Specializations {
         Retired { affected, sites }
     }
 
-    /// The prototype dependencies (`Dep::prototype`) that some live frame rests on: what a shared prototype event
-    /// (`ALL_PROTOTYPES`) retires.
-    pub(in crate::vm) fn resting_prototypes(&self) -> Vec<Dep> {
+    /// Evicts the entries a prototype change retired without this memo following it: the readers table retires a
+    /// prototype's readers alone (`prototype_values::retire`). Each key carries its stamps, so no lookup reads a
+    /// retired entry; this frees them, at the next miss.
+    fn sweep_retired(&mut self) {
         registry(|registry| {
-            registry
-                .rested()
-                .filter(|dependency| dependency.space() == quench_rows::Space::PROTOTYPE)
-                .collect()
-        })
+            let live = |frame| registry.live(frame);
+            self.installed.sweep(live);
+            self.regions.sweep(live);
+            self.facts.sweep(live);
+        });
     }
 
     /// Records `entry` as the stub answer of reads of `atom` (`FieldStubs::insert`), enrolled on its receiver's shape.
@@ -186,6 +189,7 @@ impl Specializations {
     /// Publishes `region` as the entry of `key`, resting on the key's stamps: the one place a loop region enters the
     /// memo. `false` where the key already holds a region or its stamps are stale.
     pub fn publish_region(&mut self, key: Key, region: Rc<LoopRegion>) -> bool {
+        self.sweep_retired();
         if self.regions.contains(&key) {
             return false;
         }
@@ -207,29 +211,6 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec
 }
 
 impl Vm {
-    /// Settles the prototype changes the heap queued (`ExtrasArena::push_retired_prototype`): each retires what
-    /// rests on its prototype shape (`Dep::prototype`), and `ALL_PROTOTYPES` retires every resting prototype.
-    /// Its choke points, where control can reach a quickened hit after a write: the start and the exit of
-    /// every lane run (`Vm::drive_lane`, so an embedder's writes settle before the next lane run), the return
-    /// of a native the lane calls (`call_native_out_in_lane`), and the return of the general step (the lane's
-    /// `general_step`, and the VM's general loop). A write entry that the choke points do not follow settles
-    /// at its own end. A single length test when nothing is pending.
-    pub fn settle_prototype_writes(&mut self) {
-        if !self.heap.extras_arena().has_retired_prototypes() {
-            return;
-        }
-        for holder in self.heap.extras_arena_mut().take_retired_prototypes() {
-            if holder == crate::heap::extras_arena::ALL_PROTOTYPES {
-                let all = self.specializations().borrow().resting_prototypes();
-                for dependency in all {
-                    self.retire_dependency(dependency);
-                }
-            } else {
-                self.retire_dependency(Dep::prototype(holder));
-            }
-        }
-    }
-
     /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
     /// and shape-derived caches and the method caches, then resets each retired store site's record to a generic field
     /// hint, so it requickens generic on its next run. A site names a function and no program, so the record is reset

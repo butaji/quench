@@ -22,9 +22,7 @@ impl Vm {
         value: Value,
         strict: bool,
     ) -> Result<(), JsError> {
-        let result = self.set_property_program_writes(p, object, atom, value, strict);
-        self.settle_prototype_writes();
-        result
+        self.set_property_program_writes(p, object, atom, value, strict)
     }
 
     /// The writes of `set_property_with_program_mode`, which settles the prototype changes they queue.

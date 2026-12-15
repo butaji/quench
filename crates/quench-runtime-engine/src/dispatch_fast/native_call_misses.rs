@@ -102,19 +102,19 @@ fn array_callback_native(vm: &Vm, callee: Value) -> Option<Native> {
 /// its call out of the lane, whose callbacks run in this lane.
 fn array_callback_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native, callee: Value) -> Resumed {
     // SAFETY: the call's window is registers of the running function, which the native call copies
-    // before anything can move them, or reads in place where nothing does (`call_native_out_in_lane`).
+    // before anything can move them, or reads in place where nothing does (`call_native_admitted_in_lane`).
     let args = unsafe { call_window_in_lane(r, i) };
     if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
         return resumed;
     }
-    let value = call_native_out_in_lane(cx, ip, native, callee, r.get(i.c), args);
+    let value = call_native_admitted_in_lane(cx, ip, native, callee, r.get(i.c), args);
     native_complete_in_lane(cx, ip, i, value)
 }
 
 miss_projection! {
     /// A `Call` site whose callee was an array's callback method (`native_call_handler`,
     /// `Native::is_array_callback`), which no in-place shortcut of `native_value_in_lane` makes:
-    /// the native's call out of the lane (`call_native_out_in_lane`), whose callback calls run in
+    /// the native's call out of the lane (`call_native_admitted_in_lane`), whose callback calls run in
     /// this lane (`Vm::native_callback_in_lane`). Any other callee takes `native_call_miss`.
     #[inline(never)]
     pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) chain [

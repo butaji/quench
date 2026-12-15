@@ -69,10 +69,12 @@ pub fn watch_prototype_values(holder: u32) -> Option<PrototypeValueWatch> {
 /// What `watch_prototype_values` gives: `is_published` while the values it watches hold.
 pub type PrototypeValueWatch = Rc<crate::code_dependencies::PublishedCode<()>>;
 
-/// A write to a value of a prototype of exact shape `holder`: its readers and watches retire.
+/// A write to a value of a prototype of exact shape `holder`: its readers and watches retire, and so does every
+/// interpreter record whose hint read through `Dep::prototype(holder)` (`subscribe_prototype_hint`).
 pub(super) fn retire(holder: u32) {
     // Retiring drops code, which never writes a prototype, so the table is not reentered.
     deps::retire(space::PROTOTYPE_VALUE, holder);
+    deps::retire(space::PROTOTYPE, holder);
 }
 
 /// A layout change of a prototype of exact shape `holder`, before it takes effect: the
@@ -80,21 +82,21 @@ pub(super) fn retire(holder: u32) {
 /// names no subject (`subscribe_prototype_layouts`). Code that read through the prototype
 /// retires through its subject (`Heap::subscribe_prototype_chain`).
 pub(super) fn note_layout_change(holder: u32) {
-    // Retiring drops code, which never changes a prototype, so no table is reentered.
-    deps::retire(space::PROTOTYPE_VALUE, holder);
+    retire(holder);
     deps::retire(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE);
 }
 
-/// Retires all of it: an event every prototype shares (`advance_prototype_layout_epoch`).
+/// Retires all of it: an event every prototype shares (`advance_prototype_layout_epoch`), which takes every
+/// prototype dependency the registry holds, so the interpreter's hint records retire with the values.
 pub(super) fn reset() {
     deps::reset(space::PROTOTYPE_VALUE);
     deps::reset(space::PROTOTYPE_LAYOUT);
+    deps::reset(space::PROTOTYPE);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::heap::extras_arena::ExtrasArena;
 
     #[test]
     fn prototype_value_readers_retire_on_their_holder_or_a_global_event_on_this_thread() {
@@ -109,11 +111,7 @@ mod tests {
         let as_reader = |code: &Rc<PublishedCode<()>>| -> Rc<dyn DependentCode> { code.clone() };
         assert!(subscribe_prototype_values(5, &as_reader(&holder_code)));
         assert!(subscribe_prototype_values(6, &as_reader(&other_code)));
-        std::thread::spawn(|| {
-            super::super::advance_prototype_layout_epoch(&mut ExtrasArena::default())
-        })
-            .join()
-            .unwrap();
+        std::thread::spawn(super::super::advance_prototype_layout_epoch).join().unwrap();
         assert!(
             !holder_flag.is_set() && !other_flag.is_set(),
             "another VM thread retires none of this thread's code"
@@ -129,7 +127,7 @@ mod tests {
             !other_flag.is_set(),
             "another holder's layout change retires no other reader"
         );
-        super::super::advance_prototype_layout_epoch(&mut ExtrasArena::default());
+        super::super::advance_prototype_layout_epoch();
         assert!(
             other_flag.is_set(),
             "an event every prototype shares retires every prototype value reader"

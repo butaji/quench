@@ -1,7 +1,7 @@
 //! A method read through a prototype hint (`Vm::holder_hint_hit`) as a staged row: a receiver
 //! of one exact shape and prototype link reads the value the hint recorded. The guard word and
 //! value are per-site operands. The interpreter's row tests no watch: the hint's site rests on
-//! the prototype's shape, which a write retires (`Vm::settle_prototype_writes`).
+//! the prototype's shape, which a write retires at the write (`prototype_values::retire`, which the hint's record subscribes to).
 
 /// The row is defined with the inline caches' ops (`IcOp::Held`), whose home is `ic`.
 pub(crate) use super::ic::holder_read;

@@ -116,7 +116,6 @@ impl Vm {
 
     pub(in crate::vm) fn delete_shape_property(&mut self, object: Value, key: PropertyKey) {
         self.delete_shape_key(object, key);
-        self.settle_prototype_writes();
     }
 
     /// The delete `delete_shape_property` makes, which settles the prototype changes it queues.

@@ -31,7 +31,7 @@ impl<'o> Mutation<'o> {
         &mut self,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) -> bool {
-        self.object.note_constant_write(self.extras);
+        self.object.note_constant_write();
         self.object.store_packed_inline_values(self.extras, values)
     }
 

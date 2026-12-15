@@ -347,10 +347,9 @@ impl super::Object {
     /// object by name, may change.
     #[inline(always)]
     pub(crate) fn note_value_write(&mut self, extras: &mut ExtrasArena, slot: usize) {
-        self.note_constant_write(extras);
+        self.note_constant_write();
         if self.was_used_as_prototype(extras) {
             super::prototype_values::retire(self.exact_shape());
-            extras.push_retired_prototype(self.exact_shape());
             if let Some(rare) = self.rare(extras) {
                 rare.watch.note_slot_write(slot);
             }

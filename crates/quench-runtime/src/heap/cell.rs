@@ -73,7 +73,7 @@ mod record_cells;
 mod stack_records;
 mod value_key_map;
 mod wasm_cells;
-use crate::heap::extras_arena::{ALL_PROTOTYPES, ExtrasArena, ExtrasRead, ExtrasRecord};
+use crate::heap::extras_arena::{ExtrasRead, ExtrasRecord};
 use crate::heap::side_arena::ArenaId;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
@@ -180,11 +180,10 @@ pub(crate) use wasm_cells::WasmObjectSlot;
 
 /// Retires all code and watches that hold a prototype's value as a constant at a shared
 /// prototype-layout event (collection freeing a prototype, shape compaction, or an unwatched
-/// prototype changing layout): a layout change moves what a slot holds. The quickened rows that
-/// rest on prototypes settle it from the arena (`ALL_PROTOTYPES`, `Vm::settle_prototype_writes`).
-pub(crate) fn advance_prototype_layout_epoch(extras: &mut ExtrasArena) {
+/// prototype changing layout): a layout change moves what a slot holds. The interpreter's hint
+/// records rest on the prototype dependencies, which the same event takes (`prototype_values::reset`).
+pub(crate) fn advance_prototype_layout_epoch() {
     prototype_values::reset();
-    extras.push_retired_prototype(ALL_PROTOTYPES);
 }
 
 use crate::staged::object_encoding::PROTO_RECORD_WINDOW;

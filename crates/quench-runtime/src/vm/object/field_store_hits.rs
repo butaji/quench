@@ -58,15 +58,12 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             // An object without a record, as a RegExp's `lastIndex` store reaches, out of line.
             let stored = LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
-            self.settle_prototype_writes();
             return stored;
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
-        let stored = (!LOGS && self.primary_site_store(object, value, site))
-            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout);
-        self.settle_prototype_writes();
-        stored
+        (!LOGS && self.primary_site_store(object, value, site))
+            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout)
     }
 
     /// Store through an own-data entry's exact shape/slot proof. Both table entries and
@@ -175,9 +172,7 @@ impl Vm {
         if hint.holder != NO_FIELD_HOLDER {
             return false;
         }
-        let stored = self.hinted_store::<TRACKED>(record_id, hint, value);
-        self.settle_prototype_writes();
-        stored
+        self.hinted_store::<TRACKED>(record_id, hint, value)
     }
 
     /// The store of `value` into the direct record `record_id` at the hint's slot, through the
@@ -223,7 +218,7 @@ impl Vm {
             return false;
         };
         // SAFETY: a direct object Value names a live record; the hint's slot is one its shape covers.
-        let stored = unsafe {
+        unsafe {
             crate::staged::store::concrete_narrow_store(
                 &mut self.heap,
                 record_id,
@@ -231,9 +226,7 @@ impl Vm {
                 hint.slot,
                 value,
             )
-        };
-        self.settle_prototype_writes();
-        stored
+        }
     }
 
     /// `primary_own_field_store_hit` of an object in a slot cell: its exact shape the site's
@@ -285,7 +278,6 @@ impl Vm {
             self.heap
                 .record_property_set_flat::<true>(record_id, usize::from(slot), value, layout)
         };
-        self.settle_prototype_writes();
         stored.then(|| FieldCache::own(shape, slot))
     }
 
@@ -302,13 +294,11 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        let stored = self.store_record_field_entry::<true>(
+        self.store_record_field_entry::<true>(
             record_id,
             hint,
             value,
             crate::heap::PropertyStoreLayout::MayWiden,
-        );
-        self.settle_prototype_writes();
-        stored
+        )
     }
 }

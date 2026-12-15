@@ -108,6 +108,7 @@ fn ahead_lane_view(
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
         tier_direct: std::cell::Cell::new(None),
+        record_hints: Default::default(),
         tier: std::cell::OnceCell::new(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),

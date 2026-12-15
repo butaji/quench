@@ -45,7 +45,6 @@ impl Vm {
             return None;
         }
         let step = self.general_step(s, arm, ins, instruction_pc);
-        self.settle_prototype_writes();
         Some(step)
     }
 

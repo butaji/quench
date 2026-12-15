@@ -265,12 +265,21 @@ pub(crate) mod space {
     pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
     /// Code whose prototype chain names no subject: one owner (`prototype_values`).
     pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
+    /// A prototype's dependency (`Dep::prototype`, the registry's own space), by holder shape: an interpreter hint
+    /// record that reads through the holder subscribes here (`subscribe_prototype_hint`).
+    pub(crate) const PROTOTYPE: Space = Space::PROTOTYPE;
     /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
     /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
     pub(crate) const SITE_FEEDBACK: Space = Space(13);
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub(crate) const FIELD_CACHE: Space = Space(14);
+}
+
+/// Subscribes `code` to a prototype's dependency (`Dep::prototype(holder)`): a write to the prototype's values or layout,
+/// or a shared prototype epoch, retires it (`heap::cell::prototype_values`). `false` where the reader table is full.
+pub fn subscribe_prototype_hint(holder: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::PROTOTYPE, holder, code)
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
