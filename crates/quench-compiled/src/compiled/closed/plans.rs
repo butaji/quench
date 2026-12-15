@@ -262,6 +262,9 @@ pub struct ClosedPlans {
     /// The Static truthiness of a conditional jump's register under the jump's own rule (a value the build holds
     /// whole, as `undefined` or a closure): the jump is decided (`Operation::decided`), with no test.
     pub truth: Option<bool>,
+    /// The instruction's result is a value the build holds whole (`Rep::Static`, as the solve proves it where its
+    /// successors start): the row defines no word for it, and its reads of Static homes are no residue (`step`).
+    pub static_result: bool,
     /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
     /// closures share its locals keeps them in a record, as each closure's captures read them.
     pub slot: Option<SlotAt>,
@@ -310,6 +313,9 @@ pub struct ClosedPlans {
     pub error_message: Option<ErrorMessagePlan>,
     /// The proofs the plans name by ticket: each query mints the proof it reads (`ClosedProofs`).
     pub proofs: ClosedProofs,
+    /// The plan of the call the row makes, where its target is a direct call (`Target::Direct`, `Target::Super`): the
+    /// solve's edge test of it, emitted by the frame in the row (`ClosedFrame::guarded_call`).
+    pub call_plan: Option<CallPlan>,
 }
 
 /// Copyable store plans name their linear proofs by ticket.

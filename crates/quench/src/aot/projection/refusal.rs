@@ -53,9 +53,7 @@ pub enum Missing {
     CatchTarget,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
-    /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`) in a test the closed
-    /// word encoding does not make yet (a record's class, a static value), or in a representation with no word.
-    UntestedEdge { argument: u16 },
+    /// A line's argument of a representation the line cannot write.
     /// An operand no word holds.
     NoWordOperand,
     /// A register with no home for a value of representation `rep`.
@@ -116,14 +114,11 @@ impl fmt::Display for Missing {
             Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
             Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
-            Self::UntestedEdge { argument } => {
-                write!(f, "argument {argument} of a call tested against its declared type by no closed test")
-            }
             Self::NoWordOperand => f.write_str("an operand no word holds"),
-            Self::NoHome { register, rep } => write!(f, "register {} has no home for a {rep:?}", register.raw()),
+            Self::NoHome { register, rep } => write!(f, "register {register} has no home for a {rep:?}"),
             Self::Conversion { held, rep } => write!(f, "a {held:?} value with no conversion to {rep:?}"),
             Self::HomeClash { register, held, rep } => {
-                write!(f, "register {} holds {held:?}, written {rep:?}", register.raw())
+                write!(f, "register {register} holds {held:?}, written {rep:?}")
             }
             Self::GrowingArray => f.write_str("a growing array"),
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),
