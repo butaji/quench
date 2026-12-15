@@ -37,8 +37,8 @@ pub fn step(
     let Some(operation) = decoded_operation(&plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
-    // A projected no-op has no residual access requiring a plan.
-    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, instruction.op().staged()) {
+    // A projected no-op has no residual access requiring a plan, and a Static result needs none to define nothing.
+    if !matches!(operation, staged::Operation::Nop) && !plans.static_result && !admitted(&plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
@@ -94,7 +94,8 @@ fn run_row(
     edges: Option<&dyn EdgeEmitter>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
     let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, edges);
-    if residue || has_predecessor(builder, miss) {
+    // A Static result reads its operands as the caller's values: a read with no word is no residue there.
+    if (residue && !plans.static_result) || has_predecessor(builder, miss) {
         return Err(Residue);
     }
     Ok((step, called))
@@ -228,7 +229,8 @@ fn settle(
     }
     match step {
         staged::Step::Value(word) => {
-            if let Some((word, rep)) = plans.defined(word) {
+            // A Static result defines no word: the caller holds its value whole.
+            if let Some((word, rep)) = plans.defined(word).filter(|_| !plans.static_result) {
                 let word = byte_of(builder, word, rep);
                 homes.write(builder, instruction.result_register(), word, rep)
             }

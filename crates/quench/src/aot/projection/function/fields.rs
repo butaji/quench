@@ -1,16 +1,16 @@
-//! The field and object accesses of a function's rows: named reads and stores of records, the static folds that
-//! emit nothing, and a construction's record from the arena. Which access a row makes, its receiver's sites and
+//! The field and object accesses of a function's rows: named reads and stores of records, the Static reads a row
+//! defines without a word, and a construction's record from the arena. Which access a row makes, its receiver's sites and
 //! whether the receiver is a record are the solve's sealed answers (`Proofs::field_at`, `element_at`, `constructed_at`).
 use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, source_of};
+use super::Definer;
 use quench_layers::engine::closed::{
     ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, held_rep, initial_word,
 };
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Register, WideInstruction};
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::lifetime::{Placed};
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
@@ -25,7 +25,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn field_plans(
         &mut self,
         pc: usize,
-        instruction: WideInstruction,
+        static_result: bool,
         tickets: &mut ClosedProofs,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
@@ -38,11 +38,8 @@ impl Definer<'_, '_, '_> {
         if let Some(plans) = self.register_read(pc, access, atom)? {
             return Ok(plans);
         }
-        let defined = match access {
-            Access::Read(destination, _) => self.defines_static(pc, instruction, destination)?,
-            _ => false,
-        };
-        if defined {
+        // A read whose result is Static is the caller's value, not a word of the record (`ClosedPlans::static_result`).
+        if static_result && matches!(access, Access::Read(..)) {
             return Ok((Some(FieldAt::Known(None)), None));
         }
         self.refuse_error_name(access, atom, sites)?;
@@ -153,41 +150,6 @@ impl Definer<'_, '_, '_> {
         let (builder, mut homes) = self.registers(before);
         homes.write(builder, register, value, rep);
         homes.refused.map_or(Ok(()), Err)
-    }
-
-    /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,
-    /// a constant) into a register or an environment slot, so it emits nothing. Every read of such a slot reads the
-    /// value whole too (its fact is the join of its stores), so no store needs to happen.
-    pub(super) fn static_fold(&self, pc: usize, instruction: WideInstruction) -> Result<bool, Missing> {
-        use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
-            let (program, local) = self.module.set.function(source_of(self.module, self.index)?);
-            return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
-        }
-        // Calls can have observable effects even when their result is static.
-        let family = instruction.op().staged();
-        if instruction.op().makes_script_call() {
-            return Ok(false);
-        }
-        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
-        if !binding && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved)) {
-            return Ok(false);
-        }
-        if let Some(register) = instruction.defined_register() {
-            return self.defines_static(pc, instruction, register);
-        }
-        if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = self.proven(|proofs| proofs.rep_at(self.index, pc, instruction.register_a()));
-            return Ok(homes::proven_rep(stored)? == Some(Rep::Static));
-        }
-        Ok(false)
-    }
-
-    /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
-    /// where each successor starts.
-    pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, Missing> {
-        let defined = self.proven(|proofs| proofs.rep_normal(self.index, pc, instruction, register));
-        Ok(homes::proven_rep(defined)? == Some(Rep::Static))
     }
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields

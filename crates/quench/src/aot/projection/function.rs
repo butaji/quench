@@ -380,9 +380,6 @@ impl<'f> Definer<'_, '_, 'f> {
         instruction: WideInstruction,
         before: &RowFacts,
     ) -> Result<bool, Missing> {
-        if self.static_fold(pc, instruction)? {
-            return Ok(falls_into_next(pc, instruction));
-        }
         let plans = self.plans(pc, instruction, before)?;
         // The row's message write, minted before the plans go to the row: the call writes it once its record is allocated.
         let message = plans.message_write();
