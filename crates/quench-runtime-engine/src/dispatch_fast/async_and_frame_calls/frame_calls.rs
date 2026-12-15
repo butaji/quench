@@ -1,6 +1,7 @@
 //! dispatch_fast: frame calls of the lane, entered directly or pushed as the general loop pushes them.
 use super::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// One frame call of the lane: `callee`, resolved to the in-loop `target`, with receiver `this`
 /// and the arguments `passed` (the call window's, or a forwarded call's list).
@@ -132,7 +133,7 @@ fn started_call_in_lane(
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
-            requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+            requicken(cx, ip, script_call_handler(i.imm()), Why::WIDEN);
             Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         })
 }
@@ -143,8 +144,8 @@ pub(in crate::dispatch_fast) fn frame_call_form(
     ip: Ip,
     i: &LaneInstruction,
 ) -> Option<LaneRow> {
-    let row = frame_call_row(cx, i)?;
-    requicken(cx, ip, row, rewrite::Rule::Quicken);
+    let (row, proof) = proof::calls::frame_call(cx, i)?;
+    requicken(cx, ip, row, Why::quicken(proof));
     Some(row)
 }
 

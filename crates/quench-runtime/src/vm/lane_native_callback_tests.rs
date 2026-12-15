@@ -102,25 +102,13 @@ fn assert_body_stays(source: &str) {
     let (interpreted, _) = run_source(crate::ExecutionMode::Interpreted, source);
     let (compiled, vm) = run_source(crate::ExecutionMode::Compiled, source);
     assert_eq!(interpreted, compiled);
-    let views = vm
-        .programs
-        .views_in_lane(super::program_store::ProgramId::MAIN)
-        .unwrap();
-    let reports: Vec<String> = views
-        .iter()
-        .filter_map(super::program_store::derived_lane_view)
-        .filter_map(|view| {
-            view.tier()
-                .body_stats
-                .report(0, view.body_state_in_lane(), &|_, _| None)
-        })
-        .collect();
-    let run = reports
-        .iter()
-        .find(|report| report.contains("\"completed\":") && !report.contains("\"completed\":0,"));
-    let run = run.unwrap_or_else(|| panic!("a body completes: {reports:?}"));
     assert!(
-        run.contains("\"left_at\":0,"),
-        "no native call leaves the body: {run}"
+        vm.tier_events().count(crate::vm::tier_events::Event::Completed) > 0,
+        "a body completes"
+    );
+    assert_eq!(
+        vm.tier_events().count(crate::vm::tier_events::Event::LeftAt),
+        0,
+        "no native call leaves the body"
     );
 }

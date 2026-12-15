@@ -1,5 +1,6 @@
 //! dispatch_fast: keeping activations.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{
@@ -32,7 +33,7 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
         (this, constructs),
         forwarder,
     );
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }
 
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
@@ -125,7 +126,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         }
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.needed())
     }
 
@@ -144,7 +145,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
     type Window = KeepingFill<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let registers = unsafe { vm(self.cx) }
             .lane_stack
             .values
@@ -173,7 +174,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         _bound: (u16, ()),
     ) -> (Registers, Ip) {
@@ -327,7 +328,7 @@ fn enter_keeping_callee(
     let base = enter_callee_frame(cx, target, callee_registers);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         callee_registers.0.expose_provenance() as u64,
         this.to_bits(),
         target.env.to_bits(),

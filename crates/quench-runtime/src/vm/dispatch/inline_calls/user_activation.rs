@@ -85,6 +85,7 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> Option<Result<StepResult, JsError>> {
+        let mut stage = self.heap_reads().reading_stage();
         let mut activation = UserActivation {
             vm: self,
             p,
@@ -93,6 +94,6 @@ impl Vm {
             pc,
             callee: Value::UNDEFINED,
         };
-        step_call_activation_of(&mut Concrete::new(std::ptr::null()), &mut activation)
+        step_call_activation_of(&mut stage, &mut activation)
     }
 }

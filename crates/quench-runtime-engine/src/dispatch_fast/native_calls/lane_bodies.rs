@@ -1,5 +1,6 @@
 //! The in-place bodies the lane's call handlers hand the staged in-place call
 //! (`call_native::step_in_place_call_of`): a builtin's steady case, a Math function's row.
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// The steady case of builtin row `ROW`'s native (`call_native::InPlaceBody`): `Vm::steady_native_value`,
@@ -17,7 +18,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),
@@ -86,7 +87,7 @@ impl quench_runtime::staged::call_native::InPlaceBody<Concrete> for MathLane {
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _receiver: u64,
         arguments: u64,
         _miss: (),

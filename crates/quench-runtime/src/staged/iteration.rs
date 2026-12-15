@@ -258,8 +258,9 @@ pub(crate) fn concrete_for_in_next(
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = super::Concrete::for_elements(heap.element_arena());
-    let records = (heap.array_record_base()? as u64, heap.object_record_base()? as u64);
+    let arrays = heap.array_record_base()?;
+    let objects = heap.object_record_base()?;
+    let mut stage = Concrete::reading(heap);
     for_in_next(
         &mut stage,
         records,

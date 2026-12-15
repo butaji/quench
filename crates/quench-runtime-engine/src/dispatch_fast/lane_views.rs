@@ -1,6 +1,7 @@
 //! Lane view operations: activation shapes, lane recovery space and the lane view state.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
@@ -174,7 +175,7 @@ impl LaneView {
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
+            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, Why::RETIRE.rule()) };
             self.drop_body(body);
         }
     }
@@ -197,7 +198,7 @@ impl LaneView {
         }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape < HOLDER_HINT).then_some(shape)
+        (shape < FIRST_HINT_SHAPE).then_some(shape)
     }
 
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,

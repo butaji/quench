@@ -21,7 +21,6 @@
 //! through a chain, may hold the same subjects (`Dependencies::hold_layouts`).
 
 use crate::code_dependencies::{self as deps, space};
-use crate::value::Value;
 use std::cell::UnsafeCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,41 +55,23 @@ pub enum InheritedFieldAnswer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ProofKind {
-    /// No prototype from `IndexFreeChainProof::first` on holds an array index.
+    /// No prototype on the chain a recorded link names holds an array index.
     IndexFreeChain,
-}
-
-/// That no prototype on the chain from `first` holds an array index property: no indexed
-/// descriptor or index key, no element (an array holder's dense or sparse), and none of
-/// them exotic. Held while every prototype it read keeps its layout and elements.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct IndexFreeChainProof {
-    pub(crate) first: Value,
-    /// `first`'s prototype, whose chain the proof covers as well: a watched `first` keeps it.
-    pub(crate) next: Value,
-    /// `first` and `next` as prototype links (`ProtoLink::bits`), which a holder's header
-    /// matches without decoding its link.
-    pub(crate) links: [u32; 2],
-}
-
-impl IndexFreeChainProof {
-    pub(crate) fn new(first: Value, next: Value) -> Self {
-        let links = [first, next].map(|proto| super::cell::ProtoLink::of(proto).bits());
-        Self { first, next, links }
-    }
 }
 
 /// The proofs the table holds, each cleared when a subject it read changes.
 #[derive(Default)]
 pub(crate) struct Proofs {
-    pub(crate) index_free_chain: Option<IndexFreeChainProof>,
+    /// The encoded links (`ProtoLink::bits`) whose chain holds no index, each recorded by
+    /// `ProofKind::IndexFreeChain`: a link's own key, so a push tests it with one lookup.
+    pub(crate) index_free_chains: rustc_hash::FxHashSet<u32>,
 }
 
 impl Proofs {
     fn retire(&mut self, kind: ProofKind) {
         match kind {
             ProofKind::IndexFreeChain => {
-                self.index_free_chain = None;
+                self.index_free_chains.clear();
                 super::set_index_free_chain_link(super::NO_INDEX_FREE_CHAIN_LINK);
             }
         }
@@ -216,10 +197,10 @@ impl Dependencies {
         self.0.get_mut()
     }
 
-    /// The held index-free chain proof, if any (`ProofKind::IndexFreeChain`).
+    /// Whether the held proof covers the chain `link` names (`ProofKind::IndexFreeChain`).
     #[inline(always)]
-    pub(crate) fn index_free_chain(&self) -> Option<IndexFreeChainProof> {
-        self.table().proofs.index_free_chain
+    pub(crate) fn index_free_chain_holds(&self, link: super::cell::ProtoLink) -> bool {
+        self.table().proofs.index_free_chains.contains(&link.bits())
     }
 
     /// A subject for a newly watched prototype, and the watch its extras keep.

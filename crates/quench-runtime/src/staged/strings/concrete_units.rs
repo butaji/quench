@@ -33,7 +33,7 @@ impl ConcreteString<'_> {
     fn flat(self) -> Option<FlatString<u64>> {
         match self {
             Self::Record { bases, value } => {
-                let mut stage = Concrete::new(std::ptr::null());
+                let mut stage = Concrete::new();
                 flat_string(&mut stage, bases, value.to_bits(), ())
             }
             Self::Units(units) => {
@@ -60,7 +60,7 @@ impl ConcreteString<'_> {
 #[inline(always)]
 pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option<Value> {
     let string = string.flat()?;
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     step_string_native_of(
         &mut stage,
         StringNative::CharCodeAt {
@@ -82,7 +82,7 @@ pub fn concrete_char_at(
     index: Value,
 ) -> Option<Value> {
     let string = string.flat()?;
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     step_string_native_of(
         &mut stage,
         StringNative::CharAt {
@@ -99,7 +99,7 @@ pub fn concrete_char_at(
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn relative_index(index: i64, length: usize, from_end: bool) -> Option<usize> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let (inside, position) = relative_index_row(&mut stage, index as u64, length as u64, from_end);
     inside.then_some(position as usize)
 }
@@ -116,7 +116,7 @@ pub(crate) fn relative_unit(units: Units<'_>, index: i64, from_end: bool) -> Opt
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn push_code_point_units(units: &mut Vec<u16>, point: u32) {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let packed = code_point_units_row(&mut stage, u64::from(point));
     units.push(packed as u16);
     if packed >> HIGH_UNIT_SHIFT != 0 {
@@ -131,7 +131,7 @@ pub(crate) fn code_point_at(units: Units<'_>, index: usize) -> Option<u32> {
         return None;
     }
     let span = concrete_span(units);
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     Some(code_point_at_row(
         &mut stage,
         span.form.wide(),

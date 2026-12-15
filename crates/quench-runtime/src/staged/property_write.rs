@@ -3,7 +3,7 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
@@ -25,7 +25,7 @@ type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
 /// with the fact the frame proved of its type.
 #[inline(always)]
-pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
@@ -49,7 +49,7 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
 #[inline(always)]
-pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -93,7 +93,7 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
 /// Each plan's route. The host completion reads the same word that an
 /// in-place arm stores, irrespective of whether a register names it.
 #[inline(always)]
-fn store_planned<S: Stage, F: PropertyFrame<S>>(
+fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
@@ -145,7 +145,7 @@ fn entry_store<S: Stage, F: PropertyFrame<S>>(
 /// The store of a layout site (`StorePlan::Layout`): in place where the record's own word proves its
 /// layout, else the VM's completion of the tagged word.
 #[inline(always)]
-fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -318,7 +318,7 @@ fn tagged_through_layout<S: Stage>(
 /// the run's admission, the receiver's record, then the hinted own store, whose layout
 /// compare is the whole shape and form proof.
 #[inline(always)]
-fn layout_store<S: Stage, F: PropertyFrame<S>>(
+fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),

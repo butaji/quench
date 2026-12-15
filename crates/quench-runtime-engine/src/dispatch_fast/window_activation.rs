@@ -3,6 +3,7 @@
 //! its registers, and a rest body's rest register holds the gathered array, or `undefined` for a rest view
 //! that keeps the values instead.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{ActivationCall, EntersCall, step_activation_of};
@@ -125,7 +126,7 @@ impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERA
         Ok((self.argc, ()))
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.room)
     }
 
@@ -144,7 +145,7 @@ impl<const GENERAL: bool> EntersCall<Concrete> for LaneWindowCall<'_, GENERAL> {
     type Window = KeepingFill<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let rest = self.rest().to_bits();
         let registers = unsafe { vm(self.cx) }
             .lane_stack
@@ -165,7 +166,7 @@ impl<const GENERAL: bool> EntersCall<Concrete> for LaneWindowCall<'_, GENERAL> {
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         _bound: (u16, ()),
     ) -> (Registers, Ip) {
@@ -211,5 +212,5 @@ pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let call = &mut LaneWindowCall::<GENERAL>::keeping(cx, (r, ip), target, arguments, this);
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }

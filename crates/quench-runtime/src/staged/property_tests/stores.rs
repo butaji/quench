@@ -12,7 +12,7 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
         };
         let value = Value::integer(4).to_bits();
         let mut frame = Host::new(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let stored = step(
             &mut stage,
             &mut frame,

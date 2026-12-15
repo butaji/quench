@@ -6,7 +6,7 @@ use crate::staged::value::length_value;
 use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY, Units};
 
 fn stage() -> Concrete {
-    Concrete::new(std::ptr::null())
+    Concrete::new()
 }
 
 /// The string rows of `value` on the heap's own records at `index`, as words.

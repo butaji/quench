@@ -363,7 +363,7 @@ pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperatio
         operation,
         NumberOperation::Relation(RelationOperation { .. })
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = NumberFrame {
         values: vec![left, right, NumberWord::Int(0)],
     };

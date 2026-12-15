@@ -209,7 +209,7 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
         .iter()
         .skip(usize::from(bound))
         .map(|value| value.to_bits());
-    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
+    admit_plain_text(&mut super::Concrete::new(), words, ()).map(|()| plain)
 }
 
 #[cfg(not(stencil_build))]

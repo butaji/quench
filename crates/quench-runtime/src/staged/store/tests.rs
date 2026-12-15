@@ -20,7 +20,7 @@ fn read(heap: &Heap, object: Value, shape: u32, slot: u16) -> Option<Value> {
     unsafe {
         crate::staged::concrete_own_field_hit(
             heap.object(object).unwrap(),
-            heap.property_tables(),
+            heap,
             shape,
             slot,
         )

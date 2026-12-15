@@ -39,7 +39,7 @@ use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
     RegisterList, StoreReceiver, Traits, WideInstruction,
 };
-use quench_runtime::staged::{Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
+use quench_runtime::staged::{Arenas, Concrete, Form, Step, op_kind::BACK_EDGE, step_back_edge_of};
 use quench_runtime::tier_surface::InlineObjectHeader;
 use quench_runtime::value_vec::INLINE_PROPERTY_COUNT;
 use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
@@ -68,6 +68,7 @@ use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
+pub(crate) mod proof;
 pub(crate) mod rewrite;
 use rewrite::{requicken, requicken_at};
 use closure_targets::target_entry;
@@ -454,7 +455,7 @@ pub(crate) fn activate_passed_in_lane(
     }
     if target.entry == CallEntry::Environment {
         return quench_runtime::staged::call_activation::step_activation_of(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut LaneEnvironmentCall {
                 cx,
                 r,
@@ -485,7 +486,7 @@ pub(crate) fn native_complete_in_lane(
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut call,
         i.a,
         value.to_bits(),
@@ -496,7 +497,7 @@ pub(crate) fn native_complete_in_lane(
 /// handlers of this module's children share: whether the edge continues plainly.
 #[inline]
 pub(crate) fn loop_edge_step(frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
-    let stage = &mut Concrete::new(std::ptr::null());
+    let stage = &mut Concrete::new();
     matches!(
         step_back_edge_of::<BACK_EDGE, _, _>(stage, frame, ()),
         Step::Value(_)

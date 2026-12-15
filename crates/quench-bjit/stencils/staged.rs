@@ -11,7 +11,7 @@ pub(crate) mod requicken_trait;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 pub(crate) use stage::{
-    Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+    ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
 };
 pub(crate) type Concrete = crate::stage::StencilStage;
 #[path = "../../quench-runtime/src/staged/region.rs"]

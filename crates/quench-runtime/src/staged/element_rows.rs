@@ -17,7 +17,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
+use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
@@ -77,7 +77,7 @@ impl<W, P> Operation<W, P> {
 
 /// The dense view of `base` this access proves and keeps, from the array records.
 #[inline(always)]
-fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
+fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: S::Word,
@@ -94,7 +94,7 @@ fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
 /// The dense view of `base` the frame kept of an earlier access, else the one this access proves
 /// and keeps.
 #[inline(always)]
-fn dense_view<S: Stage, F: ElementFrame<S>>(
+fn dense_view<S: ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: S::Word,
@@ -425,7 +425,7 @@ pub(crate) fn concrete_record_replace(
     value: crate::Value,
 ) -> bool {
     let Some(records) = heap.array_record_base() else { return false };
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = Concrete::reading(heap);
     prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()

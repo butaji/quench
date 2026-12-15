@@ -55,6 +55,9 @@ pub struct InheritedFieldCache {
     /// without the holder. `None` before a read and once a walk proves the chain again.
     pub constant: Value,
     pub constant_watch: Option<crate::heap::PrototypeValueWatch>,
+    /// The exact shape of the holder `constant_watch` watches: the dependency (`Dep::prototype`) an
+    /// inherited hint's site rests on, so a write to that shape retires the hint's record.
+    pub constant_shape: u32,
     /// The site's next older entry, or `NO_INHERITED_FIELD`: a site keeps up to
     /// `INHERITED_FIELD_CACHE_WAYS` receiver shapes, newest first.
     pub next: u32,

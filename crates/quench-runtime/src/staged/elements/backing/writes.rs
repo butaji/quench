@@ -4,6 +4,7 @@
 use super::*;
 use crate::heap::ELEMENT_RUN_OWNERS_OFFSET;
 use super::super::{element_run, extras_run};
+use crate::staged::{ArenaStage};
 
 /// The header of the direct object `base`'s indexed store where a present element may be replaced
 /// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
@@ -11,7 +12,7 @@ use super::super::{element_run, extras_run};
 /// dependents (`ElementFacts`, in the extras record), and the element run its extras name owned by
 /// it alone (`unshared_header`). Any other value or object leaves at `miss`.
 #[inline(always)]
-pub(crate) fn object_writable_header<S: Stage>(
+pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
     object_records: S::Word,
     base: S::Word,

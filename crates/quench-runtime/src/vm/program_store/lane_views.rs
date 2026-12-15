@@ -160,6 +160,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -220,6 +221,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -244,6 +246,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -258,6 +261,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &live,
             &entry.residual.field_sites,
         );
@@ -275,6 +279,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &[crate::bytecode::FieldSite],
         ) -> Option<crate::vm::engine_types::LaneView>,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
@@ -284,6 +289,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &entry.residual.field_sites,
         )?;
         Some(entry.views_in_lane.store(view).as_ptr().cast_const())

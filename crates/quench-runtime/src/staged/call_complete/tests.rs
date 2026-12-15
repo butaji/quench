@@ -12,7 +12,7 @@ fn a_call_returns_its_callees_completion_by_the_return_bit_alone() {
 fn a_result_is_written_to_its_register_and_nothing_else() {
     let mut window = [0_u64; 4];
     let registers = window.as_mut_ptr() as u64;
-    write_call_result(&mut Concrete::new(std::ptr::null()), registers, 2, 77);
+    write_call_result(&mut Concrete::new(), registers, 2, 77);
     assert_eq!(window, [0, 0, 77, 0]);
     concrete_write_call_result(registers, 1, Value::integer(5));
     assert_eq!(window[1], Value::integer(5).to_bits());
@@ -22,16 +22,16 @@ fn a_result_is_written_to_its_register_and_nothing_else() {
 fn a_frame_completes_plainly_without_a_side_flag() {
     use crate::staged::protocol::plain_packed;
     assert!(completes_plainly(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         plain_packed(3, 2, 0)
     ));
     assert!(!completes_plainly(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         plain_packed(3, 2, frame::KEEPS_FLAG)
     ));
     assert!(
         completes_plainly(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             plain_packed(3, 2, frame::BODY_FLAG)
         ),
         "a body flag is no side record"
@@ -69,7 +69,7 @@ fn the_header_return_admits_a_plain_frame_into_a_keeping_call() {
     let sided = plain_packed(3, 1, frame::ENV_FLAG);
     let run = |packed, destination, into_body| {
         plain_return_admits(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             packed,
             u64::from(destination),
             into_body,
@@ -109,7 +109,7 @@ fn the_plain_return_step_pops_the_header_and_writes_the_caller_register() {
     let run = |plain: &mut [u64; 4], destination: Register, into_body: bool| {
         let at = plain.as_mut_ptr() as u64;
         step_plain_return_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             at,
             window,
             9,

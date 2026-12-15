@@ -70,7 +70,7 @@ pub(crate) fn admit_resume<S: Stage>(
 #[inline(always)]
 pub fn concrete_admit_resume(depth: usize, limit: usize) -> Option<usize> {
     admit_resume(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         depth as u64,
         limit as u64,
         (),
@@ -97,7 +97,7 @@ pub(crate) fn reads_step<S: Stage>(
 #[inline(always)]
 pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
     reads_step(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(done),
         u64::from(value),
         atoms,
@@ -153,7 +153,7 @@ pub(crate) fn step_finished<S: Stage>(
 #[inline(always)]
 pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Value) {
     step_yielded(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers.expose_provenance() as u64,
         reads,
         value.to_bits(),
@@ -164,7 +164,7 @@ pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Val
 #[inline(always)]
 pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
     step_finished(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers.expose_provenance() as u64,
         reads,
     );

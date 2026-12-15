@@ -94,7 +94,7 @@ impl Grammar {
         delimiter: Option<&[u8]>,
         mut accepted: impl FnMut(u64, u8),
     ) -> Option<&'a [u8]> {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let (mut state, mut start, mut end) = (0, 0, 0);
         for (i, &byte) in bytes.iter().enumerate() {
             let index = self.lookup[usize::from(byte)];

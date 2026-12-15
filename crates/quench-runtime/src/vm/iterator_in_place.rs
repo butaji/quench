@@ -32,7 +32,7 @@ impl Vm {
             self.heap.iterator_record_base().unwrap_or(std::ptr::null()),
             self.heap.array_record_base().unwrap_or(std::ptr::null()),
         );
-        crate::staged::iteration_steps::concrete_array_values_next(bases, (iterator, method, next))
+        crate::staged::iteration_steps::concrete_array_values_next(&self.heap, bases, (iterator, method, next))
     }
 
     /// The step calling `method` of `iterator`, made where it runs no guest code

@@ -410,7 +410,8 @@ pub fn index_free_chain_link_address() -> usize {
 }
 
 /// Sets the index-free chain link word to `link`, an encoded prototype link, or to
-/// `NO_INDEX_FREE_CHAIN_LINK`.
+/// `NO_INDEX_FREE_CHAIN_LINK`. The word mirrors the held proof of `Array.prototype`'s chain
+/// only: `Dependencies` writes it with that proof and clears it with every chain proof.
 pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
 }

@@ -13,7 +13,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
@@ -21,7 +21,6 @@ use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
 // over static data (an IC's ops) whose unrolled form never reaches it.
 unsafe extern "C" {
-    static UNSUPPORTED_assumption: u8;
     static UNSUPPORTED_shape_in: u8;
     static UNSUPPORTED_dispatch: u8;
     static UNSUPPORTED_site: u8;
@@ -302,11 +301,6 @@ impl Stage for StencilStage {
         watch & crate::layout::STORE_WATCH_COUNTS == 0
     }
     #[inline(always)]
-    fn assumption(&mut self, watch: u64) -> bool {
-        let _ = watch;
-        unsupported!(UNSUPPORTED_assumption) != 0
-    }
-    #[inline(always)]
     fn shape_in(&mut self, shape: u64, _shapes: &[u32]) -> bool {
         let _ = shape;
         unsupported!(UNSUPPORTED_shape_in) != 0
@@ -338,6 +332,42 @@ impl Stage for StencilStage {
     fn known(&self, _cond: bool) -> Option<bool> {
         None
     }
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
+    }
+    /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
+    /// then `undefined`. The stores are volatile so LLVM cannot make the loop a `memcpy` or `memset`
+    /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
+    /// top, which admission proved free.
+    #[inline(always)]
+    fn fill_window(
+        &mut self,
+        top: u64,
+        undefined: u64,
+        prefix: &[u64],
+        passed: Passed<'_, u64>,
+        registers: u16,
+    ) {
+        let mut next = 0_usize;
+        for bits in prefix.iter().take(usize::from(registers)) {
+            store_window_word(top, next, *bits);
+            next += 1;
+        }
+        next = store_passed(self, top, passed, registers, next);
+        for register in next..usize::from(registers) {
+            store_window_word(top, register, undefined);
+        }
+    }
+}
+
+impl ArenaStage for StencilStage {
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
@@ -373,39 +403,6 @@ impl Stage for StencilStage {
             ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,
-        }
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
-    }
-    /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
-    /// then `undefined`. The stores are volatile so LLVM cannot make the loop a `memcpy` or `memset`
-    /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
-    /// top, which admission proved free.
-    #[inline(always)]
-    fn fill_window(
-        &mut self,
-        top: u64,
-        undefined: u64,
-        prefix: &[u64],
-        passed: Passed<'_, u64>,
-        registers: u16,
-    ) {
-        let mut next = 0_usize;
-        for bits in prefix.iter().take(usize::from(registers)) {
-            store_window_word(top, next, *bits);
-            next += 1;
-        }
-        next = store_passed(self, top, passed, registers, next);
-        for register in next..usize::from(registers) {
-            store_window_word(top, register, undefined);
         }
     }
 }

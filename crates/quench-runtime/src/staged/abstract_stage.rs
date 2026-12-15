@@ -13,7 +13,7 @@ mod operate;
 
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{Resolve, Stage, Table};
+use super::{ArenaStage, Resolve, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -368,9 +368,6 @@ impl Stage for Abstract {
     fn immediate_store_open(&mut self) -> AbstractCond {
         AbstractCond::Unknown
     }
-    fn assumption(&mut self, _watch: u64) -> AbstractCond {
-        AbstractCond::Unknown
-    }
     /// The negation of an undecided relation is its jump's other edge.
     fn not(&mut self, cond: AbstractCond) -> AbstractCond {
         if let Some(pending) = self.pending.as_mut() {
@@ -465,14 +462,6 @@ impl Stage for Abstract {
     fn known(&self, cond: AbstractCond) -> Option<bool> {
         cond.known()
     }
-    fn table(&mut self, table: Table, _: Resolve) -> AbstractValue {
-        AbstractValue {
-            word: AbstractWord::TOP,
-            points: Points::table(table),
-            reals: Reals::ANY,
-            ints: IntRange::FULL,
-        }
-    }
     /// The loop's state joined over every iteration until it stops growing; past the widening
     /// rounds an unsettled word widens to every word, so the loop settles.
     fn loop_words<const N: usize>(
@@ -496,5 +485,16 @@ impl Stage for Abstract {
             state = joined;
         }
         state
+    }
+}
+
+impl ArenaStage for Abstract {
+    fn table(&mut self, table: Table, _: Resolve) -> AbstractValue {
+        AbstractValue {
+            word: AbstractWord::TOP,
+            points: Points::table(table),
+            reals: Reals::ANY,
+            ints: IntRange::FULL,
+        }
     }
 }

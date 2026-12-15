@@ -54,7 +54,7 @@ script_handler! {
         let Some(number) = number else {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
         frame.reads = Reads::of_jump(cx, Some(i.constant()));
         match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
@@ -94,7 +94,7 @@ fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut La
     let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = operator_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE>(cx, r, ip, view, false);
     frame.reads = Reads::of_jump(cx, Some(i.constant()));
     match quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, number) {
@@ -125,7 +125,7 @@ miss_projection! {
 /// The equality's value written as its accumulator, or `None` where `general_step_in_lane` takes the record.
 fn equality_step<const OP: u16, const ACC: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let operation = Operation::decode_equality(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i)))?;
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
     match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::EQUALITY }, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(value) => Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })),
@@ -181,7 +181,7 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
 /// The steady entry's Number step over the record's operands, or `None` where `operator_row_full` takes the record.
 fn operator_steady_step<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let number = steady_number::<ACC, OPERATOR, FORM>(r, i)?;
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
     frame.general = false;
     if const { form_facts(FORM).int32_constant } {

@@ -221,7 +221,10 @@ impl Heap {
         if !self.properties.tracks() {
             return;
         }
-        self.visit_live_objects(join_object_slot_values);
+        let stage = crate::staged::Concrete::reading(self);
+        self.visit_live_objects(|object, properties, records, extras| {
+            join_object_slot_values(object, properties, records, extras, stage)
+        });
     }
 
     /// The property arena words from which a full collection that does not compact narrows

@@ -16,7 +16,7 @@ fn a_construction_is_admitted_only_where_the_run_constructs_and_nothing_is_pendi
 fn the_completion_yields_an_object_else_the_receiver_in_the_context_word() {
     let mut words = [0_u64; frame::CONTEXT_WORDS + 2];
     let window = unsafe { words.as_mut_ptr().add(frame::CONTEXT_WORDS) } as u64;
-    let mut stage = super::super::Concrete::new(std::ptr::null());
+    let mut stage = super::super::Concrete::new();
     super::super::call_keeping::enter_context(&mut stage, window, 11, 12, 13);
     assert_eq!(words[frame::CONTEXT_WORDS - frame::CONTEXT_THIS], 11);
     assert_eq!(words[frame::CONTEXT_WORDS - frame::CONTEXT_ENV], 12);

@@ -248,34 +248,30 @@ pub(in crate::vm) struct MethodCache {
 
 /// The edge fact a method cache entry stands on: `owner`, the receiver itself at `depth` 0
 /// else the prototype `depth` links up, holds `callee` as a data property. Proved once when
-/// the entry is recorded; `watch` (`heap::watch_prototype_values` on the owner's exact shape)
-/// retires when the owner writes a value or changes its own layout, so a hit reads no slot and
-/// compares no callee. `chain` (`heap::ChainCell` over the prototypes between the receiver's
-/// prototype and the owner) retires when one of them changes its layout, as a shadowing add or
-/// a new prototype link does; `None` where no prototype lies between. `watch` is `None` only in
-/// an empty way.
+/// the entry is recorded. `watch` is the owner of the owner's values and own layout
+/// (`method_dependents`): a write to them empties the entry, so a hit checks nothing for it.
+/// `chain` (`heap::ChainCell` over the prototypes between the receiver's prototype and the owner)
+/// retires when one of them changes its layout, as a shadowing add or a new prototype link does;
+/// `None` where no prototype lies between. `watch` is `None` only in an empty way.
 #[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) struct MethodFact {
     pub(in crate::vm) owner: Value,
     pub(in crate::vm) depth: u16,
-    pub(in crate::vm) watch: Option<crate::heap::PrototypeValueWatch>,
+    pub(in crate::vm) watch: Option<Rc<method_dependents::MethodOwner>>,
     pub(in crate::vm) chain: Option<crate::heap::ChainCell>,
 }
 
 impl MethodFact {
-    /// Whether the owner still holds what the entry recorded.
+    /// Whether the prototypes between the receiver and the owner keep their layout.
     #[inline(always)]
     pub(in crate::vm) fn holds(&self) -> bool {
-        self.watch
-            .as_ref()
-            .is_some_and(|watch| watch.is_published())
-            && self.chain.is_none_or(crate::heap::ChainCell::holds)
+        self.chain.is_none_or(crate::heap::ChainCell::holds)
     }
 
-    /// Whether the owner changed after the entry was recorded: its way is free again.
-    pub(in crate::vm) fn retired(&self) -> bool {
-        self.watch.is_some() && !self.holds()
+    /// Whether this entry rests on `owner`'s values.
+    pub(in crate::vm) fn rests_on(&self, owner: &method_dependents::MethodOwner) -> bool {
+        self.watch.as_deref().is_some_and(|watch| std::ptr::eq(watch, owner))
     }
 }
 

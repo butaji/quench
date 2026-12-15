@@ -331,7 +331,7 @@ pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Opt
     let (completes, result) = stage.innermost()?;
     if completes
         || super::call_complete::returns_callee_completion(
-            &mut super::Concrete::new(core::ptr::null()),
+            &mut super::Concrete::new(),
             result,
         )
     {

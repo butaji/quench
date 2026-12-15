@@ -226,7 +226,7 @@ pub(super) fn site(receiver: Receiver) -> Invocation {
 }
 
 pub(super) fn call(probe: &mut Probe, site: Invocation) -> Option<u64> {
-    match invoke(&mut Concrete::new(std::ptr::null()), probe, (), site) {
+    match invoke(&mut Concrete::new(), probe, (), site) {
         Step::Value(word) => Some(word),
         _ => None,
     }

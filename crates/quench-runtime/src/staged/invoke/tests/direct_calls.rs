@@ -91,7 +91,7 @@ fn a_forwarding_or_returning_call_runs_the_rows_of_a_call() {
 fn a_return_completes_with_the_register_value() {
     let mut probe = Probe::new(CallEntry::Helper);
     probe.file[3] = 42;
-    let step = ret(&mut Concrete::new(std::ptr::null()), &mut probe, 3);
+    let step = ret(&mut Concrete::new(), &mut probe, 3);
     assert!(matches!(step, Step::Control(Edge::Target)));
     assert_eq!(probe.returned, Some(42));
 }

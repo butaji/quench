@@ -10,7 +10,7 @@ impl Int32<u64> {
     #[inline(always)]
     pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
-            &mut super::super::Concrete::new(core::ptr::null()),
+            &mut super::super::Concrete::new(),
             value.to_bits(),
             (),
             edge,
@@ -69,7 +69,7 @@ impl Float64<u64> {
     #[inline(always)]
     pub fn checked(value: crate::Value, edge: &FactEdge<'_>) -> Option<Self> {
         Self::guard(
-            &mut super::super::Concrete::new(core::ptr::null()),
+            &mut super::super::Concrete::new(),
             value.to_bits(),
             (),
             edge,

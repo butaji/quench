@@ -6,7 +6,7 @@ use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY};
 
 /// The string row of `value` on the heap's own records.
 fn length(heap: &Heap, value: Value) -> Option<Value> {
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::Concrete::new();
     string_length(&mut stage, heap.string_bases()?, value.to_bits(), ()).map(Value::from_bits)
 }
 
@@ -69,7 +69,7 @@ fn a_rope_answers_length_and_truth_without_exposing_units() {
     let half = JsString::from_text(&"\u{1f338}".repeat(512));
     let value = heap.alloc_string(half.concat(&half));
     let bases = heap.string_bases().unwrap();
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
+    let mut stage = crate::staged::Concrete::new();
     assert_eq!(length(&heap, value), Some(Value::length(2048)));
     assert_eq!(concrete_string_length(&heap, value), Some(2048));
     assert_eq!(flat_truth(&mut stage, bases, value.to_bits()), 1);
@@ -93,7 +93,7 @@ fn deferred_parts_do_not_observe_a_placeholder_count() {
         .unwrap();
     for value in [small, large] {
         assert_eq!(length(&heap, value), None);
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         let bases = heap.string_bases().unwrap();
         assert_eq!(
             flat_truth(&mut stage, bases, value.to_bits()),

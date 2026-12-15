@@ -171,14 +171,14 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &impl ExtrasRead) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &mut ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self, extras: &impl ExtrasRead) {
+    fn note_watched_layout_change(&self, extras: &mut ExtrasArena) {
         prototype_values::note_layout_change(self.exact_shape());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);

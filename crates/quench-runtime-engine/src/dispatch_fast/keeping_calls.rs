@@ -1,7 +1,6 @@
 //! Keeping calls: the calls that keep their activations and their construction.
 
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// What `construct_keeping_binding_in_lane` made of a construction.
@@ -22,7 +21,7 @@ fn forward_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInst
         Err(next) => return Resumed::Exit(next),
     };
     let call = &mut LaneKeepingCall::new::<false>(cx, (r, ip), target, kept, (this, false), None);
-    Resumed::of_activation(step_activation_of(&mut Concrete::new(std::ptr::null()), call, ()), view)
+    Resumed::of_activation(step_activation_of(&mut read_stage(cx), call, ()), view)
 }
 
 miss_projection! {

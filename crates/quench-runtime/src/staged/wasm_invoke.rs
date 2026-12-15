@@ -223,7 +223,7 @@ fn invoke_function<A: WasmActivation>(
         ran: None,
     };
     match step_known_call_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         &mut frame,
         (),
         (function, window, result, false),

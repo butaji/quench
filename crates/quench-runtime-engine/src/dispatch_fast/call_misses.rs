@@ -3,14 +3,13 @@
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use super::row_outcome::resolve_native_call_miss;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
 
 /// The staged activation of a linked call's binding (`passed_linked_binding_in_lane`): a plain
 /// push's entry, or a gathering window's activation. `None` where the window declines.
 #[inline(always)]
-fn linked_step(call: LinkedCall<'_>) -> Option<(Registers, Ip)> {
-    let stage = &mut Concrete::new(std::ptr::null());
+fn linked_step(cx: *mut LaneContext, call: LinkedCall<'_>) -> Option<(Registers, Ip)> {
+    let stage = &mut read_stage(cx);
     match call {
         LinkedCall::Plain(mut entry, argc) => Some(step_entry_of(stage, &mut entry, (argc, ()))),
         LinkedCall::Window(mut call) => step_activation_of(stage, &mut call, ()).ok(),
@@ -294,7 +293,7 @@ fn call_spread_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     };
     let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
     if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
-        && let Some((registers, base)) = linked_step(call)
+        && let Some((registers, base)) = linked_step(cx, call)
     {
         return Resumed::At(registers, base, Carried::script_in(cx, view));
     }
@@ -340,7 +339,7 @@ fn call_rest_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruc
     let mut slot = None;
     if vm.fresh_array_iteration_intact()
         && let Some(call) = passed_linked_binding_in_lane(cx, (r, ip), i, (kept, count, count), &mut slot)
-        && let Some((registers, base)) = linked_step(call)
+        && let Some((registers, base)) = linked_step(cx, call)
     {
         return Some(Resumed::At(registers, base, Carried::script_in(cx, view)));
     }

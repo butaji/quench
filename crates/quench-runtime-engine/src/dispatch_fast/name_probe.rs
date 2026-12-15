@@ -25,17 +25,16 @@ miss_projection! {
 /// Quickens the record of the by-name read at `pc` of `view`, which `Vm::settle_name_probe`
 /// settled: a hinted global read where the name lands on the global object, else an exit.
 pub(crate) fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
-    let handler = match (lands, quench_runtime::staged::name_load(op)) {
-        (false, _) => lane_row!(exit_lane),
-        (true, Some(load)) => name_row::<FLAG_NAME_GLOBAL_SCOPED>(load),
-        (true, None) => {
-            name_row::<FLAG_NAME_GLOBAL_SCOPED>(quench_runtime::staged::NameLoad::Typeof)
-        }
-    };
+    let load = quench_runtime::staged::name_load(op).unwrap_or(quench_runtime::staged::NameLoad::Typeof);
     // SAFETY: `pc` is a record of the view, whose records live while its program does.
     let ip = unsafe { view.records().add(pc) };
     // SAFETY: `view`'s first record is the base of the view holding `ip`.
-    unsafe { requicken_at(view.records(), ip, handler, rewrite::Rule::Quicken) };
+    match crate::dispatch_fast::proof::sites::prove_name_lands(lands) {
+        Some(proof) => unsafe {
+            requicken_at(view.records(), ip, name_row::<FLAG_NAME_GLOBAL_SCOPED>(load), crate::dispatch_fast::rewrite::Why::quicken(proof))
+        },
+        None => unsafe { requicken_at(view.records(), ip, lane_row!(exit_lane), crate::dispatch_fast::rewrite::Why::WIDEN) },
+    }
 }
 
 /// The miss arm of a by-name read of kind `KIND` at `FLAG_PROBE`: its scope is left to the general path's read.

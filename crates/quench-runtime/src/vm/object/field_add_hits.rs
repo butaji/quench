@@ -286,6 +286,11 @@ impl Vm {
         value: Value,
         site: u16,
     ) -> bool {
+        self.proved_field_define(object, atom, value, site)
+    }
+
+    /// The define `proved_field_define_hit` makes, which settles the prototype changes it queues.
+    fn proved_field_define(&mut self, object: Value, atom: Atom, value: Value, site: u16) -> bool {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };

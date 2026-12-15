@@ -37,14 +37,16 @@ macro_rules! untrusted_row_shards {
         /// instances of one function in its module's codegen unit, so the body lives in `ROW_SHARDS` shard
         /// modules, a run of them per staged step family (`row_shard`). Only constant evaluation may call this
         /// (`generated_row!`): a compiled call would name every shard's instance.
-        pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler {
+        /// `TYPED` is the program's key rule (`KeyRule::TypedValue`), fixed per installed row; the row's shard
+        /// (`row_shard`) leaves it out, so both instances share one shard module.
+        pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8, const TYPED: bool>() -> Handler {
             // LaneRow keeps the requested RowKind. Select only the code that can run:
             // an unread accumulator used to instantiate a handler that just jumped here.
             if ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) {
-                return generated_row_handler::<OP, ACC_NONE, FLAG>();
+                return generated_row_handler::<OP, ACC_NONE, FLAG, TYPED>();
             }
             select_handler!(crate::dispatch_fast::row_shard(&[OP], &[OP as u64, FLAG as u64, ACC as u64]),
-                [$($key $shard)*], [] generated_row [OP, ACC, FLAG])
+                [$($key $shard)*], [] generated_row [OP, ACC, FLAG, TYPED])
         }
     };
 }

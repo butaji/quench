@@ -6,7 +6,7 @@ use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{ArenaStage, Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -210,9 +210,6 @@ impl<S: Stage> Stage for Guided<S> {
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word {
         paired!(self, select, cond, then, otherwise)
     }
-    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
-        paired!(self, table, (table, resolve), (table, resolve))
-    }
     fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word {
         paired!(self, f64_from_bits, bits)
     }
@@ -266,9 +263,6 @@ impl<S: Stage> Stage for Guided<S> {
     }
     fn immediate_store_open(&mut self) -> Self::Cond {
         paired!(self, immediate_store_open, (), ())
-    }
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond {
-        paired!(self, assumption, (watch.inner), (watch.bits))
     }
     fn not(&mut self, cond: Self::Cond) -> Self::Cond {
         paired!(self, not, cond)
@@ -444,5 +438,11 @@ impl<S: Stage> Stage for Guided<S> {
         let (first_abstract, second_abstract) =
             self.abstract_op(|f| f.walk_prototypes(records.1, object.1, target.1, max_depth));
         ((first, first_abstract), (second, second_abstract))
+    }
+}
+
+impl<S: ArenaStage> ArenaStage for Guided<S> {
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
+        paired!(self, table, (table, resolve), (table, resolve))
     }
 }

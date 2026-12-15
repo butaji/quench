@@ -1,5 +1,6 @@
 //! Calls the lane answers in place for their common case (else `native_call_miss`), and
 //! for-in's step (`listed_for_in_next`, the loop exit's row).
+use quench_runtime::staged::Arenas;
 use super::getters::{GetterMemo, LaneGetter};
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -237,7 +238,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         return None;
     };
     quench_runtime::staged::call_native::step_in_place_call_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         body,
         r.0.expose_provenance() as u64,
         identity,
@@ -287,7 +288,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),
@@ -381,7 +382,7 @@ fn reflect_get_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
         Some((ChainRead::Getter(Some(getter)), receiver)) if !getter.is_undefined() => {
             // A call's getter completes only through its activation: no answer in place, none memoized.
             let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Off);
-            match step_getter_call_of(&mut Concrete::new(std::ptr::null()), &mut call, getter, receiver, false) {
+            match step_getter_call_of(&mut read_stage(cx), &mut call, getter, receiver, false) {
                 Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
                 Err(next) => Resumed::Exit(next),
             }

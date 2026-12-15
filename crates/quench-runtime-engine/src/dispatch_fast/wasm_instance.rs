@@ -8,7 +8,7 @@ use quench_runtime::vm::wasm_global::InstanceBindings;
 /// The instance binding's memory view, carried on from the record; `None` where the lane exits.
 fn instance_binding_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
-    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let quench_runtime::staged::Step::Value(value) =
         quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
     else {

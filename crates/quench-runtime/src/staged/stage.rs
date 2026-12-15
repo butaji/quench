@@ -227,11 +227,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// skips `store_gate`. The interpreter answers `true`, as no heap keeps counts; native code
     /// still reads the counts bit of the gate word (`STORE_WATCH_COUNTS`).
     fn immediate_store_open(&mut self) -> Self::Cond;
-    /// Whether the dependency named by `watch` (a per-site operand) still holds: the interpreter
-    /// tests it, a specializer proves it once at publication and its code pays no check (the
-    /// assumption registry retires the code when it breaks); a stage without a registry answers
-    /// no, and the read leaves at its miss.
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond;
     fn not(&mut self, cond: Self::Cond) -> Self::Cond;
     /// Whether either condition holds.
     fn any(&mut self, a: Self::Cond, b: Self::Cond) -> Self::Cond;
@@ -359,10 +354,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
-    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
-    /// code can make, so a table base is reached through a family's id and nowhere else.
-    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
-
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
@@ -487,4 +478,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
     {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
+}
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
 }

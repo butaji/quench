@@ -4,7 +4,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{Resolve, Stage, Table};
+use super::{ArenaStage, Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -25,24 +25,60 @@ const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
+/// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
+/// extras records, element runs and environment runs.
+#[derive(Clone, Copy)]
+pub struct Arenas([u64; 4]);
+
+impl Arenas {
+    /// The four bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, extras records, element runs and environment runs.
+    #[inline(always)]
+    pub(crate) fn of(
+        values: &crate::value_vec::ValueArena,
+        extras: &crate::heap::extras_arena::ExtrasArena,
+        elements: &crate::heap::ElementArena,
+        environment: &crate::heap::EnvironmentRuns,
+    ) -> Self {
+        Self([
+            values.values_base() as u64,
+            extras.records_base() as u64,
+            elements.runs_base() as u64,
+            environment.base() as u64,
+        ])
+    }
+}
+
+/// No arena bases: a stage that resolves no arena id. An id row on it does not compile.
+#[derive(Clone, Copy)]
+pub struct NoArenas;
+
 /// The interpreter's stage: machine words, read from live memory. It knows every condition,
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
-pub struct Concrete {
-    tables: [u64; 4],
+pub struct Concrete<A = NoArenas> {
+    arenas: A,
     /// The heap whose store barrier `store_gate` reads; null where no store runs.
     heap: *const crate::heap::Heap,
 }
 
-impl Concrete {
+impl Concrete<NoArenas> {
     #[inline(always)]
-    pub fn new(property_values: *const crate::Value) -> Self {
+    pub fn new() -> Self {
         Self {
-            tables: [property_values as u64, 0, 0, 0],
+            arenas: NoArenas,
             heap: std::ptr::null(),
         }
     }
+}
 
+impl Default for Concrete<NoArenas> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<A> Concrete<A> {
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
     #[inline(always)]
     fn read<T>(&self, base: u64, offset: i32) -> T {
@@ -56,35 +92,28 @@ impl Concrete {
         // SAFETY: as `read`; a store writes only a live backing or buffer.
         unsafe { ((base as *mut u8).offset(offset as isize) as *mut T).write_unaligned(value) }
     }
+}
 
-    /// A stage over the environment arena at `runs` (`Table::EnvironmentRuns`), for the interpreter's
-    /// reads and stores of environment storage. No store barrier: a caller takes its own.
+impl Concrete<Arenas> {
+    /// The stage of reads over `arenas`: the bases an operation resolves an arena id against.
     #[inline(always)]
-    pub(crate) fn environment(runs: *const u64) -> Self {
+    pub(crate) fn over(arenas: Arenas) -> Self {
         Self {
-            tables: [0, 0, 0, runs as u64],
+            arenas,
             heap: std::ptr::null(),
         }
     }
 
-    /// A stage over the property arena and extras records of `tables` (`Table::PropertyValues`,
-    /// `Table::ExtrasRecords`), for the reads of an object's own fields.
+    /// The stage of reads from `heap`'s arenas: the property values, extras records, element runs and
+    /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
     #[inline(always)]
-    pub fn for_properties(tables: crate::heap::PropertyTables) -> Self {
-        Self {
-            tables: [tables.values as u64, tables.extras as u64, 0, 0],
-            heap: std::ptr::null(),
-        }
-    }
-
-    /// A stage over the element arena's runs (`Table::ElementRuns`), for the reads of an array's
-    /// backing. No store barrier: a caller takes its own.
-    #[inline(always)]
-    pub fn for_elements(arena: &crate::heap::ElementArena) -> Self {
-        Self {
-            tables: [0, 0, arena.runs_base() as u64, 0],
-            heap: std::ptr::null(),
-        }
+    pub fn reading(heap: &crate::heap::Heap) -> Self {
+        Self::over(Arenas::of(
+            &heap.properties,
+            &heap.extras_arena,
+            &heap.element_arena,
+            &heap.environment_runs,
+        ))
     }
 
     /// `storing` over the running VM's heap.
@@ -98,21 +127,15 @@ impl Concrete {
     #[inline(always)]
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
-        Self {
-            tables: [
-                unsafe { (*heap).arena_values_base() } as u64,
-                unsafe { (*heap).extras_record_base() } as u64,
-                unsafe { (*heap).element_run_base() } as u64,
-                unsafe { (*heap).environment_run_base() } as u64,
-            ],
-            heap,
-        }
+        let mut stage = Self::reading(unsafe { &*heap });
+        stage.heap = heap;
+        stage
     }
 }
 
-crate::projection!(Concrete => Concrete);
+crate::projection!([A] Concrete<A> => Concrete);
 
-impl Machine for Concrete {
+impl<A: Copy> Machine for Concrete<A> {
     type Word = u64;
 
     #[inline(always)]
@@ -126,7 +149,21 @@ impl Machine for Concrete {
     }
 }
 
-impl Stage for Concrete {
+impl ArenaStage for Concrete<Arenas> {
+    #[inline(always)]
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
+        match table {
+            Table::PropertyValues => self.arenas.0[0],
+            Table::ExtrasRecords => self.arenas.0[1],
+            Table::ElementRuns => self.arenas.0[2],
+            Table::EnvironmentRuns => self.arenas.0[3],
+            // A static's address: no field to load.
+            Table::Layouts => crate::heap::layouts::table_base() as u64,
+        }
+    }
+}
+
+impl<A: Copy> Stage for Concrete<A> {
     type Proof = ();
     type Cond = bool;
     type Miss = ();
@@ -271,22 +308,6 @@ impl Stage for Concrete {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn assumption(&mut self, watch: u64) -> bool {
-        // SAFETY: the operand is the address of a live watch (`staged::holder::concrete_holder_read`).
-        unsafe { (*(watch as *const crate::code_dependencies::PublishedCode<()>)).is_published() }
-    }
-    #[inline(always)]
-    fn table(&mut self, table: Table, _: Resolve) -> u64 {
-        match table {
-            Table::PropertyValues => self.tables[0],
-            Table::ExtrasRecords => self.tables[1],
-            Table::ElementRuns => self.tables[2],
-            Table::EnvironmentRuns => self.tables[3],
-            // A static's address: no field to load.
-            Table::Layouts => crate::heap::layouts::table_base() as u64,
-        }
     }
     #[inline(always)]
     fn walk_prototypes(

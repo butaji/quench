@@ -1,6 +1,7 @@
 //! Prepared callbacks: the prepared shapes, callback trampolines and prepared entries.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(PreparedShapeOps1)]
@@ -91,13 +92,13 @@ impl CallbackTrampoline {
     fn bind(&mut self) -> (u64, u64) {
         let handler = lane_row!(callback_trampoline_returned).handler();
         for record in &mut self.records {
-            rewrite::detached(record, handler, rewrite::Rule::Install);
+            rewrite::detached(record, handler, Why::INSTALL.rule());
         }
         // The array steps' pair, bound with it: a step's header is its shape's with the call
         // record replaced (`step_call`).
         let stepping = lane_row!(array_step_returned).handler();
         for record in &mut self.steps {
-            rewrite::detached(record, stepping, rewrite::Rule::Install);
+            rewrite::detached(record, stepping, Why::INSTALL.rule());
         }
         (
             self.records.as_ptr().expose_provenance() as u64,

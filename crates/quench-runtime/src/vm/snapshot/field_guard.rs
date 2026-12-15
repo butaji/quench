@@ -250,6 +250,7 @@ macro_rules! vm_field_guard {
             method: MethodSites {
                 caches: _,
                 megamorphic: _,
+                owners: _,
             },
             descriptors: _,
             module: ModuleState {

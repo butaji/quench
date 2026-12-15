@@ -20,6 +20,9 @@ pub(super) struct HolderHint {
     pub(super) holder: Value,
     pub(super) value: Value,
     pub(super) watch: crate::heap::PrototypeValueWatch,
+    /// The holder's exact shape when `watch` was taken: the dependency (`Dep::prototype`) the site
+    /// that installs the hint rests on, so a write to that shape retires the hint's record.
+    pub(super) shape: u32,
 }
 
 /// How many times a record's `GetterHint` is made again before its site is left to the general
@@ -38,6 +41,8 @@ pub(super) struct GetterHint {
     slot: u16,
     remakes: u8,
     watch: crate::heap::PrototypeValueWatch,
+    /// The holder's exact shape when `watch` was taken (`HolderHint::shape`).
+    pub(super) shape: u32,
 }
 
 /// The hints of every `GetField` record, by index within their kind.
@@ -91,19 +96,12 @@ impl PrototypeHints {
 
 impl Vm {
     /// The operands of getter hint `index` for a read of `atom` (`IcOp::GetterOwn`): the guard
-    /// word of the receivers it answers, its watch's address and the own slot it returns, for a
-    /// receiver of the hint's shape and prototype while the watch holds. `None` for any other
-    /// name, or no such hint.
+    /// word of the receivers it answers and the own slot it returns. The site rests on the
+    /// holder's shape (`getter_hint_dependency`). `None` for any other name, or no such hint.
     #[inline(always)]
-    pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64, u16)> {
+    pub fn getter_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u16)> {
         let hint = self.field.holder_hints.getter.get(usize::from(index))?;
-        (hint.atom == atom).then_some({
-            (
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch) as u64,
-                hint.slot,
-            )
-        })
+        (hint.atom == atom).then_some((hint.guard, hint.slot))
     }
 
     /// Makes the own field `slot` of the direct object `object`, which its immediate prototype's
@@ -130,8 +128,8 @@ impl Vm {
             return None;
         }
         self.heap.mark_prototype(prototype);
-        let watch =
-            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let shape = self.heap.object(prototype)?.exact_shape();
+        let watch = crate::heap::watch_prototype_values(shape)?;
         let hint = GetterHint {
             guard,
             atom,
@@ -139,6 +137,7 @@ impl Vm {
             slot,
             remakes,
             watch,
+            shape,
         };
         self.place_getter_hint(owned, hint, limit)
     }
@@ -163,12 +162,31 @@ impl Vm {
 }
 
 impl Vm {
+    /// The dependency of holder (or string or number) hint `index`: its holder's shape when the hint was taken.
+    pub(crate) fn holder_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
+    /// The dependency of own-constant hint `index`: the hinted object's shape when the hint was taken.
+    pub(crate) fn own_constant_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.own.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
+    /// The dependency of getter hint `index`: its holder's shape when the hint was taken.
+    pub(crate) fn getter_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let hint = self.field.holder_hints.getter.get(usize::from(index))?;
+        Some(quench_rows::Dep::prototype(hint.shape))
+    }
+
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
-    /// `object`: the value the hint recorded, for the hinted object itself while nothing has
-    /// written its values or changed its layout. `None` for any other receiver or name.
+    /// `object`: the value the hint recorded, for the hinted object itself. A write to its values
+    /// retires the record's hint (`retire_dependency`), so no watch is tested here. `None` for any
+    /// other receiver or name.
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
     #[inline(always)]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_hit(
         &self,
         index: u16,
@@ -177,15 +195,8 @@ impl Vm {
     ) -> Option<Value> {
         let hint = self.field.holder_hints.own.get(usize::from(index))?;
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
-        // SAFETY: the hint's watch is live as long as the hint.
-        (hint.atom == atom).then(|| unsafe {
-            concrete_own_constant_read(
-                receiver,
-                hint.guard,
-                std::rc::Rc::as_ptr(&hint.watch),
-                hint.value,
-            )
-        })?
+        (hint.atom == atom)
+            .then(|| concrete_own_constant_read(receiver, hint.guard, hint.value))?
     }
 
     /// Makes `value`, the own field `atom` of the direct object `object` that a site keeps
@@ -215,6 +226,7 @@ impl Vm {
             holder: object,
             value,
             watch,
+            shape,
         };
         let own = &mut self.field.holder_hints.own;
         if let Some(index) = owned.filter(|&index| usize::from(index) < own.len()) {
@@ -229,19 +241,15 @@ impl Vm {
     }
 
     /// The operands of own-constant hint `index` as a generated row reads it from the receiver's
-    /// word (`IcOp::OwnConstant` over the word): the object's value bits, its watch's address and
-    /// its value's bits; `None` where no hint is held at `index`. The object's word names its
-    /// record alone, so equal words prove the hinted object, whatever site made the hint at that
-    /// index: no atom compare. A swept object's hint has its watch retired (`retire_dead`)
-    /// before its record id can name another object.
+    /// word (`IcOp::OwnConstant` over the word): the object's value bits and its value's bits;
+    /// `None` where no hint is held at `index`. The object's word names its record alone, so equal
+    /// words prove the hinted object, whatever site made the hint at that index: no atom compare.
+    /// A swept object's hint has its watch retired (`retire_dead`) before its record id can name
+    /// another object.
     #[inline(always)]
-    pub fn own_constant_word_operands(&self, index: u16) -> Option<(u64, u64, u64)> {
+    pub fn own_constant_word_operands(&self, index: u16) -> Option<(u64, u64)> {
         let hint = self.field.holder_hints.own.get(usize::from(index))?;
-        Some((
-            hint.holder.to_bits(),
-            std::rc::Rc::as_ptr(&hint.watch) as u64,
-            hint.value.to_bits(),
-        ))
+        Some((hint.holder.to_bits(), hint.value.to_bits()))
     }
 
     /// Demand-map the probe column only once a register read needs it.
@@ -295,8 +303,8 @@ impl Vm {
     }
 
     /// Whether own-constant hint `index` is held and its watch still published.
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn own_constant_hint_live(&self, index: u16) -> bool {
         self.field
             .holder_hints
@@ -304,16 +312,4 @@ impl Vm {
             .get(usize::from(index))
             .is_some_and(|hint| hint.watch.is_published())
     }
-}
-
-thread_local! {
-    /// A watch no write retires (`never_retired`).
-    static NEVER_RETIRED: crate::heap::PrototypeValueWatch = crate::code_dependencies::new_dependency();
-}
-
-/// The address of a watch no write retires, for a held read whose answer no prototype value
-/// decides (an absent inherited name, which the entry's proof alone keeps). It lives as long as
-/// the thread, which outlives every read given it.
-pub(super) fn never_retired() -> *const crate::code_dependencies::PublishedCode<()> {
-    NEVER_RETIRED.with(std::rc::Rc::as_ptr)
 }

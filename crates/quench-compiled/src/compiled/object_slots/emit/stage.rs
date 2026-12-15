@@ -222,13 +222,6 @@ impl Stage for Emit<'_, '_> {
         };
         self.counts_clear(payload)
     }
-    fn assumption(&mut self, _watch: EmitImm) -> ir::Value {
-        // A watched op never reaches emitted code: the specializer holds the watch's subject as a
-        // code dependency instead (`StableHold::hold_holder`, `HeldShapes`), the invalidation hook
-        // that replaces the test. An op that reached here anyway leaves at its miss.
-        let zero = self.constant(0);
-        self.ne_imm(zero, 0u32)
-    }
     fn ult(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
         self.compare(Relation::UnsignedLess, a, b)
     }
@@ -390,6 +383,21 @@ impl Stage for Emit<'_, '_> {
     fn known(&self, cond: ir::Value) -> Option<bool> {
         fold::constant(&self.builder.func().dfg, cond).map(|bits| bits != 0)
     }
+    /// The walk unrolled up to the tier's bound; a longer chain is undecided, for the caller's
+    /// residual.
+    fn walk_prototypes(
+        &mut self,
+        records: ir::Value,
+        object: ir::Value,
+        target: ir::Value,
+        max_depth: u32,
+    ) -> (ir::Value, ir::Value) {
+        let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
+        quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
+    }
+}
+
+impl ArenaStage for Emit<'_, '_> {
     fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
         match table {
             Table::PropertyValues => match (self.property_values, self.payload) {
@@ -416,18 +424,6 @@ impl Stage for Emit<'_, '_> {
                 self.constant(quench_runtime::tier_surface::layouts::table_base() as u64)
             }
         }
-    }
-    /// The walk unrolled up to the tier's bound; a longer chain is undecided, for the caller's
-    /// residual.
-    fn walk_prototypes(
-        &mut self,
-        records: ir::Value,
-        object: ir::Value,
-        target: ir::Value,
-        max_depth: u32,
-    ) -> (ir::Value, ir::Value) {
-        let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
-        quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
     }
 }
 

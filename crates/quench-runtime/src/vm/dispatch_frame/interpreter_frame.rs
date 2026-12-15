@@ -29,6 +29,7 @@ mod numeric_rows;
 mod row_run;
 mod setup;
 use allocation::make_allocation;
+use crate::staged::Arenas;
 pub(in crate::vm) use frame_types::{
     InterpreterControl, InterpreterFact, InterpreterFrame, RowRun,
 };
@@ -73,13 +74,15 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         (operation, own_locals): (Operation<u64, ()>, bool),
     ) -> RowRun {
+        // SAFETY: `vm` is the running VM, live for the row; the read stage copies its bases.
+        let mut stage = unsafe { (*vm).heap_reads().reading_stage() };
         let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         // Locals with binding rules of their own are the VM's to read and write (`HostStepFrame::local_step`).
         if !own_locals {
             interpreted.locals_len = 0;
         }
         let step = crate::staged::step(
-            &mut Concrete::new(std::ptr::null()),
+            &mut stage,
             &mut interpreted,
             operation,
         );
@@ -349,7 +352,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn set_function_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u64,
         name: u32,
         site: u16,

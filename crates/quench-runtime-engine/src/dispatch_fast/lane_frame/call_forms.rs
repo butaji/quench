@@ -357,7 +357,7 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
         let Some(operation) = decoded else {
             sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
         match step_row::<OP, _>(&mut stage, &mut frame, operation) {
             Step::Value(value) => {

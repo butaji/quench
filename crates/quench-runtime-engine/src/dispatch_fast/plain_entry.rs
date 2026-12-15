@@ -1,5 +1,6 @@
 //! dispatch_fast: plain window entry and activation, as staged steps.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{
@@ -40,7 +41,7 @@ impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, S
 
     /// The staged entry (`step_entry_of`) of the `argc` passed values.
     pub(super) fn enter(mut self, argc: u16) -> (Registers, Ip) {
-        step_entry_of(&mut Concrete::new(std::ptr::null()), &mut self, (argc, ()))
+        step_entry_of(&mut read_stage(self.cx), &mut self, (argc, ()))
     }
 }
 
@@ -52,7 +53,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
     type Window = PlainWindow<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, PlainWindow<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, PlainWindow<u64>) {
         // Only `script_call_settles_miss` activates a settling target, and it says so statically,
         // so the other call forms decide the completion without reading the target's entry.
         debug_assert_eq!(
@@ -79,7 +80,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         (argc, ()): (u16, ()),
     ) -> (Registers, Ip) {
@@ -168,7 +169,7 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
         Ok((argc.min(target.params), ()))
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(
             unsafe { vm(self.entry.cx) },
             usize::from(self.entry.target.room),

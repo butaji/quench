@@ -1,5 +1,6 @@
 //! dispatch_fast: lane native calls.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 
@@ -145,12 +146,12 @@ pub(super) struct LaneCompleted {
 impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneCompleted {
     type Out = Resumed;
 
-    fn registers(&mut self, _: &mut Concrete) -> u64 {
+    fn registers(&mut self, _: &mut Concrete<Arenas>) -> u64 {
         // SAFETY: the running lane's context.
         unsafe { (*self.cx).registers }.0.expose_provenance() as u64
     }
 
-    fn returned(&mut self, _: &mut Concrete, value: u64) -> Resumed {
+    fn returned(&mut self, _: &mut Concrete<Arenas>, value: u64) -> Resumed {
         let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
@@ -162,7 +163,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneComp
         resumed
     }
 
-    fn following(&mut self, _: &mut Concrete) -> Resumed {
+    fn following(&mut self, _: &mut Concrete<Arenas>) -> Resumed {
         // SAFETY: the running lane's context.
         Resumed::At(
             unsafe { (*self.cx).registers },
@@ -264,15 +265,14 @@ pub(super) fn call_native_in_lane(
     if !native.runs_from_lane() {
         return None;
     }
-    call_native_out_in_lane(cx, ip, native, callee, receiver, args)
+    call_native_admitted_in_lane(cx, ip, native, callee, receiver, args)
 }
 
-/// `call_native_in_lane` past its admission: the native's call out of the lane,
-/// beside its activations where the native admits it, else from its frame
-/// (`call_from_frame_in_lane`), as `call_array_callback_miss` calls an array's callback method,
-/// which no shortcut answers.
+/// `call_native_in_lane` past its admission: the native's call out of the lane, beside its
+/// activations where the native admits it, else from its frame (`call_from_frame_in_lane`), as
+/// `call_array_callback_miss` calls an array's callback method, which no shortcut answers.
 #[inline(always)]
-pub(super) fn call_native_out_in_lane(
+pub(super) fn call_native_admitted_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     native: Native,
@@ -299,7 +299,7 @@ pub(super) fn call_native_out_in_lane(
     call_native_copied_out(cx, ip, native, callee, receiver, args, held)
 }
 
-/// `call_native_out_in_lane` for a window it cannot hold in place: the values are copied before
+/// `call_native_admitted_in_lane` for a window it cannot hold in place: the values are copied before
 /// activations become frames, which moves the registers they may lie in; the frames then hold
 /// what the call passes. A native that observes frames only through the points
 /// `materialize_deferred_lane` guards runs beside the activations; the first such point makes

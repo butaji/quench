@@ -2,7 +2,7 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
 use super::region::Region;
@@ -20,7 +20,7 @@ const STORE_NARROW_HALVES: usize = 2;
 /// no extras), a packed slot can hold the value's narrow form and the store gate admits the
 /// write; `None` (leaving at `miss`) otherwise, changing nothing.
 #[inline(always)]
-pub(crate) fn own_store<S: Stage>(
+pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -49,7 +49,7 @@ pub(crate) fn own_store<S: Stage>(
 /// records, whose layout id is `shape`: the layout guard (`admitted_word`), then `gate`, the
 /// receiver's own barrier, then the store in the form the id names, as `own_store` makes it.
 #[inline(always)]
-pub(crate) fn cell_own_store<S: Stage>(
+pub(crate) fn cell_own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     (shape, slot): (u32, u16),
@@ -98,7 +98,7 @@ fn own_store_behind_extras<S: Stage>(
 /// `own_store_with` of a record whose form the caller knows and of a value nothing is proved
 /// of: packed (`packed`), its narrow form into its half of the payload word, else into its run.
 #[inline(always)]
-fn own_store_formed<S: Stage>(
+fn own_store_formed<S: ArenaStage>(
     stage: &mut S,
     (record, payload, slot): (S::Word, S::Word, u16),
     value: S::Word,
@@ -122,7 +122,7 @@ fn own_store_formed<S: Stage>(
 /// `fact` is what the frame proved of `value` (`PropertyFrame::value_fact`): it folds the gate
 /// and selects the narrow encoder.
 #[inline(always)]
-pub(crate) fn own_store_proved<S: Stage>(
+pub(crate) fn own_store_proved<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -143,7 +143,7 @@ pub(crate) fn own_store_proved<S: Stage>(
 /// `own_store_proved` of a record whose layout the caller proved keeps its values in a plain arena
 /// run (`StoreArm::layout`): the gate, then the word into the run, with no form test.
 #[inline(always)]
-pub(crate) fn own_store_flat_proved<S: Stage>(
+pub(crate) fn own_store_flat_proved<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -164,7 +164,7 @@ pub(crate) fn own_store_flat_proved<S: Stage>(
 /// The storage arms of an own store whose guards have passed: a packed slot takes the narrow
 /// form of `value`, a flat one any value.
 #[inline(always)]
-fn own_store_with<S: Stage>(
+fn own_store_with<S: ArenaStage>(
     stage: &mut S,
     (record, payload, slot): (S::Word, S::Word, u16),
     (value, fact): (S::Word, Type),
