@@ -41,6 +41,8 @@ pub mod edge_checks;
 pub mod abstract_modules;
 #[cfg(not(stencil_build))]
 pub mod exits;
+pub mod thrown;
+mod thrown_kind;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]

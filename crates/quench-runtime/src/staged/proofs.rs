@@ -9,6 +9,7 @@ use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoredProof};
+use super::thrown::Thrown;
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -61,8 +62,8 @@ pub enum Exit {
     Returns,
     /// No path returns normally: every path leaves abruptly or never leaves.
     NoReturn,
-    /// It throws out of itself on some path.
-    Throws,
+    /// It throws out of itself on some path, the kind of value the throws carry (the join of all of them).
+    Throws(Thrown),
 }
 
 /// Frequency of a body: how often one run of the program enters it.
@@ -200,10 +201,19 @@ impl<'a> Proofs<'a> {
     pub fn exit_of(&self, function: u32) -> Option<Exit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(_), _) => Exit::Throws,
+            (Some(thrown), _) => Exit::Throws(Thrown::of(thrown)),
             (None, Some(_)) => Exit::Returns,
             (None, None) => Exit::NoReturn,
         })
+    }
+
+    /// The kind of the value a throw at row `pc` of `function` raises from `register`. `Other` where the row is not a
+    /// throw of its register's value (`Effect::Abrupt`), or no path reaches it.
+    pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
+        match self.effect(function, pc) {
+            Some(Effect::Abrupt) => Thrown::Other,
+            _ => self.slot(function, pc, register).map_or(Thrown::Other, Thrown::of),
+        }
     }
 
     /// What the host row at `pc` proved of its effect.

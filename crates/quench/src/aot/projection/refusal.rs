@@ -4,6 +4,7 @@
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
 use quench_runtime::staged::lifetime::HeldLifetime;
+use quench_runtime::staged::thrown::Thrown;
 use std::fmt;
 
 /// Why a function's rows refuse it: the fact a row lacks, or the one a whole function lacks.
@@ -35,9 +36,11 @@ pub enum Missing {
     Unread,
     /// A fused return with no normal result to return.
     NoReturnValue,
-    /// A throw, or a call of a callee that may throw out of itself (`Exits::abrupt`): exception flow the image does
-    /// not lower.
-    Throw,
+    /// A throw of a value no throw edge prints (`Thrown::Other`), or a call of a callee that throws one.
+    ThrowOf(Thrown),
+    /// A throw, or a call of a callee that may throw out of itself (`Exit::Throws`), inside a try: the handler's
+    /// resumption is exception flow the image does not lower.
+    InTry,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
     /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`). The test raises a
@@ -98,7 +101,8 @@ impl fmt::Display for Missing {
             Self::NoLayout => f.write_str("a construction without a unique layout"),
             Self::Unread => f.write_str("a construction whose result no instruction reads"),
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
-            Self::Throw => f.write_str("a throw"),
+            Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
+            Self::InTry => f.write_str("a throw, or a call that throws, inside a try"),
             Self::BranchTable => f.write_str("a branch table"),
             Self::EdgeTest { argument } => {
                 write!(f, "argument {argument} of a call tested against its declared type")

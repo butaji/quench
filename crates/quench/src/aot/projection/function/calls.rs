@@ -13,6 +13,7 @@ use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::lifetime::Passable;
 use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::proofs::{Exit, Target};
+use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
 /// A declared function a call of it is realized by: its declaration, its signature, and how it leaves.
@@ -67,6 +68,9 @@ impl Definer<'_, '_, '_> {
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let exit = self.lowerable_exit(callee)?;
+        if matches!(exit, Exit::Throws(_)) && self.in_try(pc) {
+            return Err(Missing::InTry);
+        }
         self.edge_tests(pc)?;
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
@@ -112,11 +116,11 @@ impl Definer<'_, '_, '_> {
         self.complete_call(site, constructed, result, before)
     }
 
-    /// How the closed function `callee` leaves, where a call of it lowers: a callee that may throw out of itself is
-    /// refused, its throw being exception flow the image does not lower.
+    /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
+    /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
     fn lowerable_exit(&self, callee: u32) -> Result<Exit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
-            Exit::Throws => Err(Missing::Throw),
+            Exit::Throws(thrown @ Thrown::Other) => Err(Missing::ThrowOf(thrown)),
             exit => Ok(exit),
         }
     }

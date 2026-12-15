@@ -2,15 +2,17 @@
 //! rows themselves (`closed::step` on `ClosedPlans::successors`). A return leaves the activation with its value, so it
 //! takes a `Returnable`: the solve's proof that the value's record outlives the activation (`HeldLifetime::returnable`).
 use super::super::homes;
+use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::Flow;
+use quench_layers::engine::closed::{Flow, Rep};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::ir;
 use quench_layers::engine::closed_code::ir::types;
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::lifetime::Returnable;
+use quench_runtime::staged::proofs::RowFacts;
+use quench_runtime::staged::thrown::Thrown;
 
 impl Definer<'_, '_, '_> {
     /// The control a row ends in that the driver realizes: a return, or a refusal for a raise or branch table.
@@ -20,11 +22,40 @@ impl Definer<'_, '_, '_> {
                 let returnable = self.returnable_at(register)?;
                 self.ret(register, returnable, before)?;
             }
-            Flow::Raise(_) => return Err(Missing::Throw),
+            Flow::Raise(register) => {
+                self.raise(register, before)?;
+            }
             Flow::Table(..) => return Err(Missing::BranchTable),
             Flow::Jump | Flow::Branch(_) => unreachable!("a row realizes its jumps and branches"),
         }
         Ok(false)
+    }
+
+    /// Whether row `pc` lies in a try: a throw or a throwing call there resumes at a handler the image does not lower.
+    pub(super) fn in_try(&self, pc: usize) -> bool {
+        self.module.set.record(self.source).handler_at(pc as u32).is_some()
+    }
+
+    /// Raises `register`'s value through the throw edge, which resumes at the handler the caller frames name, or ends
+    /// the run uncaught. The value's word is its representation's (a Number passes its bits); a value no kind names is
+    /// refused.
+    fn raise(&mut self, register: Register, before: &RowFacts) -> Result<(), Missing> {
+        if self.in_try(self.row) {
+            return Err(Missing::InTry);
+        }
+        let thrown = self.proven(|proofs| proofs.thrown_at(self.index, self.row, register));
+        let kind = thrown.kind().ok_or(Missing::ThrowOf(thrown))?;
+        let word = match thrown {
+            Thrown::Number => {
+                let number = self.operand(Operand::register(register), Rep::Float64, before)?;
+                code::number_bits(self.builder, number)
+            }
+            Thrown::Text | Thrown::Other => self.operand(Operand::register(register), Rep::Word, before)?,
+        };
+        let kind = code::constant(self.builder, types::I32, i64::from(kind));
+        self.edge(Edge::Throw, &[word, kind]);
+        code::unreachable(self.builder);
+        Ok(())
     }
 
     /// The return proof of `register` before the row being defined: its value may leave the activation.

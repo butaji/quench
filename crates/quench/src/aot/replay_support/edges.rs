@@ -11,7 +11,8 @@ use super::value_encoding::ValueLayout;
 #[path = "text.rs"]
 mod text;
 pub(super) use text::TEXT;
-use text::{quench_text_bytes, string_text, text_append, text_string};
+pub(super) use text::string_text;
+use text::{quench_text_bytes, text_append, text_string};
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
 const BYTE_CARRIAGE_RETURN: u8 = b'\r';
@@ -385,7 +386,7 @@ pub(super) unsafe extern "C" fn number_radix(
 
 /// `Number::toString(value)` (ECMA-262 6.1.6.1.20) in `text`: its byte count, the shortest digits laid out by the
 /// point's position (`number_shortest`, the engine's own).
-fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
+pub(super) fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
     let words: &[u8] = match value {
         value if value.is_nan() => b"NaN",
         value if value == f64::INFINITY => b"Infinity",

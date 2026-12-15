@@ -65,6 +65,7 @@ support_edges! {
     Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
     TimeValue => ("quench_time_value", &[], &[types::F64]),
     Sites => ("quench_sites", &[WORD, WORD], &[]),
+    Throw => ("quench_throw", &[WORD, types::I32], &[]),
 }
 
 /// The address of the image's data symbol.
