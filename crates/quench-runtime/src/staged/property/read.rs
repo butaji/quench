@@ -102,6 +102,19 @@ pub(super) fn arms_at<S: ArenaStage>(
     arms(stage, plans, at, miss)
 }
 
+/// The leaf plans, which carry no ops, slot or chain of their own. Each match over `FieldPlan` that takes them
+/// names them through this pattern.
+macro_rules! fieldplan_leaves {
+    () => {
+        FieldPlan::Known
+            | FieldPlan::Host { .. }
+            | FieldPlan::Geometry { .. }
+            | FieldPlan::Length
+            | FieldPlan::Private { .. }
+            | FieldPlan::Sealed(_)
+    };
+}
+
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
 /// prototype's constants held under its shape.
 #[inline(always)]
@@ -143,12 +156,7 @@ pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
         | FieldPlan::Readable(_)
         | FieldPlan::Probed { .. }
         | FieldPlan::Chain(_)
-        | FieldPlan::Known
-        | FieldPlan::Host { .. }
-        | FieldPlan::Geometry { .. }
-        | FieldPlan::Length
-        | FieldPlan::Private { .. }
-        | FieldPlan::Sealed(_) => None,
+        | fieldplan_leaves!() => None,
     }
 }
 
@@ -182,12 +190,7 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
         | FieldPlan::Hinted { .. }
         | FieldPlan::Arms(_)
         | FieldPlan::Inherited { .. }
-        | FieldPlan::Known
-        | FieldPlan::Host { .. }
-        | FieldPlan::Geometry { .. }
-        | FieldPlan::Length
-        | FieldPlan::Private { .. }
-        | FieldPlan::Sealed(_) => None,
+        | fieldplan_leaves!() => None,
     }
 }
 
@@ -472,12 +475,7 @@ impl ReadPlan for FieldPlan<'_> {
                 stage.call(CallKind::Guest);
                 frame.field_entry(stage, owner, object, kind, miss)
             }
-            FieldPlan::Known
-            | FieldPlan::Host { .. }
-            | FieldPlan::Geometry { .. }
-            | FieldPlan::Length
-            | FieldPlan::Private { .. }
-            | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, self, miss),
+            fieldplan_leaves!() => callout_read(stage, frame, owner, object, self, miss),
             _ => compound_plan_read(stage, frame, owner, object, self, miss),
         }
     }

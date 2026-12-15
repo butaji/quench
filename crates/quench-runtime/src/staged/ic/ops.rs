@@ -4,68 +4,55 @@
 use super::*;
 use crate::staged::ArenaStage;
 
+/// The guard kinds: each proves the record's shape or layout (`run_guard_op`).
+macro_rules! guard_kinds {
+    () => {
+        IcOp::GuardShape(_)
+            | IcOp::GuardLayout(_)
+            | IcOp::GuardShapeFormed(_)
+            | IcOp::GuardImageLayout(_)
+            | IcOp::GuardFormed { .. }
+    };
+}
+
+/// The load kinds: a slot or constant of the guarded record or its holder (`run_load_op`).
+macro_rules! load_kinds {
+    () => {
+        IcOp::LoadSlot { .. }
+            | IcOp::LoadPrototypeSlot(_)
+            | IcOp::PrototypeConstants(_)
+            | IcOp::HolderConstant(_)
+    };
+}
+
+/// The held kinds: a prototype hint or a getter's answer (`run_held_op`).
+macro_rules! held_kinds {
+    () => {
+        IcOp::Held { .. } | IcOp::HeldString { .. } | IcOp::HeldNumber { .. } | IcOp::GetterOwn { .. }
+    };
+}
+
+/// The own kinds: the record's own constant, array length or string length (`run_own_op`).
+macro_rules! own_kinds {
+    () => {
+        IcOp::OwnConstant { .. } | IcOp::ArrayLength | IcOp::StringLength
+    };
+}
+
 /// The op kinds a group's match does not take, as one pattern: a group's arms and this pattern cover
 /// every `IcOp`, so the compiler checks each group.
 macro_rules! other_kinds {
     (guards) => {
-        IcOp::Prototype
-            | IcOp::LoadSlot { .. }
-            | IcOp::LoadPrototypeSlot(_)
-            | IcOp::PrototypeConstants(_)
-            | IcOp::HolderConstant(_)
-            | IcOp::Held { .. }
-            | IcOp::HeldString { .. }
-            | IcOp::HeldNumber { .. }
-            | IcOp::GetterOwn { .. }
-            | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength
-            | IcOp::StringLength
+        IcOp::Prototype | load_kinds!() | held_kinds!() | own_kinds!()
     };
     (loads) => {
-        IcOp::GuardShape(_)
-            | IcOp::GuardLayout(_)
-            | IcOp::GuardShapeFormed(_)
-            | IcOp::GuardImageLayout(_)
-            | IcOp::GuardFormed { .. }
-            | IcOp::Prototype
-            | IcOp::Held { .. }
-            | IcOp::HeldString { .. }
-            | IcOp::HeldNumber { .. }
-            | IcOp::GetterOwn { .. }
-            | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength
-            | IcOp::StringLength
+        guard_kinds!() | IcOp::Prototype | held_kinds!() | own_kinds!()
     };
     (held) => {
-        IcOp::GuardShape(_)
-            | IcOp::GuardLayout(_)
-            | IcOp::GuardShapeFormed(_)
-            | IcOp::GuardImageLayout(_)
-            | IcOp::GuardFormed { .. }
-            | IcOp::Prototype
-            | IcOp::LoadSlot { .. }
-            | IcOp::LoadPrototypeSlot(_)
-            | IcOp::PrototypeConstants(_)
-            | IcOp::HolderConstant(_)
-            | IcOp::OwnConstant { .. }
-            | IcOp::ArrayLength
-            | IcOp::StringLength
+        guard_kinds!() | IcOp::Prototype | load_kinds!() | own_kinds!()
     };
     (own) => {
-        IcOp::GuardShape(_)
-            | IcOp::GuardLayout(_)
-            | IcOp::GuardShapeFormed(_)
-            | IcOp::GuardImageLayout(_)
-            | IcOp::GuardFormed { .. }
-            | IcOp::Prototype
-            | IcOp::LoadSlot { .. }
-            | IcOp::LoadPrototypeSlot(_)
-            | IcOp::PrototypeConstants(_)
-            | IcOp::HolderConstant(_)
-            | IcOp::Held { .. }
-            | IcOp::HeldString { .. }
-            | IcOp::HeldNumber { .. }
-            | IcOp::GetterOwn { .. }
+        guard_kinds!() | IcOp::Prototype | load_kinds!() | held_kinds!()
     };
 }
 
@@ -79,23 +66,11 @@ pub(super) fn run_op<S: ArenaStage>(
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     match *op {
-        IcOp::GuardShape(_)
-        | IcOp::GuardLayout(_)
-        | IcOp::GuardShapeFormed(_)
-        | IcOp::GuardImageLayout(_)
-        | IcOp::GuardFormed { .. } => run_guard_op(stage, op, at, miss),
+        guard_kinds!() => run_guard_op(stage, op, at, miss),
         IcOp::Prototype => step_prototype(stage, at, miss),
-        IcOp::LoadSlot { .. }
-        | IcOp::LoadPrototypeSlot(_)
-        | IcOp::PrototypeConstants(_)
-        | IcOp::HolderConstant(_) => run_load_op(stage, op, at, miss),
-        IcOp::Held { .. }
-        | IcOp::HeldString { .. }
-        | IcOp::HeldNumber { .. }
-        | IcOp::GetterOwn { .. } => run_held_op(stage, op, at, miss),
-        IcOp::OwnConstant { .. } | IcOp::ArrayLength | IcOp::StringLength => {
-            run_own_op(stage, op, at.record, miss)
-        }
+        load_kinds!() => run_load_op(stage, op, at, miss),
+        held_kinds!() => run_held_op(stage, op, at, miss),
+        own_kinds!() => run_own_op(stage, op, at.record, miss),
     }
 }
 

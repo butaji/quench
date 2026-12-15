@@ -1,7 +1,6 @@
 //! The operands of comparison, Number arithmetic and increment rows, and the binary operator record.
 
 use crate::bytecode::{Operand, Register};
-use crate::staged::meaning::operation_variants;
 use crate::staged::numeric::{
     ArithmeticMode, ArithmeticOperation, BitwiseOperation, IncDecOperation, IntCaseOperation,
     RemainderOperation,

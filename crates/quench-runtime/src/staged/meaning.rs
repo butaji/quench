@@ -9,56 +9,6 @@ use super::frame_arm::{FrameArm, frame_arm};
 use super::{DecodeContext, Operation};
 use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
 
-/// Every `Operation` variant as one or-pattern: the fallback arm of each decision on an operation. Explicit arms
-/// come first and the fallback names every variant, so a new variant fails to compile at each decision until it
-/// is routed there.
-macro_rules! operation_variants {
-    () => {
-        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. }
-        | Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. }
-        | Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. }
-        | Operation::Jump { .. } | Operation::CountedLoop(_) | Operation::JumpIf { .. } | Operation::LoadThis { .. }
-        | Operation::LoadCallee { .. } | Operation::Number { .. }
-        | Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. }
-        | Operation::LogicalNot { .. } | Operation::TypeofIndex { .. }
-        | Operation::TypeofTest { .. } | Operation::TypeofString { .. }
-        | Operation::IndexWrite { .. } | Operation::AddSite { .. }
-        | Operation::InstanceOf { .. } | Operation::DirectArray { .. }
-        | Operation::ArrayLength { .. } | Operation::TypedLength { .. }
-        | Operation::ArrayAppend { .. } | Operation::Allocate { .. }
-        | Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. }
-        | Operation::Safepoint { .. } | Operation::GuardIdentity { .. }
-        | Operation::GuardRealm { .. } | Operation::GuardDeclared { .. }
-        | Operation::GuardPrototype { .. } | Operation::GuardShape { .. }
-        | Operation::GuardStores { .. } | Operation::BackEdge { .. }
-        | Operation::IndexSetHelper { .. } | Operation::LoadName { .. }
-        | Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. }
-        | Operation::Equality { .. } | Operation::Binary { .. }
-        | Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. }
-        | Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. }
-        | Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. }
-        | Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. }
-        | Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. }
-        | Operation::Protocol { .. } | Operation::ForInNext { .. }
-        | Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. }
-        | Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. }
-        | Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop { .. }
-        | Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. }
-        | Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. }
-        | Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. }
-        | Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. }
-        | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
-        | Operation::IncDecLocal { .. } | Operation::ElementWrite { .. }
-        | Operation::LoadCapture { .. } | Operation::StoreCapture { .. }
-        | Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. }
-        | Operation::WasmJump { .. } | Operation::BranchTable { .. }
-        | Operation::WasmState { .. } | Operation::WasmAccess { .. }
-        | Operation::WasmVector { .. } | Operation::Prologue { .. }
-        | Operation::BodyEntry { .. }
-    };
-}
-pub(crate) use operation_variants;
-
 /// Every `Meaning` as one or-pattern: the fallback arm of each group's routing, so a new meaning fails to compile in
 /// every group until it is routed.
 macro_rules! meaning_variants {
