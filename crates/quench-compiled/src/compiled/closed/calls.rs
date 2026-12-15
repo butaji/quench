@@ -7,6 +7,7 @@ use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
 use super::edges::EdgeEmitter;
 use quench_runtime::staged::lifetime::{Passable, Ticket};
+use quench_runtime::bytecode::Register;
 use quench_facts::host_edges::HostEdge;
 use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest};
 use quench_runtime::staged::error_class::CLASS_WORD;
@@ -29,11 +30,46 @@ pub struct EdgeGuard {
     pub reps: Vec<Option<Rep>>,
 }
 
+/// Where a direct call's `this` word comes from.
+#[derive(Clone, Copy)]
+pub enum Receiving {
+    /// A register's record, passed under its `Passable`.
+    Register(Register, Ticket<Passable>),
+    /// The frame's own `this`, passed raw.
+    This,
+    /// The absent word (`undefined`).
+    Absent,
+}
+
+/// An argument a direct call passes: its register, the representation the callee takes it in, and the `Passable` its word
+/// may leave the activation under.
+#[derive(Clone, Copy)]
+pub struct Argument {
+    pub register: Register,
+    pub rep: Rep,
+    pub passable: Ticket<Passable>,
+}
+
+/// A direct call the closed row realizes (`CallPlan::direct`): the callee's ABI, how its `this` and arguments pass, and
+/// where its result goes. A `super(...)` answers its `this`, not the callee's return (`answers_this`).
+pub struct DirectCall {
+    pub number: u32,
+    pub params: Vec<ir::Type>,
+    pub returns: Vec<ir::Type>,
+    pub return_rep: Option<Rep>,
+    pub noreturn: bool,
+    pub takes_this: bool,
+    pub receiver: Receiving,
+    pub arguments: Vec<Argument>,
+    pub result: Register,
+    pub answers_this: bool,
+}
+
 /// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any, and
-/// the `Passable` ticket of each argument the call passes, in argument order (a `super(...)` plans its arguments' tickets).
+/// the direct call the row realizes, where the plan has one (`None` leaves the call to the driver).
 pub struct CallPlan {
     pub edge: Option<EdgeGuard>,
-    pub passables: Vec<Ticket<Passable>>,
+    pub direct: Option<DirectCall>,
 }
 
 /// A closed function a call of it is realized by: its module number, its ABI parameter and result types, the representation
@@ -60,11 +96,13 @@ pub struct Emitters<'a> {
     pub calls: Option<&'a dyn CallEmitter>,
 }
 
-/// What a call row left for the caller: the call to realize (`Invoke`), or nothing more where the row's edge test always
-/// raises, which ends the row (`Raised`).
+/// What a call row left for the caller: the call to realize (`Invoke`), the direct call the row emitted (`Done`, whether
+/// control falls into the next instruction), or nothing more where the row's edge test always raises, which ends the row
+/// (`Raised`).
 #[derive(Clone, Copy)]
 pub(super) enum Called {
     Invoke(staged::Invocation),
+    Done { falls: bool },
     Raised,
 }
 
@@ -86,11 +124,19 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return None;
         }
         let Some(guard) = plan.edge.as_ref() else {
-            return Some(Called::Invoke(*site));
+            return self.dispatch(stage, site, plan);
         };
         match self.edge_test(stage, site, guard)? {
-            Tested::Passed => Some(Called::Invoke(*site)),
+            Tested::Passed => self.dispatch(stage, site, plan),
             Tested::Raised => Some(Called::Raised),
+        }
+    }
+
+    /// The call the plan realizes: its direct call, emitted here, or the site handed to the caller where the plan has none.
+    fn dispatch(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, plan: &CallPlan) -> Option<Called> {
+        match plan.direct.as_ref() {
+            Some(direct) => self.direct_call(stage, direct),
+            None => Some(Called::Invoke(*site)),
         }
     }
 

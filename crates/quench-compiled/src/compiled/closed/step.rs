@@ -228,7 +228,8 @@ fn settle(
 ) -> Result<Option<Stepped>, Residue> {
     match called {
         Some(Called::Invoke(site)) => return Ok(Some(Stepped::Call(site))),
-        Some(Called::Raised) => return Ok(Some(Stepped::Realized)),
+        Some(Called::Done { falls: true }) => return Ok(Some(Stepped::Value)),
+        Some(Called::Done { falls: false } | Called::Raised) => return Ok(Some(Stepped::Realized)),
         None => {}
     }
     match step {

@@ -170,7 +170,7 @@ impl Definer<'_, '_, '_> {
 
     /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
     /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
-    fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
+    pub(super) fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
             // A throw of a value no edge prints refuses. Any other kind set lowers: each throw passes its own kind, and a
             // catch that binds a mixed set reads it at run time (`catch::bound`).
