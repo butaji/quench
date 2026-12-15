@@ -447,7 +447,7 @@ impl crate::host::Teardown for State {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { handles, free } "a hash");
+crate::host::startup_snapshot::snap_empty!(State { handles, free } "a hash");
 
 #[cfg(test)]
 #[path = "crypto_hash_shared_vm_tests.rs"]

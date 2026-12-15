@@ -38,7 +38,7 @@ pub(crate) struct Roots {
     prototypes: [RootId; Root::COUNT],
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Roots { values, prototypes });
+quench_runtime::snap_struct!(Roots { values, prototypes });
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -49,7 +49,7 @@ pub(crate) struct State {
     pub(crate) template_warned: bool,
 }
 
-crate::host::startup_snapshot::host_snap_state!(State {
+crate::host::startup_snapshot::snap_state!(State {
     roots,
     deprecations,
     template_warned

@@ -166,11 +166,10 @@ pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
 pub use heap::{HeapMemoryComposition, MemoryPolicy, RootId, double_word};
 pub use host::{
     CallbackSurface, CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal,
-    HostIntrinsic, ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
+    HostIntrinsic, HostProfile, ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
     WasmHostFunctionId, WasmHostValue,
 };
 pub use module_identity::normalized_text as normalized_module_name;
-pub use snapshot::{SnapshotReader, SnapshotWriter};
 pub use stack::{STACK_BUDGET_BYTES, STACK_HEADROOM_BYTES, WORKER_STACK_SIZE};
 pub use value::Value;
 pub use vm::AheadImages;

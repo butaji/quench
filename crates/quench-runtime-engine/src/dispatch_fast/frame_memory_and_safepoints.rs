@@ -153,7 +153,7 @@ pub(super) fn frame_state_in_lane(
 #[cold]
 #[inline(never)]
 fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {
-    if !vm.execution.runs_lane {
+    if !vm.profile.runs_lane {
         unreachable!("a host that runs no lane has no lane frame");
     }
     let image = vm

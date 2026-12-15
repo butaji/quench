@@ -31,7 +31,7 @@ impl Vm {
         i: WideInstruction,
     ) -> bool {
         self.push_blocked(p, f)
-            || (self.host.proper_tail_calls()
+            || (self.profile.proper_tail_calls
                 && i.returns_from_frame()
                 && p.function(self.frames[f].function as usize).strict)
     }
@@ -46,7 +46,7 @@ impl Vm {
         i: WideInstruction,
         pc: usize,
     ) -> bool {
-        self.execution.proper_tail_calls
+        self.profile.proper_tail_calls
             && i.returns_from_frame()
             && p.function(self.frames[f].function as usize)
                 .permits_js_tail_call_at(pc.saturating_sub(1) as u32)

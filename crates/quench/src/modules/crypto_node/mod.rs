@@ -86,7 +86,7 @@ pub(crate) struct Intrinsics {
     webcrypto: RootId,
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics {
+quench_runtime::snap_struct!(Intrinsics {
     handle,
     key_type,
     classes,

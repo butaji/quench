@@ -78,6 +78,7 @@ fn word_spans_release_only_preceding_bytes() {
         cursor: RELEASE_STRIDE,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
+        heap: None,
     };
     assert_eq!(reader.values().unwrap()[0].to_bits(), u64::MAX);
     assert_eq!(reader.released, RELEASE_STRIDE);
@@ -152,6 +153,7 @@ fn batched_flags_cross_the_release_boundary() {
         cursor: RELEASE_STRIDE,
         released: 0,
         release: Some(|read| assert!(!read.is_empty())),
+        heap: None,
     };
     assert_eq!(reader.bools::<4>().unwrap(), [false, true, false, true]);
     assert_eq!(reader.released, RELEASE_STRIDE);

@@ -173,7 +173,7 @@ fn api_member(c: &mut Context<'_>, name: &str) -> Outcome {
     get(c, api, name)
 }
 
-crate::host::startup_snapshot::host_snap_struct!(SharedDiagnosticsState {
+quench_runtime::snap_struct!(SharedDiagnosticsState {
     channels,
     identified,
     next_ordinal,

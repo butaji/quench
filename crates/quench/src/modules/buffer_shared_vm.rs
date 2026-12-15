@@ -387,8 +387,8 @@ const POOL_LIBRARY: u8 = 2;
 impl PoolOwner {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         match *self {
             Self::Unborn => writer.u8(POOL_UNBORN),
             Self::Host(root) => {
@@ -401,8 +401,8 @@ impl PoolOwner {
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
         *self = match reader.u8()? {
             POOL_UNBORN => Self::Unborn,
             POOL_HOST => Self::Host(reader.root()?),

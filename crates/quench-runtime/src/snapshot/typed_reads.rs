@@ -4,51 +4,51 @@ use super::*;
 
 impl<'a> Reader<'a> {
     #[inline]
-    pub(crate) fn u8(&mut self) -> SnapshotResult<u8> {
+    pub fn u8(&mut self) -> SnapshotResult<u8> {
         Ok(self.array::<1>()?[0])
     }
 
     #[inline]
-    pub(crate) fn bool(&mut self) -> SnapshotResult<bool> {
+    pub fn bool(&mut self) -> SnapshotResult<bool> {
         Ok(self.bools::<1>()?[0])
     }
 
     #[inline]
-    pub(crate) fn u16(&mut self) -> SnapshotResult<u16> {
+    pub fn u16(&mut self) -> SnapshotResult<u16> {
         Ok(u16::from_le_bytes(self.array()?))
     }
 
     #[inline]
-    pub(crate) fn u32(&mut self) -> SnapshotResult<u32> {
+    pub fn u32(&mut self) -> SnapshotResult<u32> {
         Ok(u32::from_le_bytes(self.array()?))
     }
 
     #[inline]
-    pub(crate) fn u64(&mut self) -> SnapshotResult<u64> {
+    pub fn u64(&mut self) -> SnapshotResult<u64> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
     #[inline]
-    pub(crate) fn i32(&mut self) -> SnapshotResult<i32> {
+    pub fn i32(&mut self) -> SnapshotResult<i32> {
         Ok(i32::from_le_bytes(self.array()?))
     }
 
     #[inline]
-    pub(crate) fn f64(&mut self) -> SnapshotResult<f64> {
+    pub fn f64(&mut self) -> SnapshotResult<f64> {
         Ok(f64::from_bits(self.u64()?))
     }
 
     #[inline]
-    pub(crate) fn len(&mut self) -> SnapshotResult<usize> {
+    pub fn len(&mut self) -> SnapshotResult<usize> {
         Ok(self.u32()? as usize)
     }
 
     #[inline]
-    pub(crate) fn value(&mut self) -> SnapshotResult<crate::value::Value> {
+    pub fn value(&mut self) -> SnapshotResult<crate::value::Value> {
         Ok(crate::value::Value::from_bits(self.u64()?))
     }
 
-    pub(crate) fn values(&mut self) -> SnapshotResult<Vec<crate::value::Value>> {
+    pub fn values(&mut self) -> SnapshotResult<Vec<crate::value::Value>> {
         let words = self.words()?;
         if self.cursor - self.released < RELEASE_STRIDE {
             return Ok(words
@@ -82,7 +82,7 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    pub(crate) fn option_value(&mut self) -> SnapshotResult<Option<crate::value::Value>> {
+    pub fn option_value(&mut self) -> SnapshotResult<Option<crate::value::Value>> {
         Ok(if self.bool()? {
             Some(self.value()?)
         } else {
@@ -91,24 +91,24 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    pub(crate) fn bytes(&mut self) -> SnapshotResult<&'a [u8]> {
+    pub fn bytes(&mut self) -> SnapshotResult<&'a [u8]> {
         let len = self.len()?;
         self.take(len)
     }
 
     #[inline]
-    pub(crate) fn str(&mut self) -> SnapshotResult<&'a str> {
+    pub fn str(&mut self) -> SnapshotResult<&'a str> {
         std::str::from_utf8(self.bytes()?)
             .map_err(|_| SnapshotError("invalid snapshot text".into()))
     }
 
     #[inline]
-    pub(crate) fn string(&mut self) -> SnapshotResult<String> {
+    pub fn string(&mut self) -> SnapshotResult<String> {
         self.str().map(str::to_owned)
     }
 
     #[inline]
-    pub(crate) fn u16s(&mut self) -> SnapshotResult<Vec<u16>> {
+    pub fn u16s(&mut self) -> SnapshotResult<Vec<u16>> {
         Ok(self
             .words()?
             .iter()
@@ -118,7 +118,7 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    pub(crate) fn u32s(&mut self) -> SnapshotResult<Vec<u32>> {
+    pub fn u32s(&mut self) -> SnapshotResult<Vec<u32>> {
         Ok(self.u32_iter()?.collect())
     }
 
@@ -126,18 +126,18 @@ impl<'a> Reader<'a> {
     /// Borrow the reader until consumption so later reads cannot release these pages.
     /// Decoding requires no aligned loads.
     #[inline]
-    pub(crate) fn u32_iter(&mut self) -> SnapshotResult<impl ExactSizeIterator<Item = u32> + '_> {
+    pub fn u32_iter(&mut self) -> SnapshotResult<impl ExactSizeIterator<Item = u32> + '_> {
         Ok(self.words()?.iter().copied().map(u32::from_le_bytes))
     }
 
     #[inline]
-    pub(crate) fn u64_iter(&mut self) -> SnapshotResult<impl ExactSizeIterator<Item = u64> + '_> {
+    pub fn u64_iter(&mut self) -> SnapshotResult<impl ExactSizeIterator<Item = u64> + '_> {
         Ok(self.words()?.iter().copied().map(u64::from_le_bytes))
     }
 
     /// The fixed-width records `Writer::records` wrote.
     #[inline]
-    pub(crate) fn records<const WIDTH: usize>(&mut self) -> SnapshotResult<&'a [[u8; WIDTH]]> {
+    pub fn records<const WIDTH: usize>(&mut self) -> SnapshotResult<&'a [[u8; WIDTH]]> {
         self.words()
     }
 

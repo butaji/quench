@@ -48,9 +48,12 @@ struct PromiseContexts {
 }
 
 impl Host for PromiseContexts {
-    // Its tests exercise no lane behaviour (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool {
-        false
+    // Its tests exercise no lane behaviour (`HostProfile::runs_lane`).
+    fn profile(&self) -> crate::HostProfile {
+        crate::HostProfile {
+            runs_lane: false,
+            ..crate::HostProfile::standard()
+        }
     }
     fn write_line(&mut self, _text: &str) {}
 

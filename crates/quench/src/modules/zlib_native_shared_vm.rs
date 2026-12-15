@@ -293,4 +293,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { entries } "a zlib stream");
+crate::host::startup_snapshot::snap_empty!(State { entries } "a zlib stream");

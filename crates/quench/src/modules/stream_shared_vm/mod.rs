@@ -73,7 +73,7 @@ pub(crate) struct Intrinsics {
     pub(crate) module: RootId,
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics {
+quench_runtime::snap_struct!(Intrinsics {
     slots,
     classes,
     ticks,

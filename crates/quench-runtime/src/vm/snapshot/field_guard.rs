@@ -111,10 +111,9 @@ macro_rules! vm_field_guard {
                 temporal_plain_year_month: _,
             },
             host: _,
+            profile: _,
             execution: ExecutionState {
                 host_statics: _,
-                runs_lane: _,
-                proper_tail_calls: _,
                 mode: _,
                 interrupt: _,
             },

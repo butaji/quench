@@ -128,4 +128,4 @@ impl crate::host::Teardown for State {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { handles } "key material");
+crate::host::startup_snapshot::snap_empty!(State { handles } "key material");

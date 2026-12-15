@@ -425,9 +425,10 @@ pub(crate) fn poll(
 impl State {
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             ports,
             workers,
@@ -439,16 +440,15 @@ impl State {
             ports.is_empty() && workers.is_empty() && context.is_none(),
             "a message port",
         )?;
-        next_port.write(writer)?;
-        api.write(writer)
+        next_port.snap(writer)?;
+        api.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_port = HostSnap::read(reader)?;
-        self.api = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_port = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.api = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

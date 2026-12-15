@@ -9,11 +9,7 @@ use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
-use quench_runtime::{
-    BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError,
-    SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput,
-    WireOutput,
-};
+use quench_runtime::{BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate, SharedWireInput, Value, ValueDeserializer, ValueSerializer, WireInput, WireOutput};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -386,17 +382,18 @@ impl State {
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         require_quiescent(self.is_empty(), "a v8 serializer")?;
-        self.next_id.write(writer)
+        self.next_id.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_id = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

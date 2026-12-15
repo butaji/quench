@@ -9,7 +9,10 @@ pub trait EngineVm {
         &mut self,
         bytes: crate::KeptBytes,
         native: &NativeJsProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(
+            &mut dyn Host,
+            &mut crate::snapshot::Reader<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError>;
     fn set_native_program_resolver(
         &mut self,

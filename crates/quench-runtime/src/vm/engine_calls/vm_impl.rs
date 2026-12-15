@@ -13,7 +13,10 @@ impl EngineVm for Vm {
         &mut self,
         bytes: crate::KeptBytes,
         native: &NativeJsProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(
+            &mut dyn Host,
+            &mut crate::snapshot::Reader<'_>,
+        ) -> crate::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         quench_engine_vm_restore_native_snapshot(self, bytes, native, Box::new(read_host))
     }

@@ -53,9 +53,12 @@ fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
 
 struct StartHost(std::sync::mpsc::Sender<()>);
 impl quench_runtime::Host for StartHost {
-    // Its test runs compiled Wasm only (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool {
-        false
+    // Its test runs compiled Wasm only (`HostProfile::runs_lane`).
+    fn profile(&self) -> quench_runtime::HostProfile {
+        quench_runtime::HostProfile {
+            runs_lane: false,
+            ..quench_runtime::HostProfile::standard()
+        }
     }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {

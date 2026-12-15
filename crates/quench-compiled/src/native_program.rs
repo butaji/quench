@@ -249,8 +249,8 @@ impl Vm {
         native: &NativeJsProgram,
         read_host: impl FnOnce(
             &mut dyn Host,
-            &mut quench_runtime::SnapshotReader<'_, '_>,
-        ) -> Result<(), String>,
+            &mut quench_runtime::snapshot::Reader<'_>,
+        ) -> quench_runtime::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         self.check_execution_interrupt()?;
         self.restore_snapshot_state(bytes, Some(&native.program), read_host)

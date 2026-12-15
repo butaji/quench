@@ -485,4 +485,4 @@ fn report_buffer_size_error(
     Ok(c.undefined())
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { identities, send_brands, endpoints, closed } "a UDP socket");
+crate::host::startup_snapshot::snap_empty!(State { identities, send_brands, endpoints, closed } "a UDP socket");

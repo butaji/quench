@@ -141,7 +141,9 @@ fn incompatible_bootstrap_host_abi_is_rejected_before_host_state_is_read() {
         })
         .unwrap_err();
     assert!(
-        error.contains("Node bootstrap ABI does not match runtime"),
+        error
+            .0
+            .contains("Node bootstrap ABI does not match runtime"),
         "{error}"
     );
     assert!(!runtime.host_mut().bootstrapped);

@@ -106,9 +106,10 @@ impl State {
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         let Self {
             next_handle,
             sessions,
@@ -121,23 +122,22 @@ impl State {
             sessions.is_empty() && streams.is_empty(),
             "an HTTP/2 session",
         )?;
-        next_handle.write(writer)?;
-        intrinsics.write(writer)?;
-        status_message_warned.write(writer)?;
-        connection_header_warned.write(writer)
+        next_handle.snap(writer)?;
+        intrinsics.snap(writer)?;
+        status_message_warned.snap(writer)?;
+        connection_header_warned.snap(writer)
     }
 
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_handle = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_handle = quench_runtime::snapshot::Snap::unsnap(reader)?;
         self.sessions.clear();
         self.streams.clear();
-        self.intrinsics = HostSnap::read(reader)?;
-        self.status_message_warned = HostSnap::read(reader)?;
-        self.connection_header_warned = HostSnap::read(reader)?;
+        self.intrinsics = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.status_message_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.connection_header_warned = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

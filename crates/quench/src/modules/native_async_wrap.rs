@@ -319,4 +319,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     }
 }
 
-crate::host::startup_snapshot::host_snap_empty!(State { tcp } "a TCP handle");
+crate::host::startup_snapshot::snap_empty!(State { tcp } "a TCP handle");
