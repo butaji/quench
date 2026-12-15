@@ -190,15 +190,13 @@ where
 {
     for input in inputs {
         let alone = s.spec(input.clone());
-        let left = Then(Id, &mut *s)
-            .spec(input.clone())
+        let left = Spec::<C, F>::spec(&mut Then(Id, &mut *s), input.clone())
             .map_err(|refused| match refused {
                 Refused::First(never) => match never {},
                 Refused::Second(refusal) => refusal,
             });
         assert_eq!(left, alone, "Then(Id, s) = s");
-        let right = Then(&mut *s, Id)
-            .spec(input.clone())
+        let right = Spec::<C, F>::spec(&mut Then(&mut *s, Id), input.clone())
             .map_err(|refused| match refused {
                 Refused::First(refusal) => refusal,
                 Refused::Second(never) => match never {},
