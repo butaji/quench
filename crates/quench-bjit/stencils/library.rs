@@ -28,11 +28,15 @@ fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
     }
 }
 
+/// Bitwise operations consume even a pinned double through ToInt32.
+pub(super) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
+    kind <= NE && !is_bitwise(kind) && any_double(d, a, b)
+}
+
 /// Whether the row speculates: double rows never do (a bitwise row reading a pinned double
 /// still speculates its int32 side), a copy or control row always does.
 fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
-    let floats = places.iter().any(|&place| place >= PINF);
-    if floats && kind <= NE && !is_bitwise(kind) {
+    if double_row(kind, places) {
         false
     } else if is_copy(kind) || kind >= JUMP {
         true

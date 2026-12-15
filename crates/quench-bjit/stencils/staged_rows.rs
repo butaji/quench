@@ -19,9 +19,9 @@ use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
-    STAGED_VOID,
+    STAGED_VOID, any_double,
 };
-use crate::places::{DEST, Kind, LEFT, Places, RIGHT, any_double, finish, number_step};
+use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step};
 use crate::stage::StencilStage;
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{

@@ -45,10 +45,10 @@ fn arithmetic<const K: u8>(frame: &mut Places, domain: Domain) -> bool {
 /// row speculates them, else ints while both operand words are ints and the result is exact,
 /// any other Number through doubles.
 #[inline(always)]
-fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+pub(super) fn arith_row<const K: u8, const DOUBLE: bool, const SPEC: bool>(
     mut frame: Places,
 ) -> Out {
-    let done = if const { K == DIV || is_double_row::<K, D, A, B>() } {
+    let done = if DOUBLE {
         arithmetic::<K>(&mut frame, Domain::Float64)
     } else if SPEC {
         arithmetic::<K>(&mut frame, Domain::Int32)
@@ -63,7 +63,7 @@ fn arith_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: boo
 /// An int32 `+` or `-` the planner proved exact (`Overflow::Impossible`): the staged int32 step with no overflow
 /// test, over int32 operands only (any other leaves through exit 0 before any write).
 #[inline(always)]
-fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
+pub(super) fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
     let operation = NumberOperation::Arithmetic(ArithmeticOperation {
         destination: DEST,
@@ -82,10 +82,10 @@ fn exact_arith_row<const K: u8>(mut frame: Places) -> Out {
 /// A comparison row, which branches to the taken successor where the relation fails: the
 /// interpreter's `CompareJump` of a Number relation, over the domain the row's places prove.
 #[inline(always)]
-fn compare_row<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+pub(super) fn compare_row<const K: u8, const DOUBLE: bool, const SPEC: bool>(
     mut frame: Places,
 ) -> Out {
-    let domain = if const { is_double_row::<K, D, A, B>() } {
+    let domain = if DOUBLE {
         Domain::Float64
     } else if SPEC {
         Domain::Int32
@@ -133,19 +133,4 @@ pub(super) fn boolean_row<const EXPECTED: bool>(frame: Places) -> Out {
             negated: false,
         },
     )
-}
-
-/// The value rows of the Number arithmetic, bitwise and relation kinds; the Math rows of `math::math_run`
-/// take the rest.
-#[inline(always)]
-pub(super) fn value_run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
-    frame: Places,
-) -> Out {
-    match K {
-        ADD..=DIV => arith_row::<K, D, A, B, SPEC>(frame),
-        ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => exact_arith_row::<K>(frame),
-        AND..=USHR => bitwise::bitwise_row::<K, D, A>(frame),
-        LT..=NE => compare_row::<K, D, A, B, SPEC>(frame),
-        _ => math::math_run::<K, D, A, B, SPEC>(frame),
-    }
 }
