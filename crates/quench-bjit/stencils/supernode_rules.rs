@@ -30,7 +30,7 @@
 /// The library mounted beside the rules: the build script's own, the lib's `numeric::library` (through `supernodes.rs`).
 use super::library;
 use library::*;
-pub use library::{Code, HeapCode};
+pub use library::Node;
 use std::collections::BTreeSet;
 
 /// The runtime's Number operator families (`vm/operations/number_rows.rs`): each operation's enum names the operator
@@ -127,13 +127,6 @@ pub const fn commutative(kind: u8) -> bool {
 pub enum Key {
     Number(u8),
     Heap(u8),
-}
-
-/// A row as codes: the library's `Code` or `HeapCode`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Node {
-    Number(Code),
-    Heap(HeapCode),
 }
 
 /// The operand of the consuming row that reads the producing row's result.
@@ -405,20 +398,21 @@ pub fn instances(entries: &[(Supernode, Shape)]) -> Vec<[Node; NODES]> {
         .collect()
 }
 
-fn node_name(node: &Node) -> String {
-    match *node {
-        Node::Number(code) => library::name(code),
-        Node::Heap(code) => heap_name(code),
+/// Single rows keep their library symbol. Compositions name the ordered rows.
+pub fn write_name(out: &mut String, nodes: &[Node]) {
+    if nodes.len() != 1 {
+        out.push_str("s__");
+    }
+    for (index, node) in nodes.iter().enumerate() {
+        if index != 0 {
+            out.push_str("__");
+        }
+        node.write_symbol(out);
     }
 }
 
-/// Single rows keep their library symbol. Compositions name the ordered rows.
 pub fn name(nodes: &[Node]) -> String {
-    if let [only] = nodes {
-        return node_name(only);
-    }
-    format!(
-        "s__{}",
-        nodes.iter().map(node_name).collect::<Vec<_>>().join("__")
-    )
+    let mut out = String::with_capacity("s__".len() + nodes.len() * (Node::MAX_NAME + "__".len()));
+    write_name(&mut out, nodes);
+    out
 }

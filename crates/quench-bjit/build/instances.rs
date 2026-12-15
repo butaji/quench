@@ -166,7 +166,9 @@ impl Node {
 }
 
 fn stencil(out: &mut String, nodes: &[Node]) {
-    write!(out, "stencil_row!({}, s", supernode_rules::name(nodes)).unwrap();
+    out.push_str("stencil_row!(");
+    supernode_rules::write_name(out, nodes);
+    out.push_str(", s");
     for node in nodes {
         out.push_str(", ");
         node.emit(out);
