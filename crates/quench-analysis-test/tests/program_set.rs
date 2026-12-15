@@ -125,9 +125,10 @@ fn each_file_of_a_set_stores_a_field_on_one_global_atom() {
     assert!(stored_atoms(&set, set.global(1, 0)).contains(&x), "the second file stores x on the global atom");
 }
 
-/// The first file keys `o` by `"k"`. The second names `"z"` first, so its pool index for `"k"` is not the first's.
-const KEY_FIRST: &str = "var o = {}; o[\"k\"] = 1;";
-const KEY_SECOND: &str = "var o = {}; o[\"z\"] = 0; o[\"k\"] = 1;";
+/// Keep the keys as values. Literal bracket keys lower directly to named field
+/// stores, which carry atoms and need no entry in the string constant pool.
+const KEY_FIRST: &str = "var o = {}; var key = \"k\"; o[key] = 1; o.k;";
+const KEY_SECOND: &str = "var o = {}; var z = \"z\"; o[z] = 0; var key = \"k\"; o[key] = 1; o.k;";
 
 /// The pool index of the string `text` in `program`'s constants.
 fn local_text(program: &ResidualProgram, text: &str) -> usize {
@@ -204,7 +205,7 @@ fn every_field_placed(_: Site, _: Atom) -> bool {
 
 #[test]
 fn a_module_body_record_of_a_second_file_is_static() {
-    let (first, second) = (compile_module("export let n = 41;"), compile_module("var o = {x: 1};"));
+    let (first, second) = (compile_module("export let n = 41;"), compile_module("export var o = {x: 1};"));
     let set = ProgramSet::new(vec![&first, &second]).expect("the files share a key rule");
     let mut stage = Abstract::default();
     let solved = solve_modules(&mut stage, &set, &[0, 1]);

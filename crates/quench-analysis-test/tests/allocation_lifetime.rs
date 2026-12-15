@@ -113,8 +113,10 @@ fn a_record_with_a_string_field_used_in_one_function_is_a_region() {
 
 #[test]
 fn a_record_with_a_record_field_used_in_one_function_has_a_region() {
-    let source = "function run() { const o = { p: { x: 1 } }; return o.p.x; } run();";
-    assert!(placements_placed(source, Some("run"), &placed).iter().any(|plan| matches!(plan, Placed::Region(_))));
+    // Keep both allocations visible after literal templating and scalar replacement.
+    let source = "function run(n) { const o = { p: { x: n } }; o.y = 2; return o.p.x; } run(1);";
+    let plans = placements_placed(source, Some("run"), &placed);
+    assert!(matches!(plans.as_slice(), [Placed::Region(_), Placed::Region(_)]), "{plans:?}");
 }
 
 #[test]
@@ -131,7 +133,7 @@ fn a_record_a_function_returns_is_on_the_heap() {
 }
 
 /// A record held in a field of another local record: the inner one is contained by the outer one.
-const CONTAINED: &str = "function f() { var a = {x: 1}; var b = {p: a}; return b.p.x; } f();";
+const CONTAINED: &str = "function f() { var a = {x: 1}; var b = {}; b.p = a; return b.p.x; } f();";
 
 /// The same two records, the outer one returned: it outlives the activation, so does the inner one it holds.
 const RETURNED_WITH_FIELD: &str = "function g() { var a = {x: 1}; return {p: a}; } g();";
@@ -187,9 +189,9 @@ fn the_placement_columns_find_a_region_record_passed_to_a_call() {
 fn the_placement_columns_find_a_module_body_record_as_static() {
     let source = "var o = { x: 3 }; function run() { return 1; } run();";
     let (columns, keys) = table_of(source, None);
-    assert_eq!(keys.len(), 1);
-    let (owner, pc) = keys[0];
-    assert!(matches!(columns.at(owner, pc), Some(Placed::Static(_))));
+    let [closure, record] = keys.as_slice() else { panic!("expected closure and record: {keys:?}") };
+    assert!(columns.at(closure.0, closure.1).is_none());
+    assert!(matches!(columns.at(record.0, record.1), Some(Placed::Static(_))));
 }
 
 #[test]

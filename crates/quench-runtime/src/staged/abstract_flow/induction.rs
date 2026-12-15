@@ -3,7 +3,6 @@
 //! header and use the staged test to bound iterations on each outgoing edge.
 use super::rows::decoded;
 use super::{AbstractFrame, Blocks, Constants, DecodeContext, Operation, WideInstruction};
-use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Register};
 use crate::staged::NumberOperation;
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -52,6 +51,7 @@ impl Induction {
             }
             if let Some(group) = updates(
                 test[0],
+                &code[blocks.ranges[head - 1].clone()],
                 &code[blocks.ranges[body].clone()],
                 context,
                 constants,
@@ -108,23 +108,43 @@ impl Induction {
     }
 }
 
-fn single_writes(code: &[WideInstruction], registers: usize) -> Option<BitSet> {
-    let mut written = BitSet::new(registers);
-    let mut repeated = BitSet::new(registers);
-    for reg in code
-        .iter()
-        .flat_map(|row| row.written_registers())
-        .map(Register::index)
-    {
-        if reg >= registers {
-            return None;
+/// A register can supply an invariant stride or be updated by the loop,
+/// never both. The test itself has no writes (`discover`).
+#[derive(Clone, Copy)]
+enum Definition {
+    Unknown,
+    Invariant(i32),
+    Single,
+    Multiple,
+}
+
+fn definitions(
+    entry: &[WideInstruction],
+    body: &[WideInstruction],
+    context: DecodeContext<'_>,
+    registers: usize,
+) -> Option<Vec<Definition>> {
+    use crate::staged::meaning_facts::loaded_constant_index;
+    let mut facts = vec![Definition::Unknown; registers];
+    for &row in entry {
+        for register in row.written_registers() {
+            *facts.get_mut(register.index())? = Definition::Unknown;
         }
-        if !written.insert(reg) {
-            repeated.insert(reg);
+        if let Some(index) = loaded_constant_index(row)
+            && let Some(value) = context.constant(index).and_then(|c| c.immediate())
+            && let Some(integer) = value.as_int()
+        {
+            *facts.get_mut(row.result_register().index())? = Definition::Invariant(integer);
         }
     }
-    written.subtract(&repeated);
-    Some(written)
+    for register in body.iter().flat_map(|row| row.written_registers()) {
+        let fact = facts.get_mut(register.index())?;
+        *fact = match *fact {
+            Definition::Unknown | Definition::Invariant(_) => Definition::Single,
+            Definition::Single | Definition::Multiple => Definition::Multiple,
+        };
+    }
+    Some(facts)
 }
 
 /// Select a unit update the loop test reads. Only registers with a single
@@ -132,21 +152,28 @@ fn single_writes(code: &[WideInstruction], registers: usize) -> Option<BitSet> {
 #[cold]
 fn updates(
     test: WideInstruction,
+    entry: &[WideInstruction],
     code: &[WideInstruction],
     context: DecodeContext<'_>,
     constants: &Constants,
     registers: usize,
 ) -> Option<Group> {
-    let written = single_writes(code, registers)?;
+    let facts = definitions(entry, code, context, registers)?;
+    let integer = |operand: crate::bytecode::Operand| {
+        constants.integer(operand).or_else(|| match facts.get(operand.register_index()?.index())? {
+            Definition::Invariant(value) => Some(*value),
+            Definition::Unknown | Definition::Single | Definition::Multiple => None,
+        })
+    };
     let reads = crate::bytecode::unfold::read_registers(test).ok()?;
     let mut cursors = Vec::new();
     let mut counter = None;
     for pc in 0..code.len() {
-        let Some(update) = update(&code[pc..], context, constants) else {
+        let Some(update) = update(&code[pc..], context, &integer) else {
             continue;
         };
         let reg = update.register.index();
-        if !written.contains(reg) {
+        if !matches!(facts.get(reg), Some(Definition::Single)) {
             continue;
         }
         if counter.is_none() && update.step.unsigned_abs() == 1 && reads.contains(&update.register)
@@ -165,7 +192,7 @@ fn updates(
 fn update(
     code: &[WideInstruction],
     context: DecodeContext<'_>,
-    constants: &Constants,
+    integer: &impl Fn(crate::bytecode::Operand) -> Option<i32>,
 ) -> Option<Update> {
     let Operation::Number(row) = decoded((code[0], &code[1..]), context, false, None)? else {
         return None;
@@ -177,7 +204,7 @@ fn update(
             crate::staged::numeric::increment_delta(op.decrement),
         ),
         NumberOperation::Arithmetic(op) if op.operation.is_additive() => {
-            let value = constants.integer(op.right)?;
+            let value = integer(op.right)?;
             let step = op.operation.apply(&mut CheckedInt32Stage, 0, value)?;
             (op.left.register_index()?, op.destination, step)
         }

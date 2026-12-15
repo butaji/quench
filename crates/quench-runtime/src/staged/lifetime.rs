@@ -284,7 +284,9 @@ fn prove(
         Placed::Static(Proof::new(site, origin))
     } else if !region[site as usize] {
         heap
-    } else if is_object(allocation) && set.is_some_and(|set| fields_only(set, stage, solved, site, placed)) {
+    } else if is_object(allocation)
+        && set.is_some_and(|set| fields_immediate(stage, site) && fields_only(set, stage, solved, site, placed))
+    {
         Placed::Register(Proof::new(site, origin))
     } else {
         Placed::Region(Proof::new(site, origin))
@@ -351,7 +353,7 @@ impl PlacementColumns {
         let pool = plans(None, stage, solved, &|_, _| false);
         let proofs: Vec<_> = pool.iter().map(|proof| {
             let site = proof.site();
-            if interpreter_fields_immediate(stage, site) {
+            if fields_immediate(stage, site) {
                 proof.mint()
             } else {
                 Placed::Heap(Proof::new(site, proof.origin()))
@@ -394,7 +396,7 @@ impl PlacementColumns {
     }
 }
 
-fn interpreter_fields_immediate(stage: &Abstract, site: Site) -> bool {
+fn fields_immediate(stage: &Abstract, site: Site) -> bool {
     stage
         .objects
         .fields(site)

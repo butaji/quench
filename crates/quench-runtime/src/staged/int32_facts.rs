@@ -17,8 +17,19 @@ const EXACT_SUM_BOUND: i64 = 1 << 52;
 /// Whether `ty` is an integer type whose members all sum exactly with any other such member (`EXACT_SUM_BOUND`): an
 /// int32 is one, and so is a wider integer range within the bound.
 pub fn sums_exactly(ty: Type) -> bool {
-    ty.int_range()
+    exact_range(ty.int_range())
+}
+
+fn exact_range(range: Option<crate::typed_ir::IntRange>) -> bool {
+    range
         .is_some_and(|range| range.min >= -EXACT_SUM_BOUND && range.max <= EXACT_SUM_BOUND)
+}
+
+impl Slot {
+    /// Arithmetic can prove integral binary64 values without changing their representation.
+    pub(in crate::staged) fn sums_exactly(self) -> bool {
+        exact_range(self.integer_range())
+    }
 }
 
 /// Which registers an open solve records before each instruction. This selects the int32 proofs a view asks for, and is
@@ -69,7 +80,7 @@ impl Int32Facts {
             } else {
                 self.int32.remove(row + register);
             }
-            if sums_exactly(slot.ty) {
+            if slot.sums_exactly() {
                 self.exact.insert(row + register);
             } else {
                 self.exact.remove(row + register);

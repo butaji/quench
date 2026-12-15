@@ -42,7 +42,9 @@ impl Call {
         Self {
             caller,
             at: frame.at,
-            entry_edge: stage.entry_edge(frame.at).map(|(_, pc)| (caller, pc)),
+            // Subscribe to the caller's uniqueness proof so a second edge
+            // also invalidates every downstream single-call assumption.
+            entry_edge: stage.allocated_once(frame.at.0, frame.at.1).then_some((caller, frame.at.1)),
             callee,
             known,
             this,

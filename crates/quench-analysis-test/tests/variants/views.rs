@@ -281,6 +281,18 @@ fn one_counter_bounds_each_exact_stride_independently() {
 }
 
 #[test]
+fn changing_a_stride_inside_the_loop_revokes_the_initial_constant() {
+    let bodies = project("function f() {
+        const a=new Uint16Array(32);
+        let p=0, step=4, v=0;
+        for(let j=0;j<8;j++) { v=a[p]; p+=step; step+=1; }
+        return v;
+    } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    assert!(body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_)))));
+}
+
+#[test]
 fn exit_of_one_stride_seeds_a_reverse_traversal() {
     let bodies = project("function f() {
         const a=new Uint16Array(32);
