@@ -128,15 +128,5 @@ impl<'a> Visit<'a> for AliasUses<'_> {
         self.safe = false;
     }
 
-    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
-        self.safe = false;
-    }
-
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-        self.safe = false;
-    }
-
-    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-        self.safe = false;
-    }
+    stop_at_nested_scopes!(safe = false);
 }

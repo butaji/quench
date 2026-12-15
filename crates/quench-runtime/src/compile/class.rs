@@ -122,11 +122,6 @@ impl FunctionCompiler<'_, '_> {
             .collect()
     }
 
-    fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
-        let slot = self.regs.local_slots[&binding];
-        self.emit_store_local(value, None, true, u32::from(slot));
-    }
-
     fn define_class_method(
         &mut self,
         target: Register,

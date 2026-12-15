@@ -4,7 +4,7 @@
 //! compiles anyway finds them here, from its own text, once for the functions inside it, and
 //! a first-call chunk finds them in its own analysis. Most such functions never compile at
 //! load (octane-code-load: 36 of 2,091).
-use crate::compile::{Compiler, StartSet, lazy_bodies, replay};
+use crate::compile::{Compiler, lazy_bodies, replay};
 use oxc_ast::ast::{Expression, Function, Program, Statement};
 
 /// Whether the load compiles `program`, a lazily parsed function alone, whatever stubs
@@ -79,7 +79,13 @@ impl Compiler<'_> {
             return;
         }
         let delta = span.start.wrapping_sub(offset);
-        let facts = deferred_prototype_facts(&parsed.program);
+        // The prototype-unobservable function starts of a lazily parsed body, in its own coordinates.
+        let built = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
+        let facts = super::prototype_unobservable_functions(
+            &built.semantic,
+            &parsed.program,
+            &Default::default(),
+        );
         self.prototype_unobservable
             .extend(facts.into_iter().map(|start| start.wrapping_add(delta)));
     }
@@ -122,12 +128,6 @@ fn parse_is_clean(parsed: &oxc_parser::ParserReturn<'_>) -> bool {
     !parsed.stack_exhausted
         && parsed.diagnostics.is_empty()
         && crate::compile::stack::validate(&parsed.program).is_ok()
-}
-
-/// The prototype-unobservable function starts of a lazily parsed body, in its own coordinates.
-fn deferred_prototype_facts(program: &Program<'_>) -> StartSet {
-    let built = oxc_semantic::SemanticBuilder::new().build(program);
-    super::prototype_unobservable_functions(&built.semantic, program, &Default::default())
 }
 
 #[cfg(test)]
