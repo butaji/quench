@@ -240,14 +240,14 @@ fn loop_shape_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
     let entry = Assumes::NONE;
     for proto in layout.shapes.iter().filter(|proto| proto.param.is_none()) {
-        let heap = if proto.layout.is_some() {
-            Heap::ShapeFlat
-        } else {
-            Heap::Shape
+        // A flat receiver is checked by its layout id, which names the shape and the flat form too (`guard::shape`).
+        let (heap, compared) = match proto.layout {
+            Some(layout) => (Heap::ShapeFlat, layout),
+            None => (Heap::Shape, proto.shape),
         };
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+            [u64::from(proto.register) * SLOT, u64::from(compared), 0],
             entry.check::<Shape>(),
         )?);
     }

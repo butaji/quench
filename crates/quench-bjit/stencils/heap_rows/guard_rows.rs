@@ -56,7 +56,8 @@ fn prototype_row(s: S) -> Out {
 }
 
 /// `GuardShape`: continues where the object at the frame offset in hole 0 is a direct object of the exact shape in hole 1
-/// (its record read from the object record table) in storage `form`; any other object leaves with nothing written.
+/// (its record read from the object record table) in storage `form`; `Arena` compares the layout id in hole 1 instead.
+/// Any other object leaves with nothing written.
 #[inline(always)]
 fn shape_row(s: S, form: Form) -> Out {
     let source = word_at(s.frame, hole::<0>());

@@ -191,7 +191,8 @@ pub enum Heap {
     /// The entry test of a loop-invariant receiver (`base_region::link::entry_rows`): the register at hole 0 holds a direct
     /// object of the exact shape in hole 1 (`guard::shape`), else the entry leaves with nothing written.
     Shape,
-    /// `Shape` whose object is also in the flat form (`guard::shape` at `Form::Arena`): its values are the arena run's.
+    /// `Shape` whose object's layout id is hole 1 (`guard::shape` at `Form::Arena`): the layout names the flat form, so its
+    /// values are the arena run's.
     ShapeFlat,
     /// The entry test that the run stores specialized (`base_region::link::entry_rows`, `guard::stores`): else the entry
     /// leaves with nothing written.

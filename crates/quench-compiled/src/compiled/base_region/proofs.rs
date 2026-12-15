@@ -14,6 +14,7 @@ use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::Form;
+use quench_runtime::staged::ic::{form_of_layout, layout_shape};
 use quench_rows::call_facts::ReturnFact;
 
 mod keys;
@@ -35,7 +36,7 @@ use witness::*;
 /// `layouts`: the direct objects whose layout a loop receiver's entry proved, a class receiver's entry proved, a typed read of
 /// a slot whose every value has one proved, a call's return (`returns::called`) or an arena store's after layout (`relaid`)
 /// names (keyed by the register that holds the value, read through `layout`), which a site's expected layout
-/// (`Decoded::formed`) can match. A row is flat exactly where its receiver's layout is its site's `formed`.
+/// (`Decoded::formed`) can match. A row is flat exactly where its receiver's layout is the one its site expects (`flat_layout`).
 #[derive(Clone, Default, PartialEq)]
 struct Proved {
     objects: Vec<Register>,
@@ -427,6 +428,20 @@ fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
     }
 }
 
+/// Whether `layout`, the layout `row`'s receiver is proved of, is the one its flat read expects: the site's own layout hint
+/// where it has one (`Decoded::formed`), else an arena layout of the row's exact shape, whose slot the shape gives. The
+/// shape is the low half of the inline-cache hole (`decode::fields::ic_hole`); a layout names it with its form
+/// (`layout_shape`, `form_of_layout`), so no table beyond the heap's is read.
+fn flat_layout(row: &Decoded, layout: u32) -> bool {
+    match row.formed {
+        Some(formed) => layout == formed,
+        None => {
+            form_of_layout(layout) == Form::Arena
+                && row.ic.is_some_and(|hole| layout_shape(layout) == hole as u32)
+        }
+    }
+}
+
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its
 /// admission, and the constant reads the shapes settle.
 fn settle(
@@ -445,9 +460,8 @@ fn settle(
         row.relies = !held.established.is_empty();
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat = row.proven
-            && receiver(row).is_some_and(|register| {
-                row.formed.is_some_and(|formed| held.layout(register) == Some(formed))
-            });
+            && receiver(row)
+                .is_some_and(|register| held.layout(register).is_some_and(|layout| flat_layout(row, layout)));
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
             row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {

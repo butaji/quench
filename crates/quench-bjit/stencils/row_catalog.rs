@@ -283,8 +283,8 @@ macro_rules! catalog {
     /// object of the exact shape in hole 1 (its record found in the payload's object record table, `guard::shape`). A hit
     /// continues at NEXT; a miss leaves through EXIT0 with nothing written.
     SHAPE_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Shape,
-    /// `SHAPE_ROW` of a receiver whose flat form the entry checks too: the auxiliary word is the shape in hole 1 with no
-    /// storage-form bit (`guard::shape` at `Form::Arena`), so its values are the arena run's.
+    /// `SHAPE_ROW` of a receiver whose flat form the entry checks too: the layout id in hole 1 is the record's own
+    /// (`guard::shape` at `Form::Arena`), which names its shape and storage form, so its values are the arena run's.
     SHAPE_FLAT_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::ShapeFlat,
     /// A region's entry test that the run stores specialized (`JS_STEP_STORES_SPECIALIZED`, `slot_store::store_admitted`):
     /// a hit continues at NEXT; a miss leaves through EXIT0 with nothing written.

@@ -180,7 +180,8 @@ pub struct ClassProto {
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape
 /// once (`Heap::Shape`), and every access of the register the proofs carry takes its known-shape row (`proofs::prove`).
 /// `layout`: the layout id every access's loads observed on the receiver (`NativeFieldLoad::formed`), where they all agree; the
-/// entry checks it (`Heap::ShapeFlat`), and the accesses whose site expects it take the flat rows (`Proved::layouts`).
+/// entry checks it (`Heap::ShapeFlat`, which compares the layout id itself), and the accesses whose site expects it take the flat
+/// rows (`Proved::layouts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
