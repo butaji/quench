@@ -13,23 +13,19 @@ pub fn observe_source(source: &str) -> CaseObservation {
     observe_case(Path::new(SHARED_WORKER), &fixture, REGRESSION_TIMEOUT).unwrap()
 }
 
-pub fn observe_node_source(source: &str) -> std::process::Output {
-    let directory = tempfile::tempdir().unwrap();
-    let fixture = directory.path().join("oracle.js");
-    fs::write(&fixture, source).unwrap();
-    Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(fixture)
-        .output()
-        .unwrap()
-}
-
 /// Asserts that Quench prints what Node prints for `source`, and passes.
 #[allow(
     dead_code,
     reason = "each regression suite compiles its own copy of this module"
 )]
 pub fn matches_node(source: &str) {
-    let node = observe_node_source(source);
+    let directory = tempfile::tempdir().unwrap();
+    let fixture = directory.path().join("oracle.js");
+    fs::write(&fixture, source).unwrap();
+    let node = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(fixture)
+        .output()
+        .unwrap();
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
     assert_eq!(
