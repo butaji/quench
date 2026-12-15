@@ -154,7 +154,6 @@ pub(crate) mod wasm;
 pub(crate) mod wasm_concrete;
 #[path = "../../quench-runtime/src/staged/wasm_float.rs"]
 pub(crate) mod wasm_float;
-// The SIMD operators' bit semantics, shared with the interpreter (`wasm_simd_lanes.rs`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/barrier.rs"]
 pub(crate) mod barrier;
@@ -175,8 +174,14 @@ pub(crate) mod wasm_memory_vector;
 #[cfg(any(fixed_rows, stencil_family = "wasm"))]
 #[path = "../../quench-runtime/src/staged/wasm_roots.rs"]
 pub(crate) mod wasm_roots;
+#[path = "../../quench-runtime/src/staged/wasm_scalar_lists.rs"]
+pub(crate) mod wasm_scalar_lists;
+#[cfg(stencil_family = "wasm")]
+pub(crate) use crate::wasm_lists;
+#[cfg(stencil_family = "wasm")]
 #[path = "../../quench-runtime/src/staged/wasm_simd_lanes.rs"]
 pub(crate) mod wasm_simd_lanes;
+#[cfg(stencil_family = "wasm")]
 #[path = "../../quench-runtime/src/staged/wasm_simd_rules.rs"]
 pub(crate) mod wasm_simd_rules;
 
@@ -324,10 +329,6 @@ pub(crate) mod flow;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/poll.rs"]
 pub(crate) mod poll;
-// The Wasm families `step` dispatches to (pure word arithmetic over the stage).
-#[path = "../../quench-runtime/src/staged/wasm_simd.rs"]
-mod wasm_simd;
-
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/edge.rs"]
 mod edge;

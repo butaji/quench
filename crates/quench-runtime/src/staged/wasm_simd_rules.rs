@@ -104,7 +104,7 @@ macro_rules! simd_kernels {
         }
     };
 }
-crate::staged::wasm_simd_lanes::simd_operator_list!(simd_kernels);
+crate::staged::wasm_lists::simd_operator_list!(simd_kernels);
 
 /// How the lanes of a vector are cut for a lane-wise operation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
