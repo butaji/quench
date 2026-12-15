@@ -1,8 +1,8 @@
 use crate::intl_prelude::*;
-use crate::option_read::{get_option, read_number_option, read_string_option};
+use crate::option_read::read_string_option;
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
+    DIFFERENCE_UNITS, DifferenceOptions, read_difference_increment, read_difference_rounding_mode,
     strip_unit_plural,
 };
 use quench_temporal::{DifferenceDirection, RoundingMode};
@@ -163,8 +163,8 @@ impl Vm {
             return Err(self.type_error(p, "Invalid options".into()));
         }
         let largest = self.difference_unit_option(p, value, "largestUnit", true)?;
-        let increment = self.difference_increment_option(p, value)?;
-        let rounding_mode = self.difference_rounding_mode_option(p, value)?;
+        let increment = read_difference_increment(self, p, value)?;
+        let rounding_mode = read_difference_rounding_mode(self, p, value)?;
         let smallest = self.difference_unit_option(p, value, "smallestUnit", false)?;
         let smallest = smallest.unwrap_or("nanosecond");
         let largest = match largest {
@@ -184,23 +184,6 @@ impl Vm {
             increment: increment as i128,
             rounding_mode,
         })
-    }
-
-    fn difference_increment_option(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<f64, JsError> {
-        Ok(read_number_option(self, p, value, "roundingIncrement")?
-            .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc))
-    }
-
-    fn difference_rounding_mode_option(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<RoundingMode, JsError> {
-        Ok(get_option(self, p, value, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE))
     }
 
     fn difference_unit_option(

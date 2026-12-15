@@ -54,6 +54,25 @@ pub(crate) fn read_difference_option_values(
     })
 }
 
+/// Reads the `roundingIncrement` difference option, truncated; `1` when missing.
+pub(crate) fn read_difference_increment(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    options: Value,
+) -> Result<f64, JsError> {
+    Ok(read_number_option(vm, p, options, "roundingIncrement")?
+        .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc))
+}
+
+/// Reads the `roundingMode` difference option; truncation when missing.
+pub(crate) fn read_difference_rounding_mode(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    options: Value,
+) -> Result<RoundingMode, JsError> {
+    Ok(get_option(vm, p, options, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE))
+}
+
 /// The units a Temporal difference may report, largest first.
 pub(crate) const DIFFERENCE_UNITS: [&str; 10] = [
     "year",
