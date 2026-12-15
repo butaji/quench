@@ -22,11 +22,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         let key = PropertyKey::string(atom);
         if let Some(data) = DataAttributes::of(attributes)
-            && let Some(object_data) = self.object_data(object)
-            && self.property_shape_slot(object_data.shape(), key).is_none()
+            && let Some(shape) = self.object_data(object).map(|data| data.shape())
+            && self.property_shape_slot(shape, key).is_none()
         {
-            let created = self.create_shape_data_property(object, key, value, data);
-            return created.map(|_| ());
+            return self.create_data_on_shape(object, shape, key, value, data);
         }
         self.set_property(object, atom, value)?;
         self.set_property_attributes(object, key, attributes);
