@@ -14,7 +14,7 @@ impl Vm {
     /// Hold back `module`'s evaluated record so evaluating it again builds a new one; false
     /// when it has no evaluated record or one is already held back.
     pub(crate) fn begin_module_replacement(&mut self, module: &crate::ModuleSource) -> bool {
-        let key = super::super::module_graph::module_cache_key(&module.name, "javascript");
+        let key = super::super::module_graph::javascript_cache_key(&module.name);
         let promise = &mut self.realm.promise;
         if promise.module_replacements.contains_key(&key)
             || !promise.modules.get(&key).is_some_and(|record| {
@@ -33,13 +33,13 @@ impl Vm {
 
     /// Keep the replacement record and release the held-back one.
     pub(crate) fn commit_module_replacement(&mut self, name: &str) {
-        let key = super::super::module_graph::module_cache_key(name, "javascript");
+        let key = super::super::module_graph::javascript_cache_key(name);
         self.realm.promise.module_replacements.remove(&key);
     }
 
     /// Restore the held-back record in place of whatever the replacement left.
     pub(crate) fn rollback_module_replacement(&mut self, name: &str) {
-        let key = super::super::module_graph::module_cache_key(name, "javascript");
+        let key = super::super::module_graph::javascript_cache_key(name);
         if let Some(record) = self.realm.promise.module_replacements.remove(&key) {
             self.realm.promise.modules.insert(key, record);
         }

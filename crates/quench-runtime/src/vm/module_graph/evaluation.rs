@@ -51,9 +51,9 @@ impl Vm {
     ) -> Result<bool, crate::stack::StackExhausted> {
         Ok(
             request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-                && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
+                && request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) == JAVASCRIPT_MODULE_TYPE
                 && self.synchronous_graph_has_await(
-                    &module_cache_key(dependency, "javascript"),
+                    &javascript_cache_key(dependency),
                     seen,
                 )?,
         )
@@ -84,7 +84,7 @@ impl Vm {
             .realm
             .promise
             .modules
-            .get(&module_cache_key(&module.name, "javascript"))
+            .get(&javascript_cache_key(&module.name))
             .map(|record| record.outcome)
         {
             Some(ModuleOutcome::Evaluated(_)) | Some(ModuleOutcome::Errored(_)) => Some(true),
@@ -121,7 +121,7 @@ impl Vm {
                 .ok_or_else(|| {
                     self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                 })?;
-            if request.module_type.as_deref().unwrap_or("javascript") != "javascript" {
+            if request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) != JAVASCRIPT_MODULE_TYPE {
                 continue;
             }
             if !self.ready_for_sync_execution(p, &dependency, seen)? {
@@ -136,7 +136,7 @@ impl Vm {
         p: &ResidualProgram,
         module: &ModuleSource,
     ) -> Result<Value, JsError> {
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         if let Some(namespace) = self
             .realm
             .promise
@@ -266,7 +266,7 @@ impl Vm {
         let root = ModuleSource::text(p.source_name.clone(), "");
         let namespace = self.module_namespace(Vec::new())?;
         self.realm.promise.modules.insert(
-            module_cache_key(&p.source_name, "javascript"),
+            javascript_cache_key(&p.source_name),
             ModuleRecord::evaluating_main(namespace),
         );
         self.instantiate_static_module_graph(p, &root, Some(ProgramId::MAIN))?;
@@ -351,7 +351,7 @@ impl Vm {
                 self.prepare_deferred_module_request(
                     p,
                     module,
-                    request.module_type.as_deref().unwrap_or("javascript"),
+                    request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE),
                 )?;
             }
             crate::bytecode::ModuleRequestPhase::Source => {}

@@ -227,34 +227,13 @@ impl Vm {
         let length = self.typed_array_length(view).unwrap_or(0);
         let index = self.atomic_index(p, args.get(1).copied())?;
         self.atomic_validate_index(p, length, index)?;
-        let limit = self.atomic_notify_limit(p, args.get(ATOMIC_NOTIFY_COUNT_ARGUMENT).copied())?;
+        let limit = self.atomic_notify_count_arg(p, args)?;
         if self.typed_array_shared(view) != Some(true) {
             return Ok(Value::number(0.0));
         }
         let buffer = self.typed_array_buffer(view).unwrap_or(Value::UNDEFINED);
         let woken = self.wake_waiters(p, buffer, index, limit)?;
         Ok(Value::number(woken as f64))
-    }
-
-    /// The most waiters `Atomics.notify` wakes for its count argument (`None` when absent).
-    fn atomic_notify_limit(
-        &mut self,
-        p: &ResidualProgram,
-        count_arg: Option<Value>,
-    ) -> Result<usize, JsError> {
-        Ok(match count_arg {
-            None | Some(Value::UNDEFINED) => usize::MAX,
-            Some(value) => {
-                let count = self.to_number(p, value)?;
-                if count.is_nan() || count <= 0.0 {
-                    0
-                } else if count.is_infinite() {
-                    usize::MAX
-                } else {
-                    count.ceil() as usize
-                }
-            }
-        })
     }
 
     /// Wakes up to `limit` unwoken waiters on the element at `index` of `buffer`, settling the

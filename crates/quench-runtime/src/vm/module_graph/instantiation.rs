@@ -11,7 +11,7 @@ impl Vm {
         if !p.is_module() {
             return Ok(());
         }
-        let key = module_cache_key(&p.source_name, "javascript");
+        let key = javascript_cache_key(&p.source_name);
         if !self.realm.promise.modules.contains_key(&key) {
             return Ok(());
         }
@@ -204,7 +204,7 @@ impl Vm {
                 return Ok(false);
             };
             let linked = self.module_namespace_from_static(exports)?;
-            let key = module_cache_key(&module.name, "javascript");
+            let key = javascript_cache_key(&module.name);
             let namespace = self
                 .realm
                 .promise
@@ -231,9 +231,9 @@ impl Vm {
             .get(program)
             .ok_or_else(|| self.expected_error(p, Expected::ModuleProgramIsUnavailable))?;
         for request in &residual.module_requests {
-            let module_type = request.module_type.as_deref().unwrap_or("javascript");
+            let module_type = request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE);
             if request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-                && module_type == "javascript"
+                && module_type == JAVASCRIPT_MODULE_TYPE
             {
                 continue;
             }
@@ -279,7 +279,7 @@ impl Vm {
     /// Marks each module of the graph as linking.
     fn begin_graph_linking(&mut self, graph: &[(ModuleSource, ProgramId)]) {
         for (module, _) in graph {
-            let key = module_cache_key(&module.name, "javascript");
+            let key = javascript_cache_key(&module.name);
             if let Some(record) = self.realm.promise.modules.get_mut(&key) {
                 record.begin_linking();
             }

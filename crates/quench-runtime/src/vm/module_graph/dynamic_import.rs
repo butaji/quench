@@ -78,7 +78,7 @@ impl Vm {
         module_type: Option<&str>,
         phase: crate::bytecode::ModuleRequestPhase,
     ) -> Result<Value, JsError> {
-        let module_type = module_type.unwrap_or("javascript");
+        let module_type = module_type.unwrap_or(JAVASCRIPT_MODULE_TYPE);
         if phase != crate::bytecode::ModuleRequestPhase::Source
             && let Err(error) = self.host.validate_module_type(&module, module_type)
         {
@@ -169,7 +169,7 @@ impl Vm {
                 self.settle_errored_import(&req, reason).map(|()| None)
             }
             ModuleOutcome::Pending(ModulePhase::Loading)
-                if req.module_type == "javascript"
+                if req.module_type == JAVASCRIPT_MODULE_TYPE
                     && req.phase == crate::bytecode::ModuleRequestPhase::Evaluation =>
             {
                 self.queue_dynamic_import_job(
@@ -223,7 +223,7 @@ impl Vm {
         namespace: Value,
     ) -> Result<(), JsError> {
         let namespace = if req.phase == crate::bytecode::ModuleRequestPhase::Defer {
-            if req.module_type == "javascript" {
+            if req.module_type == JAVASCRIPT_MODULE_TYPE {
                 self.cached_deferred_javascript_namespace(req.p, &req.record_key, &req.module)?
             } else {
                 self.deferred_synthetic_module_namespace(req.p, &req.module, req.module_type)?
@@ -243,7 +243,7 @@ impl Vm {
         reason: Value,
     ) -> Result<(), JsError> {
         if req.phase == crate::bytecode::ModuleRequestPhase::Defer
-            && req.module_type == "javascript"
+            && req.module_type == JAVASCRIPT_MODULE_TYPE
         {
             let namespace = self
                 .realm
@@ -291,7 +291,7 @@ impl Vm {
         &mut self,
         req: ImportRequest<'a>,
     ) -> Result<Option<ImportRequest<'a>>, JsError> {
-        if req.module_type != "javascript"
+        if req.module_type != JAVASCRIPT_MODULE_TYPE
             || req.phase != crate::bytecode::ModuleRequestPhase::Evaluation
         {
             return Ok(Some(req));

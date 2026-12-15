@@ -9,7 +9,7 @@ impl Vm {
         p: &ResidualProgram,
         module: &ModuleSource,
     ) -> Result<ProgramId, JsError> {
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let program_id = match self
             .realm
             .promise
@@ -148,7 +148,7 @@ impl Vm {
         pending: bool,
     ) -> Result<(), JsError> {
         if pending && self.module.deferred_dependency_batch {
-            let key = module_cache_key(&module.name, "javascript");
+            let key = javascript_cache_key(&module.name);
             let Some(module_record) = self.realm.promise.modules.get_mut(&key) else {
                 return Err(self.expected_error(p, Expected::ModuleRecordDisappearedDuringAsynchronousEvaluation));
             };
