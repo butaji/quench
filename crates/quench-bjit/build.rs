@@ -234,20 +234,26 @@ fn declare_build_cfg(manifest: &Path) {
 
 /// Pack compatible rows first. Only then select the smallest source family covering every
 /// step in the shard, so adding a heap dependency does not shift the other shards.
-fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
-    let mut parts = vec![(Family::Fixed, vec![])];
+fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
+    let mut parts = vec![Part {
+        body: vec![],
+        needs: Needs::FIXED,
+    }];
     let mut seen = std::collections::BTreeSet::new();
-    for group in instances.chunk_by(|a, b| a.2.group() == b.2.group()) {
-        assert!(seen.insert(group[0].2.group()), "row groups must be contiguous");
-        let units = shards::units(group, |(_, (_, unit), _)| *unit);
-        for part in shards::split(&units, |(_, (weight, _), _)| *weight) {
-            let family = part
+    for group in instances.chunk_by(|a, b| a.needs.family.group() == b.needs.family.group()) {
+        assert!(
+            seen.insert(group[0].needs.family.group()),
+            "row groups must be contiguous"
+        );
+        let units = shards::units(group, |row| row.needs.units);
+        for part in shards::split(&units, |row| row.needs.weight) {
+            let needs = part
                 .iter()
                 .flat_map(|unit| unit.iter())
-                .map(|row| row.2)
-                .reduce(Family::join)
+                .map(|row| row.needs)
+                .reduce(Needs::join)
                 .expect("a generated shard has at least one row");
-            parts.push((family, part));
+            parts.push(Part { body: part, needs });
         }
     }
     parts
@@ -255,21 +261,20 @@ fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
 
 /// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
 /// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
-fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
-    for (shard, (family, part)) in parts.iter().enumerate() {
+fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+    for (shard, part) in parts.iter().enumerate() {
         let rows = part
+            .body
             .iter()
             .enumerate()
             .map(|(unit, rows)| {
                 format!(
                     "mod unit_{unit} {{\nuse super::*;\n{}}}\n",
-                    rows.iter()
-                        .map(|(row, _, _)| row.as_str())
-                        .collect::<String>()
+                    rows.iter().map(|row| row.body.as_str()).collect::<String>()
                 )
             })
             .collect::<String>();
-        let (calls, generated) = if *family == Family::Call {
+        let (calls, generated) = if part.needs.family == Family::Call {
             (rows, String::new())
         } else {
             (String::new(), rows)
@@ -282,15 +287,12 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
 
 /// Cargo watches the union. Each shard inherits its family digest and adds
 /// its generated files once, before the CPU variants diverge.
-fn shard_inputs(
-    out: &Path,
-    parts: &[(Family, Vec<&[Instance]>)],
-    args: &[String],
-) -> Vec<ShardPlan> {
+fn shard_inputs(out: &Path, parts: &[Part<'_>], args: &[String]) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
-    let families: std::collections::BTreeSet<_> = parts.iter().map(|(family, _)| *family).collect();
+    let families: std::collections::BTreeSet<_> =
+        parts.iter().map(|part| part.needs.family).collect();
     for family in families {
         let sources = Discovery::new(out, family, args)
             .sources(&mut files)
@@ -306,12 +308,15 @@ fn shard_inputs(
     parts
         .iter()
         .enumerate()
-        .map(|(shard, (family, part))| {
-            let mut digest = inputs[family];
+        .map(|(shard, part)| {
+            let mut digest = inputs[&part.needs.family];
             for EnvFile(_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
-            ShardPlan::new(*family, digest, part)
+            ShardPlan {
+                body: digest,
+                needs: part.needs,
+            }
         })
         .collect()
 }
@@ -341,10 +346,6 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     }
     tables
 }
-
-/// A generated row: its macro invocation, its compile and unit weights (`shards::NUMBER_WEIGHT`, `shards::UNIT_NUMBER`
-/// and the weights beside them), and its family.
-type Instance = (String, (usize, usize), Family);
 
 type GeneratedFiles = [EnvFile<'static>; 2];
 

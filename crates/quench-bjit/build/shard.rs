@@ -151,26 +151,7 @@ pub(super) fn base_args() -> Vec<String> {
 
 /// The CPU-independent inputs of one shard. Each target variant specializes
 /// the same plan with its own rustc options and object store key.
-pub(super) struct ShardPlan {
-    pub(super) family: Family,
-    pub(super) inputs: cache::Inputs,
-    pub(super) weight: usize,
-}
-
-impl ShardPlan {
-    pub(super) fn new(family: Family, inputs: cache::Inputs, units: &[&[Instance]]) -> Self {
-        let weight = units
-            .iter()
-            .flat_map(|unit| unit.iter())
-            .map(|(_, (weight, _), _)| weight)
-            .sum();
-        Self {
-            family,
-            inputs,
-            weight,
-        }
-    }
-}
+pub(super) type ShardPlan = Projection<cache::Inputs>;
 
 pub(super) fn shard_job(
     out: &Path,
@@ -179,11 +160,7 @@ pub(super) fn shard_job(
     cpu: Option<&str>,
     base: &[String],
 ) -> Shard {
-    let ShardPlan {
-        family,
-        inputs,
-        weight,
-    } = *plan;
+    let Needs { family, weight, .. } = plan.needs;
     let name = cpu.unwrap_or("native");
     let mut args = base.to_vec();
     if let Some(cpu) = cpu {
@@ -195,7 +172,7 @@ pub(super) fn shard_job(
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = generated_files(out, shard);
-    let fingerprint = inputs.fingerprint(&rustc(), &args);
+    let fingerprint = plan.body.fingerprint(&rustc(), &args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
         cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
@@ -226,7 +203,10 @@ pub(super) fn shard_command() -> Command {
 
 #[test]
 fn shard_identity_binds_effective_flags_and_cpu() {
-    let plan = ShardPlan::new(Family::Fixed, cache::Inputs::new(), &[]);
+    let plan = ShardPlan {
+        body: cache::Inputs::new(),
+        needs: Needs::FIXED,
+    };
     let key = |flags: &str, cpu| {
         shard_job(
             Path::new("."),

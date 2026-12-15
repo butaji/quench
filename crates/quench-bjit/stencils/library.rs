@@ -29,7 +29,7 @@ fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
 }
 
 /// Bitwise operations consume even a pinned double through ToInt32.
-pub(super) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
+pub(crate) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
     kind <= NE && !is_bitwise(kind) && any_double(d, a, b)
 }
 

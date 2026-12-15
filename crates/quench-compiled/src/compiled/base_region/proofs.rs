@@ -140,6 +140,13 @@ pub fn receiver(row: &Decoded) -> Option<Register> {
     }
 }
 
+/// A post-access guard can inspect the original receiver only while its
+/// register still holds it. A destructive read may replace it with any value,
+/// including null. Its destination needs independent evidence (typed_object).
+pub fn surviving_receiver(row: &Decoded) -> Option<Register> {
+    receiver(row).filter(|&r| !row.completes && row.dst != Some(r) && row.also != Some(r))
+}
+
 /// The register a plain move copies into its destination.
 fn copied(row: &Decoded) -> Option<Register> {
     (row.kind == Kind::Move && row.heap.is_none() && row.step.is_none() && !row.checked)
@@ -241,7 +248,7 @@ fn shape_read(row: &Decoded, proved: &mut Proved) {
 
 /// The receiver an inline-cache access names is a direct object after it, established by the body.
 fn established(proved: &mut Proved, row: &Decoded) {
-    if let Some(register) = receiver(row) {
+    if let Some(register) = surviving_receiver(row) {
         let root = proved.root(register);
         if !proved.objects.contains(&root) {
             proved.objects.push(root);

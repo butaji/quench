@@ -36,10 +36,6 @@ impl Trace {
     pub fn of(step: Step) -> Self {
         Trace(vec![step])
     }
-    /// One ordered step per leaf, including pure leaves.
-    pub(crate) fn atoms(effects: impl Iterator<Item = Effects>) -> Self {
-        Self(effects.map(Step::Atom).collect())
-    }
     /// `self`, then `other`.
     pub fn then(mut self, other: Trace) -> Trace {
         self.0.extend(other.0);
@@ -50,11 +46,26 @@ impl Trace {
     }
     /// The union of the steps' effects: a derived helper that forgets the order.
     pub fn summary(&self) -> Effects {
-        self.0.iter().fold(Effects::PURE, |all, step| all | step.effects())
+        let mut effects = Effects::PURE;
+        effects.extend(self.0.iter().copied());
+        effects
     }
     /// Whether reordering this trace with `other` is unobservable. Decided on the summaries: a conflict between any
     /// step of one and any step of the other is a conflict of the unions, since the predicate is an existential.
     pub fn commutes_with(&self, other: &Trace) -> bool {
         self.summary().commutes_with(other.summary())
+    }
+}
+
+impl Extend<Step> for Trace {
+    fn extend<I: IntoIterator<Item = Step>>(&mut self, steps: I) {
+        self.0.extend(steps);
+    }
+}
+
+/// Forget order at the consumer. A summary needs no intermediate trace or storage.
+impl Extend<Step> for Effects {
+    fn extend<I: IntoIterator<Item = Step>>(&mut self, steps: I) {
+        *self = steps.into_iter().fold(*self, |all, step| all | step.effects());
     }
 }
