@@ -26,7 +26,7 @@ pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::C
 pub fn concrete_returns_callee_completion(result: Register) -> bool {
     returns_callee_completion(
         &mut super::Concrete::new(),
-        u64::from(result),
+        u64::from(result.raw()),
     )
 }
 
@@ -71,7 +71,7 @@ pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
     result: Register,
     value: S::Word,
 ) -> C::Out {
-    if result & RETURN_REGISTER != 0 {
+    if concrete_returns_callee_completion(result) {
         return call.returned(stage, value);
     }
     let registers = call.registers(stage);

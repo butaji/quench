@@ -21,7 +21,7 @@
 use crate::bytecode::Atom;
 use super::call::admit_room;
 use super::region::Region;
-use super::{Stage, word_bytes};
+use super::{Stage, word_offset};
 use crate::Value;
 use crate::bytecode::{RETURN_REGISTER, Register};
 use crate::staged::AllocKind;
@@ -49,7 +49,7 @@ pub struct StepReads {
 /// generator's step does not. A site operand, so a tier decides it at decode, no row.
 #[inline]
 pub const fn resumes_at_site(result: Register) -> bool {
-    result & RETURN_REGISTER == 0
+    result.raw() & RETURN_REGISTER == 0
 }
 
 /// Admits a resumed generator's activation at index `depth` (the activations' count) within
@@ -111,9 +111,9 @@ pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
 #[inline(always)]
 fn write_done<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, done: S::Word) {
     let at = Region::Frame.mutable();
-    stage.store_u64(at, registers, word_bytes(reads.done) as i32, done);
+    stage.store_u64(at, registers, word_offset(reads.done), done);
     if let Some(flag) = reads.flag {
-        stage.store_u64(at, registers, word_bytes(flag) as i32, done);
+        stage.store_u64(at, registers, word_offset(flag), done);
     }
 }
 
@@ -132,7 +132,7 @@ pub(crate) fn step_yielded<S: Stage>(
     stage.store_u64(
         Region::Frame.mutable(),
         registers,
-        word_bytes(reads.value) as i32,
+        word_offset(reads.value),
         value,
     );
 }
@@ -259,7 +259,7 @@ mod tests {
     fn a_resume_is_admitted_below_the_limit_and_not_for_a_returning_call() {
         assert_eq!(concrete_admit_resume(0, 1), Some(0));
         assert_eq!(concrete_admit_resume(1, 1), None);
-        assert!(resumes_at_site(5) && !resumes_at_site(5 | RETURN_REGISTER));
+        assert!(resumes_at_site(Register::from_raw(5)) && !resumes_at_site(Register::from_raw(5 | RETURN_REGISTER)));
     }
 
     #[test]
@@ -273,9 +273,9 @@ mod tests {
         let marker = Value::integer(77);
         let mut window = [marker; 4];
         let reads = StepReads {
-            done: 0,
-            value: 2,
-            flag: Some(1),
+            done: Register::from_raw(0),
+            value: Register::from_raw(2),
+            flag: Some(Register::from_raw(1)),
         };
         concrete_step_yielded(window.as_mut_ptr(), reads, Value::integer(9));
         assert_eq!(

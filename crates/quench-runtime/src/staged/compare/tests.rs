@@ -189,3 +189,28 @@ fn registers_decision(operator: u32) -> GeneralBinary {
         right: Operand::register(1),
     }
 }
+
+#[test]
+fn comparison_domains_are_symmetric_and_preserve_absence() {
+    use super::Held::{Byte, Float64, Int32, MaybeNumber, Optional, Other, Word};
+    let all = [Int32, Float64, Optional, MaybeNumber, Word, Byte, Other];
+    for left in all {
+        for right in all {
+            for flag in [false, true] {
+                assert_eq!(pair_fact(left, right, flag), pair_fact(right, left, flag));
+            }
+        }
+    }
+    for optional in [Optional, MaybeNumber] {
+        for numeric in [Int32, Float64] {
+            assert_eq!(pair_fact(optional, numeric, false), Some(PairFact::Number(Domain::Float64)));
+            assert_eq!(pair_fact(optional, numeric, true), Some(PairFact::Absent));
+        }
+        for other in [Optional, MaybeNumber] {
+            assert_eq!(pair_fact(optional, other, false), Some(PairFact::Absent));
+        }
+        for unrelated in [Byte, Word, Other] {
+            assert_eq!(pair_fact(optional, unrelated, true), None);
+        }
+    }
+}

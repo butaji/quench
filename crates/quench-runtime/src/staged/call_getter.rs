@@ -150,7 +150,7 @@ pub fn step_getter_invoke_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     let site = Invocation {
         callee: Callee::Known(function),
         receiver: Receiver::Base,
-        arguments: Arguments::Window { first: 0, count: 0 },
+        arguments: Arguments::Window { first: Register::from_raw(0), count: 0 },
         result,
         returns: false,
         forwards: false,

@@ -98,7 +98,7 @@ pub fn made_closure_function(instruction: WideInstruction) -> Option<u32> {
 
 /// The atom and cache site of a by-name global read (`LoadName`, `LoadNameCall`), where `instruction` is one.
 #[allow(unreachable_patterns)]
-pub fn loaded_name_site(instruction: WideInstruction) -> Option<(u32, u16)> {
+pub fn loaded_name_site(instruction: WideInstruction) -> Option<(crate::bytecode::Atom, u16)> {
     match Operation::<(), ()>::decode_load_name(instruction, ())? {
         Operation::LoadName { atom, site, .. } => Some((atom, site)),
         operation_variants!() => None,

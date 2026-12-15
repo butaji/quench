@@ -44,3 +44,10 @@ impl Register {
         Self(self.0 + offset)
     }
 }
+
+/// Register indices widen losslessly for the signed displacement of a frame access.
+impl From<Register> for i32 {
+    fn from(register: Register) -> Self {
+        Self::from(register.raw())
+    }
+}

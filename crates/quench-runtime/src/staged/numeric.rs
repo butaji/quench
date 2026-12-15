@@ -414,7 +414,7 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             relation,
             ..
-        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
+        }) if !relation.is_equality() => (destination, left, right, relation.code()),
         NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
         NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
         NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |

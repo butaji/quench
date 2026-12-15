@@ -42,6 +42,30 @@ impl<W, P> Operation<W, P> {
             .then(|| (instruction.result_register(), instruction.constant_index()))
     }
 
+    #[cfg(not(stencil_build))]
+    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
+    /// tier prologue and body entry records.
+    #[inline(always)]
+    pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
+        Some(match instruction.op() {
+            Op::StringCaseIndex => Self::StringCaseIndex {
+                destination: instruction.result_register(),
+                source: instruction.register_c(),
+                start: instruction.imm(),
+                count: instruction.element_count(),
+            },
+            Op::TierPrologue => Self::Prologue {
+                function: instruction.imm(),
+                parameters: instruction.a(),
+            },
+            Op::BodyEntry => Self::BodyEntry {
+                function: instruction.imm(),
+                binds_this: instruction.b() != 0,
+            },
+            _ => return None,
+        })
+    }
+
     /// The record the `Op::Move` arm of `decode_flow` reads as `Move { destination: a, source: b }`:
     /// that arm's inverse, which a tier's rewrite writes a copy with.
     #[cfg(not(stencil_build))]
@@ -256,29 +280,6 @@ impl Operation<u64, ()> {
             Self::WasmAccess { .. } | Self::WasmVector { .. } | Self::Prologue { .. } |
             Self::BodyEntry { .. } => None,
         }
-    }
-
-    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
-    /// tier prologue and body entry records.
-    #[inline(always)]
-    pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::StringCaseIndex => Self::StringCaseIndex {
-                destination: instruction.result_register(),
-                source: instruction.register_c(),
-                start: instruction.imm(),
-                count: instruction.element_count(),
-            },
-            Op::TierPrologue => Self::Prologue {
-                function: instruction.imm(),
-                parameters: instruction.a(),
-            },
-            Op::BodyEntry => Self::BodyEntry {
-                function: instruction.imm(),
-                binds_this: instruction.b() != 0,
-            },
-            _ => return None,
-        })
     }
 
     /// Whether `instruction` is a call through its callee register (`Call`, including the eval

@@ -45,9 +45,9 @@ pub unsafe fn concrete_global_field_hit(
     let word = auxiliary_word(&mut stage, record);
     let shaped = Shaped::of_guard(record);
     // Each arm's form is a constant, so its layout tests no bit.
-    let layout = if word == u64::from(shape) {
+    let layout = if word == u64::from(shape.raw()) {
         proved_own_layout(&mut stage, shaped, 0, usize::from(slot) + 1)
-    } else if word == u64::from(shape | OBJECT.extras_form) {
+    } else if word == u64::from(shape.raw() | OBJECT.extras_form) {
         proved_own_layout(
             &mut stage,
             shaped,

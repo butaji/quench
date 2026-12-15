@@ -204,12 +204,11 @@ fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
 /// alone: the nullish types are, and objects, Numbers and Booleans are not.
 #[inline(always)]
 fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool> {
-    // Language-set tests only (`within_languages`), so a stencil's constant type folds them.
-    if ty.within_languages(Type::language(ValueType::Null)) {
+    if ty.is_subtype(Type::language(ValueType::Null)) {
         Some(!STRICT || matches!(expected, ValueType::Null))
-    } else if ty.within_languages(Type::language(ValueType::Undefined)) {
+    } else if ty.is_subtype(Type::language(ValueType::Undefined)) {
         Some(!STRICT || matches!(expected, ValueType::Undefined))
-    } else if STRICT && ty.within_languages(Type::language(expected).complement_languages()) {
+    } else if STRICT && ty.is_subtype(Type::language(expected).complement_languages()) {
         // Strict equality cannot cross language kinds, including a function versus nil.
         Some(false)
     } else {

@@ -61,7 +61,7 @@ pub fn enumerated_read_registers<W, P>(
 #[allow(unreachable_patterns)]
 pub fn defined_field<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register, u32)> {
+) -> Option<(Register, Register, crate::bytecode::Atom)> {
     match operation {
         Some(Operation::Protocol {
             step: Protocol::Class(ClassStep::DefineField { atom, .. }),

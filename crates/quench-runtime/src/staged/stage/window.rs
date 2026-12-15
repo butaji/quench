@@ -11,7 +11,7 @@ pub enum Passed<'a, W> {
     /// `count` consecutive words at `arguments`.
     Window { arguments: W, count: u16 },
     /// The words of the caller's file at `file` that the register numbers `registers` name, in order.
-    List { file: W, registers: &'a [u16] },
+    List { file: W, registers: &'a [Register] },
 }
 
 impl<W> Passed<'_, W> {
@@ -50,7 +50,7 @@ pub fn fill_by_rows<S: Stage + ?Sized>(
                 word_offset(Register::from_raw(index as u16)),
             ),
             Passed::List { file, registers } => {
-                stage.load_u64(Region::Frame.mutable(), file, word_offset(Register::from_raw(registers[index])))
+                stage.load_u64(Region::Frame.mutable(), file, word_offset(registers[index]))
             }
         };
         stage.store_u64(Region::Frame.mutable(), top, word_offset(Register::from_raw(next)), value);

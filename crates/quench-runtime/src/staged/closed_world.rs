@@ -2,6 +2,7 @@
 //! fold over its reached rows (`demand::fold_all`), then proves what the closed lowering reads from it: each site's
 //! placement (`lifetime::plans`) and the storage its fields, cells and elements keep (`StorageFacts`). The result, a `ClosedWorld`, answers through `proven` (one typed decision per query), `storage` and
 //! `reached`. The raw stage, its solves and its frames never leave the solver.
+use crate::bytecode::Atom;
 use super::abstract_flow::Solved;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_program::{solve_modules, solve_set};
@@ -67,7 +68,7 @@ pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<Closed
     let mut solved = solve_roots(&mut stage, set, roots);
     demand::fold_all(set, &mut solved);
     let storage = StorageFacts::of(set, &stage, &solved)?;
-    let placed = |site: Site, atom: u32| storage.word_held(site, atom);
+    let placed = |site: Site, atom: Atom| storage.word_held(site, atom);
     let plans = lifetime::plans(Some(set), &stage, &solved, &placed);
     Ok(ClosedWorld {
         facts: Facts(RefCell::new(stage)),

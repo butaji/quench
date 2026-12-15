@@ -14,6 +14,7 @@
 //! atom of that one site, so no word of the record is ever read as an address. The driver then needs no memory for
 //! it: each field is one variable of the activation.
 
+use crate::bytecode::Atom;
 use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
 use crate::bytecode::WideInstruction;
@@ -40,7 +41,7 @@ pub(super) fn fields_only(
     stage: &Abstract,
     solved: &[Option<Solved>],
     site: Site,
-    placed: &dyn Fn(Site, u32) -> bool,
+    placed: &dyn Fn(Site, Atom) -> bool,
 ) -> bool {
     let keeps = Keeps { stage, site, placed };
     fold_forward(set, solved, &keeps, true)
@@ -50,7 +51,7 @@ pub(super) fn fields_only(
 struct Keeps<'a> {
     stage: &'a Abstract,
     site: Site,
-    placed: &'a dyn Fn(Site, u32) -> bool,
+    placed: &'a dyn Fn(Site, Atom) -> bool,
 }
 
 impl<'a> Semantics for Keeps<'a> {
@@ -81,15 +82,15 @@ impl Keeps<'_> {
 fn field_keeps(
     stage: &Abstract,
     site: Site,
-    placed: &dyn Fn(Site, u32) -> bool,
-    (base, atom): (Slot, u32),
+    placed: &dyn Fn(Site, Atom) -> bool,
+    (base, atom): (Slot, Atom),
     access: Access,
     row: &Snapshot,
 ) -> bool {
     let holds = |slot: Slot| stage.reachable_sites(slot.value).contains(&site);
     let stores_site = match access {
         Access::Read(..) => false,
-        Access::Store(value) => holds(row.slots[usize::from(value)]),
+        Access::Store(value) => holds(row.slots[value.index()]),
     };
     let base_keeps = !holds(base) || (*stage.sites(base.value) == [site] && placed(site, atom));
     base_keeps && !stores_site
@@ -100,7 +101,7 @@ fn field_keeps(
 fn operand_holds(stage: &Abstract, site: Site, instruction: WideInstruction, row: &Snapshot) -> bool {
     let holds = |slot: Slot| stage.reachable_sites(slot.value).contains(&site);
     match read_registers(instruction) {
-        Ok(registers) => registers.into_iter().any(|register| holds(row.slots[usize::from(register)])),
+        Ok(registers) => registers.into_iter().any(|register| holds(row.slots[register.index()])),
         Err(_) => row.slots.iter().any(|&slot| holds(slot)),
     }
 }
