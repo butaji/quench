@@ -233,14 +233,10 @@ pub(crate) fn unref_handle(
 
 pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let yes = node_state(c)
-        .borrow()
-        .native
-        .pipe
-        .entries
-        .get(&id)
-        .is_some_and(|e| e.referenced.has_ref());
-    Ok(c.boolean(yes))
+    let yes = crate::modules::handle_state::has_ref(c, |s| {
+        s.native.pipe.entries.get(&id).map(|e| &e.referenced)
+    });
+    Ok(c.boolean(yes.unwrap_or(false)))
 }
 
 pub(crate) fn fd(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

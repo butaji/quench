@@ -13,12 +13,7 @@ pub(crate) fn close(
     if !shared.borrow().modules.udp.endpoints.contains_key(&id) {
         return Ok(c.undefined());
     }
-    let key = crate::modules::net_reference_shared_vm::onclose_symbol(c)?;
-    if let Some(callback) = args.first() {
-        if c.is_callable_rooted(*callback)? {
-            c.set_property_rooted(receiver, key, *callback, receiver)?;
-        }
-    }
+    crate::modules::net_reference_shared_vm::store_onclose(c, receiver, args)?;
     let mut socket = shared
         .borrow_mut()
         .modules

@@ -2,6 +2,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
+use crate::modules::handle_state::{has_ref, set_ref};
 
 pub(super) fn handle_id(
     context: &mut NativeContext<'_>,
@@ -62,14 +63,9 @@ pub(crate) fn handle_ref(
         .map(|value| context.truthy_rooted(value))
         .transpose()?
         .unwrap_or(false);
-    node_state(context)
-        .borrow_mut()
-        .modules
-        .fs_watch
-        .handles
-        .get_mut(&id)
-        .expect("resolved handle")
-        .referenced = RefState::from(refed);
+    set_ref(context, refed, |s| {
+        Some(&mut s.modules.fs_watch.handles.get_mut(&id).expect("resolved handle").referenced)
+    });
     Ok(context.undefined())
 }
 pub(crate) fn handle_has_ref(
@@ -79,16 +75,10 @@ pub(crate) fn handle_has_ref(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let referenced = node_state(context)
-        .borrow()
-        .modules
-        .fs_watch
-        .handles
-        .get(&id)
-        .expect("resolved handle")
-        .referenced
-        .has_ref();
-    Ok(context.boolean(referenced))
+    let referenced = has_ref(context, |s| {
+        Some(&s.modules.fs_watch.handles.get(&id).expect("resolved handle").referenced)
+    });
+    Ok(context.boolean(referenced.unwrap_or(false)))
 }
 pub(crate) fn handle_initialized(
     context: &mut NativeContext<'_>,

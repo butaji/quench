@@ -4,6 +4,9 @@
 //! allows, so a handle cannot hold a combination such as "closed but not
 //! closing".
 
+use crate::host::SharedNodeState;
+use crate::modules::js::{InNodeHost, node_state};
+
 /// Whether a handle still accepts work or is closing. A closed handle is removed from its
 /// table, so the closed state has no value of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -86,6 +89,27 @@ impl From<bool> for RefState {
             Self::Unreferenced
         }
     }
+}
+
+/// Sets the reference state `lookup` finds; false, changing nothing, when no handle matches.
+pub(crate) fn set_ref(
+    c: &mut impl InNodeHost,
+    value: bool,
+    lookup: impl FnOnce(&mut SharedNodeState) -> Option<&mut RefState>,
+) -> bool {
+    let shared = node_state(c);
+    let mut state = shared.borrow_mut();
+    lookup(&mut *state).map(|referenced| *referenced = RefState::from(value)).is_some()
+}
+
+/// The reference state `lookup` finds in the shared node state, or None when no handle matches.
+pub(crate) fn has_ref(
+    c: &mut impl InNodeHost,
+    lookup: impl FnOnce(&SharedNodeState) -> Option<&RefState>,
+) -> Option<bool> {
+    let shared = node_state(c);
+    let state = shared.borrow();
+    lookup(&*state).map(|referenced| referenced.has_ref())
 }
 
 /// Which directions of a stream have reached end-of-stream.
