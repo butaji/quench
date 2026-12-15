@@ -32,6 +32,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members
 use crate::modules::js::{get, node_state, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_plain_text_coded, Plain};
+use crate::modules::util_system_error_shared_vm::system_error_entry;
 use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.
@@ -274,15 +275,6 @@ const PORTABLE_SIGNALS: &[(&str, f64)] = &[
     ("SIGKILL", 9.0),
     ("SIGTERM", 15.0),
 ];
-/// The errno names `process._kill` reports.
-const KILL_ERRORS: &[(f64, &str)] = &[
-    (1.0, "EPERM"),
-    (2.0, "ENOENT"),
-    (3.0, "ESRCH"),
-    (13.0, "EACCES"),
-    (22.0, "EINVAL"),
-];
-
 /// `process.kill(pid[, signal])` over `process._kill`, where the host has no signal table.
 pub(crate) fn kill_portable(
     c: &mut Context<'_>,
@@ -361,9 +353,8 @@ fn kill_failure(c: &mut Context<'_>, result: RootId) -> RootedError {
         .rooted_value(result)
         .and_then(|value| value.as_number())
         .unwrap_or(f64::NAN);
-    let name = KILL_ERRORS
-        .iter()
-        .find(|(code, _)| *code == errno)
-        .map_or("UNKNOWN", |(_, name)| *name);
+    // `_kill` reports a failure as the errno, signed either way by platform; libuv names the
+    // negative form.
+    let name = system_error_entry(-errno.abs()).map_or("UNKNOWN", |(name, _)| name);
     throw_plain_text_coded(c, Plain::Error, name, &format!("kill {name}"))
 }

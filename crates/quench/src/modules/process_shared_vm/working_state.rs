@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{
-    plain_text_coded, throw_plain_coded, throw_with_code, Plain,
+    Plain, plain_text_coded, throw_plain_coded, throw_with_code,
 };
 
 pub(crate) fn cwd(
@@ -16,18 +16,15 @@ pub(crate) fn cwd(
     match cwd.query_path() {
         Ok(path) => Ok(context.string_rooted(&path.to_string_lossy())),
         Err(error) => {
-            let (code, errno) = super::super::fs_error_codes::code_for(&error);
-            let message = if code == "ENOENT" {
+            let failure = super::super::fs_error_codes::IoFailure::from_io(&error);
+            let message = if failure.code == "ENOENT" {
                 "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd".to_owned()
             } else {
-                format!(
-                    "{code}: {}, uv_cwd",
-                    super::super::fs_error_codes::strerror(code)
-                )
+                failure.message("uv_cwd")
             };
-            let error = plain_text_coded(context, Plain::Error, code, &message)?;
+            let error = plain_text_coded(context, Plain::Error, failure.code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
-            let errno = context.number(errno as f64);
+            let errno = context.number(failure.errno as f64);
             install(context, error, "errno", errno)?;
             Err(context.throw(error))
         }

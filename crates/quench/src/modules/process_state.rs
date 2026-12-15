@@ -204,15 +204,11 @@ pub(crate) fn chdir_error(
     destination: &str,
     error: std::io::Error,
 ) -> ChdirError {
-    let (code, errno) = crate::modules::fs_error_codes::code_for(&error);
-    let message = format!(
-        "{code}: {}, chdir '{}' -> '{destination}'",
-        crate::modules::fs_error_codes::strerror(code),
-        previous.display(),
-    );
+    let failure = crate::modules::fs_error_codes::IoFailure::from_io(&error);
+    let message = failure.message(&format!("chdir '{}' -> '{destination}'", previous.display()));
     ChdirError {
-        code,
-        errno,
+        code: failure.code,
+        errno: failure.errno,
         path: previous.to_string_lossy().into_owned(),
         destination: destination.to_owned(),
         message,

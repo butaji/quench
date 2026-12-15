@@ -1,13 +1,12 @@
 //! Linux glibc translation: symbol mapping owned by vendored libuv getaddrinfo.c.
 //! UV numbers come from the existing generated authoritative UV_ERRORS table.
 use super::backend::{GaiCode, ResolveError};
-fn uv(name: &str) -> i32 {
-    crate::modules::util_system_error_shared_vm::system_error_number(name)
-        .expect("libuv generated table contains EAI status")
-}
+use crate::modules::util_system_error_shared_vm::system_error_number;
 pub fn status(error: ResolveError) -> i32 {
+    let uv =
+        |name: &str| system_error_number(name).expect("libuv generated table contains EAI status");
     match error {
-        ResolveError::InteriorNul => uv("EINVAL"),
+        ResolveError::InteriorNul => -libc::EINVAL,
         ResolveError::NoData => uv("EAI_NODATA"),
         ResolveError::Gai(code) => uv(gai_name(code)),
         ResolveError::System(errno) => -errno.expect("EAI_SYSTEM preserves errno"),

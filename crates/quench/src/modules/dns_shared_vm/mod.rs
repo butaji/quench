@@ -402,7 +402,7 @@ pub(crate) fn query(
     let name = text(c, args, FOURTH_ARGUMENT)?;
     let config = with_channel(c, args, |config| config.clone())?;
     let Some(job) = query_job(config, kind, &name) else {
-        return Ok(c.number(f64::from(system::uv_code("EINVAL"))));
+        return Ok(c.number(f64::from(-libc::EINVAL)));
     };
     let (id, completions) = register(c, request, channel)?;
     // The loop's wake descriptor ends its idle wait when this query's completion lands.

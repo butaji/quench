@@ -1,8 +1,8 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
 use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
+    Attr, Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{get, node_state, Context};
+use crate::modules::js::{Context, get, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
@@ -11,16 +11,18 @@ include!("uv_errors.rs");
 pub(crate) fn system_error_number(name: &str) -> Option<i32> {
     UV_ERRORS.iter().find(|row| row.1 == name).map(|row| row.0)
 }
-pub(crate) fn system_error_code(number: f64) -> Option<&'static str> {
+/// The `(code, message)` libuv gives an error number: what `uv_err_name` and `uv_strerror` report.
+pub(crate) fn system_error_entry(number: f64) -> Option<(&'static str, &'static str)> {
     UV_ERRORS
         .iter()
         .find(|row| f64::from(row.0) == number)
-        .map(|row| row.1)
+        .map(|row| (row.1, row.2))
 }
 pub(crate) fn system_error_name(number: f64) -> String {
-    system_error_code(number)
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("Unknown system error {number}"))
+    system_error_entry(number).map_or_else(
+        || format!("Unknown system error {number}"),
+        |(code, _)| code.to_owned(),
+    )
 }
 // libuv's UDP protocol flag, also consumed by the native datagram transport.
 pub(crate) const UV_UDP_REUSEADDR: i32 = 4;
@@ -104,11 +106,10 @@ pub(crate) fn error_message(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let value = number(c, args)?;
-    let message = UV_ERRORS
-        .iter()
-        .find(|row| f64::from(row.0) == value)
-        .map(|row| row.2.to_owned())
-        .unwrap_or_else(|| format!("Unknown system error {value}"));
+    let message = system_error_entry(value).map_or_else(
+        || format!("Unknown system error {value}"),
+        |(_, message)| message.to_owned(),
+    );
     Ok(c.string_rooted(&message))
 }
 pub(crate) fn error_map(
