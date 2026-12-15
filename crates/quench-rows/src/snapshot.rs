@@ -28,13 +28,19 @@ impl From<ClosedWorld> for ProvenFact {
 
 /// A fact an edge proved, valid while the stamp's generation holds. It keeps the fact its `Proven` named: the
 /// fact is read from the proof, never supplied beside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Proof {
     fact: ProvenFact,
     stamp: Stamp,
 }
 
 impl Proof {
+    /// A second copy of this proof for a snapshot that outlives the specialization holding the first:
+    /// the proof is named by both, so the duplicate is intended.
+    pub fn share(&self) -> Self {
+        Self { fact: self.fact, stamp: self.stamp }
+    }
+
     /// The fact `proven` proves, resting on `stamp`. The `Proven` is borrowed: its owner keeps it, so the rewrites
     /// the fact licenses discharge from it (`specialization::Observation`).
     pub fn new<F: Fact + Copy + Into<ProvenFact>>(proven: &Proven<F>, stamp: Stamp) -> Self {
@@ -50,7 +56,7 @@ impl Proof {
 
 /// The values a program is specialized against: build-time values, stable values with their dependency, the dynamic
 /// operands a residual reads at run time, and the facts an edge proved.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Snapshot {
     statics: Vec<Static<u64>>,
     stable: Vec<Stable<u64, Dep>>,

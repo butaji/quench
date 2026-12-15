@@ -71,7 +71,7 @@ fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Valu
     frame.dynamic_bindings = vec![(held_atom, held)];
     let continuation = Continuation::suspend(
         frame,
-        Completion::Yield(Value::UNDEFINED),
+        Resumption::Yield(Value::UNDEFINED),
         None,
         Value::UNDEFINED,
     );
@@ -181,7 +181,7 @@ fn suspended_async_activations_keep_their_live_values_across_collections() {
 
 #[test]
 fn suspended_owners_trace_complete_frame_and_request_state() {
-    for completion in [Completion::Return, Completion::Yield, Completion::Await] {
+    for completion in [Resumption::Return, Resumption::Yield, Resumption::Await] {
         for generator in [false, true] {
             check_suspended_owner_roots(completion, generator);
         }
@@ -297,7 +297,7 @@ fn suspend_owner(
     vm: &mut Vm,
     objects: &OwnerObjects,
     generator: bool,
-    completion: fn(Value) -> Completion,
+    completion: fn(Value) -> Resumption,
 ) -> quench_runtime::heap::RootId {
     let atom = vm.intern_atom("binding");
     let frame = suspended_frame(atom, objects);
@@ -351,7 +351,7 @@ fn assert_resumed_owner_frame(
 }
 
 /// Suspends an owner and checks that it traces all of its values until it is released.
-fn check_suspended_owner_roots(completion: fn(Value) -> Completion, generator: bool) {
+fn check_suspended_owner_roots(completion: fn(Value) -> Resumption, generator: bool) {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize("", "suspended-owner-roots.js").unwrap();
     vm.initialize(&program).unwrap();
@@ -392,7 +392,7 @@ fn suspended_frame(
     objects: &OwnerObjects,
 ) -> super::super::Frame {
     super::super::Frame {
-        context: CallContext::Internal,
+        context: CallOrigin::Internal,
         reflected_parameters: 0,
         original_arguments: vec![],
         program: super::super::program_store::ProgramId::MAIN,

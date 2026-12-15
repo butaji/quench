@@ -4,7 +4,7 @@
 use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Type, TypeOfValue};
 use quench_edge::ShapeId;
 
 /// A global object's own data property that a lane body stores to, or loads for a `typeof`,

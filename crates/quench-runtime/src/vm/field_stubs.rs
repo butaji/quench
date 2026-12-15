@@ -13,7 +13,8 @@
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
-use quench_rows::lifecycle::{self, AffectedFrames, Entry, Live};
+use quench_rows::depth_state::Zero;
+use quench_rows::lifecycle::{self, AffectedFrames, Entry};
 use quench_rows::memo::Memo;
 use quench_rows::registry::Registry;
 use quench_edge::ShapeId;
@@ -57,7 +58,7 @@ struct Resident {
 pub(super) struct FieldStubs {
     entries: Box<[FieldStub]>,
     written: bool,
-    residents: Memo<u32, Resident>,
+    residents: Memo<u32, Zero, Resident>,
 }
 
 impl FieldStubs {
@@ -137,7 +138,7 @@ impl FieldStubs {
 /// Frees the frame of `resident` if it still rests on its receiver shape. A frame the registry
 /// retired (a shape's departure, which evicts no entry of this table through it) is already
 /// free, and its number may name another frame now, so only a frame still resting is released.
-fn release_resting(registry: &mut Dependencies, resident: &Entry<Live, Resident>) {
+fn release_resting(registry: &mut Dependencies, resident: &Entry<Zero, Resident>) {
     let frame = resident.frame();
     if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
         registry.release(frame);

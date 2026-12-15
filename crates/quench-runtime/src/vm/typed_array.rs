@@ -26,7 +26,6 @@ const TYPED_ARRAY_GEOMETRY_ENTRIES: usize = 8;
 /// `prototype`, calls `getter`: every prototype before the holder lacks the name, which the
 /// holder keeps as that accessor. Held under the cell of the links up to the holder
 /// (`Vm::chain_cell`), which a change to one of them, or its death, retires.
-#[derive(Clone, Copy)]
 struct TypedArrayGeometryProof {
     /// The receiver's layout id (`Object::layout_id`): its own shape, which proved itself
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
@@ -47,7 +46,7 @@ fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
 
 #[derive(Default)]
 pub(super) struct TypedArrayGeometryProofs(
-    [std::cell::Cell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES],
+    [std::cell::RefCell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES],
 );
 
 impl Vm {

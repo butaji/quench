@@ -24,7 +24,7 @@ mod species_diagnostics;
 /// reads the slot. It reads no prototype, so it keeps the global epoch, which only the events
 /// every proof shares advance (a compaction, a collection reusing a prototype's record), rather
 /// than a chain's cell.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
     shape: ShapeId,
     slot: usize,

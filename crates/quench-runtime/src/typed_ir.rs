@@ -6,28 +6,24 @@
 //! a proof. A region may specialize an observed representation only by keeping
 //! the corresponding guard obligation in its verified entry/definition plan.
 
-use crate::{Value, ValueType};
+use crate::Value;
 
 mod exact_ranges;
-mod int_range;
-mod int_type;
-mod lattice;
 mod reals;
 pub use reals::Reals;
-mod representation;
-pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
+pub use exact_ranges::{ExactRanges, IntRangeArithmetic};
+pub use quench_edge::types::{
+    ANY_LANGUAGES, IntRange, Languages, Representation, Type, TypeKind, ValueType, language_bit,
+};
 pub use quench_edge::{Lattice, ShapeId};
-pub use representation::Representation;
 mod layout_set;
 mod slot_type;
-pub use exact_ranges::ExactRanges;
-pub use int_range::IntRange;
 pub use layout_set::LayoutSet;
 pub use slot_type::{Referent, SlotObservation, SlotType};
 
 /// An element index is below its array's length, which every layout stores in 32 bits: it
 /// lies within `IntRange::EXACT`, so an index word and the Number it came from agree on it.
-const _: () = assert!((crate::bytecode::MAX_ARRAY_LENGTH as u64) <= (1 << int_range::EXACT_BITS));
+const _: () = assert!((crate::bytecode::MAX_ARRAY_LENGTH as i64) <= IntRange::EXACT.max);
 
 /// Whether residual execution can export ownership or enter another guest activation.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,17 +35,24 @@ pub enum Reentry {
 mod binding;
 pub use binding::{BindingTime, Division};
 
-impl Type {
+/// The semantic type a runtime `Value` word has: the lattice (`Type`, the edge's) read off a word, which needs the
+/// runtime's `Value` predicates, so its constructors are this extension trait rather than inherent methods.
+pub trait TypeOfValue: Sized {
     /// A function identity protected by a published weak binding and a
     /// dominating value check. It cannot cross collection or realm retirement.
-    pub fn function(identity: Value) -> Option<Self> {
-        (identity.direct_function_index().is_some() || identity.legacy_heap_index().is_some())
-            .then_some(Self(TypeKind::FunctionIdentity(identity)))
-    }
-
+    fn function(identity: Value) -> Option<Self>;
     /// Facts available from a canonical value alone. Heap language types need
     /// a semantic descriptor; an opaque heap locator remains explicitly ANY.
-    pub fn immediate(value: Value) -> Self {
+    fn immediate(value: Value) -> Self;
+}
+
+impl TypeOfValue for Type {
+    fn function(identity: Value) -> Option<Self> {
+        (identity.direct_function_index().is_some() || identity.legacy_heap_index().is_some())
+            .then(|| Self::function_identity(identity.to_bits()))
+    }
+
+    fn immediate(value: Value) -> Self {
         if value.as_int().is_some() {
             Self::INT32
         } else if value.as_number().is_some() {

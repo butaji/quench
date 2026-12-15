@@ -43,7 +43,7 @@ impl From<Instr> for Site {
 /// use quench_rows::specialization::{SiteFact, Specialization};
 /// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), proof: todo!() };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Specialization {
     site: Site,
     fact: SiteFact,

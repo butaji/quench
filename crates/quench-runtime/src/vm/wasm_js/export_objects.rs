@@ -273,7 +273,7 @@ impl Vm {
                         environment,
                         Value::UNDEFINED,
                         encoded,
-                        CallContext::Internal,
+                        CallOrigin::Internal,
                     )
                 }
                 None => Err(JsError::validation("missing Wasm program".into())),

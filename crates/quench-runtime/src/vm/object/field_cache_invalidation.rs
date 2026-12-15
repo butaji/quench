@@ -26,7 +26,7 @@ impl Vm {
         self.proof.array_species = None;
         self.proof.concat_spreadable = None;
         self.shape.for_in.forget_snapshot();
-        self.proof.species_slot.set(None);
+        *self.proof.species_slot.get_mut() = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();

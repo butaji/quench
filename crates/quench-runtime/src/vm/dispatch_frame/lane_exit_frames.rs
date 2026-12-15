@@ -111,7 +111,7 @@ impl Vm {
         outcome
     }
 
-    /// Finish the frames a lane run left at frame `frame`'s PC (`LaneExit`), the calls pending
+    /// Finish the frames a lane run left at frame `frame`'s PC (`LaneStop`), the calls pending
     /// above the loop's entry frame in `pending_calls`: the general loop runs from there as it
     /// runs after its own lane run, until the entry frame returns.
     pub fn run_frames_after_lane_exit(
@@ -119,7 +119,7 @@ impl Vm {
         entry_program: &ResidualProgram,
         frame: usize,
         pending_calls: &mut Vec<PendingGeneralCall>,
-        exit: LaneExit,
+        exit: LaneStop,
     ) -> Result<FrameOutcome, JsError> {
         let previous_global = self.realm.globals;
         let caller_registers = self.active.registers;
@@ -231,7 +231,7 @@ impl Vm {
         }
         self.frames[running].pc = pc;
         let raised = self.lane.completion.take_raised();
-        self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
+        self.run_frames_after_lane_exit(p, running, pending_calls, LaneStop { executing, raised })
     }
 
     /// The outcome of frame `frame`, whose lane run stopped in it at `instruction` at `pc`

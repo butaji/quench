@@ -73,7 +73,7 @@ impl Vm {
             return step;
         }
         let value =
-            self.call_user_maybe_async(p, function, parent, Value::UNDEFINED, args, CallContext::Internal)?;
+            self.call_user_maybe_async(p, function, parent, Value::UNDEFINED, args, CallOrigin::Internal)?;
         Ok(self.call_completion(f, i, value))
     }
 
@@ -93,7 +93,7 @@ impl Vm {
             parent,
             Value::UNDEFINED,
             args,
-            CallContext::Internal,
+            CallOrigin::Internal,
         )?;
         Ok(StepResult::TailCall)
     }

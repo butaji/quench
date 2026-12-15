@@ -236,7 +236,7 @@ impl Vm {
         }
         let shape = object.shape();
         let exec_slot = match intrinsics.exec_proof.find(shape) {
-            Some(proof) => proof.exec_slot,
+            Some(exec_slot) => exec_slot,
             None => match self.prove_regexp_exec(intrinsics, shape) {
                 Some(exec_slot) => exec_slot,
                 None => return false,

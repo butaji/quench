@@ -19,7 +19,7 @@ pub const OBJECT_LANGUAGE: u16 = 1 << 7;
 /// holds it only with `NUMBER_LANGUAGE`, and a join keeps it only where every joined fact holds it (`join_all`).
 pub const INT32_LANGUAGE: u16 = 1 << 9;
 
-/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::lattice::ANY_LANGUAGES`, without
+/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::ANY_LANGUAGES`, without
 /// the int32 refinement, which an argument of no proof lacks).
 pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 

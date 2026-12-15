@@ -91,15 +91,15 @@ pub struct RecoveredCalls {
 /// Where a lane run that no general loop started left its frames (`Vm::native_callback_in_lane`):
 /// the program the innermost executes and the error a call the lane made raised there, which
 /// the general loop resumes with as it does after its own lane run.
-pub struct LaneExit {
+pub struct LaneStop {
     pub executing: ExecutingProgram,
     pub raised: Option<JsError>,
 }
 
 /// Where a general loop resumes its entry frame other than at its PC: after a lane run
-/// (`LaneExit`).
+/// (`LaneStop`).
 pub(super) enum GeneralResume {
-    Lane(LaneExit),
+    Lane(LaneStop),
 }
 
 /// The general loop's executing program: its id and the residual keeping it alive (`None`

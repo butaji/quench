@@ -134,7 +134,7 @@ pub(crate) mod intl_prelude {
     pub use quench_runtime::units::MAX_SAFE_INTEGER;
     pub use quench_runtime::value::number_to_u32;
     pub use quench_runtime::vm::activation::{
-        CallCompletion, CallContext, ConstructionTarget, TrapAccess, TrapCheck,
+        CallCompletion, CallOrigin, ConstructionTarget, TrapAccess, TrapCheck,
     };
     pub use quench_runtime::vm::atom_set::{AtomSet, IndexAtoms};
     pub use quench_runtime::vm::atomics::Test262AgentState;

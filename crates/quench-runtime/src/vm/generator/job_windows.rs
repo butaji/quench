@@ -108,7 +108,7 @@ impl Vm {
         value: Value,
         depth: usize,
     ) {
-        let completion = Completion::Await(value);
+        let completion = Resumption::Await(value);
         match job.kind {
             SuspendKind::AsyncFunction => {
                 self.suspend_async_function_job(job, (pc, destination, depth), completion)
@@ -119,7 +119,7 @@ impl Vm {
             SuspendKind::Generator => self.park_generator_job(
                 job,
                 (pc, destination, depth),
-                Completion::Yield(value),
+                Resumption::Yield(value),
                 false,
             ),
         }
@@ -139,7 +139,7 @@ impl Vm {
         self.park_generator_job(
             job,
             (pc, destination, depth),
-            Completion::Yield(value),
+            Resumption::Yield(value),
             true,
         );
     }
@@ -152,7 +152,7 @@ impl Vm {
                 .heap
                 .iterator(job.object)
                 .and_then(|IteratorRecord { ext, .. }| ext.generator.as_deref()?.continuation())
-                .is_some_and(|continuation| matches!(continuation.completion, Completion::Yield(_)))
+                .is_some_and(|continuation| matches!(continuation.completion, Resumption::Yield(_)))
     }
 
     /// Parks the frame of a windowed async function `job`, awaiting at `pc` with its result going to
@@ -161,7 +161,7 @@ impl Vm {
         &mut self,
         job: JobRoot,
         (pc, destination, depth): (usize, crate::bytecode::Register, usize),
-        completion: Completion,
+        completion: Resumption,
     ) {
         let (mut continuation, realm, promise) = self
             .heap
@@ -182,7 +182,7 @@ impl Vm {
         &mut self,
         job: JobRoot,
         stop: (usize, crate::bytecode::Register, usize),
-        completion: Completion,
+        completion: Resumption,
         busy: bool,
     ) {
         let record = std::ptr::from_mut(

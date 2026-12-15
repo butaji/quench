@@ -9,6 +9,7 @@ mod family;
 mod fact;
 pub mod id;
 pub mod lattice;
+pub mod types;
 mod immediate;
 mod kind;
 mod predicate;

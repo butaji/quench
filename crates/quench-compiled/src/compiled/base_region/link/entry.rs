@@ -139,7 +139,7 @@ pub fn loop_shape_count(layout: &Layout) -> usize {
 
 /// The entry row of the body's realm, where the entry proves one (`Layout::realm`).
 fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
-    let Some(realm) = layout.realm else {
+    let Some(realm) = &layout.realm else {
         return Ok(Vec::new());
     };
     let row = HeapRow {

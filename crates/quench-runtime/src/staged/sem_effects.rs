@@ -5,6 +5,7 @@
 use super::effects::{HEAP_READ, HEAP_WRITE, Effects, reads, writes};
 use super::sem_fold::{Primitive, Summarized, Summary};
 use super::{AllocKind, CallKind};
+use quench_rows::Lattice;
 
 /// The effect summary of a row: the union of what its primitives may do.
 pub type EffectsStage = Summarized<Effects>;
@@ -18,6 +19,9 @@ impl Summary for Effects {
     }
     fn either(self, other: Self) -> Self {
         self.union(other)
+    }
+    fn unknown() -> Self {
+        <Effects as Lattice>::TOP
     }
 }
 

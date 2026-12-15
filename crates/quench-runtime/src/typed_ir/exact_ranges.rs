@@ -26,20 +26,23 @@ impl NumberArithmeticStage<IntRange> for ExactRanges {
     }
 }
 
-impl IntRange {
+/// The VM's int32 operators over ranges: the operator names are the runtime's (`NumberArithmetic`), so these are
+/// an extension of the edge's `IntRange` rather than its inherent methods.
+pub trait IntRangeArithmetic: Sized {
     /// The exact range of the int32 `operation` over operands of ranges `a` and `b`: it may
     /// leave int32 (`IntRange::fits_int32`), which is where the operation overflows.
-    pub fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self> {
+    fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self>;
+    /// Whether a product of operands in these ranges may be negative zero, which no integer type
+    /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
+    fn may_make_negative_zero(operation: NumberArithmetic, left: Self, right: Self) -> bool;
+}
+
+impl IntRangeArithmetic for IntRange {
+    fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self> {
         operation.apply(&mut ExactRanges, a, b)
     }
 
-    /// Whether a product of operands in these ranges may be negative zero, which no integer type
-    /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
-    pub fn may_make_negative_zero(
-        operation: NumberArithmetic,
-        left: IntRange,
-        right: IntRange,
-    ) -> bool {
+    fn may_make_negative_zero(operation: NumberArithmetic, left: Self, right: Self) -> bool {
         let zero = IntRange::singleton(0);
         operation == NumberArithmetic::Multiply
             && ((left.contains(zero) && right.min < 0) || (right.contains(zero) && left.min < 0))

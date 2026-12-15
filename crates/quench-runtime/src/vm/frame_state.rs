@@ -33,7 +33,7 @@ pub(in crate::vm) enum CallbackProof {
 #[derive(Clone)]
 pub struct Frame {
     // Actual callable identity is distinct from the code ID and captured environment.
-    pub context: CallContext,
+    pub context: CallOrigin,
     /// Leading actual arguments that legacy `f.arguments` reflects live from the parameter
     /// storage; `original_arguments` holds the arguments after them.
     pub(in crate::vm) reflected_parameters: u16,
@@ -142,7 +142,7 @@ impl Frame {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn empty(program: ProgramId, with_base: usize) -> Self {
         Self {
-            context: CallContext::Internal,
+            context: CallOrigin::Internal,
             reflected_parameters: 0,
             original_arguments: vec![],
             program,

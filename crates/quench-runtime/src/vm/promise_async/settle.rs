@@ -340,7 +340,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let continuation = self.suspend_activation(
             frame,
-            Completion::Await(value),
+            Resumption::Await(value),
             Some(destination),
             resume.promise,
         );

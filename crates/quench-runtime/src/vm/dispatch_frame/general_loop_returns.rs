@@ -445,7 +445,7 @@ impl Vm {
             .release_settled_call_root(pending.completion.take_promise().expect("a settling call"));
         let continuation = self.suspend_activation(
             suspended,
-            crate::vm::activation::Completion::Await(value),
+            crate::vm::activation::Resumption::Await(value),
             Some(destination),
             promise,
         );

@@ -72,7 +72,7 @@ intact_fuses! {
 /// the fuse is, and `subject`, the watched prototype whose writes and layout changes it hears.
 /// `Intact` also names `slot`, where `holder` keeps the intrinsic. `Unproved` names nothing: a
 /// layout change of the subject sends the next use back to one proof.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 enum Proof {
     #[default]
     Unproved,
@@ -87,10 +87,10 @@ enum Proof {
 
 impl Proof {
     /// Whether this proof names watched prototype `subject`; `Unproved` names none.
-    fn names(self, subject: u32) -> bool {
+    fn names(&self, subject: u32) -> bool {
         match self {
             Proof::Intact { subject: proved, .. } | Proof::Popped { subject: proved, .. } => {
-                proved == subject
+                *proved == subject
             }
             Proof::Unproved => false,
         }

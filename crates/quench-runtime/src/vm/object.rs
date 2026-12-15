@@ -175,7 +175,6 @@ impl PolymorphicHit {
 }
 
 /// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-#[derive(Clone, Copy)]
 struct InheritedChainProof {
     index: u32,
     prototype: Value,

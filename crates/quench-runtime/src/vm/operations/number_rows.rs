@@ -3,8 +3,9 @@
 //! the b-jit stencils (`quench-bjit/build.rs` compiles this file too) run these same rows;
 //! `operations.rs` adds what needs the parser's operator names and the bytecode.
 
-/// An int32 shift count is its low five bits (ECMAScript ToUint32 of the count, modulo 32).
-pub const WORD32_SHIFT_MASK: u32 = u32::BITS - 1;
+/// An int32 shift count is its low five bits (ECMAScript ToUint32 of the count, modulo 32): the edge's
+/// `types::WORD32_SHIFT_MASK`, which the integer ranges that fold shifts also read.
+pub use crate::types::WORD32_SHIFT_MASK;
 
 /// A stage supplies the machine operation for each semantic Number relation.
 /// The relation table below is shared by interpreter values and native emitters.

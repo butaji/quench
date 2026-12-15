@@ -51,40 +51,22 @@ impl Value {
     }
 }
 
-/// The runtime's `ValueType` (`api_native.rs`): the same variants in the same order, so each
-/// discriminant the lattice's bit rows shift by is the runtime's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ValueType {
-    Undefined,
-    Null,
-    Boolean,
-    Number,
-    String,
-    Symbol,
-    BigInt,
-    Object,
-    Function,
-}
 
-// The runtime's type lattice (`quench-runtime/src/typed_ir`), included unchanged: `lattice.rs`
-// holds `Type`, `int_range.rs` `IntRange`, `int_type.rs` the integer-range operations, and
-// `representation.rs` the slot encodings. Their `crate::` paths resolve to the items here.
+// The edge's value-type vocabulary (`quench-edge/src/types.rs`: the `Type` lattice, `IntRange`, `Representation` and
+// `ValueType`), included unchanged. Its `crate::` paths resolve to the items here: the lattice trait, the ids and the
+// value encoding. `binding.rs` stays the runtime's, mounted beside it.
 #[path = "../../quench-runtime/src/typed_ir/binding.rs"]
 mod binding;
-#[path = "../../quench-runtime/src/typed_ir/int_range.rs"]
-mod int_range;
-#[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
-mod int_type;
 #[path = "../../quench-edge/src/lattice.rs"]
-mod lattice_trait;
+mod lattice;
 // The edge's dense ids (`ShapeId`), included unchanged for the lattice's direct-object shape.
 #[path = "../../quench-edge/src/id.rs"]
 #[allow(dead_code)]
-mod edge_id;
-#[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
-mod lattice;
-#[path = "../../quench-runtime/src/typed_ir/representation.rs"]
-mod representation;
+mod id;
+#[path = "../../quench-edge/src/types.rs"]
+mod types;
+pub(crate) use crate::layout::value_encoding as encoding;
+pub(crate) use types::ValueType;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 #[path = "../../quench-runtime/src/float_layout.rs"]
 pub(crate) mod float_layout;
@@ -93,11 +75,9 @@ pub(crate) mod float_layout;
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division};
-    pub(crate) use super::int_range::IntRange;
-    pub(crate) use super::lattice::{Type, TypeKind, language_bit};
-    pub(crate) use super::lattice_trait::Lattice;
-    pub(crate) use super::edge_id::ShapeId;
-    pub(crate) use super::representation::Representation;
+    pub(crate) use super::id::ShapeId;
+    pub(crate) use super::lattice::Lattice;
+    pub(crate) use super::types::{IntRange, Representation, Type, TypeKind, language_bit};
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.

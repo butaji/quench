@@ -1,4 +1,4 @@
-//! An async generator's request its caller's lane runs in place (`Completion::AsyncRequest`):
+//! An async generator's request its caller's lane runs in place (`Resumption::AsyncRequest`):
 //! `next` resumes the generator as an activation over its record's register file, and the
 //! request settles as a job's run of it would (`Vm::settle_job_end`): an `await` or `yield`
 //! suspends the generator back into its record and awaits, a return finishes it, a throw fails
@@ -23,7 +23,7 @@ impl Vm {
                     && record.suspended_continuation().is_some_and(|continuation| {
                         matches!(
                             continuation.completion,
-                            Completion::GeneratorStart | Completion::Yield(_)
+                            Resumption::GeneratorStart | Resumption::Yield(_)
                         )
                     })
             })
@@ -40,7 +40,7 @@ impl Vm {
         let continuation = self
             .generator_record_mut(generator)?
             .suspended_continuation()?;
-        matches!(continuation.completion, Completion::Yield(_))
+        matches!(continuation.completion, Resumption::Yield(_))
             .then(|| (continuation.frame.function, continuation.frame.pc))
     }
 

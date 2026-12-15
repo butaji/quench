@@ -15,7 +15,7 @@ mod type_checks;
 /// `ArrayConstructor` fuse holds for `prototype` its slot still holds that constructor, so a
 /// repeat check reads two fuse records and no slot. Shape compaction renumbers shapes and
 /// clears it with the field caches.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
     shape: ShapeId,
     prototype: Value,

@@ -1,6 +1,6 @@
 //! How a value is held in machine form.
 
-use crate::typed_ir::{IntRange, Type};
+use super::{IntRange, Type};
 
 /// How a value is held in machine form. It is also how the word of an arena slot encodes its
 /// value: a static projection of the slot owner's type (`SlotType::rep`), not a fact stored apart
@@ -24,15 +24,6 @@ pub enum Representation {
 }
 
 impl Representation {
-    /// Implicit views supported by the shared emitter. Narrowing and unboxing
-    /// require explicit checked operations, never a register assignment.
-    #[cfg(test)]
-    pub(crate) fn can_receive(self, source: Self) -> bool {
-        self == source
-            || self == Self::Tagged
-            || (self == Self::Int64 && source == Self::Int32)
-            || (self == Self::Float64 && matches!(source, Self::Int32 | Self::Int64))
-    }
     pub fn accepts(self, ty: Type) -> bool {
         ty != Type::NEVER
             && match self {

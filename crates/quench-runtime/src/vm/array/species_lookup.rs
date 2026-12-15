@@ -144,7 +144,11 @@ impl Vm {
         prototype: Value,
     ) -> bool {
         use crate::code_dependencies::IntactFuse;
-        let proved = matches!(self.proof.array_species, Some(proof) if proof.shape == shape && proof.prototype == prototype);
+        let proved = self
+            .proof
+            .array_species
+            .as_ref()
+            .is_some_and(|proof| proof.shape == shape && proof.prototype == prototype);
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
             return false;
         }

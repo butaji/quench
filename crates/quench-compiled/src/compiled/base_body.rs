@@ -16,6 +16,7 @@ use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldLookup, Register, WideInstruction};
+use quench_runtime::typed_ir::TypeOfValue;
 #[cfg_attr(not(feature = "jit"), allow(unused_imports))]
 use quench_runtime::code_dependencies::{InstanceofFact, Invalidation};
 #[cfg(feature = "jit")]

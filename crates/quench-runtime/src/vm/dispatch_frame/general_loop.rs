@@ -126,7 +126,7 @@ impl Vm {
             retained: None,
         };
         match resume {
-            Some(GeneralResume::Lane(LaneExit { executing, raised })) => {
+            Some(GeneralResume::Lane(LaneStop { executing, raised })) => {
                 (executing, Some(raised), None)
             }
             None => (entry, None, None),

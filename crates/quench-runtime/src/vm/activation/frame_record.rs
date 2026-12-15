@@ -4,7 +4,7 @@
 //! register file; an ordinary function's activation keeps its scope chain on the lane stack and
 //! has no record, a frame being what holds its dynamic bindings.
 
-use super::CallContext;
+use super::CallOrigin;
 use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
 use crate::Value;
@@ -25,7 +25,7 @@ mod trait_impls;
 pub struct FrameRecord {
     /// The receiver, as value bits (the frame prefix's THIS word, `staged::frame`).
     receiver: u64,
-    pub context: CallContext,
+    pub context: CallOrigin,
     /// The reflected parameters and kept arguments, dynamic bindings, `with` objects and
     /// binding site, when the frame holds any (`FrameCold`).
     pub(super) cold: Option<Box<FrameCold>>,
@@ -216,7 +216,7 @@ impl FrameRecord {
     fn at_rest(program: ProgramId, function: u32, registers: RegisterFile) -> Self {
         Self {
             receiver: Value::UNDEFINED.to_bits(),
-            context: CallContext::Internal,
+            context: CallOrigin::Internal,
             cold: None,
             program,
             function,
@@ -248,7 +248,7 @@ impl FrameRecord {
     ) -> Box<Self> {
         Box::new(Self {
             receiver: this.to_bits(),
-            context: CallContext::Function(callee),
+            context: CallOrigin::Function(callee),
             env,
             ..Self::at_rest(program, function, RegisterFile::new())
         })

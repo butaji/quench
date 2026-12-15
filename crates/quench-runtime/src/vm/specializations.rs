@@ -8,7 +8,8 @@ use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
 use quench_rows::admission::{Admission, CodeBudget};
-use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
+use quench_rows::depth_state::{Full, Zero};
+use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
@@ -57,13 +58,13 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 /// The memo. Private: a row is installed only through `install`.
 #[derive(Default)]
 pub struct Specializations {
-    installed: Memo<Key<GuardedLeaf>, LaneRow>,
+    installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
     /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
     /// residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, (Site, SiteFact)>,
+    facts: Memo<Site, Zero, (Site, SiteFact)>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
-    regions: Memo<Key, Rc<LoopRegion>>,
+    regions: Memo<Key, Full, Rc<LoopRegion>>,
     /// The megamorphic read stub cache (`field_stubs`): copies of site entries by receiver shape and name, each
     /// resting on its receiver's shape in the registry, so a retirement of the shape evicts it.
     pub(in crate::vm) stubs: FieldStubs,
@@ -95,7 +96,7 @@ impl Specializations {
         &mut self,
         specialization: &Specialization,
         leaf: RowRef,
-        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
+        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
         let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
@@ -103,7 +104,7 @@ impl Specializations {
         registry(|registry| {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
-                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().clone()]);
+                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().share()]);
                     build(&request, &snapshot)
                 })
                 .ok()

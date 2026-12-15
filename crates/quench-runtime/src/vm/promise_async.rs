@@ -1,4 +1,4 @@
-use super::activation::{Completion, Continuation};
+use super::activation::{Resumption, Continuation};
 use super::promise::PromiseState;
 use super::*;
 use crate::heap::{AwaitKind, AwaitRole, AwaitState};
@@ -22,7 +22,7 @@ impl Vm {
     pub fn suspend_activation(
         &self,
         frame: Box<super::Frame>,
-        completion: Completion,
+        completion: Resumption,
         resume_register: Option<u16>,
         promise: Value,
     ) -> Continuation {
@@ -68,7 +68,7 @@ impl Vm {
         env: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Value, JsError> {
         if p.function(id as usize).is_generator {
             return self.call_generator(p, id, env, this, args, context);
@@ -133,14 +133,14 @@ impl Vm {
         promise: Value,
         env: Value,
         this: Value,
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<(), JsError> {
         let frame = match self.unstarted_frame(p, super::ROOT_FUNCTION_ID, env, this, context) {
             Ok(frame) => frame,
             Err(error) => return self.reject_settled_call(p, promise, error),
         };
         let continuation =
-            Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
+            Continuation::suspend(frame, Resumption::Await(Value::UNDEFINED), None, promise);
         let kind = AwaitKind::function(continuation);
         let state = self
             .heap
@@ -164,7 +164,7 @@ impl Vm {
         env: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Value, JsError> {
         let promise = self.with_call_roots(
             [env, this]
@@ -179,7 +179,7 @@ impl Vm {
                 Err(error) => return vm.reject_settled_call(p, promise, error).map(|()| promise),
             };
             let continuation =
-                Continuation::suspend(frame, Completion::Await(Value::UNDEFINED), None, promise);
+                Continuation::suspend(frame, Resumption::Await(Value::UNDEFINED), None, promise);
             let kind = AwaitKind::function(continuation);
             let state = vm.armed_await_state(kind, promise);
             vm.with_call_roots([state], |vm| vm.start_await_job(p, state))?;

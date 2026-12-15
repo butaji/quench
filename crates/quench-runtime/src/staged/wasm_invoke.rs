@@ -28,7 +28,7 @@ use crate::bytecode::Register;
 
 /// Where the frame admitted a call (`WasmCallFrame::call_room`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Admitted {
+enum WasmAdmission {
     /// Not yet decided.
     Pending,
     /// Native code ran the callee.
@@ -46,7 +46,7 @@ struct WasmCallFrame<'a, A: WasmActivation> {
     call: &'a mut A,
     function: u32,
     shape: Option<A::Shape>,
-    admitted: Admitted,
+    admitted: WasmAdmission,
     /// Where the caller resumes after native code ran the callee.
     ran: Option<A::Resume>,
 }
@@ -127,16 +127,16 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
             shadow: 0,
         };
         if !self.call.inline_calls() {
-            self.admitted = Admitted::Exit;
+            self.admitted = WasmAdmission::Exit;
             return None;
         }
         match enter_native(self.call, self.function) {
             NativeEntry::Ran(resumed) => {
-                (self.admitted, self.ran) = (Admitted::Native, Some(resumed));
+                (self.admitted, self.ran) = (WasmAdmission::Native, Some(resumed));
                 Some(room)
             }
             NativeEntry::Leave => {
-                self.admitted = Admitted::Exit;
+                self.admitted = WasmAdmission::Exit;
                 None
             }
             NativeEntry::Interpret => self.activation_room().then_some(room),
@@ -165,7 +165,7 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
     #[inline(always)]
     fn activation_room(&mut self) -> bool {
         let Some(shape) = self.call.shape(self.function) else {
-            self.admitted = Admitted::NoRoom;
+            self.admitted = WasmAdmission::NoRoom;
             return false;
         };
         let registers = A::shape_registers(shape);
@@ -174,9 +174,9 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
             && self.call.storage_room(registers)
             && self.call.values_room(registers);
         self.admitted = if room {
-            Admitted::Activation
+            WasmAdmission::Activation
         } else {
-            Admitted::NoRoom
+            WasmAdmission::NoRoom
         };
         self.shape = room.then_some(shape);
         room
@@ -212,12 +212,12 @@ fn invoke_function<A: WasmActivation>(
     function: FunctionId,
     window: (Register, u16),
     result: Register,
-) -> Result<A::Resume, Admitted> {
+) -> Result<A::Resume, WasmAdmission> {
     let mut frame = WasmCallFrame {
         call,
         function: u32::from(function),
         shape: None,
-        admitted: Admitted::Pending,
+        admitted: WasmAdmission::Pending,
         ran: None,
     };
     match step_known_call_of(
@@ -242,7 +242,7 @@ pub fn step_call_known_of<A: WasmActivation>(
 ) -> Option<A::Resume> {
     match invoke_function(call, function, window, result) {
         Ok(resumed) => Some(resumed),
-        Err(Admitted::NoRoom) => Some(push_frame(call)),
+        Err(WasmAdmission::NoRoom) => Some(push_frame(call)),
         Err(_) => None,
     }
 }

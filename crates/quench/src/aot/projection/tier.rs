@@ -45,7 +45,7 @@ pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapsho
 
 /// A projection's plan: the relocatable object of a closed program, which nothing runs. Only the lifecycle's
 /// `specialize` makes one, and only installing it (`image_link::link_object`) makes an executable.
-pub(in crate::aot) type Plan = quench_rows::lifecycle::Plan<quench_rows::lifecycle::Pending, JonesOptimal<Object>>;
+pub(in crate::aot) type Plan = quench_rows::lifecycle::Plan<quench_rows::depth_state::Closed, JonesOptimal<Object>>;
 
 /// The relocatable object of a closed program, which nothing runs before `image_link::link_object` links it.
 #[derive(Debug)]

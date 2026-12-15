@@ -38,7 +38,7 @@ pub(super) fn start_async_call_in_lane(
     // SAFETY: `ip` is a record of the active view, which is the running function's.
     let call_pc = unsafe { record_pc(cx, ip) };
     let beside = park_async_caller_in_lane(vm, cx, call_pc);
-    let context = CallContext::user_function(function, callee);
+    let context = CallOrigin::user_function(function, callee);
     let result = vm.start_async_call(code, function, env, this, arguments.as_slice(), context);
     note_allocation(vm);
     vm.lane_stack.refresh_activation_limit();

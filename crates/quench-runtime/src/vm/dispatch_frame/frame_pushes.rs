@@ -88,7 +88,7 @@ impl Vm {
         }
     }
 
-    pub(super) fn take_construction_target(&mut self, context: CallContext) -> Option<Value> {
+    pub(super) fn take_construction_target(&mut self, context: CallOrigin) -> Option<Value> {
         let target = self.call.construct_target?;
         if context.callee() != Some(target.callee) {
             return None;
@@ -105,7 +105,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Value, JsError> {
         self.call_user_frame(p, id, parent, this, args, context)?
             .into_value()
@@ -118,7 +118,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<FrameOutcome, JsError> {
         self.run_user_frame(p, id, parent, this, args, context, false)
     }
@@ -129,7 +129,7 @@ impl Vm {
         id: u32,
         parent: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<FrameOutcome, JsError> {
         self.run_user_frame(p, id, parent, Value::UNDEFINED, args, context, true)
     }
@@ -182,7 +182,7 @@ impl Vm {
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
-        frame.context = CallContext::Internal;
+        frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
         Ok(call_guard)
@@ -214,7 +214,7 @@ impl Vm {
         frame.locals.extend_from_slice(locals);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
         frame.place(id, program, env, Value::UNDEFINED, with_base);
-        frame.context = CallContext::Internal;
+        frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
         call_guard
@@ -240,7 +240,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<crate::stack::GuestCallGuard, JsError> {
         self.activate_user_frame(p, id, parent, this, args, context)?;
         // An in-loop activation grows the frame stack, not the native stack, so it counts
@@ -271,7 +271,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
         // Some VM entry paths (notably host callbacks and nested eval) still
@@ -379,7 +379,7 @@ impl Vm {
         id: u32,
         parent: Value,
         this: Value,
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Box<Frame>, JsError> {
         self.unstarted_frame_with(p, id, parent, this, &[], context)
     }
@@ -392,7 +392,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Box<Frame>, JsError> {
         self.activate_user_frame(p, id, parent, this, args, context)?;
         let mut frame = self.frames.pop().expect("the activation pushed a frame");
@@ -410,7 +410,7 @@ impl Vm {
         id: u32,
         env: Value,
         this: Value,
-        context: CallContext,
+        context: CallOrigin,
         passed: &[Value],
         registers: &[Value],
     ) {
@@ -438,7 +438,7 @@ impl Vm {
         p: &ResidualProgram,
         id: u32,
         (env, this): (Value, Value),
-        context: CallContext,
+        context: CallOrigin,
         (passed, registers): (&[Value], &[Value]),
     ) -> Option<Box<Frame>> {
         let function = &p.function(id as usize);

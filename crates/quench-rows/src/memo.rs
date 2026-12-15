@@ -5,7 +5,7 @@
 //! evicted residuals are returned, so callers run their side effects outside any borrow. Nothing keeps history: an
 //! evicted entry is gone.
 //!
-//! The incremental chain is three instances of this one type: `Memo<Key, FactSet>` (abstract), `Memo<Key, Program>`
+//! The incremental chain is three instances of this one type: `Memo<Key, Full, FactSet>` (abstract), `Memo<Key, Full, Program>`
 //! (specialize on the interpreter), and a code memo whose build specializes on the emitting tier. Code readers are a
 //! fourth, keyed by (code, owner).
 
@@ -16,7 +16,8 @@ use std::hash::Hash;
 use crate::admission::{Admission, CodeBudget, Declined, admit};
 use crate::binding::{Evidence, Stamp};
 use crate::combinator::Combinator;
-use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Live, Pending, Plan, Stale};
+use crate::depth_state::DepthLevel;
+use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Plan, Stale};
 use crate::registry::{FrameId, Registry};
 
 /// What a specialized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
@@ -55,13 +56,13 @@ pub enum MemoError<F> {
     EvidenceMismatch,
 }
 
-/// The memo of residuals of type `R` by key `K`: live entries by key, and the frame-to-key index retirement reads.
-pub struct Memo<K, R> {
-    entries: HashMap<K, Entry<Live, R>>,
+/// The memo of residuals of type `R` at depth `D` by key `K`: live entries by key, and the frame-to-key index retirement reads.
+pub struct Memo<K, D: DepthLevel, R> {
+    entries: HashMap<K, Entry<D, R>>,
     frames: HashMap<FrameId, K>,
 }
 
-impl<K, R> Default for Memo<K, R> {
+impl<K, D: DepthLevel, R> Default for Memo<K, D, R> {
     fn default() -> Self {
         Self {
             entries: HashMap::new(),
@@ -70,7 +71,7 @@ impl<K, R> Default for Memo<K, R> {
     }
 }
 
-impl<K: Eq + Hash + Clone, R> Memo<K, R> {
+impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -91,9 +92,9 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
         self.entries.get(key).map(Entry::residual)
     }
 
-    /// Makes `entry` live under `key`. Only an `Entry<Live, _>` (made by `lifecycle`) can be inserted, and the caller
+    /// Makes `entry` live under `key`. Only an `Entry<D, _>` (made by `lifecycle`) can be inserted, and the caller
     /// checks that `key` is absent: a memo holds one entry per key.
-    pub fn insert(&mut self, key: K, entry: Entry<Live, R>) -> &Entry<Live, R> {
+    pub fn insert(&mut self, key: K, entry: Entry<D, R>) -> &Entry<D, R> {
         debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
         self.frames.insert(entry.frame(), key.clone());
         self.entries.entry(key).or_insert(entry)
@@ -121,14 +122,14 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
 
     /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change
     /// retired them.
-    pub fn drain(&mut self) -> Vec<Entry<Live, R>> {
+    pub fn drain(&mut self) -> Vec<Entry<D, R>> {
         self.frames.clear();
         self.entries.drain().map(|(_, entry)| entry).collect()
     }
 
     /// Removes the live entry of `key` and returns it, so the caller frees its frame (`Dependencies::release`) when no
     /// change retired it: a key's entry is replaced by removing it, then inserting the new one.
-    pub fn remove(&mut self, key: &K) -> Option<Entry<Live, R>> {
+    pub fn remove(&mut self, key: &K) -> Option<Entry<D, R>> {
         let entry = self.entries.remove(key)?;
         self.frames.remove(&entry.frame());
         Some(entry)
@@ -136,11 +137,11 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
 
     /// The bytes of the entries and the frame index: the memo's footprint.
     pub fn memory_bytes(&self) -> usize {
-        self.entries.capacity() * size_of::<(K, Entry<Live, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()
+        self.entries.capacity() * size_of::<(K, Entry<D, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()
     }
 }
 
-impl<C: Clone + Eq + Hash, R> Memo<Key<C>, R> {
+impl<C: Clone + Eq + Hash, D: DepthLevel, R> Memo<Key<C>, D, R> {
     /// The live entry for `key`, specializing it with `build` on a miss. A hit never runs `build` and spends no budget.
     /// A miss is admitted by the cost model (`admission`, charged to `budget`) and installed through
     /// `lifecycle::install`: a plan the model refuses, or one that is stale, is an error and nothing is inserted.
@@ -151,8 +152,8 @@ impl<C: Clone + Eq + Hash, R> Memo<Key<C>, R> {
         admission: &Admission,
         budget: &mut CodeBudget,
         key: Key<C>,
-        build: impl FnOnce() -> Result<Plan<Pending, R>, Decline<F>>,
-    ) -> Result<&Entry<Live, R>, MemoError<F>> {
+        build: impl FnOnce() -> Result<Plan<D, R>, Decline<F>>,
+    ) -> Result<&Entry<D, R>, MemoError<F>> {
         let slot = match self.entries.entry(key) {
             Slot::Occupied(hit) => return Ok(hit.into_mut()),
             Slot::Vacant(slot) => slot,
@@ -173,6 +174,7 @@ mod tests {
     use super::*;
     use crate::abstraction::{FactSet, Proofs};
     use crate::binding::{Dep, Generation, Space};
+    use crate::depth_state::Full;
     use crate::lifecycle::{abstraction_plan, publish, specialize};
     use crate::projection::Facts;
     use crate::region::Program;
@@ -183,7 +185,7 @@ mod tests {
     const A: Dep = Dep::owner(Space::from_raw(9), 1);
     const B: Dep = Dep::owner(Space::from_raw(9), 2);
 
-    fn no_build<R>() -> Result<Plan<Pending, R>, Decline<()>> {
+    fn no_build<D: DepthLevel, R>() -> Result<Plan<D, R>, Decline<()>> {
         unreachable!("a memo hit must not specialize again")
     }
 
@@ -208,7 +210,7 @@ mod tests {
         assert_eq!(Key::single(leaf(1), first), Key::new(leaf(1), vec![first, first]));
         let key = Key::new(leaf(1), vec![second, first, second]);
         assert_eq!(key.evidence(), &[first, second]);
-        let plan = abstraction_plan(&Proofs, &snapshot);
+        let plan = abstraction_plan::<Full, _>(&Proofs, &snapshot);
         assert_eq!(plan.stamps(), key.evidence());
         let newer = Stamp { generation: Generation(2), ..first };
         assert_eq!(Stamp::canonical(vec![newer, first, newer]), [first, newer]);
@@ -218,7 +220,7 @@ mod tests {
     fn a_memo_hit_returns_the_entry_without_specializing() {
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
         let mut registry = Dependencies::new();
-        let mut memo = Memo::<Key, Program>::new();
+        let mut memo = Memo::<Key, Full, Program>::new();
         let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
         let first = memo
             .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build)
@@ -235,7 +237,7 @@ mod tests {
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
         let mut registry = Dependencies::new();
         lifecycle::invalidate(Change { dependency: A }, &mut registry);
-        let mut memo = Memo::<Key, Program>::new();
+        let mut memo = Memo::<Key, Full, Program>::new();
         let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
         let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build);
         assert!(matches!(refused, Err(MemoError::Stale(_))));
@@ -247,7 +249,7 @@ mod tests {
     fn a_plan_must_rest_on_the_evidence_its_key_names() {
         let (_, snapshot) = key_on(1, A, Generation::INITIAL);
         let mut registry = Dependencies::new();
-        let mut memo = Memo::<Key, Program>::new();
+        let mut memo = Memo::<Key, Full, Program>::new();
         let wrong = Key::new(
             leaf(1),
             vec![Stamp {
@@ -262,8 +264,8 @@ mod tests {
 
     fn seed_chain(
         registry: &mut Dependencies,
-        facts: &mut Memo<Key, FactSet>,
-        ir: &mut Memo<Key, Program>,
+        facts: &mut Memo<Key, Full, FactSet>,
+        ir: &mut Memo<Key, Full, Program>,
         (key, snapshot): &(Key, Snapshot),
     ) {
         let admission = profitable();
@@ -274,7 +276,7 @@ mod tests {
         ir.get_or_specialize(registry, &admission, &mut budget, key.clone(), project).expect("ir");
     }
 
-    fn assert_hit<R>(memo: &mut Memo<Key, R>, registry: &mut Dependencies, key: Key) {
+    fn assert_hit<R>(memo: &mut Memo<Key, Full, R>, registry: &mut Dependencies, key: Key) {
         let hit = memo.get_or_specialize(registry, &profitable(), &mut CodeBudget(0), key, no_build);
         assert!(hit.is_ok(), "a surviving entry runs no build and needs no budget");
     }
@@ -303,7 +305,7 @@ mod tests {
     #[test]
     fn a_renewed_generation_installs_after_eviction() {
         let mut registry = Dependencies::new();
-        let mut facts = Memo::<Key, FactSet>::new();
+        let mut facts = Memo::<Key, Full, FactSet>::new();
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
         facts
             .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || {
@@ -327,7 +329,7 @@ mod tests {
     #[test]
     fn retirement_hands_back_the_evicted_residuals_by_the_registry_index() {
         let mut registry = Dependencies::new();
-        let mut memo = Memo::<u16, u32>::new();
+        let mut memo = Memo::<u16, Full, u32>::new();
         let on_a = Stamp { dependency: A, generation: Generation::INITIAL };
         let on_b = Stamp { dependency: B, generation: Generation::INITIAL };
         memo.insert(1, publish(10, &[on_a], &mut registry).expect("on A"));

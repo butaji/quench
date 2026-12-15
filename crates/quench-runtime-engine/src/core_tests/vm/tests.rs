@@ -1,7 +1,7 @@
 use super::wtf16::JsString;
 use super::{
-    CallContext, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER,
-    Native, TypedArrayKind, Vm, activation::Completion, activation::Continuation,
+    CallOrigin, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER,
+    Native, TypedArrayKind, Vm, activation::Resumption, activation::Continuation,
     regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;

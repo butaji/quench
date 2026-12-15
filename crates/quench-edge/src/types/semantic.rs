@@ -1,9 +1,10 @@
 //! The semantic type lattice: a `Type` is a set of language types, refined by an integer range,
 //! a direct-object shape, or a function identity or body. Pure order and data, with no heap or VM
-//! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils include this same file
+//! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils mount `types.rs`
 //! so both tiers fold the same facts.
-use crate::typed_ir::{IntRange, Lattice, ShapeId};
-use crate::{Value, ValueType};
+use super::{IntRange, ValueType};
+use crate::id::ShapeId;
+use crate::lattice::Lattice;
 
 /// One authority for a semantic type. Refined cases determine their language
 /// bits; storing those bits alongside the payload would duplicate the fact.
@@ -14,7 +15,8 @@ pub enum TypeKind {
     DirectObjectFamily,
     NullableDirectObjectFamily(u16),
     DirectObjectShape { shape: ShapeId, nullish: u16 },
-    FunctionIdentity(Value),
+    /// The raw word of the function identity the runtime admitted (`Value`'s bits).
+    FunctionIdentity(u64),
     FunctionBody(u32),
 }
 
@@ -265,16 +267,15 @@ impl Type {
         }
     }
 
-    pub fn function_identity(self) -> Option<Value> {
-        match self.0 {
-            TypeKind::FunctionIdentity(identity) => Some(identity),
-            _ => None,
-        }
-    }
-
     /// A closure admitted against this region's program, function index and realm.
     /// Unlike identity, this admits distinct environments of the same body. It is
     /// local to the active program/realm and cannot cross a safepoint or reentry.
+    /// The identity of the function whose raw word is `word`. The caller has checked that the word names a function.
+    #[inline]
+    pub const fn function_identity(word: u64) -> Self {
+        Self(TypeKind::FunctionIdentity(word))
+    }
+
     #[inline]
     pub const fn function_body(function: u32) -> Self {
         Self(TypeKind::FunctionBody(function))

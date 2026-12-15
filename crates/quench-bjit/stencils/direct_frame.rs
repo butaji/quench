@@ -83,7 +83,7 @@ struct RowsReturn {
 /// What admission found: the callee's cell, the lane stack's values' top where its window goes, the
 /// window's size, and the plain depth and innermost window a pop restores.
 #[derive(Clone, Copy)]
-struct Admitted {
+struct DirectAdmission {
     cell: usize,
     top: usize,
     room: usize,
@@ -107,7 +107,7 @@ pub(crate) struct Direct<const ARGC: usize, const MODE: u8, const CHECKED: bool,
     record: usize,
     /// The words of the arguments read from their places (`PLACED` rows only).
     words: [u64; ARGC],
-    admitted: Option<Admitted>,
+    admitted: Option<DirectAdmission>,
     returned: Option<BodyReturn>,
 }
 
@@ -289,7 +289,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         }
         let registers = word_at(tops.plain_at as usize, PLAIN_REGISTERS_AT);
         let records = word_at(word_at(payload, JS_STEP_ACTIVATION_COUNT) as usize, 0);
-        self.admitted = Some(Admitted {
+        self.admitted = Some(DirectAdmission {
             cell,
             top: top as usize,
             room: room as usize,

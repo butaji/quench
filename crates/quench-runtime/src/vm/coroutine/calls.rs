@@ -107,7 +107,7 @@ impl Vm {
             env,
             Value::UNDEFINED,
             arguments,
-            CallContext::Internal,
+            CallOrigin::Internal,
         );
         Some(call_guard.map(|call_guard| StepResult::PushFrame {
             destination,

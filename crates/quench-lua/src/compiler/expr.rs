@@ -9,7 +9,7 @@ use quench_runtime::bytecode::{
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::{ArithmeticMode, TruthRule};
-use quench_runtime::typed_ir::IntRange;
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic};
 use quench_runtime::vm::operations::{
     BINARY_OP_CONCAT, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,

@@ -56,7 +56,7 @@ pub(crate) enum Ret {
 }
 
 /// How a frame answers the proof that a register holds a Number (`ArithFrame::prove_number`).
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub(crate) enum NumberProof {
     #[default]
     Declines,

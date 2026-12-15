@@ -4,7 +4,7 @@
 
 use super::super::abstract_stage::{AbstractValue, int_value};
 use super::{Constant, Slot};
-use crate::typed_ir::{IntRange, Reals, Type};
+use crate::typed_ir::{IntRange, Reals, Type, TypeOfValue};
 
 impl Slot {
     /// The common machine representation of all numeric paths. An

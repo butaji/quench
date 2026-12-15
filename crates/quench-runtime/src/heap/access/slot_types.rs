@@ -1,7 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
-use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType};
+use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType, TypeOfValue};
 use quench_edge::ShapeId;
 
 impl Heap {

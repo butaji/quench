@@ -16,7 +16,7 @@ pub struct RuntimeProofs {
     /// An array shape no `@@isConcatSpreadable` reaches, while the cell of `Array.prototype`
     /// and `Object.prototype` holds (`Vm::concat_spreadable_absent`).
     pub(super) concat_spreadable: Option<(u32, crate::heap::ChainCell)>,
-    pub(super) species_slot: std::cell::Cell<Option<object_get::SpeciesSlotProof>>,
+    pub(super) species_slot: std::cell::RefCell<Option<object_get::SpeciesSlotProof>>,
     /// That an iterator prototype's chain lacks a name (`Vm::iterator_lacks_property`): the
     /// prototype, the name (`PropertyKey::key32`) and the cell of the chain it was proved over.
     pub(super) iterator_absence: std::cell::Cell<Option<(Value, u32, crate::heap::ChainCell)>>,

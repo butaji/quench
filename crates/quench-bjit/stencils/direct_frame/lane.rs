@@ -53,7 +53,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// native header a record (`LaneStack::spill_plain`), leaving no plain header, or a helper linked it
     /// (`native_frames::link_header`), which cleared its NATIVE flag and gave it a side record that pops with it.
     #[inline(always)]
-    pub(super) fn pop(a: &Admitted) {
+    pub(super) fn pop(a: &DirectAdmission) {
         let mut stage = StencilStage::from_hole(0);
         protocol::pop_native_frame(
             &mut stage,
@@ -94,7 +94,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
 
     /// Runs the pushed callee: its row entry (the row ABI) where it has one, else its lane body entry.
     #[inline(always)]
-    pub(super) fn run_body(&self, s: &S, a: &Admitted, this: u64, captures: u64) -> BodyReturn {
+    pub(super) fn run_body(&self, s: &S, a: &DirectAdmission, this: u64, captures: u64) -> BodyReturn {
         let rows = self.row_entry(a.cell);
         let ctx = s.ctx;
         // SAFETY: the cell's entries are the callee's published body, entered with the window `admit` proved.
@@ -116,7 +116,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// The callee's context words in its window: its receiver where its activation reads `this`, its captures,
     /// its environment and its capture pointer.
     #[inline(always)]
-    pub(super) fn write_context(&self, a: &Admitted, this: u64, captures: u64) {
+    pub(super) fn write_context(&self, a: &DirectAdmission, this: u64, captures: u64) {
         // The receiver only where the callee's activation reads `this`: the cell's word says so, read now, so a
         // republish that changes it is seen by the next call.
         if word_at(a.cell, CELL_USES_THIS_AT) != 0 {
@@ -149,7 +149,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// header where Rust observes it, `native_frames::link_header`), the plain depth and window it bumps: the native
     /// frame every tier pushes.
     #[inline(always)]
-    pub(super) fn enter_native_frame(&self, a: &Admitted, header: protocol::BodyHeader<u64>) {
+    pub(super) fn enter_native_frame(&self, a: &DirectAdmission, header: protocol::BodyHeader<u64>) {
         let mut stage = StencilStage::from_hole(0);
         protocol::push_native_frame(
             &mut stage,
@@ -179,7 +179,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// frame names (`LaneStack::invalidation_table`, left below the callee at `index - 1`) is set. Zero where
     /// the slot names no body, so a plain caller never reads as retired.
     #[inline(always)]
-    fn caller_retired(a: &Admitted) -> bool {
+    fn caller_retired(a: &DirectAdmission) -> bool {
         let caller = (a.frames.saturating_sub(1) as usize) * core::mem::size_of::<usize>();
         let invalidations = word_at(a.payload, JS_STEP_INVALIDATION_TABLE) as usize;
         let word = word_at(invalidations, caller) as usize;

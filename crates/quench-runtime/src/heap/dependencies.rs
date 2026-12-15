@@ -63,7 +63,7 @@ pub(crate) enum ProofKind {
 /// That no prototype on the chain from `first` holds an array index property: no indexed
 /// descriptor or index key, no element (an array holder's dense or sparse), and none of
 /// them exotic. Held while every prototype it read keeps its layout and elements.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) struct IndexFreeChainProof {
     pub(crate) first: Value,
     /// `first`'s prototype, whose chain the proof covers as well: a watched `first` keeps it.
@@ -206,8 +206,8 @@ impl Dependencies {
     #[inline(always)]
     fn table(&self) -> &Table {
         // SAFETY: the table is reached only through this owner and the `Watch`es it hands
-        // out, all on the heap's thread; neither keeps a reference across a call, as every
-        // accessor here returns copies.
+        // out, all on the heap's thread; no reference outlives the call that made it: accessors
+        // return copies or a borrow the caller reads before any table mutation.
         unsafe { &*self.0.get() }
     }
 
@@ -216,10 +216,11 @@ impl Dependencies {
         self.0.get_mut()
     }
 
-    /// The held index-free chain proof, if any (`ProofKind::IndexFreeChain`).
+    /// The held index-free chain proof, if any (`ProofKind::IndexFreeChain`), borrowed for the
+    /// caller's read; no mutation of the table happens while it is held.
     #[inline(always)]
-    pub(crate) fn index_free_chain(&self) -> Option<IndexFreeChainProof> {
-        self.table().proofs.index_free_chain
+    pub(crate) fn index_free_chain(&self) -> Option<&IndexFreeChainProof> {
+        self.table().proofs.index_free_chain.as_ref()
     }
 
     /// A subject for a newly watched prototype, and the watch its extras keep.

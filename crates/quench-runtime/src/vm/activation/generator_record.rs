@@ -1,6 +1,6 @@
 //! A generator's lifecycle: where it is, and the continuation it can resume from.
 
-use super::{AsyncGeneratorRequest, Completion, Continuation, FrameRecord};
+use super::{AsyncGeneratorRequest, Resumption, Continuation, FrameRecord};
 use crate::Value;
 use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use std::collections::VecDeque;
@@ -230,7 +230,7 @@ impl GeneratorRecord {
     #[inline(always)]
     pub(crate) fn park_windowed(
         &mut self,
-        completion: Completion,
+        completion: Resumption,
         resume_register: Option<u16>,
         busy: bool,
     ) {

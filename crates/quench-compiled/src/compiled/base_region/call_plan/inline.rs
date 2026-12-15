@@ -139,7 +139,7 @@ pub enum Refused {
 }
 
 /// What proves a call runs the function its site was stitched for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Proof {
     /// The global cell holding it, which a change of retires the code.
     Held(GlobalFact),

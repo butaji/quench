@@ -17,14 +17,14 @@
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
 //! - A **lifecycle** (`lifecycle`, `snapshot`, `registry`) is a specialization's life as types: `specialize` mints a
-//!   `Plan<Pending>`, `install` mints an `Entry<Live>` only while its generations hold, and `invalidate` retires them.
+//!   `Plan<D>` at the depth `D` it installs at, `install` mints an `Entry<D>` only while its generations hold, and `invalidate` retires them.
 //!
 //! The five primitives of the machine, as this crate names them:
 //! - `interpret` (`interpret`): `Semantics::step` gives an event its meaning as `M<State>`, the state with its ordered
 //!   trace; `interpret` folds it over events, and `kleisli` sequences steps.
 //! - `abstract` (`abstraction`): `Abstraction::abstract_` computes facts from a snapshot, without effects.
-//! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<Pending>`.
-//! - `memo` (`memo`): the one code cache, `Memo<K, R>`, keyed by `K` (`Key`: combinator and stamps for specialized
+//! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<D>`.
+//! - `memo` (`memo`): the one code cache, `Memo<K, D, R>`, keyed by `K` (`Key`: combinator and stamps for specialized
 //!   residuals). Entries come only from `lifecycle::install` or `publish`; `retire` is its eviction.
 //! - `compose` (`combinator`): the algebra's sequential composition.
 //!

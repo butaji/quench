@@ -1,4 +1,5 @@
 use super::*;
+mod int_range;
 mod integer_ranges_and_checks;
 mod shape_and_object_joins;
 

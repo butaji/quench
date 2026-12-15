@@ -151,7 +151,7 @@ impl Vm {
             let Some(continuation) = record.continuation() else {
                 return Err(JsError("generator is suspended".into()));
             };
-            if matches!(continuation.completion, Completion::GeneratorStart) {
+            if matches!(continuation.completion, Resumption::GeneratorStart) {
                 return Ok(None);
             }
             let program = self
@@ -223,7 +223,7 @@ impl Vm {
         {
             continuation.frame.pc = target as usize;
             continuation.resume_register = None;
-            continuation.completion = Completion::Return(value);
+            continuation.completion = Resumption::Return(value);
         }
     }
 }

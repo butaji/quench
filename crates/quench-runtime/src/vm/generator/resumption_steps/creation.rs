@@ -10,7 +10,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<Value, JsError> {
         let function = &p.function(id as usize);
         let mut frame =
@@ -40,7 +40,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
         function: &crate::bytecode::Function,
     ) -> Result<Box<Frame>, JsError> {
         let mut frame = self.pooled_frame();
@@ -137,7 +137,7 @@ impl Vm {
         slot: u16,
         function: &crate::bytecode::Function,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
         let arguments = self.heap.alloc_new_array(
@@ -184,7 +184,7 @@ impl Vm {
         };
         *source = generator;
         ext.generator = Some(Box::new(GeneratorRecord::new(
-            Continuation::suspend(frame, Completion::GeneratorStart, None, Value::UNDEFINED),
+            Continuation::suspend(frame, Resumption::GeneratorStart, None, Value::UNDEFINED),
             realm,
         )));
         Ok(generator)

@@ -5,7 +5,7 @@
 
 use super::{operand_type, set};
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The range of an operand: a register's by its type, a constant's by its value.

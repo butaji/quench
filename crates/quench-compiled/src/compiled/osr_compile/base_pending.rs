@@ -159,7 +159,7 @@ fn base_body(
         function,
         registers,
         known,
-        realm: Some(calls.realm),
+        realm: Some(calls.realm.share()),
         // A loop region is no function's entry: no caller's proof keys it, so it is always the generic body.
         key: ArgFacts::forget(Forget::Entry),
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.

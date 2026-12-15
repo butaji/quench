@@ -1,4 +1,5 @@
 use super::*;
+use crate::typed_ir::TypeOfValue;
 use quench_edge::{ShapeId, LayoutId};
 
 fn check_compact_observations_join_by_semantics_not_discriminant_order() {

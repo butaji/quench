@@ -22,11 +22,14 @@ impl Vm {
             return None;
         }
         let layout = data.layout_id();
-        let native = match self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
-            Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => {
-                proof.native
-            }
-            _ => {
+        let proven = self.shape.typed_array_geometry.0[geometry_slot(atom, layout)]
+            .borrow()
+            .as_ref()
+            .filter(|proof| proof.layout == layout && proof.atom == atom && proof.cell.holds())
+            .map(|proof| proof.native);
+        let native = match proven {
+            Some(native) => native,
+            None => {
                 let (shape, prototype) = (data.shape(), data.proto());
                 self.prove_geometry_getter(layout, shape, prototype, atom)?
             }
@@ -68,14 +71,13 @@ impl Vm {
             .ok()
             .and_then(|depth| self.chain_cell(prototype, depth))
         {
-            self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
-                TypedArrayGeometryProof {
+            *self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].borrow_mut() =
+                Some(TypedArrayGeometryProof {
                     layout,
                     atom,
                     cell,
                     native,
-                },
-            ));
+                });
         }
         Some(native)
     }

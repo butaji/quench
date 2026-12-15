@@ -32,10 +32,10 @@ pub(super) fn admit(
     constants: &[Value],
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     memory: Option<u16>,
-) -> Option<Admitted> {
+) -> Option<VectorAdmission> {
     let op = instruction.op();
     if let Some(operator) = I32BinaryOperator::from_register_op(op) {
-        return Some(Admitted::I32 {
+        return Some(VectorAdmission::I32 {
             operator,
             immediate: None,
             row: decode_row(instruction, constants)?,
@@ -43,7 +43,7 @@ pub(super) fn admit(
     }
     if let Some(operator) = I32BinaryOperator::from_immediate_op(op) {
         let immediate = Some(instruction.imm() as i32);
-        return Some(Admitted::I32 {
+        return Some(VectorAdmission::I32 {
             operator,
             immediate,
             row: decode_row(instruction, constants)?,
@@ -56,7 +56,7 @@ pub(super) fn admit(
         return admit_shuffle(instruction, constants, heap);
     }
     if op.copies_register() {
-        return Some(Admitted::Move {
+        return Some(VectorAdmission::Move {
             row: decode_row(instruction, constants)?,
         });
     }
@@ -84,15 +84,15 @@ pub(super) fn admit_shuffle(
     instruction: WideInstruction,
     constants: &[Value],
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-) -> Option<Admitted> {
+) -> Option<VectorAdmission> {
     heap.v128(instruction_constant(instruction, constants)?)?;
-    Some(Admitted::Shuffle {
+    Some(VectorAdmission::Shuffle {
         row: decode_row(instruction, constants)?,
     })
 }
 
 /// A SIMD operator the kernel of which runs on vectors and i32s alone.
-pub(super) fn admit_simd(instruction: WideInstruction, constants: &[Value]) -> Option<Admitted> {
+pub(super) fn admit_simd(instruction: WideInstruction, constants: &[Value]) -> Option<VectorAdmission> {
     let (kernel, lane) = SimdKernel::of(instruction.imm())?;
     if !(admitted_type(kernel.left)
         && kernel.right.is_none_or(admitted_type)
@@ -100,7 +100,7 @@ pub(super) fn admit_simd(instruction: WideInstruction, constants: &[Value]) -> O
     {
         return None;
     }
-    Some(Admitted::Simd {
+    Some(VectorAdmission::Simd {
         kernel,
         lane,
         row: decode_row(instruction, constants)?,
@@ -120,11 +120,11 @@ pub(super) fn admit_constant(
     instruction: WideInstruction,
     constants: &[Value],
     heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-) -> Option<Admitted> {
+) -> Option<VectorAdmission> {
     let value = instruction_constant(instruction, constants)?;
     match heap.v128(value) {
-        Some(bytes) => Some(Admitted::VectorConstant(u128::from_le_bytes(bytes))),
-        None => Some(Admitted::Constant(value)),
+        Some(bytes) => Some(VectorAdmission::VectorConstant(u128::from_le_bytes(bytes))),
+        None => Some(VectorAdmission::Constant(value)),
     }
 }
 
@@ -133,22 +133,22 @@ pub(super) fn admit_memory(
     instruction: WideInstruction,
     constants: &[Value],
     memory: Option<u16>,
-) -> Option<Admitted> {
+) -> Option<VectorAdmission> {
     let op = instruction.op();
     if staged::wasm_memory_address(op) && Some(instruction.c()) == memory {
-        Some(Admitted::Address {
+        Some(VectorAdmission::Address {
             row: decode_row(instruction, constants)?,
         })
     } else if staged::wasm_memory_load(op)
         && Some(instruction.b()) == memory
         && MemoryLoad::from_tag(instruction.imm()) == Some(MemoryLoad::V128Load)
     {
-        Some(Admitted::Load)
+        Some(VectorAdmission::Load)
     } else if staged::wasm_memory_store(op)
         && Some(instruction.b()) == memory
         && MemoryStore::from_tag(instruction.imm()) == Some(MemoryStore::V128Store)
     {
-        Some(Admitted::Store)
+        Some(VectorAdmission::Store)
     } else {
         None
     }

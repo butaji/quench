@@ -59,7 +59,7 @@ impl Vm {
         if let Some(record) = self.generator_record_mut(generator) {
             record.suspend(Continuation::suspend(
                 frame,
-                Completion::Yield(value),
+                Resumption::Yield(value),
                 Some(destination),
                 Value::UNDEFINED,
             ));
@@ -260,7 +260,7 @@ impl Vm {
             return Err(JsError("generator is already running".into()));
         }
         let unstarted = record.suspended_continuation().is_some_and(|continuation| {
-            matches!(continuation.completion, Completion::GeneratorStart)
+            matches!(continuation.completion, Resumption::GeneratorStart)
         });
         Ok((record.realm, record.is_completed(), unstarted))
     }
@@ -294,7 +294,7 @@ impl Vm {
     ) -> GeneratorStep {
         let continuation = self.suspend_activation(
             frame,
-            Completion::Yield(value),
+            Resumption::Yield(value),
             Some(destination),
             Value::UNDEFINED,
         );

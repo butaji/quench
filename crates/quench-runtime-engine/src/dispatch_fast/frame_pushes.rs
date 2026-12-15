@@ -261,7 +261,7 @@ impl Vm {
             forwarder.function,
             forwarder.env,
             frame.state.this,
-            CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            CallOrigin::user_function(forwarder.function, forwarder.callee).constructed(),
             passed,
             &constructor_registers,
         );
@@ -344,8 +344,8 @@ impl Vm {
 
 /// The context a script activation's frame runs under: a user function's, constructed when the
 /// activation constructs.
-fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> CallContext {
-    let context = CallContext::user_function(frame.activation.function(), script.callee);
+fn activation_context(frame: &ActivationFrame, script: ScriptActivation) -> CallOrigin {
+    let context = CallOrigin::user_function(frame.activation.function(), script.callee);
     if script.completion.constructs() {
         context.constructed()
     } else {

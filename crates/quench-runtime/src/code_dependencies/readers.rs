@@ -7,6 +7,7 @@
 
 use super::DependentCode;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
+use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
 use quench_rows::cost::DependencyClass;
@@ -32,7 +33,7 @@ thread_local! {
 #[derive(Default)]
 pub struct CodeReaders {
     /// The readers' code, by reader; an entry is live while its frame rests on its owner.
-    readers: Memo<Reader, Code>,
+    readers: Memo<Reader, Full, Code>,
     registry: Dependencies,
     /// The last id handed out; ids start at 1, so a code whose id is 0 has none yet.
     last_id: CodeId,

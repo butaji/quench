@@ -48,6 +48,8 @@ pub trait Summary: Copy + Default {
     fn then(self, next: Self) -> Self;
     /// Two arms of a condition, one of which runs.
     fn either(self, other: Self) -> Self;
+    /// The summary of a row nothing is known about: the top of the summary's order, which admits every row.
+    fn unknown() -> Self;
 }
 
 /// The stage that sums a summary over a row: the abstract stage every operation runs on, and the summary of the

@@ -215,7 +215,7 @@ impl Vm {
     #[quench_macros::test_visible]
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
-        frame.context = CallContext::Internal;
+        frame.context = CallOrigin::Internal;
         frame.original_arguments.clear();
         frame.with_objects.clear();
         frame.dynamic_bindings.clear();

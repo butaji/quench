@@ -342,7 +342,7 @@ fn entry_facts(
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
     let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
-        .then_some(spec.realm)
+        .then_some(spec.realm.as_ref().map(RealmProof::share))
         .flatten()
         .or_else(|| held_realm(decoded));
     let relies = BitSet::from_fn(decoded.len(), |row| decoded[row].relies);

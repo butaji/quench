@@ -146,10 +146,21 @@ pub struct Known<'a> {
 /// The realm a body's inlined callees were found in: where the active realm's global object sits in
 /// the VM (`Vm::realm_globals_offset`) and the global object itself. A body that inlines code runs
 /// it under its own realm's globals, so its entry proves this realm active (`Heap::Realm`).
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct RealmProof {
     pub offset: u64,
     pub global: u64,
+}
+
+impl RealmProof {
+    /// A second holder of the same realm: a body keeps its spec's proof and its entry facts' copy,
+    /// both naming the one realm, so the duplicate is intended.
+    pub fn share(&self) -> Self {
+        Self {
+            offset: self.offset,
+            global: self.global,
+        }
+    }
 }
 
 impl Known<'_> {

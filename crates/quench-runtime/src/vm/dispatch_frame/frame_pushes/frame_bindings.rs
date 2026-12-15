@@ -34,7 +34,7 @@ impl Vm {
         id: u32,
         function: &crate::bytecode::Function,
         (env, this): (Value, Value),
-        context: CallContext,
+        context: CallOrigin,
         passed: &[Value],
     ) {
         let local_count = if function.call_plan(p).addresses_locals {

@@ -119,7 +119,7 @@ impl Vm {
             .ok_or_else(|| JsError("async generator receiver is invalid".into()))?;
         record.stop();
         Ok(record.continuation().is_some_and(|continuation| {
-            !matches!(continuation.completion, Completion::GeneratorStart)
+            !matches!(continuation.completion, Resumption::GeneratorStart)
         }))
     }
 

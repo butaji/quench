@@ -13,6 +13,8 @@ pub struct Ir(pub(super) u64);
 
 impl Ir {
     pub const ZERO: Ir = Ir(0);
+    /// The top of the cost order: a cost nothing bounds, which every bound admits.
+    pub const MAX: Ir = Ir(u64::MAX);
 
     /// The measurement edge: a count of retired instructions a calibration or the process observed.
     pub const fn measured(count: u64) -> Self {

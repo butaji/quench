@@ -107,7 +107,7 @@ impl Vm {
         );
         // SAFETY: the record that resumed the window (`resume_generator_window`), boxed in the
         // generator's cell, which the native activation popped above rooted for the run.
-        unsafe { (*record).park_windowed(Completion::Yield(value), Some(destination), false) };
+        unsafe { (*record).park_windowed(Resumption::Yield(value), Some(destination), false) };
     }
 
     /// Parks the frame of the windowed run `record` holds, in place, at `pc`, with what it
@@ -118,7 +118,7 @@ impl Vm {
         &mut self,
         record: *mut GeneratorRecord,
         (pc, destination, depth): (usize, crate::bytecode::Register, usize),
-        completion: Completion,
+        completion: Resumption,
         busy: bool,
     ) {
         // SAFETY: the generator's cell keeps its record boxed, and parking the frame frees no cell.

@@ -118,7 +118,7 @@ impl Vm {
             .iter_mut()
             .filter(|frame| frame.context.callable() == Some(known))
         {
-            frame.context = CallContext::Function(function);
+            frame.context = CallOrigin::Function(function);
         }
         Ok(function)
     }
@@ -140,9 +140,9 @@ impl Vm {
             };
             index = parent;
             match self.frames[index].context {
-                CallContext::DirectEval(_) => continue,
-                CallContext::Internal | CallContext::IndirectEval(_) => return Value::NULL,
-                CallContext::Function(caller) | CallContext::Constructor(caller) => {
+                CallOrigin::DirectEval(_) => continue,
+                CallOrigin::Internal | CallOrigin::IndirectEval(_) => return Value::NULL,
+                CallOrigin::Function(caller) | CallOrigin::Constructor(caller) => {
                     // A call-only closure's function is a plain sloppy one of its frame's program
                     // (`Function::prototype_unobservable`).
                     if let Some((id, _)) = caller.as_known_closure() {

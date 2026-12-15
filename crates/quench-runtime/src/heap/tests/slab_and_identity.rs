@@ -82,7 +82,7 @@ fn object_integrity_metadata_survives_collection() {
 
 #[test]
 fn unfilled_object_records_only_the_values_that_fill_it() {
-    use crate::typed_ir::Type;
+    use crate::typed_ir::{Type, TypeOfValue};
     let mut heap = Heap::new();
     heap.track_slot_representations(&[(0, None), (1, None)]);
     let header = crate::heap::InlineObjectHeader::of(Value::NULL, 1);

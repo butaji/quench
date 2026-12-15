@@ -55,14 +55,15 @@ fn op_table<T>(summary: impl Fn(Op) -> T) -> [T; Op::COUNT] {
 }
 
 /// The summary of an opcode's row, run over the zero instruction of its opcode. A row that does not decode with no
-/// tier context (`Operation::decode_projected`, `decode_lane`) has nothing to run, so its summary is `S::default()`.
+/// tier context (`Operation::decode_projected`, `decode_lane`) has no row to run, so its summary is `S::unknown()`:
+/// bottom would claim the opcode is pure and free, which no undecoded row may claim.
 fn summarize<S: Summary>(op: Op) -> S {
     let instruction = WideInstruction::new(op, 0, 0, 0, 0);
     let decoded: Option<Operation<_, _>> =
         Operation::decode_projected(instruction, DecodeContext::EMPTY, (|| (), ()), false)
             .or_else(|| Operation::decode_lane(instruction));
     let Some(operation) = decoded else {
-        return S::default();
+        return S::unknown();
     };
     let mut stage = Summarized::<S>::default();
     let mut frame = AbstractFrame::new(SUMMARY_REGISTERS, Slot::ANY);

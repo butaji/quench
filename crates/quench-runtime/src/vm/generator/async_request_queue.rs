@@ -228,7 +228,7 @@ impl Vm {
             return Err(JsError("async generator is suspended".into()));
         };
         Ok(Some((
-            matches!(continuation.completion, Completion::GeneratorStart),
+            matches!(continuation.completion, Resumption::GeneratorStart),
             continuation.program(),
             record.realm,
         )))
@@ -297,7 +297,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let continuation = self.suspend_activation(
             frame,
-            Completion::Yield(value),
+            Resumption::Yield(value),
             Some(destination),
             Value::UNDEFINED,
         );
