@@ -3,6 +3,7 @@
 //! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
+use crate::fnv::Fnv128;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -37,43 +38,9 @@ const UTF8_FOUR_BYTES: usize = 4;
 /// Hex digits in one FNV-128 digest.
 const DIGEST_WIDTH: usize = 32;
 
-/// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
-/// two different inputs never share a key in practice.
-#[derive(Clone, Copy)]
-struct Fnv(u128);
-
-impl Fnv {
-    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-
-    fn new() -> Self {
-        Self(Self::OFFSET)
-    }
-
-    fn bytes(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = (self.0 ^ u128::from(*byte)).wrapping_mul(Self::PRIME);
-        }
-    }
-
-    /// `bytes` with its length first, so the concatenation of two fields is not ambiguous.
-    fn field(&mut self, bytes: &[u8]) {
-        self.fragments(&[bytes]);
-    }
-
-    /// The entire sequence is one field, independent of how it was split.
-    fn fragments(&mut self, parts: &[impl AsRef<[u8]>]) {
-        let length: usize = parts.iter().map(|part| part.as_ref().len()).sum();
-        self.bytes(&(length as u64).to_le_bytes());
-        for part in parts {
-            self.bytes(part.as_ref());
-        }
-    }
-}
-
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
 pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
-    let mut hash = Fnv::new();
+    let mut hash = Fnv128::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
     hash.field(toolchain(rustc));
     hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
@@ -92,7 +59,7 @@ pub(super) struct Sources {
 }
 
 struct Source {
-    raw: Fnv,
+    raw: Fnv128,
     normalized: Vec<u8>,
 }
 
@@ -119,7 +86,7 @@ impl Sources {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let bytes = fs::read(path)?;
-                let mut raw = Fnv::new();
+                let mut raw = Fnv128::new();
                 raw.field(&bytes);
                 entry.insert(Source {
                     raw,
@@ -167,11 +134,11 @@ fn normalize(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
 /// This local fingerprint only decides whether to repeat IR discovery. Object
 /// identity still comes from the reachable IR and the actual rustc invocation.
 #[derive(Clone, Copy)]
-pub(super) struct Inputs(Fnv);
+pub(super) struct Inputs(Fnv128);
 
 impl Inputs {
     pub(super) fn new() -> Self {
-        Self(Fnv::new())
+        Self(Fnv128::new())
     }
 
     fn field(&mut self, file: &Path, bytes: &[u8]) {
@@ -180,7 +147,7 @@ impl Inputs {
     }
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
-        let Self(Fnv(hash)) = self;
+        let Self(Fnv128(hash)) = self;
         object_key(rustc, args, &[&format!("{hash:0DIGEST_WIDTH$x}")])
     }
 }
@@ -395,12 +362,12 @@ mod tests {
 
     #[test]
     fn one_field_is_independent_of_fragment_boundaries() {
-        let mut whole = Fnv::new();
+        let mut whole = Fnv128::new();
         whole.field("row λ".as_bytes());
-        let mut parts = Fnv::new();
+        let mut parts = Fnv128::new();
         parts.fragments(&["row", "", " ", "λ"]);
         assert_eq!(whole.0, parts.0);
-        let mut separate = Fnv::new();
+        let mut separate = Fnv128::new();
         separate.field(b"row");
         separate.field(" λ".as_bytes());
         assert_ne!(whole.0, separate.0);
