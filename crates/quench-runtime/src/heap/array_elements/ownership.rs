@@ -90,16 +90,15 @@ impl ArrayElements {
         let len = view.len();
         let mut copy = Self::allocate(arena, len, len);
         let target = copy.wide_ptr_mut(arena);
-        let mut counted = 0;
-        for index in 0..len {
-            let value = self.read(arena, index);
-            counted += other(value);
-            // SAFETY: the copy holds `len` slots from its first value.
-            unsafe { target.add(index).write(value) };
-        }
-        let others = match view.encoding() {
-            Encoding::Narrow => view.others(),
-            _ => counted,
+        // Read the source after allocation, which may have moved the arena.
+        // SAFETY: the fresh run owns `len` slots disjoint from the source.
+        let others = unsafe {
+            if let Some(words) = self.narrow_words(arena) {
+                construct::write_generated(target, words.len(), |i| Value::from_narrow(words[i]));
+                view.others()
+            } else {
+                construct::write_generated(target, len, |i| self.read(arena, i))
+            }
         };
         copy.set_others(arena, others);
         let header = arena.header_mut(copy.run);

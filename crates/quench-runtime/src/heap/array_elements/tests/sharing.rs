@@ -52,3 +52,21 @@ fn unique_backings_grow_and_shrink_in_place() {
     unique.resize(&mut arena, 6, Value::NULL);
     assert_eq!(grown.to_vec(&arena)[3..], [Value::NULL; 3]);
 }
+
+#[test]
+fn widening_preserves_a_shared_narrow_runs_origin_and_count() {
+    let mut arena = ElementArena::default();
+    let pattern = [Value::integer(-1), Value::FALSE, Value::TRUE, Value::NULL];
+    let mut source = ArrayElements::from_fn_one_based(&mut arena, 256, |i| pattern[i % 4]);
+    assert!(source.narrow_in_place(&mut arena) > 0);
+    let mut copy = source.retain(&mut arena);
+    copy.widen(&mut arena);
+    assert!(source.is_narrow(&arena));
+    assert!(!copy.is_encoded(&arena));
+    assert!(copy.is_one_based(&arena));
+    assert_eq!(copy.others_count(&arena), 192);
+    assert_eq!(copy.to_vec(&arena), source.to_vec(&arena));
+    copy.make_mut(&mut arena).set(&mut arena, 1, Value::integer(0));
+    assert_eq!(copy.others_count(&arena), 191);
+    assert_eq!(source.get(&arena, 1), Some(Value::FALSE));
+}
