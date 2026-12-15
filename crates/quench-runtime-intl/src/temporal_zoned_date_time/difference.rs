@@ -82,7 +82,7 @@ impl Vm {
         for (name, value) in [
             ("largestUnit", options.largest),
             ("smallestUnit", options.smallest),
-            ("roundingMode", options.rounding_mode.as_str()),
+            ("roundingMode", options.rounding_mode.name()),
         ] {
             let atom = self.intern_atom(name);
             let value = self.allocate_string(value.into());
@@ -172,7 +172,7 @@ impl Vm {
             let intermediate = quench_temporal::add_iso_date(
                 end_date.into(),
                 (0, 0, 0, (-direction * correction) as i64),
-                true,
+                Overflow::Constrain,
             )
             .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
             let endpoint = zoned_local_epoch_from_iso_fields(
@@ -287,7 +287,7 @@ fn elapsed_time_is_authoritative(
     let rounded_delta = quench_temporal::round_temporal_nanoseconds(
         (right.epoch_nanoseconds - left.epoch_nanoseconds) * sign,
         quantum,
-        &options.rounding_mode,
+        options.rounding_mode,
     ) * quantum
         * sign;
     matches!(

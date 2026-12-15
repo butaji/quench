@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 const REFERENCE_YEAR_START: i32 = 1_932;
 const REFERENCE_YEAR_END: i32 = 1_972;
@@ -34,40 +35,40 @@ pub fn calendar_reference_date_from_code(
     code: &str,
     day: u32,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     if let Some(year) = lunisolar_reference_year(code, day, calendar) {
         if let Some(date) = calendar_iso_date_for_code(year, code, day, calendar) {
             return Some(date);
         }
-        if constrain {
-            return constrained_regular_month_reference(code, day, calendar, true);
+        if overflow == Overflow::Constrain {
+            return constrained_regular_month_reference(code, day, calendar, Overflow::Constrain);
         }
     }
     let exact = find_iso_date(reference_dates_rev(), calendar, |fields| {
         fields.month_code == code && fields.day == day
     });
-    if exact.is_some() || !constrain {
+    if exact.is_some() || overflow == Overflow::Reject {
         return exact;
     }
-    constrained_reference(code, day, calendar, constrain)
+    constrained_reference(code, day, calendar, overflow)
 }
 
 fn constrained_reference(
     code: &str,
     day: u32,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     let Some(anchor) = month_anchor(code, calendar) else {
-        return constrained_regular_month_reference(code, day, calendar, constrain);
+        return constrained_regular_month_reference(code, day, calendar, overflow);
     };
     if day >= THIRTY_DAY_MONTH_LENGTH
         && anchor.days_in_month < THIRTY_DAY_MONTH_LENGTH
         && matches!(calendar, "chinese" | "dangi")
         && code.ends_with('L')
     {
-        return constrained_regular_month_reference(code, day, calendar, constrain);
+        return constrained_regular_month_reference(code, day, calendar, overflow);
     }
     let days_in_month = fixed_month_length(calendar, code).unwrap_or(anchor.days_in_month);
     let target_day = day.min(days_in_month);
@@ -182,12 +183,12 @@ fn constrained_regular_month_reference(
     code: &str,
     day: u32,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
-    (constrain && matches!(calendar, "chinese" | "dangi"))
+    (overflow == Overflow::Constrain && matches!(calendar, "chinese" | "dangi"))
         .then(|| code.strip_suffix('L'))
         .flatten()
-        .and_then(|regular| calendar_reference_date_from_code(regular, day, calendar, true))
+        .and_then(|regular| calendar_reference_date_from_code(regular, day, calendar, Overflow::Constrain))
 }
 
 fn fixed_month_length(calendar: &str, code: &str) -> Option<u32> {

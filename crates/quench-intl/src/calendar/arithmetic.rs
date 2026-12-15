@@ -1,9 +1,10 @@
 use icu_calendar::{
     AnyCalendar, AnyCalendarKind, Date,
     cal::Iso,
-    options::{DateAddOptions, DateDifferenceOptions, DateDurationUnit, Overflow},
+    options::{DateAddOptions, DateDifferenceOptions, DateDurationUnit, Overflow as IcuOverflow},
     types::{DateDuration, Month},
 };
+use quench_temporal::Overflow;
 
 use super::endpoints::temporal_endpoint_iso;
 use super::*;
@@ -12,7 +13,7 @@ pub fn calendar_date_add(
     date: (i32, u32, u32),
     duration: (i64, i64, i64, i64),
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     if matches!(calendar, "iso8601" | "gregory") {
         let result = quench_temporal::add_iso_date(
@@ -22,7 +23,7 @@ pub fn calendar_date_add(
                 day: date.2,
             },
             duration,
-            constrain,
+            overflow,
         )?;
         return Some((result.year, result.month, result.day));
     }
@@ -33,10 +34,10 @@ pub fn calendar_date_add(
     }
     let duration = icu_date_duration(values)?;
     let mut options = DateAddOptions::default();
-    options.overflow = Some(if constrain {
-        Overflow::Constrain
+    options.overflow = Some(if overflow == Overflow::Constrain {
+        IcuOverflow::Constrain
     } else {
-        Overflow::Reject
+        IcuOverflow::Reject
     });
     let result = iso_to_calendar(date, kind)?
         .try_added_with_options(duration, options)
@@ -127,13 +128,13 @@ pub fn calendar_date_to_iso_with_overflow(
     month: u32,
     day: u32,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     if let Some(iso) = temporal_endpoint_iso(year, month, day, calendar) {
         return Some(iso);
     }
     if matches!(calendar, "iso8601" | "gregory") {
-        return iso_overflow_date(year, month, day, constrain);
+        return iso_overflow_date(year, month, day, overflow);
     }
     let kind = calendar_kind(calendar)?;
     let Some(first_month) = Date::try_new(
@@ -143,24 +144,24 @@ pub fn calendar_date_to_iso_with_overflow(
         AnyCalendar::new(kind),
     )
     .ok() else {
-        return unprojected_lunisolar_date(year, month, day, constrain, calendar);
+        return unprojected_lunisolar_date(year, month, day, overflow, calendar);
     };
-    let month = if constrain {
+    let month = if overflow == Overflow::Constrain {
         month.clamp(FIRST_MONTH_OF_YEAR, u32::from(first_month.months_in_year()))
     } else {
         month
     };
-    icu_date_with_overflow(year, month, day, constrain, kind)
+    icu_date_with_overflow(year, month, day, overflow, kind)
 }
 
-fn iso_overflow_date(year: i32, month: u32, day: u32, constrain: bool) -> Option<(i32, u32, u32)> {
-    let month = if constrain {
+fn iso_overflow_date(year: i32, month: u32, day: u32, overflow: Overflow) -> Option<(i32, u32, u32)> {
+    let month = if overflow == Overflow::Constrain {
         month.clamp(FIRST_MONTH_OF_YEAR, ISO_MONTHS_PER_YEAR)
     } else {
         month
     };
     let last_day = quench_temporal::days_in_month(year, month)?;
-    let day = if constrain {
+    let day = if overflow == Overflow::Constrain {
         day.clamp(FIRST_DAY_OF_MONTH.into(), last_day)
     } else {
         day
@@ -172,7 +173,7 @@ fn icu_date_with_overflow(
     year: i32,
     month: u32,
     day: u32,
-    constrain: bool,
+    overflow: Overflow,
     kind: AnyCalendarKind,
 ) -> Option<(i32, u32, u32)> {
     let input_month = calendar_input_month(year, month, kind);
@@ -183,7 +184,7 @@ fn icu_date_with_overflow(
         AnyCalendar::new(kind),
     )
     .ok()?;
-    let day = if constrain {
+    let day = if overflow == Overflow::Constrain {
         day.clamp(
             FIRST_DAY_OF_MONTH.into(),
             u32::from(first_day.days_in_month()),
@@ -218,19 +219,19 @@ fn unprojected_lunisolar_date(
     year: i32,
     month: u32,
     day: u32,
-    constrain: bool,
+    overflow: Overflow,
     calendar: &str,
 ) -> Option<(i32, u32, u32)> {
     if !matches!(calendar, "chinese" | "dangi") {
         return None;
     }
-    let month = if constrain {
+    let month = if overflow == Overflow::Constrain {
         month.clamp(FIRST_MONTH_OF_YEAR, ISO_MONTHS_PER_YEAR)
     } else {
         month
     };
     let last_day = quench_temporal::days_in_month(year, month)?;
-    let day = if constrain {
+    let day = if overflow == Overflow::Constrain {
         day.clamp(FIRST_DAY_OF_MONTH_VALUE, last_day)
     } else {
         day

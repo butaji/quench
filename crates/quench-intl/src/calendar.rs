@@ -2,6 +2,7 @@ use icu_calendar::{
     AnyCalendar, AnyCalendarKind, Date,
     types::{Month, YearInfo},
 };
+use quench_temporal::Overflow;
 
 mod arithmetic;
 mod endpoints;
@@ -216,14 +217,14 @@ pub fn calendar_date_to_iso(
     day: u32,
     calendar: &str,
 ) -> Option<(i32, u32, u32)> {
-    calendar_date_to_iso_with_overflow(year, month, day, calendar, false)
+    calendar_date_to_iso_with_overflow(year, month, day, calendar, Overflow::Reject)
 }
 
 pub fn calendar_year_month_reference_date(
     year: i32,
     month: u32,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
     temporal_year_month_edge_date(year, month, calendar).or_else(|| {
         calendar_date_to_iso_with_overflow(
@@ -231,7 +232,7 @@ pub fn calendar_year_month_reference_date(
             month,
             FIRST_DAY_OF_MONTH_VALUE,
             calendar,
-            constrain,
+            overflow,
         )
     })
 }

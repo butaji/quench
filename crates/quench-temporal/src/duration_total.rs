@@ -3,21 +3,15 @@ use crate::{IsoDate, civil_from_days, days_from_civil, days_in_month};
 use crate::units::{
     DAYS_PER_WEEK, MAX_SAFE_INTEGER_I128, NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND,
 };
-const NANOSECONDS_PER_WEEK: i128 = 604_800_000_000_000;
 const DURATION_FIELD_COUNT: usize = 10;
 use crate::duration::DAYS_FIELD;
-use crate::units::DECIMAL_RADIX;
 use crate::duration::HOURS_FIELD;
 use crate::duration::MONTHS_FIELD;
 use crate::duration::WEEKS_FIELD;
 use crate::duration::YEARS_FIELD;
-const YEARS_UNIT: usize = YEARS_FIELD;
-const MONTHS_UNIT: usize = MONTHS_FIELD;
-const WEEKS_UNIT: usize = WEEKS_FIELD;
-const DAYS_UNIT: usize = DAYS_FIELD;
-const HOURS_UNIT: usize = HOURS_FIELD;
-const FIRST_TIME_UNIT: usize = HOURS_UNIT;
-const NANOSECONDS_UNIT: usize = 9;
+use crate::units::DECIMAL_RADIX;
+use crate::{Overflow, TemporalUnit};
+const FIRST_TIME_UNIT: usize = HOURS_FIELD;
 const MAX_DURATION_TIME_NANOSECONDS: i128 = MAX_SAFE_INTEGER_I128 * NANOSECONDS_PER_SECOND;
 const DURATION_DECIMAL_DIGITS: usize = 32;
 const MIN_TEMPORAL_DATE: IsoDate = IsoDate {
@@ -30,13 +24,13 @@ const MAX_TEMPORAL_DATE: IsoDate = IsoDate {
     month: 9,
     day: 13,
 };
-const SUBDAY_UNIT_NANOSECONDS: [i128; 6] = [
-    3_600_000_000_000,
-    60_000_000_000,
-    1_000_000_000,
-    1_000_000,
-    1_000,
-    1,
+const TIME_UNITS: [TemporalUnit; 6] = [
+    TemporalUnit::Hour,
+    TemporalUnit::Minute,
+    TemporalUnit::Second,
+    TemporalUnit::Millisecond,
+    TemporalUnit::Microsecond,
+    TemporalUnit::Nanosecond,
 ];
 
 struct RelativeDuration {
@@ -48,7 +42,7 @@ struct RelativeDuration {
 pub fn total_duration(
     start: IsoDate,
     fields: [i128; DURATION_FIELD_COUNT],
-    unit: usize,
+    unit: TemporalUnit,
 ) -> Option<f64> {
     let relative = relative_duration(start, fields)?;
     total_in_unit(
@@ -84,7 +78,7 @@ fn relative_duration(
     }
     let whole_days = time / NANOSECONDS_PER_DAY;
     if whole_days != 0 {
-        target = shift_unit(target, DAYS_UNIT, whole_days)?;
+        target = shift_unit(target, TemporalUnit::Day, whole_days)?;
         time -= whole_days * NANOSECONDS_PER_DAY;
     }
     if !temporal_datetime_in_range(target, time) {
@@ -110,7 +104,7 @@ fn add_calendar_fields(start: IsoDate, fields: &[i128; DURATION_FIELD_COUNT]) ->
             i64::try_from(fields[WEEKS_FIELD]).ok()?,
             i64::try_from(fields[DAYS_FIELD]).ok()?,
         ),
-        true,
+        Overflow::Constrain,
     )
 }
 
@@ -139,9 +133,9 @@ fn temporal_datetime_in_range(date: IsoDate, time: i128) -> bool {
 fn duration_time_nanoseconds(fields: &[i128; DURATION_FIELD_COUNT]) -> Option<i128> {
     fields[FIRST_TIME_UNIT..]
         .iter()
-        .zip(SUBDAY_UNIT_NANOSECONDS)
-        .try_fold(0_i128, |total, (value, scale)| {
-            total.checked_add(value.checked_mul(scale)?)
+        .zip(TIME_UNITS)
+        .try_fold(0_i128, |total, (value, unit)| {
+            total.checked_add(value.checked_mul(unit.nanoseconds()?)?)
         })
 }
 
@@ -150,17 +144,13 @@ fn total_in_unit(
     target: IsoDate,
     time: i128,
     total: i128,
-    unit: usize,
+    unit: TemporalUnit,
 ) -> Option<f64> {
     match unit {
-        YEARS_UNIT | MONTHS_UNIT => calendar_total(start, target, time, total, unit),
-        WEEKS_UNIT => Some(divide_duration(total, NANOSECONDS_PER_WEEK)),
-        DAYS_UNIT => Some(divide_duration(total, NANOSECONDS_PER_DAY)),
-        FIRST_TIME_UNIT..=NANOSECONDS_UNIT => Some(divide_duration(
-            total,
-            SUBDAY_UNIT_NANOSECONDS[unit - FIRST_TIME_UNIT],
-        )),
-        _ => None,
+        TemporalUnit::Year | TemporalUnit::Month => {
+            calendar_total(start, target, time, total, unit)
+        }
+        unit => Some(divide_duration(total, unit.nanoseconds()?)),
     }
 }
 
@@ -169,13 +159,13 @@ fn calendar_total(
     target: IsoDate,
     time: i128,
     total: i128,
-    unit: usize,
+    unit: TemporalUnit,
 ) -> Option<f64> {
     if total == 0 {
         return Some(0.0);
     }
     let mut count = i128::from(target.year) - i128::from(start.year);
-    if unit == MONTHS_UNIT {
+    if unit == TemporalUnit::Month {
         count = count.checked_mul(crate::ISO_MONTHS_PER_YEAR as i128)? + i128::from(target.month)
             - i128::from(start.month);
     }
@@ -198,20 +188,20 @@ fn calendar_total(
     Some(divide_duration(numerator, span))
 }
 
-fn shift_unit(date: IsoDate, unit: usize, amount: i128) -> Option<IsoDate> {
-    if unit >= WEEKS_UNIT {
-        let day_scale = if unit == WEEKS_UNIT { DAYS_PER_WEEK } else { 1 };
+fn shift_unit(date: IsoDate, unit: TemporalUnit, amount: i128) -> Option<IsoDate> {
+    if unit >= TemporalUnit::Week {
+        let day_scale = if unit == TemporalUnit::Week { DAYS_PER_WEEK } else { 1 };
         let days = i64::try_from(amount.checked_mul(day_scale)?).ok()?;
         let day_number = days_from_civil(date).checked_add(days)?;
         return civil_from_days(day_number);
     }
     let amount = i64::try_from(amount).ok()?;
-    let (years, months) = if unit == YEARS_UNIT {
+    let (years, months) = if unit == TemporalUnit::Year {
         (amount, 0)
     } else {
         (0, amount)
     };
-    crate::add_iso_date(date, (years, months, 0, 0), true)
+    crate::add_iso_date(date, (years, months, 0, 0), Overflow::Constrain)
 }
 
 fn divide_duration(nanoseconds: i128, divisor: i128) -> f64 {

@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimePropertyBagVm)]
 impl Vm {
@@ -30,7 +31,7 @@ impl Vm {
                 month,
                 month_code,
                 day,
-                constrain: options.overflow == "constrain",
+                overflow: options.overflow,
             },
         )?;
         let time = bag_time_fields(hour, minute, second, millisecond, microsecond, nanosecond);
@@ -138,10 +139,10 @@ impl Vm {
             month,
             month_code,
             day,
-            constrain,
+            overflow,
         } = bag;
         let month_code = month_code
-            .map(|code| self.calendarized_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.calendarized_month_code(p, code, calendar, year, overflow))
             .transpose()?;
         let Some(month) = month.or(month_code) else {
             return Err(self.type_error(p, "Missing ZonedDateTime field".into()));
@@ -157,7 +158,7 @@ impl Vm {
             month as u32,
             day as u32,
             calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))?;
         crate::temporal_date::checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
@@ -218,7 +219,7 @@ struct BagDate<'a> {
     month: Option<i32>,
     month_code: Option<i32>,
     day: i32,
-    constrain: bool,
+    overflow: Overflow,
 }
 
 /// The time of a property bag's fields, each defaulting to zero.

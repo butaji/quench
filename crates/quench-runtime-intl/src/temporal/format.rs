@@ -1,4 +1,5 @@
 use super::*;
+use crate::temporal_difference_options::get_option;
 
 #[quench_macros::ext(TemporalDurationFormatVm)]
 impl Vm {
@@ -18,13 +19,11 @@ impl Vm {
         let fractional_atom = self.intern_atom("fractionalSecondDigits");
         let fractional = self.get_property(p, options, fractional_atom)?;
         let digits = self.duration_fractional_digits(p, fractional)?;
-        let rounding_atom = self.intern_atom("roundingMode");
-        let rounding = self.get_property(p, options, rounding_atom)?;
-        let rounding_mode = self.duration_rounding_mode(p, rounding, "trunc")?;
+        let rounding_mode = get_option(self, p, options, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
         let smallest_atom = self.intern_atom("smallestUnit");
         let smallest = self.get_property(p, options, smallest_atom)?;
         let digits = self.duration_smallest_unit_digits(p, smallest)?.or(digits);
-        let rounded = round_duration_for_string(fields, digits, &rounding_mode);
+        let rounded = round_duration_for_string(fields, digits, rounding_mode);
         self.validate_duration_fields(p, &rounded)?;
         Ok(format_duration_with_digits(&rounded, digits))
     }
@@ -50,23 +49,6 @@ impl Vm {
             Ok(None)
         } else {
             Err(self.range_error(p, "Invalid fractionalSecondDigits".into()))
-        }
-    }
-
-    pub(super) fn duration_rounding_mode(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-        default: &str,
-    ) -> Result<String, JsError> {
-        if value.is_undefined() {
-            return Ok(default.to_owned());
-        }
-        let mode = self.to_string(p, value)?;
-        if DURATION_ROUNDING_MODE_NAMES.contains(&mode.as_str()) {
-            Ok(mode)
-        } else {
-            Err(self.range_error(p, "Invalid roundingMode".into()))
         }
     }
 
@@ -185,7 +167,7 @@ fn push_time_units(
 pub(super) fn round_duration_for_string(
     fields: &[f64; TEMPORAL_DURATION_FIELDS],
     digits: Option<usize>,
-    rounding_mode: &str,
+    rounding_mode: RoundingMode,
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
     let Some(digits) = digits else {
         return *fields;
@@ -200,7 +182,7 @@ pub(super) fn round_duration_for_string(
         .map(|(value, scale)| *value as i128 * scale)
         .sum::<i128>();
     let quantum = DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32);
-    let rounded = round_duration_integer(total, quantum, rounding_mode) * quantum;
+    let rounded = quench_temporal::round_temporal_nanoseconds(total, quantum, rounding_mode) * quantum;
     let top = round_top_field(fields, digits);
     let mut result = *fields;
     result[DURATION_HOURS_FIELD..].fill(0.0);

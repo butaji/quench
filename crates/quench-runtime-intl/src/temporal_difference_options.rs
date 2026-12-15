@@ -1,21 +1,13 @@
 //! The options of Temporal difference operations: the one home of the `largestUnit`,
-//! `roundingIncrement`, `roundingMode` and `smallestUnit` reads, the rounding modes, and the
-//! resolved settings a difference is computed with.
+//! `roundingIncrement`, `roundingMode` and `smallestUnit` reads, and the resolved settings a
+//! difference is computed with.
 
 use crate::intl_prelude::*;
+use quench_temporal::{OptionEnum, RoundingMode};
 
-pub(crate) const ROUNDING_MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
-];
-pub(crate) const DEFAULT_ROUNDING_MODE: &str = "trunc";
+pub(crate) const DEFAULT_ROUNDING_MODE: RoundingMode = RoundingMode::Trunc;
+/// The rounding mode of the Temporal `round` and `toString` operations when none is given.
+pub(crate) const DEFAULT_ROUND_MODE: RoundingMode = RoundingMode::HalfExpand;
 pub(crate) const DEFAULT_ROUNDING_INCREMENT: f64 = 1.0;
 
 /// The difference option values as read from the options object, before defaults and unit
@@ -24,7 +16,7 @@ pub(crate) const DEFAULT_ROUNDING_INCREMENT: f64 = 1.0;
 pub(crate) struct DifferenceOptionValues {
     pub(crate) largest_unit: Option<String>,
     pub(crate) increment: Option<f64>,
-    pub(crate) rounding_mode: Option<String>,
+    pub(crate) rounding_mode: Option<RoundingMode>,
     pub(crate) smallest_unit: Option<String>,
 }
 
@@ -33,7 +25,7 @@ pub(crate) struct DifferenceOptions {
     pub(crate) largest: &'static str,
     pub(crate) smallest: &'static str,
     pub(crate) increment: i128,
-    pub(crate) rounding_mode: String,
+    pub(crate) rounding_mode: RoundingMode,
 }
 
 /// Reads the difference options in spec order: `largestUnit`, `roundingIncrement`,
@@ -51,7 +43,7 @@ pub(crate) fn read_difference_option_values(
     }
     let largest_unit = read_string_option(vm, p, options, "largestUnit")?;
     let increment = read_number_option(vm, p, options, "roundingIncrement")?;
-    let rounding_mode = read_string_option(vm, p, options, "roundingMode")?;
+    let rounding_mode = get_option(vm, p, options, "roundingMode")?;
     let smallest_unit = read_string_option(vm, p, options, "smallestUnit")?;
     Ok(DifferenceOptionValues {
         largest_unit,
@@ -73,6 +65,22 @@ pub(crate) fn read_string_option(
         Ok(None)
     } else {
         vm.to_string(p, value).map(Some)
+    }
+}
+
+/// GetOption of a closed option: the string at `options[name]` must be one of `T`'s spellings.
+/// `None` where undefined; any other value is a RangeError naming the option.
+pub(crate) fn get_option<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    options: Value,
+    name: &str,
+) -> Result<Option<T>, JsError> {
+    match read_string_option(vm, p, options, name)? {
+        None => Ok(None),
+        Some(text) => T::from_spelling(&text)
+            .map(Some)
+            .ok_or_else(|| vm.range_error(p, format!("Invalid {name}"))),
     }
 }
 

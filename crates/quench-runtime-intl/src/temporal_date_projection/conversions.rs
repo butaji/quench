@@ -22,7 +22,7 @@ pub(crate) fn to_plain_year_month(
                 fields.year,
                 fields.month,
                 &calendar,
-                false,
+                Overflow::Reject,
             )
         })
         .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 
 /// The divisor that halves a transition search bracket.
 const BISECTION_DIVISOR: i128 = 2;
@@ -47,7 +48,7 @@ pub(crate) fn time_zone_display_offset(time_zone: &str, offset: i128) -> i128 {
     if fixed_time_zone_offset_nanoseconds(time_zone).is_some() {
         offset
     } else {
-        quench_temporal::round_temporal_nanoseconds(offset, NANOSECONDS_PER_MINUTE, "halfExpand")
+        quench_temporal::round_temporal_nanoseconds(offset, NANOSECONDS_PER_MINUTE, DEFAULT_ROUND_MODE)
             * NANOSECONDS_PER_MINUTE
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 /// The fields a PlainMonthDay `with` argument changes, as read from it.
 struct MonthDayChanges {
@@ -9,7 +10,7 @@ struct MonthDayChanges {
     month_code_value: Value,
     year: i32,
     year_undefined: bool,
-    constrain: bool,
+    overflow: Overflow,
 }
 
 #[quench_macros::ext(TemporalPlainMonthDayWithVm)]
@@ -96,7 +97,7 @@ impl Vm {
         } else {
             self.plain_date_integer(p, year_value)?
         };
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         let month_code = month_code_text
             .map(|code| {
                 crate::temporal_date::parse_iso_month_code(&code)
@@ -111,7 +112,7 @@ impl Vm {
             month_code_value,
             year,
             year_undefined: year_value.is_undefined(),
-            constrain,
+            overflow,
         })
     }
 
@@ -203,11 +204,11 @@ impl Vm {
             ordinal,
             changes.day as u32,
             &calendar,
-            changes.constrain,
+            changes.overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         let constructor = self.native_value(Native::TemporalPlainMonthDay);
-        self.make_plain_month_day_from_iso_date(p, constructor, date, calendar, changes.constrain)
+        self.make_plain_month_day_from_iso_date(p, constructor, date, calendar, changes.overflow)
     }
 
     /// A `with` that keeps the reference year: its month and day are the monthCode's reference date.
@@ -222,7 +223,7 @@ impl Vm {
             month_code,
             changes.day as u32,
             &calendar,
-            changes.constrain,
+            changes.overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         let constructor = self.native_value(Native::TemporalPlainMonthDay);
@@ -249,7 +250,7 @@ impl Vm {
         let month = self.iso_month_for_change(p, &changes, original_month)?;
         let days_in_month = iso_days_in_month(changes.year, month)
             .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
-        let day = if changes.constrain {
+        let day = if changes.overflow {
             changes.day.min(days_in_month)
         } else {
             if changes.day > days_in_month {
@@ -287,7 +288,7 @@ impl Vm {
         if month <= 0 {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
-        Ok(if changes.constrain {
+        Ok(if changes.overflow {
             month.min(crate::temporal_date::ISO_MONTHS_PER_YEAR)
         } else {
             month

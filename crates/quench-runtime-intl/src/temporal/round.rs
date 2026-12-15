@@ -1,11 +1,12 @@
 use super::*;
+use crate::temporal_difference_options::get_option;
 
 /// The options of `Duration.prototype.round` once read and validated.
 pub(super) struct DurationRoundOptions {
     smallest: Option<usize>,
     largest: Option<usize>,
     increment: i128,
-    mode: String,
+    mode: RoundingMode,
     relative_to: Option<TemporalRelativeDate>,
     explicit_unit: bool,
     explicit_smallest_unit: bool,
@@ -17,7 +18,7 @@ struct RawRoundOptions {
     smallest_text: Option<String>,
     relative_to: Option<TemporalRelativeDate>,
     increment: f64,
-    mode: String,
+    mode: RoundingMode,
 }
 
 #[quench_macros::ext(TemporalDurationRoundVm)]
@@ -77,12 +78,12 @@ impl Vm {
                 largest,
                 smallest,
                 increment,
-                &round.mode,
+                round.mode,
                 relative_date,
                 round.explicit_smallest_unit,
             );
         }
-        self.round_time_fields(p, &fields, largest, smallest, increment, &round.mode)
+        self.round_time_fields(p, &fields, largest, smallest, increment, round.mode)
     }
 
     /// The range and calendar checks on the units and `relativeTo` before rounding.
@@ -128,11 +129,11 @@ impl Vm {
         largest: usize,
         smallest: usize,
         increment: i128,
-        mode: &str,
+        mode: RoundingMode,
     ) -> Result<Value, JsError> {
         let nanos = self.duration_time_nanos(fields);
         let quantum = DURATION_TIME_NANOSECOND_SCALES[smallest - DURATION_DAYS_FIELD] * increment;
-        let rounded_units = round_duration_integer(nanos, quantum, mode);
+        let rounded_units = quench_temporal::round_temporal_nanoseconds(nanos, quantum, mode);
         let mut remainder = (rounded_units * quantum).unsigned_abs();
         let mut result = [0.0; TEMPORAL_DURATION_FIELDS];
         let sign = rounded_units.signum();
@@ -172,9 +173,6 @@ impl Vm {
         let explicit_smallest_unit = raw.smallest_text.is_some();
         let smallest = self.round_smallest_unit(p, raw.smallest_text.as_deref(), largest)?;
         self.validate_round_increment(p, raw.increment, smallest)?;
-        if !DURATION_ROUNDING_MODE_NAMES.contains(&raw.mode.as_str()) {
-            return Err(self.range_error(p, "Invalid roundingMode".into()));
-        }
         Ok(DurationRoundOptions {
             smallest,
             largest,
@@ -197,7 +195,7 @@ impl Vm {
             largest_text: None,
             relative_to: None,
             increment: 1.0,
-            mode: "halfExpand".to_owned(),
+            mode: DEFAULT_ROUND_MODE,
         })
     }
 
@@ -248,7 +246,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<(f64, String), JsError> {
+    ) -> Result<(f64, RoundingMode), JsError> {
         let increment_atom = self.intern_atom("roundingIncrement");
         let increment = self.get_property(p, options, increment_atom)?;
         let increment = if increment.is_undefined() {
@@ -256,13 +254,7 @@ impl Vm {
         } else {
             self.to_number(p, increment)?.trunc()
         };
-        let mode_atom = self.intern_atom("roundingMode");
-        let mode = self.get_property(p, options, mode_atom)?;
-        let mode = if mode.is_undefined() {
-            "halfExpand".to_owned()
-        } else {
-            self.to_string(p, mode)?
-        };
+        let mode = get_option(self, p, options, "roundingMode")?.unwrap_or(DEFAULT_ROUND_MODE);
         Ok((increment, mode))
     }
 

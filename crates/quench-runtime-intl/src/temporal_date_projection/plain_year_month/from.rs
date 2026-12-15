@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainYearMonthFromVm)]
 impl Vm {
@@ -56,7 +57,7 @@ impl Vm {
                     fields.year,
                     fields.month,
                     calendar,
-                    true,
+                    Overflow::Constrain,
                 )
             })
             .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))
@@ -85,15 +86,15 @@ impl Vm {
         let year_atom = self.intern_atom("year");
         let year_value = self.get_property(p, bag, year_atom)?;
         let year = self.plain_date_optional_integer(p, year_value)?;
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
         let month =
-            self.bag_year_month_month(p, (month, month_code), (&calendar, year, constrain))?;
+            self.bag_year_month_month(p, (month, month_code), (&calendar, year, overflow))?;
         let iso = quench_intl::calendar_year_month_reference_date(
             year,
             month as u32,
             &calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.make_plain_year_month(p, constructor, iso.0, iso.1, calendar, iso.2)
@@ -104,10 +105,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         (month, month_code): (Option<i32>, Option<i32>),
-        (calendar, year, constrain): (&str, i32, bool),
+        (calendar, year, overflow): (&str, i32, Overflow),
     ) -> Result<i32, JsError> {
         let month_code = month_code
-            .map(|code| self.calendarized_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.calendarized_month_code(p, code, calendar, year, overflow))
             .transpose()?;
         let month = self.temporal_month(p, month, month_code)?;
         if month <= 0 {

@@ -1,5 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_date_projection::TemporalDateProjectionVm;
+use quench_temporal::Overflow;
+use crate::temporal_difference_options::get_option;
 
 pub(crate) mod fields;
 pub(crate) mod from;
@@ -207,23 +209,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<bool, JsError> {
+    ) -> Result<Overflow, JsError> {
         if options.is_undefined() {
-            return Ok(true);
+            return Ok(Overflow::Constrain);
         }
         if !self.is_object_like(options) {
             return Err(self.type_error(p, "Options must be an object".into()));
         }
-        let atom = self.intern_atom("overflow");
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(true);
-        }
-        match self.to_string(p, value)?.as_str() {
-            "constrain" => Ok(true),
-            "reject" => Ok(false),
-            _ => Err(self.range_error(p, "Invalid overflow option".into())),
-        }
+        Ok(get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain))
     }
 
     pub(super) fn temporal_plain_date_to_string(

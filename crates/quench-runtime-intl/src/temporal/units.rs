@@ -114,51 +114,7 @@ pub(super) fn divide_duration_nanos(nanos: i128, divisor: i128) -> f64 {
 }
 
 pub(super) fn parse_duration_unit(unit: &str) -> Option<usize> {
-    let unit = unit.strip_suffix('s').unwrap_or(unit);
-    DURATION_FIELDS
-        .iter()
-        .position(|field| field.strip_suffix('s').unwrap_or(field) == unit)
-}
-
-pub(super) fn round_duration_integer(value: i128, quantum: i128, mode: &str) -> i128 {
-    let sign = value.signum();
-    let absolute = value.unsigned_abs();
-    let quantum = quantum as u128;
-    let mut units = absolute / quantum;
-    let remainder = absolute % quantum;
-    let complement = quantum - remainder;
-    if rounds_up_integer(mode, sign, remainder, complement, units) {
-        units += 1;
-    }
-    units as i128 * sign
-}
-
-/// Whether the integer quotient rounds up; `complement` is the distance to the next multiple.
-fn rounds_up_integer(
-    mode: &str,
-    sign: i128,
-    remainder: u128,
-    complement: u128,
-    units: u128,
-) -> bool {
-    match mode {
-        "ceil" => sign > 0 && remainder != 0,
-        "floor" => sign < 0 && remainder != 0,
-        "expand" => remainder != 0,
-        "trunc" => false,
-        _ => rounds_up_half(mode, sign, remainder, complement, units),
-    }
-}
-
-fn rounds_up_half(mode: &str, sign: i128, remainder: u128, complement: u128, units: u128) -> bool {
-    let tie_rounds_up = match mode {
-        "halfCeil" => sign > 0,
-        "halfFloor" => sign < 0,
-        "halfTrunc" => false,
-        "halfEven" => units & 1 == 1,
-        _ => true,
-    };
-    remainder > complement || remainder == complement && tie_rounds_up
+    TemporalUnit::from_spelling(unit).map(|unit| unit as usize)
 }
 
 pub(super) fn duration_round_unit_nanoseconds(unit: usize) -> i128 {
@@ -198,7 +154,7 @@ pub(super) fn balance_duration_time_units_into(
     }
 }
 
-pub(super) fn round_duration_number(value: f64, mode: &str) -> f64 {
+pub(super) fn round_duration_number(value: f64, mode: RoundingMode) -> f64 {
     let truncated = value.trunc();
     let remainder = value - truncated;
     let increment = rounds_up_number(mode, value, truncated, remainder);
@@ -209,26 +165,35 @@ pub(super) fn round_duration_number(value: f64, mode: &str) -> f64 {
     }
 }
 
-fn rounds_up_number(mode: &str, value: f64, truncated: f64, remainder: f64) -> bool {
+fn rounds_up_number(mode: RoundingMode, value: f64, truncated: f64, remainder: f64) -> bool {
     let absolute_remainder = remainder.abs();
     match mode {
-        "ceil" => remainder > 0.0,
-        "floor" => remainder < 0.0,
-        "expand" => remainder != 0.0,
-        "trunc" => false,
-        _ => {
+        RoundingMode::Ceil => remainder > 0.0,
+        RoundingMode::Floor => remainder < 0.0,
+        RoundingMode::Expand => remainder != 0.0,
+        RoundingMode::Trunc => false,
+        RoundingMode::HalfExpand
+        | RoundingMode::HalfCeil
+        | RoundingMode::HalfFloor
+        | RoundingMode::HalfTrunc
+        | RoundingMode::HalfEven => {
             absolute_remainder > ROUNDING_HALF
-                || absolute_remainder == ROUNDING_HALF && half_tie_rounds_up(mode, value, truncated)
+                || absolute_remainder == ROUNDING_HALF
+                    && half_tie_rounds_up(mode, value, truncated)
         }
     }
 }
 
-fn half_tie_rounds_up(mode: &str, value: f64, truncated: f64) -> bool {
+fn half_tie_rounds_up(mode: RoundingMode, value: f64, truncated: f64) -> bool {
     match mode {
-        "halfCeil" => value > 0.0,
-        "halfFloor" => value < 0.0,
-        "halfTrunc" => false,
-        "halfEven" => truncated % PARITY_DIVISOR != 0.0,
-        _ => true,
+        RoundingMode::HalfCeil => value > 0.0,
+        RoundingMode::HalfFloor => value < 0.0,
+        RoundingMode::HalfTrunc => false,
+        RoundingMode::HalfEven => truncated % PARITY_DIVISOR != 0.0,
+        RoundingMode::HalfExpand
+        | RoundingMode::Ceil
+        | RoundingMode::Floor
+        | RoundingMode::Expand
+        | RoundingMode::Trunc => true,
     }
 }

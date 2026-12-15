@@ -1,8 +1,9 @@
 use crate::intl_prelude::*;
 use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, ROUNDING_MODES,
+    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues,
     read_difference_option_values, strip_unit_plural,
 };
+use quench_temporal::RoundingMode;
 
 pub(crate) const NANOSECONDS_PER_HOUR: i128 = 3_600_000_000_000;
 pub(crate) const NANOSECONDS_PER_MINUTE: i128 = 60_000_000_000;
@@ -39,9 +40,9 @@ pub(super) fn difference(
     let (smallest, largest, increment, mode) = normalize_options(options);
     let smallest = unit(vm, p, &smallest)?;
     let largest = unit(vm, p, &largest)?;
-    validate_units(vm, p, smallest, largest, increment, &mode)?;
+    validate_units(vm, p, smallest, largest, increment)?;
     let quantum = smallest.1 * increment as i128;
-    let rounded = quench_temporal::round_temporal_nanoseconds(delta, quantum, &mode) * quantum;
+    let rounded = quench_temporal::round_temporal_nanoseconds(delta, quantum, mode) * quantum;
     let fields = decompose(rounded, smallest, largest);
     vm.make_temporal_duration(p, fields)
 }
@@ -54,7 +55,7 @@ fn difference_delta(left: i128, right: i128, native: Native) -> i128 {
     }
 }
 
-fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, String) {
+fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, RoundingMode) {
     let smallest = options
         .smallest_unit
         .take()
@@ -72,10 +73,7 @@ fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f6
         options
             .increment
             .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc),
-        options
-            .rounding_mode
-            .take()
-            .unwrap_or_else(|| DEFAULT_ROUNDING_MODE.into()),
+        options.rounding_mode.unwrap_or(DEFAULT_ROUNDING_MODE),
     )
 }
 
@@ -97,7 +95,6 @@ fn validate_units(
     smallest: (&str, i128, usize),
     largest: (&str, i128, usize),
     increment: f64,
-    mode: &str,
 ) -> Result<(), JsError> {
     let maximum = increment_limit(smallest.0);
     if !increment.is_finite() || increment < 1.0 || increment as i128 >= maximum {
@@ -108,9 +105,6 @@ fn validate_units(
     }
     if largest.1 < smallest.1 {
         return Err(vm.range_error(p, "Invalid unit relationship".into()));
-    }
-    if !ROUNDING_MODES.contains(&mode) {
-        return Err(vm.range_error(p, "Invalid roundingMode".into()));
     }
     Ok(())
 }

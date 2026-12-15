@@ -1,12 +1,13 @@
 use super::*;
 use crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
-use crate::temporal_difference_options::{ROUNDING_MODES, read_string_option};
+use crate::temporal_difference_options::get_option;
+use quench_temporal::{OptionEnum, RoundingMode, StringUnit};
 
 /// The options `toString` reads, validated.
 struct ToStringOptions {
     fractional_digits: Option<usize>,
-    smallest_unit: Option<String>,
-    rounding_mode: String,
+    smallest_unit: Option<StringUnit>,
+    rounding_mode: RoundingMode,
 }
 
 #[quench_macros::ext(TemporalPlainTimeStringVm)]
@@ -24,11 +25,11 @@ impl Vm {
         } = self.read_to_string_options(p, options)?;
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let (quantum, precision, omit_seconds) =
-            to_string_precision(fractional_digits, smallest_unit.as_deref());
+            to_string_precision(fractional_digits, smallest_unit);
         let rounded = (quench_temporal::round_temporal_nanoseconds(
             time_of_day_nanos(time),
             quantum,
-            &rounding_mode,
+            rounding_mode,
         ) * quantum)
             .rem_euclid(NANOS_PER_DAY);
         let clock = clock_text(rounded, omit_seconds);
@@ -47,7 +48,7 @@ impl Vm {
     ) -> Result<ToStringOptions, JsError> {
         let mut fractional_digits = None;
         let mut smallest_unit = None;
-        let mut rounding_mode = "trunc".to_owned();
+        let mut rounding_mode = RoundingMode::Trunc;
         if !options.is_undefined() {
             if !self.is_object_like(options) {
                 return Err(self.type_error(p, "Invalid string options".into()));
@@ -57,7 +58,7 @@ impl Vm {
             if !fractional_value.is_undefined() {
                 fractional_digits = self.read_fractional_second_digits(p, fractional_value)?;
             }
-            if let Some(mode) = read_string_option(self, p, options, "roundingMode")? {
+            if let Some(mode) = get_option(self, p, options, "roundingMode")? {
                 rounding_mode = mode;
             }
             let smallest_atom = self.intern_atom("smallestUnit");
@@ -65,9 +66,6 @@ impl Vm {
             if !smallest_value.is_undefined() {
                 smallest_unit = Some(self.read_smallest_unit(p, smallest_value)?);
             }
-        }
-        if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
-            return Err(self.range_error(p, "Invalid roundingMode".into()));
         }
         Ok(ToStringOptions {
             fractional_digits,
@@ -97,33 +95,23 @@ impl Vm {
     }
 
     /// `smallestUnit` for `toString`: one of the allowed units, without a plural `s`.
-    fn read_smallest_unit(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn read_smallest_unit(&mut self, p: &ResidualProgram, value: Value) -> Result<StringUnit, JsError> {
         let unit = self.to_string(p, value)?;
-        let unit = unit.strip_suffix('s').unwrap_or(&unit);
-        if !PLAIN_TIME_SMALLEST_UNITS.contains(&unit) {
-            return Err(self.range_error(p, "Invalid smallestUnit".into()));
-        }
-        Ok(unit.to_owned())
+        StringUnit::from_spelling(&unit)
+            .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))
     }
 }
 
 /// The rounding quantum, the fractional digits it shows, and whether seconds are omitted.
 fn to_string_precision(
     fractional_digits: Option<usize>,
-    smallest_unit: Option<&str>,
+    smallest_unit: Option<StringUnit>,
 ) -> (i128, Option<usize>, bool) {
     if let Some(unit) = smallest_unit {
-        let (scale_index, digits) = SMALLEST_UNIT_PRECISION
-            .iter()
-            .find(|(name, _, _)| *name == unit)
-            .map_or(
-                (NANOSECOND_UNIT, PLAIN_TIME_FRACTIONAL_SECOND_DIGITS),
-                |&(_, index, digits)| (index, digits),
-            );
         return (
-            TIME_UNIT_NANOSECOND_SCALES[scale_index],
-            Some(digits),
-            unit == "minute",
+            unit.nanoseconds(),
+            Some(unit.fraction_digits()),
+            unit == StringUnit::Minute,
         );
     }
     if let Some(digits) = fractional_digits {
