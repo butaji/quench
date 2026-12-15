@@ -350,7 +350,7 @@ pub(super) fn writable_array_backing<S: Stage>(
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
     let (record, header, length) = plain_array_parts(stage, record_base, base, miss)?;
-    owned_unfrozen(stage, record, header, miss)?;
+    owned(stage, header, miss)?;
     let values = first_value(stage, header);
     Some(Backing {
         record,
@@ -360,33 +360,18 @@ pub(super) fn writable_array_backing<S: Stage>(
     })
 }
 
-/// The owner and frozen proofs of `writable_array_backing`: the backing's elements are owned by
-/// its array alone, and the array's meta word holds no frozen bit.
+/// The owner proof of `writable_array_backing`: the backing's elements are owned by its array alone.
+/// The array's frozen bit is not read: a row that writes through this backing is installed under the
+/// proof of `Heap::holds_ordinary_elements`, which an edge that freezes the array retires.
 #[inline(always)]
-fn owned_unfrozen<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    header: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+fn owned<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<()> {
     let owners = stage.load_u32(
         Region::Elements.mutable(),
         header,
         ELEMENT_RUN_OWNERS_OFFSET as i32,
     );
     let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let meta = super::super::object::header_u32(
-        stage,
-        Region::Records.mutable(),
-        object,
-        OBJECT.meta_offset,
-    );
-    let held = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
-    let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)
+    stage.guard(unique, miss)
 }
 
 /// The `length` of the direct array `base` as the int32 word it reads as: its dense backing's

@@ -79,6 +79,9 @@ facts! {
     NestedFormed,
     /// A local whose record keeps no generic row.
     FrameLocal,
+    /// An element store's receiver whose elements are ordinary (writable, extensible, non-exotic, no
+    /// element facts that block a store), which its proved row writes through.
+    OrdinaryElements,
 }
 
 /// The site's entries moved to the hash (`row_polymorphic_miss`).
@@ -312,4 +315,10 @@ pub(crate) fn prove_frame_local(
         return None;
     }
     Some((frame_local_row(load), Proved::holds()))
+}
+
+/// The receiver `base` of an element store whose elements are ordinary (`Heap::holds_ordinary_elements`): the
+/// proof a proved store row is quickened on, made at the store's miss edge.
+pub(crate) fn prove_ordinary_elements(vm: &Vm, base: Value) -> Option<Proved<OrdinaryElements>> {
+    vm.heap_reads().holds_ordinary_elements(base).then(Proved::holds)
 }

@@ -59,7 +59,7 @@ impl Heap {
         self.charge_materialized_text();
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();
-        super::array_proofs::retire_ordinary_record();
+        crate::code_dependencies::retire_integrity();
     }
 
     /// Enters the marking state of a collection and counts it.

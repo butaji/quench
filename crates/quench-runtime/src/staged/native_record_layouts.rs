@@ -41,9 +41,6 @@ pub struct NativeObjectLayout {
     pub extras_element_facts_offset: usize,
     /// The auxiliary bit of exotic property access (`object_encoding::EXOTIC_ACCESS`).
     pub exotic_access_mask: u32,
-    /// The element facts that keep a native store from replacing a present element in place: an
-    /// index-keyed descriptor, a prototype's dependents (`elements::object_writable_header`).
-    pub replace_blocking_facts: u8,
     /// The element fact of an object whose values the registry has readers of
     /// (`object_encoding::OBSERVED_VALUES_FACT`): a staged store leaves it to the VM's.
     pub observed_values_fact: u8,
@@ -87,7 +84,6 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     extras_arena_start_offset: RECORD_ARENA_START_OFFSET,
     extras_element_facts_offset: RECORD_ELEMENT_FACTS_OFFSET,
     exotic_access_mask: EXOTIC_ACCESS,
-    replace_blocking_facts: INDEXED_DESCRIPTORS_FACT | PROTOTYPE_FACT,
     observed_values_fact: OBSERVED_VALUES_FACT,
     extras_inline_values_offset: RECORD_INLINE_PROPERTIES_OFFSET,
     inline_storage_mask: OBJECT_INLINE_STORAGE,

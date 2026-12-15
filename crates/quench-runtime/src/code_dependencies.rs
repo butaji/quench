@@ -279,6 +279,24 @@ pub(crate) mod space {
     pub(crate) const FUSE: Space = Space(15);
     /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
     pub(crate) const FOR_IN_GC: Space = Space(16);
+    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`).
+    pub(crate) const INTEGRITY: Space = Space(17);
+}
+
+/// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
+/// fact, a collection) does not name the record, so every enrolled store row retires together.
+const ANY_ORDINARY_ELEMENTS: u32 = 0;
+
+/// Subscribes `code` to the ordinary-elements fact an element store row rests on: an edge that breaks the fact
+/// retires it (`retire_integrity`). `false` where the reader table is full.
+pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
+}
+
+/// An edge broke the ordinary-elements fact: retires the code enrolled on it.
+pub(crate) fn retire_integrity() {
+    retire(space::INTEGRITY, ANY_ORDINARY_ELEMENTS);
 }
 
 /// Subscribes `code` to a prototype's dependency (`Dep::prototype(holder)`): a write to the prototype's values or layout,

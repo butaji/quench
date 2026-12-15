@@ -167,7 +167,7 @@ mod array_proofs;
 pub use array_proofs::{
     ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK,
     armed_proofs_address, index_free_chain_link,
-    index_free_chain_link_address, ordinary_record_holds, prove_ordinary_record,
+    index_free_chain_link_address,
     retire_array_storage_proofs, set_index_free_chain_link,
 };
 mod cell;

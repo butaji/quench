@@ -67,13 +67,19 @@ fn store_present<S: NumericStage, F: ElementFrame<S>>(
 ) -> Option<()> {
     let (view, index) = match frame.proved_view(stage, (base, object), true) {
         Some(view) => span_access(stage, view, tagged_key),
-        None => {
-            let view = dense_view(stage, frame, object, true, general)?;
-            let index = frame.index_key(stage, key, general)?;
-            (view, stage.uextend32(index))
-        }
+        None => decline(stage, general)?,
     };
     replace_present(stage, view, index, word, general)
+}
+
+/// Leaves at `miss` unconditionally: a store that no proof of its array's storage gives takes the general step, which
+/// checks the array's integrity itself. Nothing past it runs, so the result is `None`.
+#[inline(always)]
+fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
+    let zero = stage.constant(0);
+    let taken = stage.ne_imm(zero, 0u32);
+    stage.guard(taken, miss)?;
+    None
 }
 
 /// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at

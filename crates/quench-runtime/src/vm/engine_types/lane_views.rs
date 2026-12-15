@@ -89,12 +89,15 @@ pub struct LaneView {
     pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
 }
 
-/// A field record's target hint, as a dependent of the prototype it reads through (`Dep::prototype`): the registry
-/// retires it when that prototype changes, which resets the record to a generic hint (`rewrite::field_hint`).
+/// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A
+/// field record's hint (`Dep::prototype`) retires to a generic hint (`rewrite::field_hint`); an element store's retires
+/// to the row it had before the fact (`retired`).
 pub struct RecordHint {
     /// The view that owns this hint, which is live while the hint's code is (`LaneView::record_hint`).
     view: *const LaneView,
     pc: u32,
+    /// The row a retirement gives the record; `None` for a field record, whose hint resets to generic.
+    retired: Option<LaneRow>,
     reader: std::cell::Cell<u64>,
 }
 
@@ -107,7 +110,14 @@ impl crate::code_dependencies::DependentCode for RecordHint {
         // SAFETY: the view owns this hint, and the table reaches the hint only through a strong count
         // (`Weak::upgrade`), so the view is live.
         let view = unsafe { &*self.view };
-        crate::vm::rewrite::field_hint(view, self.pc, crate::vm::rewrite::Rule::Retire);
+        match self.retired {
+            None => crate::vm::rewrite::field_hint(view, self.pc, crate::vm::rewrite::Rule::Retire),
+            // SAFETY: as `field_hint`: the view owns the hint, so its first record is live with the record.
+            Some(row) => unsafe {
+                let ip = view.records().add(self.pc as usize);
+                crate::vm::rewrite::live(view.records(), ip, row, crate::vm::rewrite::Rule::Retire);
+            },
+        }
     }
     fn reader_id(&self) -> &std::cell::Cell<u64> {
         &self.reader
@@ -118,7 +128,14 @@ impl LaneView {
     /// The dependent of the field record at `pc`, made at its first target hint and kept by the view.
     pub fn record_hint(&self, pc: u32) -> std::rc::Rc<RecordHint> {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
-            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, reader: Default::default() })
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: None, reader: Default::default() })
+        }).clone()
+    }
+
+    /// The dependent of the element store record at `pc`, which a retirement of its fact returns to `retired`.
+    pub fn element_store_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
+        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
         }).clone()
     }
 
