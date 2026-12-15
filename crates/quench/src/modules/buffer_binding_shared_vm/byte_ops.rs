@@ -1,6 +1,5 @@
 //! The byte helpers and natives of `internalBinding('buffer')`: copies, comparisons, fill
 //! patterns, byte swaps and the ArrayBuffer helpers.
-use crate::modules::util_shared_vm::out_of_range;
 use super::text::writable_prefix;
 use super::*;
 use crate::modules::buffer_codec as codec;
@@ -74,13 +73,13 @@ pub(super) fn check_compare_starts(
     target_length: usize,
 ) -> Result<(), RootedError> {
     if source_start > source_length {
-        return Err(out_of_range(
+        return Err(throw_out_of_range(
             c,
             "The value of \"sourceStart\" is out of range.",
         ));
     }
     if target_start > target_length {
-        return Err(out_of_range(
+        return Err(throw_out_of_range(
             c,
             "The value of \"targetStart\" is out of range.",
         ));
