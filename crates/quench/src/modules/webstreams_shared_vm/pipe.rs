@@ -31,26 +31,14 @@ use watchers::*;
 members!(
     Member,
     "webPipe",
-    [
-        StepReady,
-        StepFailed,
-        Stepped,
-        RunFailed,
-        WaitWritten,
-        WaitSettled,
-        WaitFailed,
-        ShutdownWritten,
-        ShutdownFailed,
-        ActionDone,
-        ActionFailed,
-        SourceErrored,
-        DestErrored,
-        SourceClosed,
-        Nop,
-        Abort,
-        AllFulfilled,
-        AllRejected,
-    ]
+    PipeRoute,
+    {
+        Step(StepMember) [StepReady, StepFailed, Stepped, RunFailed],
+        Wait(WaitMember) [WaitWritten, WaitSettled, WaitFailed],
+        Shutdown(ShutdownMember) [ShutdownWritten, ShutdownFailed, ActionDone, ActionFailed],
+        Watch(WatchMember) [SourceErrored, DestErrored, SourceClosed, Nop, Abort],
+        All(AllMember) [AllFulfilled, AllRejected],
+    }
 );
 
 /// A pipe's state: Node's `readableStreamPipeTo` closure variables.

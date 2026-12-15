@@ -33,7 +33,7 @@ pub(crate) fn create_hash(
         job,
         &fields,
         "HASHREQUEST",
-        Some(NativeRequest::Hash(request)),
+        Some(RecordedRequest::Hash(request).into()),
     )
 }
 /// Validates a hash job's algorithm, input, output length and options into its request.

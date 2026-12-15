@@ -84,7 +84,7 @@ pub(crate) use sign::create_sign;
 #[cfg(quench_openssl_provider)]
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 #[cfg(quench_openssl_provider)]
-use requests::NativeRequest;
+use requests::{NativeRequest, PlainRequest, RecordedRequest};
 
 const ASYNC: u32 = 0;
 const SYNC: u32 = 1;

@@ -58,7 +58,7 @@ pub(crate) fn create_aes(
         job,
         &[("mode", mode_arg)],
         "AES_CIPHERJOB",
-        Some(NativeRequest::Aes(request)),
+        Some(PlainRequest::Aes(request).into()),
     )
 }
 /// The validated AES job: its direction, key, data and cipher parameters.
@@ -129,7 +129,7 @@ pub(crate) fn create_chacha(
         job,
         &[("mode", mode_arg)],
         "CHACHA20_POLY1305_CIPHERJOB",
-        Some(NativeRequest::Aes(request)),
+        Some(PlainRequest::Aes(request).into()),
     )
 }
 /// The validated ChaCha20-Poly1305 job: its direction, key, data, nonce and associated data.

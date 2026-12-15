@@ -19,7 +19,7 @@ mod interfaces;
 mod priority;
 
 #[cfg(unix)]
-use exports::{Export, Fact, EXPORTS};
+use exports::{Export, Fact, HostFact, OwnFact, EXPORTS};
 #[cfg(unix)]
 use interfaces::network_interfaces;
 pub(crate) use interfaces::network_interfaces_operation;
@@ -335,13 +335,21 @@ pub(crate) fn fact(
     };
     let undefined = context.undefined();
     match fact {
-        Fact::Arch => process_property(context, "arch"),
-        Fact::Platform => process_property(context, "platform"),
+        Fact::Own(own) => own_fact(context, *own, undefined),
         Fact::Information(field) => information(context, *field),
-        Fact::LoadAvg => load_averages(context, undefined),
-        Fact::Cpus => cpus(context),
-        Fact::NetworkInterfaces => network_interfaces(context),
-        other => host_fact(context, *other, undefined),
+        Fact::Host(host) => host_fact(context, *host, undefined),
+    }
+}
+
+/// The facts the module reads itself.
+#[cfg(unix)]
+fn own_fact(context: &mut NativeContext<'_>, fact: OwnFact, undefined: RootId) -> Result<RootId, RootedError> {
+    match fact {
+        OwnFact::Arch => process_property(context, "arch"),
+        OwnFact::Platform => process_property(context, "platform"),
+        OwnFact::LoadAvg => load_averages(context, undefined),
+        OwnFact::Cpus => cpus(context),
+        OwnFact::NetworkInterfaces => network_interfaces(context),
     }
 }
 
@@ -349,29 +357,23 @@ pub(crate) fn fact(
 #[cfg(unix)]
 fn host_fact(
     context: &mut NativeContext<'_>,
-    fact: Fact,
+    fact: HostFact,
     undefined: RootId,
 ) -> Result<RootId, RootedError> {
     use super::os_binding_shared_vm as binding;
     match fact {
-        Fact::AvailableParallelism => binding::available_parallelism(context, undefined, &[]),
-        Fact::FreeMem => freemem_operation(context, undefined, &[]),
-        Fact::TotalMem => totalmem_operation(context, undefined, &[]),
-        Fact::Endianness => Ok(context.string_rooted(if cfg!(target_endian = "big") {
+        HostFact::AvailableParallelism => binding::available_parallelism(context, undefined, &[]),
+        HostFact::FreeMem => freemem_operation(context, undefined, &[]),
+        HostFact::TotalMem => totalmem_operation(context, undefined, &[]),
+        HostFact::Endianness => Ok(context.string_rooted(if cfg!(target_endian = "big") {
             "BE"
         } else {
             "LE"
         })),
-        Fact::HomeDir => checked(context, binding::home, &[]),
-        Fact::Hostname => checked(context, binding::hostname, &[]),
-        Fact::Uptime => checked(context, binding::uptime, &[]),
-        Fact::TmpDir => binding::tempdir(context, undefined, &[]),
-        Fact::Arch
-        | Fact::Platform
-        | Fact::Information(_)
-        | Fact::LoadAvg
-        | Fact::Cpus
-        | Fact::NetworkInterfaces => unreachable!("fact reads these facts itself"),
+        HostFact::HomeDir => checked(context, binding::home, &[]),
+        HostFact::Hostname => checked(context, binding::hostname, &[]),
+        HostFact::Uptime => checked(context, binding::uptime, &[]),
+        HostFact::TmpDir => binding::tempdir(context, undefined, &[]),
     }
 }
 

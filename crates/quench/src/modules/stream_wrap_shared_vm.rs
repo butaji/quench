@@ -14,26 +14,31 @@ const DEPRECATION: (&str, &str) = ("The _stream_wrap module is deprecated.", "DE
 members!(
     Member,
     "streamWrapSocket",
-    [
-        /// `new JSStreamSocket(stream)`.
-        Construct,
-        /// `_read()`: the wrapped stream resumes.
-        Read,
-        /// `_write(chunk, encoding, callback)`: the stream writes the chunk.
-        Write,
-        /// `_final(callback)`: the stream ends, then the socket's final step completes.
-        Final,
-        /// `_destroy(error, callback)`: the stream is destroyed, then `net.Socket`'s `_destroy`.
-        Destroy,
-        /// The stream's 'data' listener: the chunk becomes readable on the socket.
-        Data,
-        /// The stream's 'end' listener: the socket's readable side ends.
-        End,
-        /// The stream's 'error' listener: the socket is destroyed with the error.
-        Error,
-        /// The stream's 'close' listener: the socket is destroyed.
-        Close,
-    ]
+    StreamWrapRoute,
+    {
+        // `new JSStreamSocket(stream)`.
+        Constructor(ConstructorMember) [Construct],
+        Method(MethodMember) [
+            /// `_read()`: the wrapped stream resumes.
+            Read,
+            /// `_write(chunk, encoding, callback)`: the stream writes the chunk.
+            Write,
+            /// `_final(callback)`: the stream ends, then the socket's final step completes.
+            Final,
+            /// `_destroy(error, callback)`: the stream is destroyed, then `net.Socket`'s `_destroy`.
+            Destroy,
+        ],
+        Listener(ListenerMember) [
+            /// The stream's 'data' listener: the chunk becomes readable on the socket.
+            Data,
+            /// The stream's 'end' listener: the socket's readable side ends.
+            End,
+            /// The stream's 'error' listener: the socket is destroyed with the error.
+            Error,
+            /// The stream's 'close' listener: the socket is destroyed.
+            Close,
+        ],
+    }
 );
 
 /// The `_stream_wrap` builtin: its export is the `JSStreamSocket` class itself. The class is
@@ -70,34 +75,32 @@ const LISTENER_CAPTURES: usize = 2;
 /// Dispatches a call of any `Member` function: the constructor, a prototype method, or a
 /// stream listener (whose captures are the socket and the stream).
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match current::<Member>(c)? {
-        Member::Construct => construct(c, args),
-        listener @ (Member::Data | Member::End | Member::Error | Member::Close) => {
-            listener_call(c, listener, args)
-        }
-        method => prototype_method(c, method, this, args),
+    match current::<Member>(c)?.route() {
+        StreamWrapRoute::Constructor(ConstructorMember::Construct) => construct(c, args),
+        StreamWrapRoute::Listener(listener) => listener_call(c, listener, args),
+        StreamWrapRoute::Method(method) => prototype_method(c, method, this, args),
     }
 }
 
 /// `_read`, `_write`, `_final` and `_destroy` on the socket, `this`, over the wrapped stream.
 fn prototype_method(c: &mut Context<'_>, method: Member, this: RootId, args: &[RootId]) -> Outcome {
     match method {
-        Member::Read => {
+        MethodMember::Read => {
             let stream = get(c, this, "stream")?;
             call_method(c, stream, "resume", &[])
         }
-        Member::Write => {
+        MethodMember::Write => {
             let ([chunk, encoding, callback], _) = leading::<WRITE_ARGUMENTS>(c, args);
             let stream = get(c, this, "stream")?;
             call_method(c, stream, "write", &[chunk, encoding, callback])
         }
-        Member::Final => {
+        MethodMember::Final => {
             let ([callback], _) = leading::<1>(c, args);
             let stream = get(c, this, "stream")?;
             call_method(c, stream, "end", &[])?;
             settle(c, callback, &[])
         }
-        Member::Destroy => {
+        MethodMember::Destroy => {
             let ([error, callback], _) = leading::<DESTROY_ARGUMENTS>(c, args);
             let stream = get(c, this, "stream")?;
             call_method(c, stream, "destroy", &[])?;
@@ -106,18 +109,13 @@ fn prototype_method(c: &mut Context<'_>, method: Member, this: RootId, args: &[R
             let parent = get(c, prototype, "_destroy")?;
             c.call_rooted(parent, this, &[error, callback])
         }
-        Member::Construct
-        | Member::Data
-        | Member::End
-        | Member::Error
-        | Member::Close => unreachable!("not a prototype method"),
     }
 }
 
 /// The stream's 'data', 'end', 'error' and 'close' listeners, over the socket and the stream.
 fn listener_call(c: &mut Context<'_>, listener: Member, args: &[RootId]) -> Outcome {
     match listener {
-        Member::Data => {
+        ListenerMember::Data => {
             let [socket, stream] = captured::<LISTENER_CAPTURES>(c)?;
             let ([chunk], _) = leading::<1>(c, args);
             let pushed = call_method(c, socket, "push", &[chunk])?;
@@ -126,27 +124,22 @@ fn listener_call(c: &mut Context<'_>, listener: Member, args: &[RootId]) -> Outc
             }
             Ok(c.undefined())
         }
-        Member::End => {
+        ListenerMember::End => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             let null = c.null();
             call_method(c, socket, "push", &[null])?;
             Ok(c.undefined())
         }
-        Member::Error => {
+        ListenerMember::Error => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             let ([error], _) = leading::<1>(c, args);
             call_method(c, socket, "destroy", &[error])?;
             Ok(c.undefined())
         }
-        Member::Close => {
+        ListenerMember::Close => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             call_method(c, socket, "destroy", &[])
         }
-        Member::Construct
-        | Member::Read
-        | Member::Write
-        | Member::Final
-        | Member::Destroy => unreachable!("not a stream listener"),
     }
 }
 

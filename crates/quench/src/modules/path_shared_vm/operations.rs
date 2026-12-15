@@ -129,37 +129,43 @@ fn resolve_suffix(
     Ok((paths, absolute))
 }
 
+/// `isAbsolute(path)`: the first argument, read as the path.
+pub(super) fn is_absolute(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+    flavor: Flavor,
+) -> Result<RootId, RootedError> {
+    let path = single_path(context, args, Method::IsAbsolute)?;
+    let result = algo::common::is_absolute(&path, matches!(flavor, Flavor::Win32));
+    Ok(context.boolean(result))
+}
+
+/// The first argument read as the path of a method that takes one; `undefined` throws.
+fn single_path(context: &mut NativeContext<'_>, args: &[RootId], method: Method) -> Result<String, RootedError> {
+    let Some(&argument) = args.first() else {
+        return Err(path_type_error(context, "path", "undefined")?);
+    };
+    argument_string(context, argument, 0, method)
+}
+
 /// The string algorithms: their path arguments read as strings, then their result.
 pub(super) fn string_path_operation(
     context: &mut NativeContext<'_>,
     args: &[RootId],
     flavor: Flavor,
-    method: Method,
+    method: StringMethod,
 ) -> Result<RootId, RootedError> {
     let arguments = &args[..method.argument_count(args.len())];
     let path_arguments = &arguments[..method.path_count(arguments.len())];
-    if matches!(
-        method,
-        Method::Basename
-            | Method::Dirname
-            | Method::Extname
-            | Method::Normalize
-            | Method::IsAbsolute
-    ) && path_arguments.is_empty()
-    {
+    if method.requires_path() && path_arguments.is_empty() {
         return Err(path_type_error(context, "path", "undefined")?);
     }
     let paths = path_arguments
         .iter()
         .enumerate()
-        .map(|(index, argument)| argument_string(context, *argument, index, method))
+        .map(|(index, argument)| argument_string(context, *argument, index, Method::from(method)))
         .collect::<Result<Vec<_>, _>>()?;
-    if matches!(method, Method::IsAbsolute) {
-        let windows = matches!(flavor, Flavor::Win32);
-        let result = algo::common::is_absolute(&paths[0], windows);
-        return Ok(context.boolean(result));
-    }
-    let suffix = if matches!(method, Method::Basename) {
+    let suffix = if matches!(method, StringMethod::Basename) {
         basename_suffix(context, arguments)?
     } else {
         None
@@ -194,7 +200,7 @@ fn basename_suffix(
 fn string_result(
     context: &mut NativeContext<'_>,
     flavor: Flavor,
-    method: Method,
+    method: StringMethod,
     paths: &[String],
     suffix: Option<&str>,
 ) -> Result<String, RootedError> {
@@ -206,48 +212,48 @@ fn string_result(
 
 fn posix_result(
     context: &mut NativeContext<'_>,
-    method: Method,
+    method: StringMethod,
     paths: &[String],
     suffix: Option<&str>,
 ) -> Result<String, RootedError> {
     Ok(match method {
-        Method::Join => algo::posix::join_strings(paths),
-        Method::Resolve => {
-            unreachable!("POSIX resolve exits before generic path argument projection")
-        }
-        Method::Relative => posix_relative(context, paths)?,
-        Method::Basename => algo::parts::basename_str(&paths[0], suffix, false),
-        Method::Dirname => algo::posix::dirname_str(&paths[0]),
-        Method::Extname => algo::parts::extname_str(&paths[0], false),
-        Method::Normalize => algo::posix::normalize_str(&paths[0]),
-        Method::IsAbsolute
-        | Method::ToNamespacedPath
-        | Method::Parse
-        | Method::Format
-        | Method::MatchesGlob => unreachable!("handled before string path dispatch"),
+        StringMethod::Join => algo::posix::join_strings(paths),
+        StringMethod::Relative => posix_relative(context, paths)?,
+        StringMethod::Basename => algo::parts::basename_str(&paths[0], suffix, false),
+        StringMethod::Dirname => algo::posix::dirname_str(&paths[0]),
+        StringMethod::Extname => algo::parts::extname_str(&paths[0], false),
+        StringMethod::Normalize => algo::posix::normalize_str(&paths[0]),
     })
 }
 
 fn win32_result(
     context: &mut NativeContext<'_>,
-    method: Method,
+    method: StringMethod,
     paths: &[String],
     suffix: Option<&str>,
 ) -> Result<String, RootedError> {
     Ok(match method {
-        Method::Join => algo::win32_extra::join_strings(paths),
-        Method::Resolve => win32_resolve(context, paths)?,
-        Method::Relative => win32_relative(context, paths)?,
-        Method::Basename => algo::parts::basename_str(&paths[0], suffix, true),
-        Method::Dirname => algo::win32_extra::dirname_str(&paths[0]),
-        Method::Extname => algo::parts::extname_str(&paths[0], true),
-        Method::Normalize => algo::win32_normalize::normalize_str(&paths[0]),
-        Method::IsAbsolute
-        | Method::ToNamespacedPath
-        | Method::Parse
-        | Method::Format
-        | Method::MatchesGlob => unreachable!("handled before string path dispatch"),
+        StringMethod::Join => algo::win32_extra::join_strings(paths),
+        StringMethod::Relative => win32_relative(context, paths)?,
+        StringMethod::Basename => algo::parts::basename_str(&paths[0], suffix, true),
+        StringMethod::Dirname => algo::win32_extra::dirname_str(&paths[0]),
+        StringMethod::Extname => algo::parts::extname_str(&paths[0], true),
+        StringMethod::Normalize => algo::win32_normalize::normalize_str(&paths[0]),
     })
+}
+
+/// Win32 `resolve`'s operation: every argument is a path.
+pub(super) fn win32_resolve_operation(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let paths = args
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| argument_string(context, *argument, index, Method::Resolve))
+        .collect::<Result<Vec<_>, _>>()?;
+    let result = win32_resolve(context, &paths)?;
+    Ok(context.string_rooted(&result))
 }
 
 /// Win32 `resolve`: each drive's own working directory where a path names one.

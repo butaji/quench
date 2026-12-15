@@ -35,51 +35,12 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             text,
         ),
-        error => {
-            let (class, code, message) = fixed_key_error(error);
-            throw_plain_coded(c, class, code, message)
-        }
-    }
-}
-
-/// The class, Node code and message of a key error whose message is fixed.
-fn fixed_key_error(error: KeyError) -> (Plain, codes::Code, &'static str) {
-    match error {
-        KeyError::InvalidRawKey => (
-            Plain::TypeError,
-            codes::INVALID_ARG_VALUE,
-            "Invalid key data",
-        ),
-        KeyError::MissingPassphrase => (
-            Plain::TypeError,
-            codes::MISSING_PASSPHRASE,
-            "Passphrase required for encrypted key",
-        ),
-        KeyError::UnsupportedJwkKeyType => (
-            Plain::Error,
-            codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
-            "Unsupported JWK Key Type.",
-        ),
-        KeyError::UnsupportedJwkAlgorithm => (
-            Plain::Error,
-            codes::CRYPTO_INVALID_JWK,
-            "Unsupported JWK AKP \"alg\"",
-        ),
-        KeyError::MissingKeySeed => (
-            Plain::Error,
-            codes::CRYPTO_OPERATION_FAILED,
-            "key does not have an available seed",
-        ),
-        KeyError::InvalidJwk => (
-            Plain::TypeError,
-            codes::CRYPTO_INVALID_JWK,
-            "Invalid JWK key",
-        ),
-        KeyError::OpenSsl(..)
-        | KeyError::Unsupported(..)
-        | KeyError::UnsupportedPrivatePkcs1
-        | KeyError::InvalidCurve(..)
-        | KeyError::UnsupportedJwkCurve(..) => unreachable!("native_error reports the other key errors itself"),
+        KeyError::InvalidRawKey => throw_plain_coded(c, Plain::TypeError, codes::INVALID_ARG_VALUE, "Invalid key data"),
+        KeyError::MissingPassphrase => throw_plain_coded(c, Plain::TypeError, codes::MISSING_PASSPHRASE, "Passphrase required for encrypted key"),
+        KeyError::UnsupportedJwkKeyType => throw_plain_coded(c, Plain::Error, codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE, "Unsupported JWK Key Type."),
+        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(c, Plain::Error, codes::CRYPTO_INVALID_JWK, "Unsupported JWK AKP \"alg\""),
+        KeyError::MissingKeySeed => throw_plain_coded(c, Plain::Error, codes::CRYPTO_OPERATION_FAILED, "key does not have an available seed"),
+        KeyError::InvalidJwk => throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_JWK, "Invalid JWK key"),
     }
 }
 

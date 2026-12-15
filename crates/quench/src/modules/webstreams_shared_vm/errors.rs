@@ -63,14 +63,6 @@ pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome 
             crate::modules::codes::MISSING_OPTION,
             false,
         ),
-        argument => create_argument_error(c, argument),
-    }
-}
-
-/// The argument failures: `ERR_INVALID_ARG_VALUE`, `ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`
-/// and `ERR_ARG_NOT_ITERABLE`.
-fn create_argument_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome {
-    match error {
         WebError::ArgValue(name, value) => {
             caught(argument_value_error(c, value, name, "is invalid")?)
         }
@@ -81,13 +73,10 @@ fn create_argument_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome {
         WebError::ArgType(name, expected, value) => {
             caught(argument_type_error(c, value, name, expected)?)
         }
-        WebError::OutOfRange(name, range, value) => Err(out_of_range(c, name, range, value, Decoration::Shown)),
+        WebError::OutOfRange(name, range, value) => {
+            Err(out_of_range(c, name, range, value, Decoration::Shown))
+        }
         WebError::NotIterable(value) => not_iterable(c, value),
-        WebError::InvalidState(_)
-        | WebError::InvalidStateRange(_)
-        | WebError::InvalidThis(_)
-        | WebError::IllegalConstructor
-        | WebError::MissingOption(_) => unreachable!("create_error makes the coded errors"),
     }
 }
 

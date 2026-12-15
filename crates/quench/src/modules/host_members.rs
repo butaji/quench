@@ -16,6 +16,10 @@ pub(crate) trait Members: Copy + 'static {
 }
 
 /// Declare a `Members` family: the enum, its operation name and its members in order.
+///
+/// The grouped form also declares a sub-enum per group, a `From` conversion back to the family
+/// member, and a route enum (named by the third argument) with one variant per group;
+/// `Member::route` classifies each member into it.
 macro_rules! members {
     ($name:ident, $operation:literal, [$($(#[$meta:meta])* $member:ident),* $(,)?]) => {
         #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +28,29 @@ macro_rules! members {
             const OPERATION: $crate::host::shared_vm::MarkedOperation = $crate::host::shared_vm::marked_operation!($operation);
             const ALL: &'static [Self] = &[$(Self::$member),*];
             fn index(self) -> usize { self as usize }
+        }
+    };
+    ($name:ident, $operation:literal, $route:ident, {
+        $($group:ident($sub:ident) [$($(#[$meta:meta])* $member:ident),* $(,)?]),* $(,)?
+    }) => {
+        $crate::modules::host_members::members!($name, $operation, [$($($(#[$meta])* $member),*),*]);
+        $(
+            #[derive(Clone, Copy, PartialEq, Eq)]
+            pub(crate) enum $sub { $($(#[$meta])* $member),* }
+            impl From<$sub> for $name {
+                fn from(member: $sub) -> Self {
+                    match member { $($sub::$member => Self::$member,)* }
+                }
+            }
+        )*
+        pub(crate) enum $route { $($group($sub)),* }
+        impl $name {
+            /// The group this member belongs to, as that group's member.
+            pub(crate) fn route(self) -> $route {
+                match self {
+                    $($(Self::$member => $route::$group($sub::$member),)*)*
+                }
+            }
         }
     };
 }

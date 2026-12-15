@@ -28,31 +28,22 @@ pub(crate) const INSPECT_CUSTOM_LENGTH: u32 = 2;
 members!(
     Member,
     "blobMembers",
-    [
-        BlobConstruct,
-        FileConstruct,
-        Size,
-        Type,
-        Slice,
-        ArrayBuffer,
-        Text,
-        Bytes,
-        Stream,
-        BlobInspect,
-        Name,
-        LastModified,
-        FileInspect,
-        ReadStep,
-        TextDecode,
-        BytesView,
-        StreamStart,
-        StreamPull,
-        StreamCancel,
-        StreamStep,
-        CreateObjectUrl,
-        RevokeObjectUrl,
-        ResolveObjectUrl,
-    ]
+    BlobRoute,
+    {
+        Construction(ConstructionMember) [BlobConstruct, FileConstruct],
+        Blob(BlobMember) [Size, Type, Slice, ArrayBuffer, Text, Bytes, Stream],
+        File(FileMember) [BlobInspect, FileInspect, Name, LastModified],
+        Stream(StreamMember) [
+            ReadStep,
+            TextDecode,
+            BytesView,
+            StreamStart,
+            StreamPull,
+            StreamCancel,
+            StreamStep,
+        ],
+        ObjectUrl(ObjectUrlMember) [CreateObjectUrl, RevokeObjectUrl, ResolveObjectUrl],
+    }
 );
 
 /// The `builtin_cache` key of the realm's `[Blob, File]`.

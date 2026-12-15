@@ -23,20 +23,39 @@ pub(super) struct DhBitsRequest {
     pub(super) private_key: std::sync::Arc<super::super::crypto_asymmetric::OwnedKey>,
     pub(super) public_key: std::sync::Arc<super::super::crypto_asymmetric::OwnedKey>,
 }
+/// A native request: its inputs come from the job record, or it carries them all.
 pub(super) enum NativeRequest {
+    Recorded(RecordedRequest),
+    Plain(PlainRequest),
+}
+/// A request whose inputs may come from the job record, else its own.
+pub(super) enum RecordedRequest {
+    Pbkdf2(Pbkdf2Request),
+    Sign(super::super::crypto_signature_request::Request),
+    Hash(HashRequest),
+    Hkdf(HkdfRequest),
+}
+/// A request that carries all its inputs.
+pub(super) enum PlainRequest {
     Random(usize),
     Aes(AesRequest),
     Argon2(Argon2Request),
-    Pbkdf2(Pbkdf2Request),
-    Sign(super::super::crypto_signature_request::Request),
     Hmac(HmacRequest),
     RsaCipher(RsaCipherRequest),
     DhBits(DhBitsRequest),
     Kmac(super::kmac_request::Request),
     Kem(super::kem_request::Request),
-    Hash(HashRequest),
-    Hkdf(HkdfRequest),
     KeyPair(super::super::crypto_keypair_request::Request),
+}
+impl From<RecordedRequest> for NativeRequest {
+    fn from(request: RecordedRequest) -> Self {
+        Self::Recorded(request)
+    }
+}
+impl From<PlainRequest> for NativeRequest {
+    fn from(request: PlainRequest) -> Self {
+        Self::Plain(request)
+    }
 }
 pub(super) struct AesRequest {
     pub(super) encrypt: bool,
