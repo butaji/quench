@@ -11,198 +11,33 @@ use crate::modules::http2_shared_vm::{closure, throw, validate_function};
 use crate::modules::js::is_nullish;
 use crate::modules::stream_shared_vm::{next_tick, once, put_bool};
 
-/// The group of this domain that answers `member`, or `None` when another domain does.
-pub(super) fn route(
-    c: &mut Context<'_>,
-    this: RootId,
-    args: &[RootId],
-    member: Member,
-) -> Option<Outcome> {
-    match member {
-        Member::WriteHead
-        | Member::Write
-        | Member::End
-        | Member::WriteContinue
-        | Member::WriteInformation
-        | Member::WriteEarlyHints
-        | Member::Cork
-        | Member::Uncork
-        | Member::Destroy
-        | Member::ResponseSetTimeout
-        | Member::CreatePushResponse => Some(response_writes(c, this, args, member)),
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => None,
-    }
-}
-
 /// The response members that write its head, body, pushes and stream controls.
 pub(super) fn response_writes(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ResponseWrites,
 ) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        Member::WriteHead => write_head(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
-        Member::Write => write(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
-        Member::End => end(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
-        Member::WriteContinue => {
+        ResponseWrites::WriteHead => write_head(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
+        ResponseWrites::Write => write(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
+        ResponseWrites::End => end(c, this, at(0), at(1), at(THIRD_ARGUMENT)),
+        ResponseWrites::WriteContinue => {
             let status = c.number(STATUS_CONTINUE);
             call_method(c, this, "writeInformation", &[status])
         }
-        Member::WriteInformation => write_information(c, this, at(0), at(1)),
-        Member::WriteEarlyHints => write_early_hints(c, this, at(0)),
-        Member::Cork | Member::Uncork => cork(c, this, member, undefined),
-        Member::Destroy => destroy_response(c, this, at(0), undefined),
-        Member::ResponseSetTimeout => {
+        ResponseWrites::WriteInformation => write_information(c, this, at(0), at(1)),
+        ResponseWrites::WriteEarlyHints => write_early_hints(c, this, at(0)),
+        ResponseWrites::Cork => call_stream_method(c, this, "cork"),
+        ResponseWrites::Uncork => call_stream_method(c, this, "uncork"),
+        ResponseWrites::Destroy => destroy_response(c, this, at(0), undefined),
+        ResponseWrites::ResponseSetTimeout => {
             undefined_on_ok(set_stream_timeout(c, this, at(0), at(1)), undefined)
         }
-        Member::RequestConstruct
-        | Member::RequestAborted
-        | Member::RequestComplete
-        | Member::RequestStream
-        | Member::RequestHeaders
-        | Member::RequestRawHeaders
-        | Member::RequestTrailers
-        | Member::RequestRawTrailers
-        | Member::HttpVersionMajor
-        | Member::HttpVersionMinor
-        | Member::HttpVersion
-        | Member::RequestSocket
-        | Member::RequestRead
-        | Member::Method
-        | Member::SetMethod
-        | Member::Authority
-        | Member::Scheme
-        | Member::Url
-        | Member::SetUrl
-        | Member::RequestSetTimeout
-        | Member::ResponseConstruct
-        | Member::Header
-        | Member::WritableEnded
-        | Member::ResponseSocket
-        | Member::ResponseStream
-        | Member::HeadersSent
-        | Member::SendDate
-        | Member::SetSendDate
-        | Member::StatusCode
-        | Member::SetStatusCode
-        | Member::WritableCorked
-        | Member::WritableHighWaterMark
-        | Member::WritableFinished
-        | Member::WritableLength
-        | Member::WritableObjectMode
-        | Member::WritableNeedDrain
-        | Member::StatusMessage
-        | Member::SetStatusMessage
-        | Member::SetTrailer
-        | Member::AddTrailers
-        | Member::GetHeader
-        | Member::GetHeaderNames
-        | Member::GetHeaders
-        | Member::HasHeader
-        | Member::RemoveHeader
-        | Member::SetHeader
-        | Member::AppendHeader
-        | Member::FlushHeaders
-        | Member::CreatePushResponse
-        | Member::StreamData
-        | Member::StreamTrailers
-        | Member::StreamEnd
-        | Member::StreamError
-        | Member::StreamAbortedRequest
-        | Member::StreamCloseRequest
-        | Member::StreamTimeout
-        | Member::RequestPause
-        | Member::RequestResume
-        | Member::ResumeStream
-        | Member::StreamDrain
-        | Member::StreamCloseResponse
-        | Member::StreamTrailersReady
-        | Member::PushResponse
-        | Member::SocketHas
-        | Member::SocketGet
-        | Member::SocketSet
-        | Member::SocketPrototype => create_push_response(c, this, at(0), at(1)),
+        ResponseWrites::CreatePushResponse => create_push_response(c, this, at(0), at(1)),
     }
-}
-
-/// `res.cork()` and `res.uncork()`: the same call on the stream.
-fn cork(c: &mut Context<'_>, response: RootId, member: Member, undefined: RootId) -> Outcome {
-    let name = if matches!(member, Member::Cork) {
-        "cork"
-    } else {
-        "uncork"
-    };
-    let stream = stream(c, response)?;
-    call_method(c, stream, name, &[])?;
-    Ok(undefined)
 }
 
 /// `res.destroy(reason)`: once, on the stream.
