@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::enumerable_key_memo::EnumerableSlots;
 use super::operations::ArrayLikeElementKind;
@@ -26,7 +26,7 @@ pub(super) const PLAIN_COPY_INLINE_PROPERTIES: usize = 16;
 #[derive(Clone, Copy)]
 enum PlainCopyWrite {
     Add,
-    Slot(usize),
+    Slot(SlotIndex),
 }
 
 impl Vm {
@@ -48,14 +48,14 @@ impl Vm {
 
     /// The shape-held string keys `object` owns, each with its slot, in own-key order
     /// (`ordered_shape`), without the engine-internal names.
-    pub(super) fn own_named_slots(&self, object: Value) -> Vec<(Atom, usize)> {
+    pub(super) fn own_named_slots(&self, object: Value) -> Vec<(Atom, SlotIndex)> {
         let Some(data) = self.object_data(object) else {
             return Vec::new();
         };
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, slot.index()).is_some()
                     && !self.is_internal_property_name(*atom)
             })
             .collect()
@@ -76,7 +76,7 @@ impl Vm {
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, slot.index()).is_some()
                     && self.is_internal_property_name(*atom)
             })
             .map(|(atom, _)| atom)

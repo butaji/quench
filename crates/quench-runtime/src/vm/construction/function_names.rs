@@ -1,5 +1,7 @@
 //! Function construction: function names.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 
 impl Vm {
@@ -43,7 +45,7 @@ impl Vm {
             .inferred_function_name_slot(function)
             .map(|slot| (slot, self.atom_string(name)));
         if let (Some((slot, value)), Some(before)) = (value, before) {
-            self.heap.property_set(function, slot, value);
+            self.heap.property_set(function, slot.index(), value);
             self.capture_function_name_for_atom(function, name);
             self.record_function_name_edge(site, function, name, (before, slot));
         }
@@ -115,7 +117,7 @@ impl Vm {
     /// The slot of a function's own `name` while it still holds the empty name an anonymous
     /// function definition starts with, which SetFunctionName replaces; `None` for anything
     /// else, which keeps its name.
-    pub(super) fn inferred_function_name_slot(&self, function: Value) -> Option<usize> {
+    pub(super) fn inferred_function_name_slot(&self, function: Value) -> Option<SlotIndex> {
         if !self.heap.is_function_value(function) {
             return None;
         }

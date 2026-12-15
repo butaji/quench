@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;
@@ -153,7 +153,7 @@ impl PolymorphicHit {
     /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
     /// rules out dictionary storage, so its layout id names shape and form at once.
     #[inline]
-    pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
+    pub(crate) fn own(receiver: &Object, slot: SlotIndex) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
             layout: receiver.hint_shape(),
@@ -379,9 +379,9 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, u16), SlotType> =
+        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();
@@ -402,7 +402,7 @@ impl Vm {
                     continue;
                 }
                 let class = SlotType::of(value);
-                let joined = classes.entry((shape, slot as u16)).or_insert(class);
+                let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }
         });

@@ -1,6 +1,6 @@
 //! Function construction: prototype lookup.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 
@@ -32,21 +32,19 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return self
                 .heap
-                .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+                .property_get(object, self.prototype_data_slot(constructor, shape, key)?.index());
         }
         let memo = &self.shapes[shape.index()];
         let slot = match memo.prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN => {
                 let slot = self
                     .prototype_data_slot(constructor, shape, key)
-                    .map_or(PROTOTYPE_SLOT_NONE, |slot| {
-                        u32::try_from(slot).unwrap_or(PROTOTYPE_SLOT_UNKNOWN)
-                    });
+                    .map_or(PROTOTYPE_SLOT_NONE, |slot| slot.word());
                 if slot == PROTOTYPE_SLOT_UNKNOWN {
                     // A slot past every memo: read it unmemoized.
                     return self
                         .heap
-                        .property_get(object, self.prototype_data_slot(constructor, shape, key)?);
+                        .property_get(object, self.prototype_data_slot(constructor, shape, key)?.index());
                 }
                 memo.set_prototype_slot(slot);
                 slot
@@ -68,7 +66,7 @@ impl Vm {
         constructor: Value,
         shape: ShapeId,
         key: PropertyKey,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         self.property_attributes(constructor, key)
             .filter(|attributes| !attributes.accessor)
             .and_then(|_| self.property_shape_slot(shape, key))
@@ -76,7 +74,7 @@ impl Vm {
 
     /// `constructor`'s own shape and the slot of its own data `prototype` there, for a shape
     /// that fixes both (not a dictionary) once `own_function_prototype_data` has found it.
-    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, usize)> {
+    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, SlotIndex)> {
         let shape = self.heap.function(constructor)?.object.shape();
         if self.shape_is_dictionary(shape) {
             return None;

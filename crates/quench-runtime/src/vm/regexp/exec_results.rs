@@ -109,7 +109,7 @@ impl Vm {
         let steady = self
             .regexp_last_index_slot(this)
             .map(|slot| steady::SteadyMatch {
-                slot,
+                slot: slot.index(),
                 prefiltered: false,
                 captures: false,
             });

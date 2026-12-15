@@ -18,7 +18,7 @@ impl Vm {
                 .object_data(object)
                 .ok_or_else(|| JsError("property write on non-object".into()))?;
             let slot = self.property_shape_slot(data.shape(), key);
-            let old = slot.and_then(|slot| self.heap.property_get(data, slot));
+            let old = slot.and_then(|slot| self.heap.property_get(data, slot.index()));
             (slot, old)
         };
         self.check_property_key_write(object, key, old.is_some())?;

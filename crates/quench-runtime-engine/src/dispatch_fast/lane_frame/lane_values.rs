@@ -157,7 +157,7 @@ pub(super) unsafe fn name_value_in_lane(
         }
         NameRead::Intrinsic => vm.intrinsic_name_value(atom),
         NameRead::Field(hint) => vm.global_field_hint_hit(hint),
-        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.slot),
+        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.staged_slot()),
     }
 }
 

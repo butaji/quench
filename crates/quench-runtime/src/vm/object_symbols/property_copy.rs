@@ -1,6 +1,6 @@
 //! Object symbol-keyed property: property copy.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use crate::api::DescriptorFields;
@@ -376,14 +376,14 @@ impl Vm {
             if excluded.contains(&Some(*atom)) {
                 continue;
             }
-            let slot = *slot as usize;
+            let slot = SlotIndex::from_word(*slot);
             if self
                 .slot_attributes(data, slot)
                 .is_none_or(|attributes| attributes.accessor)
             {
                 return None;
             }
-            let value = self.heap.property_get(data, slot)?;
+            let value = self.heap.property_get(data, slot.index())?;
             let write = self.plain_copy_write(target_object, shapes, kind, *atom)?;
             copies.push((*atom, value, write));
         }
@@ -443,7 +443,7 @@ impl Vm {
     /// Writes one entry of a plain copy into `target`: over its slot, or as a data add.
     fn write_plain_copy(&mut self, target: Value, atom: Atom, value: Value, write: PlainCopyWrite) {
         match write {
-            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot, value),
+            PlainCopyWrite::Slot(slot) => self.heap.property_set(target, slot.index(), value),
             PlainCopyWrite::Add => {
                 if self
                     .create_shape_data_property(

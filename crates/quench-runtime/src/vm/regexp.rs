@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::wtf16::FlatUnits;
 use super::*;
@@ -173,7 +173,7 @@ impl ExecProofs {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
     pub(super) shape: ShapeId,
-    exec_slot: usize,
+    exec_slot: SlotIndex,
 }
 
 /// An exec result's `index`, `input` and `groups` layout. `anchor` is an object of that
@@ -181,17 +181,17 @@ pub(super) struct RegExpExecProof {
 #[derive(Clone, Copy)]
 pub(super) struct RegExpResultTemplate {
     pub(super) anchor: Value,
-    index_slot: usize,
-    input_slot: usize,
-    groups_slot: usize,
+    index_slot: SlotIndex,
+    input_slot: SlotIndex,
+    groups_slot: SlotIndex,
 }
 
 /// Where an exec result's `index`, `input` and `groups` sit in its recorded layout.
 #[derive(Clone, Copy)]
 struct RegExpResultSlots {
-    index: usize,
-    input: usize,
-    groups: usize,
+    index: SlotIndex,
+    input: SlotIndex,
+    groups: SlotIndex,
 }
 
 impl RegExpResultSlots {
@@ -203,9 +203,9 @@ impl RegExpResultSlots {
         groups: Value,
     ) -> [Value; REGEXP_RESULT_PROPERTY_COUNT] {
         let mut values = [Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT];
-        values[self.index] = index;
-        values[self.input] = input;
-        values[self.groups] = groups;
+        values[self.index.index()] = index;
+        values[self.input.index()] = input;
+        values[self.groups.index()] = groups;
         values
     }
 }

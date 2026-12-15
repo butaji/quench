@@ -58,7 +58,7 @@ impl Vm {
         let prototype = Value::direct_object(link.object_record_id()?);
         let data = self.object_data(prototype)?;
         let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
-        let constructor = self.heap_reads().property_get(data, slot)?;
+        let constructor = self.heap_reads().property_get(data, slot.index())?;
         let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
             .function_record(constructor)
             .map(quench_runtime::tier_surface::FunctionRecord::kind)

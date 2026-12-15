@@ -71,6 +71,10 @@ impl ShapeId {
 pub struct SlotIndex(u32);
 
 impl SlotIndex {
+    /// The slot a stored word names (a record's word, a staged word).
+    pub const fn from_word(word: u32) -> Self {
+        Self(word)
+    }
     /// The slot at `index` of a property storage; a storage holds fewer than `u32::MAX` slots.
     pub fn from_usize(index: usize) -> Self {
         Self(u32::try_from(index).expect("property slot exceeds u32"))

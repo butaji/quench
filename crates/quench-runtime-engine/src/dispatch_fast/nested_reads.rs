@@ -189,7 +189,7 @@ fn nested_hinted_hop(
     {
         return None;
     }
-    Some((record.layout_id(), entry.slot))
+    Some((record.layout_id(), entry.staged_slot()))
 }
 
 /// The formed row of the nested read at `ip`, whose base is `base` and whose intermediate object has

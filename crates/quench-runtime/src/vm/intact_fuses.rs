@@ -2,7 +2,7 @@
 //! a use reads one fuse bit; the first use for a realm's holder, and the first after a layout
 //! change of it, proves the fuse by one lookup.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::property_key::PropertyKey;
 use super::*;
@@ -141,7 +141,7 @@ impl Vm {
             .object(holder)
             .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
-            let slot = slot.and_then(|slot| u32::try_from(slot).ok());
+            let slot = slot.map(SlotIndex::word);
             let breaks = self
                 .heap
                 .dependencies_mut()
@@ -155,7 +155,7 @@ impl Vm {
     }
 
     /// The slot where `holder` keeps `fuse`'s intrinsic as an own data property, if it does.
-    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<usize> {
+    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<SlotIndex> {
         let (key, native) = self.fuse_property(fuse)?;
         let data = self.object_data(holder)?;
         let slot = self.property_shape_slot(data.shape(), key)?;
@@ -173,7 +173,7 @@ impl Vm {
         if !holds {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.heap.property_get(data, slot.index())?;
         self.is_current_realm_native(value, native).then_some(slot)
     }
 

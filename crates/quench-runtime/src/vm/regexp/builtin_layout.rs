@@ -1,6 +1,6 @@
 //! RegExp builtins: builtin layout.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use crate::code_dependencies::IntactFuse;
@@ -23,7 +23,7 @@ impl Vm {
         let (prototype, exec_slot) = self.regexp_builtin_layout_proof(receiver)?;
         let exec = self
             .heap
-            .property_get(self.object_data(prototype)?, exec_slot)?;
+            .property_get(self.object_data(prototype)?, exec_slot.index())?;
         if !self.is_native_function(exec, Native::RegExpExec) {
             return None;
         }
@@ -53,13 +53,13 @@ impl Vm {
                 && layout.prototype_object == proto
                 && layout.receiver == receiver_shape
         })?;
-        let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto)) else {
+        let (slot, Some(prototype_data)) = (SlotIndex::from_word(layout.slot), self.object_data(proto)) else {
             return None;
         };
         if prototype_data.shape() != layout.prototype {
             return None;
         }
-        Some(self.heap.property_get(prototype_data, slot))
+        Some(self.heap.property_get(prototype_data, slot.index()))
     }
 
     /// `GetMethod(receiver, symbol)` for a RegExp `receiver` whose shape and prototype's
@@ -98,7 +98,7 @@ impl Vm {
             (receiver_shape, prototype_shape),
             slot,
         );
-        self.heap.property_get(self.object_data(prototype)?, slot)
+        self.heap.property_get(self.object_data(prototype)?, slot.index())
     }
 
     /// Records that `symbol` at `slot` of `prototype` is the method of `realm`'s receivers of
@@ -110,7 +110,7 @@ impl Vm {
         prototype: Value,
         symbol: Value,
         shapes: (u32, u32),
-        slot: usize,
+        slot: SlotIndex,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
         self.regexp
@@ -125,7 +125,7 @@ impl Vm {
                 symbol,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                slot: slot as u32,
+                slot: slot.word(),
                 steady: None,
             },
         );
@@ -139,7 +139,7 @@ impl Vm {
         receiver: Value,
         prototype: Value,
         symbol: Value,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let key = PropertyKey::symbol(symbol);
         let shared = |object: Value| {
             self.object_data(object)
@@ -165,7 +165,7 @@ impl Vm {
     pub(super) fn regexp_builtin_layout_proof(
         &mut self,
         receiver: Value,
-    ) -> Option<(Value, usize)> {
+    ) -> Option<(Value, SlotIndex)> {
         let receiver_data = self.object_data(receiver)?;
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
         let realm = self.realm.globals;
@@ -177,7 +177,7 @@ impl Vm {
                 && layout.receiver == receiver_shape
                 && Some(layout.prototype) == proto_shape
         }) {
-            return Some((proto, layout.exec_slot as usize));
+            return Some((proto, SlotIndex::from_word(layout.exec_slot)));
         }
         let prototype = self
             .realm
@@ -207,7 +207,7 @@ impl Vm {
         realm: Value,
         prototype: Value,
         shapes: (u32, u32),
-        exec_slot: usize,
+        exec_slot: SlotIndex,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
         self.regexp
@@ -221,7 +221,7 @@ impl Vm {
                 prototype_object: prototype,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                exec_slot: exec_slot as u32,
+                exec_slot: exec_slot.word(),
             },
         );
     }
@@ -233,7 +233,7 @@ impl Vm {
         &mut self,
         receiver: Value,
         prototype: Value,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let RuntimeAtoms {
             regexp_exec: exec,
             regexp_flags: flags_atom,
@@ -289,7 +289,7 @@ impl Vm {
         &self,
         intrinsics: &RegExpIntrinsics,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;

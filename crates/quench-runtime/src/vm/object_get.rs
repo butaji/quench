@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::property_key::PropertyKey;
 use super::*;
@@ -28,7 +28,7 @@ mod species_diagnostics;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
     shape: ShapeId,
-    slot: usize,
+    slot: SlotIndex,
 }
 
 pub(super) enum DiagnosticProperty {

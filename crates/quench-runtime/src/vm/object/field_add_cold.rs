@@ -1,6 +1,6 @@
 //! Cold field-add and store fallbacks: prototype guards, class-field adds, keyed adds, and the through-proxy, primitive, and accessor store paths.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::field_cache_steps::retire_field_step;
 use super::*;
@@ -180,7 +180,7 @@ impl Vm {
         atom: Atom,
         source: (u32, u32),
         target_shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
         prototype_guard: &AddPrototypeGuard,
     ) {
         let (source_shape, layout) = source;
@@ -191,7 +191,7 @@ impl Vm {
                 atom,
                 source_shape,
                 target_shape,
-                slot: slot as u16,
+                slot: slot.word() as u16,
                 layouts: Object::add_layouts(layout, target_shape),
                 ..guarded
             },
@@ -235,7 +235,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         value: Value,
-        transition: (u32, u32, u32, u16),
+        transition: (u32, u32, u32, SlotIndex),
     ) {
         let (shape, layout, target_shape, slot) = transition;
         // Once per transition: the add that creates `target_shape` seeds its slot from the
@@ -243,7 +243,7 @@ impl Vm {
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
             self.heap
-                .seed_declared_slot(target_shape, usize::from(slot), ty, value);
+                .seed_declared_slot(target_shape, slot.index(), ty, value);
         }
         self.record_field_add_cache(
             site,
@@ -251,7 +251,7 @@ impl Vm {
                 atom,
                 source_shape: shape,
                 target_shape,
-                slot,
+                slot: slot.word() as u16,
                 layouts: Object::add_layouts(layout, target_shape),
                 ..FieldAddCache::EMPTY
             },
@@ -274,13 +274,9 @@ impl Vm {
             && attributes.writable
             && attributes.enumerable
             && attributes.configurable)
-            .then(|| {
-                Some(FieldCache::own(
-                    data.exact_shape(),
-                    u16::try_from(slot).ok()?,
-                ))
-            })
-            .flatten()
+            .then_some(slot)
+            .filter(|slot| slot.index() < FIELD_CACHE_SLOT_CAPACITY)
+            .map(|slot| FieldCache::own(data.exact_shape(), slot))
     }
 
     /// The prototype shapes a cached add of `key` to `object` must find again, as the depth and
@@ -361,7 +357,8 @@ impl Vm {
             self.field.tables.borrow_mut().keyed_adds[index].proved = Some(link);
             self.rest_on(key, FieldRest::Keyed(index));
         }
-        self.apply_cached_field_add(object, atom, shape, cache.target_shape, cache.slot, value);
+        let slot = SlotIndex::from_word(u32::from(cache.slot));
+        self.apply_cached_field_add(object, atom, shape, cache.target_shape, slot, value);
         true
     }
 
@@ -404,11 +401,11 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape.index()].storage_len()
+            || slot.index() != self.shapes[shape.index()].storage_len()
         {
             return;
         }
-        let Ok(slot) = u16::try_from(slot) else {
+        let Ok(slot) = u16::try_from(slot.index()) else {
             return;
         };
         let guarded = self.guarded_field_add(&guard);

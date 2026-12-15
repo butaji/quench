@@ -1,6 +1,6 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 use super::*;
 
 impl Vm {
@@ -258,7 +258,7 @@ impl Vm {
         }
         let slot = self.shape_slot(object.shape(), self.atom.length)?;
         self.heap
-            .property_get(object, slot)
+            .property_get(object, slot.index())
             .filter(|value| !self.is_accessor_pair(object.shape(), *value))
     }
 
@@ -280,7 +280,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
     ) -> Option<Value> {
         if atom == self.atom.length
             && let Some(length) = self.own_array_length(object)

@@ -1,6 +1,6 @@
 //! Construct plans: how a constructor's object is laid out, its fields and inherited constants.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};
@@ -44,7 +44,7 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (u32, usize),
+    pub callee_layout: (u32, SlotIndex),
     pub prototype: Value,
     pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::finish`): of inline storage when its
@@ -305,7 +305,7 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (0, 0),
+    callee_layout: (0, SlotIndex::from_word(0)),
     prototype: Value::UNDEFINED,
     shape: 0,
     header: InlineObjectHeader::EMPTY,

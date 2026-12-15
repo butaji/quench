@@ -2,6 +2,7 @@
 
 use super::super::property_key::PropertyKey;
 use super::super::*;
+use quench_rows::SlotIndex;
 use super::{HookSet, MetaHook};
 use crate::heap::DescriptorHooks;
 use smallvec::SmallVec;
@@ -132,7 +133,7 @@ impl Vm {
             if let PropertyKey::String(atom) = key
                 && let Some(hook) = self.meta_hook_of_atom(atom)
                 && self
-                    .slot_data_value(data, slot as usize)
+                    .slot_data_value(data, SlotIndex::from_word(slot))
                     .is_some_and(|value| !value.is_undefined())
             {
                 hooks = hooks.union(HookSet::of(hook));
@@ -201,7 +202,7 @@ impl Vm {
         let mut visit = |key: PropertyKey, slot: u32| {
             if let PropertyKey::String(atom) = key
                 && self
-                    .slot_data_value(data, slot as usize)
+                    .slot_data_value(data, SlotIndex::from_word(slot))
                     .is_some_and(Value::is_undefined)
                 && !self.is_internal_property_name(atom)
             {

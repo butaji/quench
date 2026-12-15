@@ -31,13 +31,13 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
                 RecordPlan::general_store()
             } else if const { $flag == crate::dispatch_fast::POLY_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_polymorphic(hint.receiver, hint.slot)
+                RecordPlan::own_polymorphic(hint.receiver, hint.staged_slot())
             } else if const { $flag == crate::dispatch_fast::CELL_STORE_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::cell_store(hint.receiver, hint.slot, std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
+                RecordPlan::cell_store(hint.receiver, hint.staged_slot(), std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
             } else if const { $flag == crate::dispatch_fast::TRACKED_SITE || $flag == crate::dispatch_fast::NARROW_SITE } {
                 let hint = $i.field_hint();
-                RecordPlan::own_hinted(hint.receiver, hint.slot, const { $flag == crate::dispatch_fast::NARROW_SITE })
+                RecordPlan::own_hinted(hint.receiver, hint.staged_slot(), const { $flag == crate::dispatch_fast::NARROW_SITE })
             } else {
                 let hint = $i.field_hint();
                 // A store instance's form is its hint layout's own: the requicken that chose the row proved it
@@ -48,7 +48,7 @@ macro_rules! store_plan { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip:iden
                     }
                     unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == const { crate::dispatch_fast::own_site_form($flag) }) }
                 }
-                RecordPlan::own_store(hint.receiver, hint.slot)
+                RecordPlan::own_store(hint.receiver, hint.staged_slot())
             });
 }} }
 

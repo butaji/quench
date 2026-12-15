@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use quench_rows::SlotIndex;
 
 impl Vm {
     pub(in crate::vm) fn descriptor_field(
@@ -41,11 +42,11 @@ impl Vm {
         }
     }
 
-    pub(in crate::vm) fn ordered_shape(&self, data: &Object) -> Vec<(Atom, usize)> {
+    pub(in crate::vm) fn ordered_shape(&self, data: &Object) -> Vec<(Atom, SlotIndex)> {
         let mut entries = self
             .shape_entries(data.shape())
             .filter_map(|(key, slot)| match key {
-                PropertyKey::String(atom) => Some((atom, slot as usize)),
+                PropertyKey::String(atom) => Some((atom, SlotIndex::from_word(slot))),
                 PropertyKey::Symbol(_) | PropertyKey::Private(..) => None,
             })
             .collect::<Vec<_>>();

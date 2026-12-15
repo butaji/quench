@@ -1,5 +1,6 @@
 //! Object symbol-keyed property: symbol set.
 
+use quench_rows::SlotIndex;
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -213,11 +214,11 @@ impl Vm {
             return None;
         }
         // An own slot reads no prototype, so the step rests on the shape alone.
-        Some(SymbolWriteStep::Replace(slot as u32))
+        Some(SymbolWriteStep::Replace(slot.word()))
     }
 
     /// Whether `slot` of `data` is an own data property a store may overwrite.
-    fn writable_own_data_slot(&self, data: &Object, slot: usize) -> bool {
+    fn writable_own_data_slot(&self, data: &Object, slot: SlotIndex) -> bool {
         self.slot_attributes(data, slot)
             .is_some_and(|attributes| !attributes.accessor && attributes.writable)
     }

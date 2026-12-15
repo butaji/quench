@@ -408,7 +408,7 @@ pub fn holder_constant(
     let holder = heap_value(image, vm, holder)?;
     let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
     let (shape, at) = vm.holder_data_field(holder, atom)?;
-    if at != usize::from(slot) {
+    if at.index() != usize::from(slot) {
         return None;
     }
     let value = vm

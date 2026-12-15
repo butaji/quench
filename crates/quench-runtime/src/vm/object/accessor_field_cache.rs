@@ -1,6 +1,6 @@
 //! Accessor field cache: recording getters and setters for a site and answering them.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 
@@ -13,8 +13,8 @@ const SLOT_ACCESSOR_KINDS: [u64; 3] = [KIND_GETTER_SLOT, KIND_GETTER_PAIR, KIND_
 impl Vm {
     /// Whether `receiver`'s own slot `slot` holds the accessor (`debug`'s `enabled` on each logger
     /// function): every receiver of the shape then holds its own getter there, read at each hit.
-    fn own_accessor_holds(&self, receiver: &Object, slot: usize, stores: bool) -> bool {
-        slot < FIELD_CACHE_SLOT_CAPACITY
+    fn own_accessor_holds(&self, receiver: &Object, slot: SlotIndex, stores: bool) -> bool {
+        slot.index() < FIELD_CACHE_SLOT_CAPACITY
             && !receiver.has_side_descriptors(&self.heap.extras_arena)
             && self.slot_holds_accessor_part(receiver, slot, stores)
     }
@@ -63,7 +63,7 @@ impl Vm {
         object: Value,
         atom: Atom,
         receiver: (u32, u32, Value),
-        holder: (Value, usize, u8),
+        holder: (Value, SlotIndex, u8),
         stores: bool,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
@@ -71,7 +71,7 @@ impl Vm {
         let Some(holder_object) = self.heap.ordinary_object(holder) else {
             return;
         };
-        if slot >= FIELD_CACHE_SLOT_CAPACITY
+        if slot.index() >= FIELD_CACHE_SLOT_CAPACITY
             || !self.slot_holds_accessor_part(holder_object, slot, stores)
             || self.shape_is_dictionary(holder_object.shape())
         {
@@ -101,7 +101,7 @@ impl Vm {
     fn accessor_entry(
         receiver: (u32, u32, Value),
         holder: Value,
-        slot: usize,
+        slot: SlotIndex,
         slot_accessor: super::super::SlotAccessor,
         fact: Option<FieldKey>,
     ) -> AccessorFieldCache {
@@ -111,7 +111,7 @@ impl Vm {
             layout,
             prototype,
             holder,
-            slot: slot as u16,
+            slot,
             slot_accessor,
             fact,
             next: NO_ACCESSOR_FIELD,
@@ -128,7 +128,7 @@ impl Vm {
         object: Value,
         atom: Atom,
         receiver: (u32, u32, Value),
-        slot: usize,
+        slot: SlotIndex,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
         let slot_accessor = self.slot_accessor(receiver_shape, slot);
@@ -147,7 +147,7 @@ impl Vm {
     /// the first ordinary prototype whose shape holds the name, with its slot and how many links
     /// above the receiver it is. `None` where the walk meets an arguments object, a prototype
     /// without an ordinary shape that answers the name, or more links than a `u8` counts.
-    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, usize, u8)> {
+    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, SlotIndex, u8)> {
         let mut link = prototype;
         let mut depth = 0u8;
         loop {
@@ -173,7 +173,7 @@ impl Vm {
         atom: Atom,
         layout: u32,
         hops: u8,
-        slot: usize,
+        slot: SlotIndex,
         holder: Value,
     ) {
         let key = PropertyKey::string(atom);
@@ -209,7 +209,7 @@ impl Vm {
         object: Value,
         key: PropertyKey,
         hops: u8,
-        slot: usize,
+        slot: SlotIndex,
         holder: Value,
     ) -> Option<(&Object, &Object, u32, u32)> {
         let receiver = self.proved_read_receiver(object, key)?;
@@ -218,7 +218,7 @@ impl Vm {
         } else {
             self.heap.object_record(holder)?
         };
-        let (key32, slot32) = (key.key32()?, u32::try_from(slot).ok()?);
+        let (key32, slot32) = (key.key32()?, slot.word());
         if self.shape_is_dictionary(receiver.shape())
             || self.shape_is_dictionary(holder_object.shape())
         {
@@ -255,7 +255,7 @@ impl Vm {
                 _ => self.proof_holder(receiver, word.hops())?,
             }
         };
-        let slot = word.slot();
+        let slot = SlotIndex::from_word(word.slot());
         self.fact_accessor_answer(kind, holder, slot, setter)
     }
 
@@ -265,13 +265,13 @@ impl Vm {
         &self,
         kind: u64,
         holder: &Object,
-        slot: usize,
+        slot: SlotIndex,
         setter: bool,
     ) -> Option<Option<Value>> {
         use super::super::symbol_load_proof::{KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         // SAFETY: the fact names `slot` of the holder's shape: the layout fixes an own holder's,
         // and the subjects that hold the entry an inherited one's.
-        let stored = || unsafe { self.heap.property_get_shaped(holder, slot) };
+        let stored = || unsafe { self.heap.property_get_shaped(holder, slot.index()) };
         Some(match kind {
             KIND_GETTER_SLOT => {
                 if setter {
@@ -302,7 +302,7 @@ impl Vm {
     pub(in crate::vm) fn slot_accessor(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {
             _ if self.shape_is_dictionary(shape) => super::super::SlotAccessor::Attributes,

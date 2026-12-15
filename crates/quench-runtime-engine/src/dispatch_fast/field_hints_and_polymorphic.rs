@@ -12,7 +12,7 @@ use quench_runtime::vm::Rests;
 /// `NO_CALL_LINK`, a held one's shape a recorded one.
 #[inline(always)]
 pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime::vm::FieldCache) {
-    set_record_hint(cx, ip, entry.receiver, entry.slot);
+    set_record_hint(cx, ip, entry.receiver, entry.staged_slot());
 }
 
 /// Makes inherited entry `index` the hint of the `GetField` record at `ip`

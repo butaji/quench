@@ -150,7 +150,7 @@ impl AccessorCall {
             == quench_runtime::bytecode::FieldBase::THIS
             && entry.holder == NO_FIELD_HOLDER
             && entry.receiver == receiver.exact_shape())
-        .then_some(entry.slot)
+        .then_some(entry.staged_slot())
     }
 
     /// A lane read of `atom` from the proxy `base` at the record `ip` whose handler has no `get`

@@ -67,7 +67,7 @@ impl Vm {
         if self.slot_attributes(data, slot)?.accessor {
             return None;
         }
-        Some(Some(self.heap.property_get(data, slot)?))
+        Some(Some(self.heap.property_get(data, slot.index())?))
     }
 
     /// The length of a plain dense array whose `push` and `pop` reduce to appending to and

@@ -79,7 +79,7 @@ impl Vm {
             self.object_property_slot(target, property_key)
                 .filter(|(_, slot)| {
                     self.object_data(target)
-                        .and_then(|object| self.heap.property_get(object, *slot))
+                        .and_then(|object| self.heap.property_get(object, slot.index()))
                         .is_some()
                 })
         else {

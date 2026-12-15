@@ -1,6 +1,6 @@
 //! String methods that call a RegExp's well-known symbol (`match`, `replace`) made in place,
 //! in the lane, when the symbol method, `exec`, the flags and `lastIndex` are the builtins'.
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::ascii::AsciiReplace;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
@@ -158,7 +158,7 @@ impl Vm {
         native: Native,
     ) -> Option<bool> {
         let realm = self.realm.globals;
-        let method_slot = self.regexp.symbol_layouts[position].slot as usize;
+        let method_slot = SlotIndex::from_word(self.regexp.symbol_layouts[position].slot);
         let exec_slot = self
             .regexp
             .builtin_layouts
@@ -169,7 +169,8 @@ impl Vm {
                     && layout.receiver == receiver_shape
                     && layout.prototype == prototype_shape
             })?
-            .exec_slot as usize;
+            .exec_slot;
+        let exec_slot = SlotIndex::from_word(exec_slot);
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
             self.regexp.symbol_layouts[position].steady =
@@ -183,13 +184,13 @@ impl Vm {
     fn builtin_values_at(
         &mut self,
         proto: Value,
-        method_slot: usize,
-        exec_slot: usize,
+        method_slot: SlotIndex,
+        exec_slot: SlotIndex,
         native: Native,
     ) -> Option<bool> {
         let prototype = self.object_data(proto)?;
-        let method = self.heap.property_get(prototype, method_slot)?;
-        let exec = self.heap.property_get(prototype, exec_slot)?;
+        let method = self.heap.property_get(prototype, method_slot.index())?;
+        let exec = self.heap.property_get(prototype, exec_slot.index())?;
         let realm = self.realm.globals;
         let method_is_builtin = matches!(
             self.heap.function(method),

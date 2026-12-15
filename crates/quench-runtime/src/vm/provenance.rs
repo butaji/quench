@@ -1,5 +1,5 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::shape_memo::shape_key_index;
 use super::*;
@@ -218,12 +218,12 @@ impl Vm {
         site: u16,
         function: Value,
         name: Atom,
-        ((before, layout), slot): ((u32, u32), usize),
+        ((before, layout), slot): ((u32, u32), SlotIndex),
     ) {
         let Some(after) = self.object_data(function).map(Object::shape) else {
             return;
         };
-        let Ok(slot) = u16::try_from(slot) else {
+        let Ok(slot) = u16::try_from(slot.index()) else {
             return;
         };
         let plain = |vm: &Self, shape: ShapeId| !vm.shape_is_dictionary(shape);

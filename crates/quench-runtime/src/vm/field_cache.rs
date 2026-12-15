@@ -280,7 +280,7 @@ impl Vm {
             holder.exact_shape(),
         )?;
         (entry.holder != NO_FIELD_HOLDER)
-            .then(|| self.heap.property_get(holder, usize::from(entry.slot)))?
+            .then(|| self.heap.property_get(holder, entry.slot.index()))?
     }
 
     /// Whether the field cache site `site`'s primary entry holds a receiver: a plan-time admission fact for a

@@ -381,7 +381,7 @@ impl Vm {
                 .ok_or_else(|| {
                     self.type_error(p, "module export property is unavailable".into())
                 })?;
-            self.heap.property_set(namespace, property, value);
+            self.heap.property_set(namespace, property.index(), value);
         }
         Ok(())
     }

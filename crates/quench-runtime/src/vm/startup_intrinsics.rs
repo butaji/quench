@@ -9,7 +9,7 @@
 //! attributes, so the snapshot costs one value per property, and a holder still in that shape
 //! with those values compares without lookups.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use crate::heap::mutation::Integrity;
 use super::*;
@@ -97,7 +97,7 @@ impl Vm {
             .find(|sealed| sealed.holder == holder)?;
         let slot = self.property_shape_slot(sealed.shape, key)?;
         let attributes = self.shape_slot_attributes(sealed.shape, slot)?;
-        (!attributes.accessor).then(|| sealed.values.get(slot).copied().unwrap_or(Value::UNDEFINED))
+        (!attributes.accessor).then(|| sealed.values.get(slot.index()).copied().unwrap_or(Value::UNDEFINED))
     }
 
     pub(crate) fn has_startup_global_name(&self, name: &str) -> bool {

@@ -181,7 +181,7 @@ fn global_name_refresh_outcome<const KIND: u8, const SCOPED: bool>(cx: *mut Lane
             } else if !SCOPED && let Some((index, proof)) = prove_declared_binding(vm, atom) {
                 // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                 // which the global lexical bindings never move.
-                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, index));
+                set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, quench_rows::SlotIndex::from_word(u32::from(index))));
                 let load = name_load_of(KIND);
                 requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), Why::quicken(proof));
             }

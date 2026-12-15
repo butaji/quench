@@ -130,7 +130,7 @@ impl Vm {
         let Some(shape) = self.object_data(object).map(Object::shape) else {
             return;
         };
-        let Some(slot) = self.property_shape_slot(shape, key).map(SlotIndex::from_usize) else {
+        let Some(slot) = self.property_shape_slot(shape, key) else {
             return;
         };
         if let Some(parent) = self.shape_before_last_add(shape, key, slot) {

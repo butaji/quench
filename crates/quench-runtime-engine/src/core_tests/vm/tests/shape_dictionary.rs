@@ -171,7 +171,7 @@ fn dictionary_shape_starts_when_property_slots_exceed_cache_encoding() {
     );
     assert_eq!(
         vm.property_shape_slot(shape, key),
-        Some(super::super::object::FIELD_CACHE_SLOT_CAPACITY)
+        Some(quench_rows::SlotIndex::from_usize(super::super::object::FIELD_CACHE_SLOT_CAPACITY))
     );
     assert_eq!(
         vm.shapes[shape.index()].storage_len(),

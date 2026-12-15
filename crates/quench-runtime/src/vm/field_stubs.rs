@@ -203,7 +203,7 @@ impl Vm {
             // holds, as for `cached_field_hit`.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(entry.slot))
+                    .property_get_flat(receiver, entry.slot.index())
             };
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
@@ -216,7 +216,7 @@ impl Vm {
         // property at the slot.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(entry.slot))
+                .holder_property_get_flat(holder, entry.slot.index())
         };
         Some((value, PolymorphicHit::Holder(entry)))
     }

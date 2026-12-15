@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 
@@ -265,8 +265,8 @@ impl Vm {
             .own_named_slots(object)
             .into_iter()
             .filter(|&(atom, slot)| self.own_slot_enumerable(object, atom, slot))
-            .map(|(atom, slot)| Some((atom, u32::try_from(slot).ok()?)))
-            .collect::<Option<Vec<(Atom, u32)>>>()?;
+            .map(|(atom, slot)| (atom, slot.word()))
+            .collect::<Vec<(Atom, u32)>>();
         let storage_len = self.shapes[shape.index()].storage_len();
         let slots = super::enumerable_key_memo::EnumerableSlots::new(entries.into(), storage_len);
         self.shape.enumerable_keys.record(shape, slots.clone());
@@ -282,13 +282,13 @@ impl Vm {
         slots
             .iter()
             .map(|&(atom, slot)| {
-                let slot = slot as usize;
+                let slot = SlotIndex::from_word(slot);
                 if self.slot_attributes(data, slot)?.accessor {
                     return None;
                 }
                 Some((
                     self.atom_value(atom).host_string().to_owned(),
-                    self.heap.property_get(data, slot)?,
+                    self.heap.property_get(data, slot.index())?,
                 ))
             })
             .collect()
@@ -367,12 +367,12 @@ impl Vm {
         slots
             .iter()
             .map(|&(_, slot)| {
-                let slot = slot as usize;
+                let slot = SlotIndex::from_word(slot);
                 (data_only
                     || self
                         .slot_attributes(data, slot)
                         .is_some_and(|attributes| !attributes.accessor))
-                .then(|| self.heap.property_get(data, slot))
+                .then(|| self.heap.property_get(data, slot.index()))
                 .flatten()
             })
             .collect()

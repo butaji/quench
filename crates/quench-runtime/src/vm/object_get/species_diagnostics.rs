@@ -35,7 +35,7 @@ impl Vm {
         // slot: no prototype is read, so no prototype's change can stale it.
         let shape = data.shape();
         let getter = match self.proof.species_slot.get() {
-            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot),
+            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot.index()),
             _ => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {

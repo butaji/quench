@@ -1,5 +1,7 @@
 //! Object static builtins: for in enumeration.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use crate::bitset::BitSet;
 
@@ -157,7 +159,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-        slot: usize,
+        slot: SlotIndex,
     ) -> bool {
         let Some(data) = self.object_data(object) else {
             return true;

@@ -3,6 +3,8 @@
 //! The global lexical state is written only in this module. Its fields are private here, so every write is a `Vm` method
 //! below that notifies the code holding the realm's global cells, or a realm move that keeps each state with its realm.
 
+use quench_rows::SlotIndex;
+
 use super::realm_switch::RealmPrototypes;
 use super::*;
 
@@ -379,9 +381,9 @@ pub(in crate::vm) struct ErrorRealmIntrinsics {
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct ArgumentsObjectTemplate {
     pub(in crate::vm) anchor: Value,
-    pub(in crate::vm) length_slot: usize,
-    pub(in crate::vm) callee_slot: usize,
-    pub(in crate::vm) iterator_slot: usize,
+    pub(in crate::vm) length_slot: SlotIndex,
+    pub(in crate::vm) callee_slot: SlotIndex,
+    pub(in crate::vm) iterator_slot: SlotIndex,
 }
 
 pub(in crate::vm) const ARGUMENTS_OBJECT_PROPERTY_COUNT: usize = 3;

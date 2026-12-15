@@ -200,7 +200,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
         if object.is_deleted() {
             return None;
         }
-        let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
+        let hint = quench_runtime::vm::FieldCache::own(hint.0, quench_rows::SlotIndex::from_word(u32::from(hint.1)));
         field_hinted_store(
             stores.context,
             object,
@@ -229,7 +229,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
             return None;
         }
         let value = Value::from_bits(value);
-        let hint = quench_runtime::vm::FieldCache::own(hint.0, hint.1);
+        let hint = quench_runtime::vm::FieldCache::own(hint.0, quench_rows::SlotIndex::from_word(u32::from(hint.1)));
         if super::hosts::field_hinted_own_store(stores.context, object, value, hint) {
             return Some(());
         }

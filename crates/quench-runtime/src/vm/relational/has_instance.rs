@@ -1,13 +1,13 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 
 impl Vm {
     /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.
-    pub(super) fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<usize> {
+    pub(super) fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<SlotIndex> {
         let has_instance =
             PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?);
         if self
@@ -240,7 +240,7 @@ impl Vm {
         }
         // SAFETY: the memo names the slot of `prototype` in the shape it holds, which is
         // never a dictionary's, so the slot exists.
-        let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
+        let prototype = unsafe { self.heap.property_get_shaped(object, slot.index()) }?;
         if prototype.is_deleted() {
             return None;
         }
@@ -389,7 +389,7 @@ impl Vm {
                 slot
             }
         };
-        self.heap.property_get(self.object_data(constructor)?, slot)
+        self.heap.property_get(self.object_data(constructor)?, slot.index())
     }
 
     /// Whether the object chain of `value` reaches `prototype`, one cell lookup per link: a proxy

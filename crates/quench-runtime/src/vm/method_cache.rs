@@ -1,4 +1,4 @@
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 mod retain;
@@ -149,17 +149,17 @@ impl Vm {
         key: super::property_key::PropertyKey,
         depth: u16,
         data: &Object,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<MethodHolder> {
         // The slot the shape resolved serves the attributes too, so it is not looked up again.
-        if slot > u16::MAX as usize
+        if slot.index() > u16::MAX as usize
             || self
                 .property_attributes_at(owner, key, Some(slot))
                 .is_some_and(|attributes| attributes.accessor)
         {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.heap.property_get(data, slot.index())?;
         if self.is_accessor_pair(data.shape(), value) {
             return None;
         }

@@ -1,6 +1,6 @@
 //! Property read cache entries: the field and accessor entries, and their site tables.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::*;
 
@@ -8,7 +8,7 @@ use super::*;
 pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
-    pub slot: u16,
+    pub slot: SlotIndex,
     /// The layout id (`Object::layout_id`) of the object the entry was recorded with, where that
     /// object was at hand, else `NO_FIELD_HOLDER_LAYOUT`. For a holder read it is the holder's,
     /// naming its exact shape `holder` (`layouts::auxiliary`), so a read may guard the holder's
@@ -18,9 +18,17 @@ pub struct FieldCache {
 }
 
 impl FieldCache {
+    /// The slot as the staged field reads take it, a `u16` word of the generated code's operand form. Every field
+    /// cache slot fits one (`FIELD_CACHE_SLOT_CAPACITY`).
+    #[inline(always)]
+    pub fn staged_slot(self) -> u16 {
+        debug_assert!(self.slot.index() <= usize::from(u16::MAX));
+        self.slot.word() as u16
+    }
+
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
             receiver: receiver.word(),
             holder: NO_FIELD_HOLDER,
@@ -33,7 +41,7 @@ impl FieldCache {
     /// id beside its shape. The layout is left out where the receiver is not of its exact shape
     /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.
     #[inline(always)]
-    pub(in crate::vm) fn own_formed(receiver: &Object, slot: u16) -> Self {
+    pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
             receiver.layout_id()
@@ -85,7 +93,7 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// The prototype holding the accessor, or `OWN_ACCESSOR` for the receiver itself, whose
     /// own slot each receiver of the shape fills with its own accessor.
     pub(in crate::vm) holder: Value,
-    pub(in crate::vm) slot: u16,
+    pub(in crate::vm) slot: SlotIndex,
     /// Where the holder's shape keeps the accessor at `slot` (`SlotAccessor`): the shape the
     /// entry proves (the receiver's for `OWN_ACCESSOR`, else the prototype holder's, which the
     /// cell covers) fixes it.
@@ -319,7 +327,7 @@ pub(in crate::vm) const FIELD_ADD_CACHE_WAYS: usize = 4;
 pub(in crate::vm) const EMPTY_CACHE: FieldCache = FieldCache {
     receiver: field_cache_layout::EMPTY.receiver,
     holder: field_cache_layout::EMPTY.holder,
-    slot: field_cache_layout::EMPTY.slot as u16,
+    slot: SlotIndex::from_word(field_cache_layout::EMPTY.slot),
     holder_id: field_cache_layout::EMPTY.holder_id,
 };
 
@@ -331,7 +339,7 @@ impl site_table::SiteEntry for FieldCache {
         FieldCacheWords::encode(
             self.receiver,
             self.holder,
-            u32::from(self.slot),
+            self.slot.word(),
             self.holder_id,
         )
     }
@@ -341,7 +349,7 @@ impl site_table::SiteEntry for FieldCache {
         Self {
             receiver,
             holder,
-            slot: slot as u16,
+            slot: SlotIndex::from_word(slot),
             holder_id,
         }
     }

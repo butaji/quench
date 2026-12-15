@@ -173,5 +173,5 @@ fn holder_shape(
     let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
     let (shape, at) = vm.holder_data_field(holder, atom)?;
     let ty = vm.tagged_slot_type(shape, slot)?;
-    (at == usize::from(slot)).then_some((shape, slot, ty))
+    (at.index() == usize::from(slot)).then_some((shape, slot, ty))
 }

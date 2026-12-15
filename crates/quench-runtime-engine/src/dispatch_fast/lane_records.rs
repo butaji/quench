@@ -116,7 +116,7 @@ impl LaneInstruction {
         // records whose handlers read the hint.
         quench_runtime::vm::FieldCache::own(
             unsafe { self.operand.field.shape },
-            self.call_link.get(),
+            quench_rows::SlotIndex::from_word(u32::from(self.call_link.get())),
         )
     }
 

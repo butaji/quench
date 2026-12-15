@@ -5,6 +5,7 @@
 //! holds it, and the collector traces it as any slot. A metatable is marked as one the same way,
 //! by an own slot under a second private name.
 
+use quench_rows::SlotIndex;
 use super::super::property_key::PropertyKey;
 use super::super::*;
 
@@ -51,7 +52,7 @@ impl Vm {
             || (shape.facts.is_dictionary() && self.own_metatable_slot(data).is_some())
     }
 
-    fn own_metatable_slot(&self, data: &Object) -> Option<usize> {
+    fn own_metatable_slot(&self, data: &Object) -> Option<SlotIndex> {
         self.property_shape_slot(data.shape(), self.metatable_key()?)
     }
 

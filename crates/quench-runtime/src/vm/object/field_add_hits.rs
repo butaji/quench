@@ -276,7 +276,7 @@ impl Vm {
         };
         let writes = self.shape_slot_attributes(shape, slot) == Some(DEFAULT_SHAPE_ATTRIBUTES);
         if writes {
-            self.heap.property_set(object, slot, value);
+            self.heap.property_set(object, slot.index(), value);
         }
         writes
     }
@@ -307,7 +307,7 @@ impl Vm {
         let overwrite = self.field_cache_entry(site);
         if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape {
             self.heap
-                .property_set(object, usize::from(overwrite.slot), value);
+                .property_set(object, overwrite.slot.index(), value);
             return true;
         }
         self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))

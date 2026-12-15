@@ -88,7 +88,7 @@ impl Vm {
         } else {
             self.heap.ordinary_object(cache.holder)?
         };
-        let held = self.heap.property_get(holder, usize::from(cache.slot));
+        let held = self.heap.property_get(holder, cache.slot.index());
         match cache.slot_accessor {
             SlotAccessor::Getter => held.map(|getter| (Some(getter), None)),
             SlotAccessor::Pair => match self.heap.get(held?) {
@@ -96,7 +96,7 @@ impl Vm {
                 _ => None,
             },
             SlotAccessor::Attributes => self
-                .slot_attributes(holder, usize::from(cache.slot))
+                .slot_attributes(holder, cache.slot)
                 .map(|attributes| (attributes.getter, attributes.setter)),
         }
     }

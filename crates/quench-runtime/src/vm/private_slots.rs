@@ -6,6 +6,7 @@
 //! object), which no field read finds. Private keys appear in no key list: every key walk
 //! takes string and symbol keys only, and integrity levels change those alone.
 
+use quench_rows::SlotIndex;
 use quench_rows::ShapeId;
 
 use super::property_key::PropertyKey;
@@ -39,7 +40,7 @@ fn private_brand_key(brand: PrivateBrand) -> PropertyKey {
 impl Vm {
     /// The slot of `object`'s private field `brand`.
     #[inline]
-    pub fn private_field_slot(&self, object: Value, brand: PrivateBrand) -> Option<usize> {
+    pub fn private_field_slot(&self, object: Value, brand: PrivateBrand) -> Option<SlotIndex> {
         let data = self.object_data(object)?;
         self.property_shape_slot(data.shape(), private_field_key(brand))
     }
@@ -50,7 +51,7 @@ impl Vm {
     pub fn private_field(&self, object: Value, brand: PrivateBrand) -> Option<Value> {
         let data = self.object_data(object)?;
         let slot = self.property_shape_slot(data.shape(), private_field_key(brand))?;
-        self.heap.property_get(data, slot)
+        self.heap.property_get(data, slot.index())
     }
 
     /// The private field `atom` of `object` a `GetField` record's hint names (`FieldCache::own`):
@@ -62,7 +63,7 @@ impl Vm {
         if data.shape() != hint.receiver || !self.private.classes.unique_name(atom) {
             return None;
         }
-        self.heap.property_get(data, usize::from(hint.slot))
+        self.heap.property_get(data, hint.slot.index())
     }
 
     /// Defines each private field of `fields` under `home` on `object`, all or none: `false`,
@@ -96,7 +97,7 @@ impl Vm {
         let Some(slot) = self.private_field_slot(object, brand) else {
             return false;
         };
-        self.heap.property_set(object, slot, value);
+        self.heap.property_set(object, slot.index(), value);
         true
     }
 
@@ -154,7 +155,7 @@ impl Vm {
         scope: (Value, u32, bool),
         object: Value,
         atom: Atom,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let shape = self.object_data(object)?.shape();
         // A site whose name belongs to a class evaluated once answers from the shape alone.
         if self.private.classes.unique_name(atom)
@@ -177,7 +178,7 @@ impl Vm {
         object: Value,
         shape: ShapeId,
         atom: Atom,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let brand = self.site_private_brand(code, site, environment, function, frame, atom)?;
         let slot = self.private_field_slot(object, brand)?;
         if self.private_shape_cacheable(shape) {
@@ -200,7 +201,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<Value> {
         let slot = self.site_private_field_slot(code, site, scope, object, atom)?;
-        self.heap.property_get(self.object_data(object)?, slot)
+        self.heap.property_get(self.object_data(object)?, slot.index())
     }
 
     /// Whether a site may record `shape` for a private slot: a shape no edit in place
@@ -214,7 +215,7 @@ impl Vm {
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
         let (shape, slot) = self.private.site_homes.field_entry(site, environment)?;
-        Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
+        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The private names `object` carries, each once, fields and methods alike.

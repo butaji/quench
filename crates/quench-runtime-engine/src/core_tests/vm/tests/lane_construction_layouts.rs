@@ -22,7 +22,7 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, x).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::NUMBER
     );
 
@@ -37,7 +37,7 @@ fn declared_number_fields_seed_their_slot_type_at_the_first_add() {
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::ANY
     );
 }
@@ -61,7 +61,7 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     let shape = vm.heap.object(v).unwrap().shape();
     let slot = vm.shape_slot(shape, next).unwrap();
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Null)
     );
 
@@ -75,7 +75,7 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     .unwrap();
     assert_eq!(global(&mut vm, "ok"), Value::TRUE);
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         quench_runtime::typed_ir::Type::ANY
     );
 }

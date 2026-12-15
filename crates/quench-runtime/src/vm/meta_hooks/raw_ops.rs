@@ -1,6 +1,6 @@
 //! Raw value-keyed table reads, writes, deletions, and stateless next-entry iteration.
 
-use quench_rows::ShapeId;
+use quench_rows::{ShapeId, SlotIndex};
 
 use super::super::property_key::PropertyKey;
 use super::super::*;
@@ -321,7 +321,7 @@ impl Vm {
                 continue;
             }
             if let Some(val) = self
-                .slot_data_value(data, slot as usize)
+                .slot_data_value(data, SlotIndex::from_word(slot))
                 .filter(|v| !v.is_undefined())
             {
                 return Some((atom, val));
@@ -393,7 +393,7 @@ impl Vm {
                     slot,
                     ..
                 } if !self.is_internal_property_name(next_atom) => {
-                    live_after.push((next_atom, slot as usize));
+                    live_after.push((next_atom, SlotIndex::from_word(slot)));
                 }
                 _ => {}
             }
