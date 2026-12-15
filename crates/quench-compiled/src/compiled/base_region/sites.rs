@@ -145,14 +145,20 @@ pub fn held_instanceofs(decoded: &[Decoded]) -> Box<[InstanceofFact]> {
     )
 }
 
-/// Whether the rows hold an array append's fast arm (`Heap::Append`), whose array-integrity fact a break of
-/// `code_dependencies::space::INTEGRITY` retires (`StableFacts::integrity`).
+/// Whether the rows may write or add an element under the ordinary-elements fact (`ElementFrame::rests_on_ordinary`
+/// answers true in every stencil body): an element store, a typed store or an append row, or a call or helper step,
+/// which may run `push`, `pop`, `fill` or a store past the end. A break of `code_dependencies::space::INTEGRITY`
+/// retires such code (`StableFacts::integrity`); enrolling a body that writes none only retires it more often.
 pub fn held_integrity(decoded: &[Decoded]) -> bool {
     decoded.iter().any(|row| {
-        matches!(
-            row.step,
-            Some(Step::Fast(Heap::Append) | Step::Guard(Heap::Append))
-        )
+        row.makes_calls()
+            || matches!(
+                row.step,
+                Some(
+                    Step::Fast(Heap::Store | Heap::TypedStore(_) | Heap::Append)
+                        | Step::Guard(Heap::Store | Heap::TypedStore(_) | Heap::Append)
+                )
+            )
     })
 }
 
