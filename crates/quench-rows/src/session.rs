@@ -93,6 +93,7 @@ impl Session<CalleeRuns> {
 
 impl Session<HelperRuns> {
     /// The helper's turn of a call made on the lane whose context is `context`, as its helper ran.
+    #[inline]
     pub fn started(context: u64) -> Self {
         Self {
             context,
@@ -101,6 +102,7 @@ impl Session<HelperRuns> {
     }
 
     /// The helper's completion: its `LaneCall` status, decoded once through `helper_outcome`.
+    #[inline]
     pub fn complete(self, status: u64) -> HelperOutcome {
         helper_outcome(status)
     }

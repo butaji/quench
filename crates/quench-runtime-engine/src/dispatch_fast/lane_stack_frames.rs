@@ -317,7 +317,7 @@ impl LaneStack {
     /// Zeroes the invalidation slot of the innermost frame, which the pop just removed: the count names its index.
     pub(crate) fn clear_top_invalidation(&mut self) {
         let top = self.activation_count();
-        self.clear_invalidations(top, top + 1);
+        self.invalidation_table[top] = 0;
     }
 }
 

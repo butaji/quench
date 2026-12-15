@@ -99,12 +99,13 @@ impl CodeReaders {
 
     /// `take` of every owner of `space`.
     pub(crate) fn take_all(&mut self, space: Space) -> Vec<Rc<dyn DependentCode>> {
-        self.take_matching(|dependency| dependency.space() == space)
+        let rested: Vec<Dep> = self.registry.rested_in(space).collect();
+        self.take_deps(rested)
     }
 
-    fn take_matching(&mut self, matches: impl Fn(Dep) -> bool) -> Vec<Rc<dyn DependentCode>> {
-        let rested: Vec<Dep> = self.registry.rested().filter(|dependency| matches(*dependency)).collect();
-        rested.into_iter().flat_map(|dependency| self.change(dependency).1).collect()
+    /// Changes each of `dependencies` in turn, and takes the live code its changes retire.
+    fn take_deps(&mut self, dependencies: Vec<Dep>) -> Vec<Rc<dyn DependentCode>> {
+        dependencies.into_iter().flat_map(|dependency| self.change(dependency).1).collect()
     }
 
     /// Advances `dependency` once in the one registry, takes its readers' live code, and gives what the change
@@ -135,7 +136,8 @@ fn report_retire(affected: &AffectedFrames) {
 
 impl Drop for CodeReaders {
     fn drop(&mut self) {
-        retire_codes(self.take_matching(|_| true));
+        let rested: Vec<Dep> = self.registry.rested().collect();
+        retire_codes(self.take_deps(rested));
     }
 }
 

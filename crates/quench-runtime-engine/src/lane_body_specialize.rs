@@ -60,13 +60,19 @@ impl LaneView {
         self.run_compile(codes, entry, work)
     }
 
-    /// Counts an entry of a body still warming, and prices its promotion: whether the body stays warming, so the entry
-    /// runs its first record. A promotion the cost layer decided is left to `specialize_lane_body`, which runs it.
+    /// Counts an entry of a body still warming, and lets the cost layer decide its promotion once the count reaches the
+    /// entries that decision waits for (`LaneBody::next_decision_at`): whether the body stays warming, so the entry runs
+    /// its first record. A promotion the cost layer decided is left to `specialize_lane_body`, which runs it.
     pub(crate) fn counted_warming_entry(&self) -> bool {
         if !self.warming() {
             return false;
         }
-        self.count_entry();
+        // SAFETY: as `lane_body`; no lane body runs here.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        body.entries = body.entries.saturating_add(1);
+        if body.entries < body.next_decision_at {
+            return true;
+        }
         self.promote(self.priced_runs());
         !self.compiling()
     }

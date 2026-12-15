@@ -190,6 +190,11 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
     eprintln!("QUENCH_INSTALL unit={} runs={} saving={} threshold={repaid}", unit.ops, runs.get(), saving.get());
 }
 
+/// The fewest entries after which the body's next decision can move it, under `cap` (`MemoEntry::next_move`).
+pub fn next_move(slot: &LaneMemo, cap: CapFor) -> Runs {
+    slot.next_move(cap.cap())
+}
+
 /// Installs `residual` as the depth the memo's compile decided, where `cap` admits that depth. The code memo keeps the
 /// residual under (body of function, depth) and its code counts the residual's exit certificate in the thread's Jones
 /// census while it is installed (`PublishedCode::count_exits`). Returns the installed residual; otherwise the residual

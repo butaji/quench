@@ -78,15 +78,15 @@ impl Dependencies {
         })
     }
 
+    /// Every dependency of `space` some frame rests on.
+    pub fn rested_in(&self, space: Space) -> impl Iterator<Item = Dep> + '_ {
+        let owners = self.spaces.get(space.index()).map_or(0, |owners| owners.resting.len());
+        (0..owners as u32).map(move |index| Dep::owner(space, index)).filter(|dependency| self.rests(*dependency))
+    }
+
     /// Every dependency some frame rests on.
     pub fn rested(&self) -> impl Iterator<Item = Dep> + '_ {
-        self.spaces
-            .iter()
-            .enumerate()
-            .flat_map(|(space, owners)| {
-                (0..owners.resting.len() as u32).map(move |index| Dep::owner(Space::from_raw(space as u32), index))
-            })
-            .filter(|dependency| self.rests(*dependency))
+        (0..self.spaces.len() as u32).flat_map(|space| self.rested_in(Space::from_raw(space)))
     }
 
     /// The frames enrolled on `dependency` since its last change, stale mentions included.

@@ -188,17 +188,25 @@ impl Gate {
             && self.step(from, Depth::Stencil).scaled(SKIP_FACTOR) >= self.step(from, Depth::Full)
     }
 
-    /// The depth a unit at `at` moves to with `runs` entries, at most `cap`: the deepest of its deeper targets
-    /// (`Stencil`, then `Full`) whose threshold the runs reach, skipping `Stencil` where `skips_stencil`. `at` where
-    /// none is reached.
-    pub fn next(&self, at: Depth, runs: Runs, cap: DepthCap) -> Depth {
+    /// The deeper targets (`Stencil`, then `Full`) a unit at `at` may move to under `cap`, skipping `Stencil` where
+    /// `skips_stencil`.
+    fn reachable(&self, at: Depth, cap: DepthCap) -> impl Iterator<Item = Depth> + '_ {
         [Depth::Stencil, Depth::Full]
             .into_iter()
-            .filter(|&to| to > at && cap.allows(to))
-            .filter(|&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
-            .filter(|&to| runs >= self.step(at, to))
-            .last()
-            .unwrap_or(at)
+            .filter(move |&to| to > at && cap.allows(to))
+            .filter(move |&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
+    }
+
+    /// The depth a unit at `at` moves to with `runs` entries, at most `cap`: the deepest reachable target whose
+    /// threshold the runs reach. `at` where none is reached.
+    pub fn next(&self, at: Depth, runs: Runs, cap: DepthCap) -> Depth {
+        self.reachable(at, cap).filter(|&to| runs >= self.step(at, to)).last().unwrap_or(at)
+    }
+
+    /// The fewest entries after which `next` moves a unit at `at` under `cap`: the least threshold of its reachable
+    /// targets. `Runs::MAX` where none is reachable.
+    pub fn first_move(&self, at: Depth, cap: DepthCap) -> Runs {
+        self.reachable(at, cap).map(|to| self.step(at, to)).min().unwrap_or(Runs::MAX)
     }
 }
 

@@ -113,6 +113,16 @@ impl LaneView {
     /// Its lane-body tier state, made on first use.
     #[inline]
     pub fn tier(&self) -> &LaneTier {
+        match self.tier.get() {
+            Some(tier) => &**tier,
+            None => self.make_tier(),
+        }
+    }
+
+    /// Makes the view's lane-body tier state (`tier`'s first use), off the hot path.
+    #[cold]
+    #[inline(never)]
+    fn make_tier(&self) -> &LaneTier {
         self.tier.get_or_init(Box::default)
     }
 
@@ -129,6 +139,9 @@ impl LaneView {
     pub fn set_resident(&self, residual: Option<std::rc::Rc<CodeResidual>>) {
         // SAFETY: as `installed`; a transition runs no lane body.
         unsafe { *self.tier().resident.get() = residual };
+        // The threshold the decision was made for belonged to the body it held before: the next entry decides again.
+        // SAFETY: as above; the lane body's counts are written here only at a transition.
+        unsafe { (*self.tier().tier_lane.get()).next_decision_at = 0 };
     }
 
     /// Repoints the view after the code memo evicted its body residual at `depth` (`tier_machine::evicted`). The evicted

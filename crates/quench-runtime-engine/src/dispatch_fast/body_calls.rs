@@ -128,13 +128,10 @@ pub(crate) unsafe extern "C" fn body_call_helper(
 /// As `body_call_helper`.
 pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool) {
     let mut in_place = false;
+    // `complete` runs `in_innermost_frame`'s own steps first (link the native frames, materialize a running leaf),
+    // so the call below starts on the frames as they stand.
     let status = super::helper_return::complete(context, call_pc, || {
         let cx = context as usize as *mut LaneContext;
-        let vm = unsafe { vm(cx) };
-        // `in_innermost_frame`'s own steps: link the native frames, materialize a running leaf, and install the
-        // innermost native frame's caller state where one stands (any depth, not only the top).
-        vm.link_natives(cx);
-        super::leaf_calls::materialize_running_leaf_in_lane(cx);
         // SAFETY: the caller's contract.
         let (status, native) = unsafe { body_call_in_frame(cx, call_pc) };
         in_place = native;

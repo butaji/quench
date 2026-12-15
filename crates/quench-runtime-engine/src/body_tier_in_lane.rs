@@ -116,6 +116,15 @@ impl LaneView {
         // SAFETY: as `lane_body`; the memo moves while no lane body runs.
         let memo = unsafe { &mut *self.tier().memo.get() };
         tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, runs, self.cap);
+        self.set_next_decision(tier_machine::next_move(memo, self.cap));
+    }
+
+    /// Records how many entries the next decision waits for: `next` runs, less the runs the retired bodies made
+    /// (`priced_runs`), which the entries count on top of.
+    fn set_next_decision(&self, next: quench_rows::cost::Runs) {
+        let history_runs = u64::from(self.tier().history.get().runs);
+        // SAFETY: as `lane_body`; written here and at a residual's transition only.
+        unsafe { (*self.tier().tier_lane.get()).next_decision_at = next.get().saturating_sub(history_runs) };
     }
 
     /// Whether its installed stencil is due its optimizing compile: the full promotion the cost layer decided over it

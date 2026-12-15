@@ -7,7 +7,7 @@
 //! under) or given up (`Promotion::abandon`). The memo's `Compiling` state holds exactly the begun ones.
 
 use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
-use quench_rows::depth::Depth;
+use quench_rows::depth::{Depth, DepthCap};
 use quench_rows::depth_state::{
     At, Admits, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
 };
@@ -130,6 +130,20 @@ impl<W> MemoEntry<W> {
     /// Whether the function has a residual installed at stencil or full depth.
     pub fn is_installed(&self) -> bool {
         matches!(self.state, DepthState::Stencil(_) | DepthState::Full(_))
+    }
+
+    /// The fewest entries after which the next decision can move the memo, under `cap` (`Gate::first_move`). `Runs::MAX`
+    /// where no decision moves it; `Runs::ZERO` where the next entry must decide (a begun compile, or no priced
+    /// thresholds yet).
+    pub fn next_move(&self, cap: DepthCap) -> Runs {
+        match (&self.state, &self.priced) {
+            _ if self.is_refused() => Runs::MAX,
+            (DepthState::Compiling(_), _) => Runs::ZERO,
+            (DepthState::Zero(_), Some(priced)) => priced.gate.first_move(Depth::Zero, cap),
+            (DepthState::Stencil(_), Some(priced)) => priced.gate.first_move(Depth::Stencil, cap),
+            (DepthState::Zero(_) | DepthState::Stencil(_), None) => Runs::ZERO,
+            (DepthState::Full(_), _) => Runs::MAX,
+        }
     }
 
     /// Records that the function's promotion never pays: its bytecode shape has no tier, so no entry count repays a

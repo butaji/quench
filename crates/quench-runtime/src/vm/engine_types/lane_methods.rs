@@ -224,6 +224,9 @@ pub type LaneMemo = MemoEntry;
 pub struct LaneBody {
     /// Entries the body has taken at its current depth.
     pub entries: u64,
+    /// The entry count at which the body's next decision runs (`LaneView::promote`): before it, an entry only counts,
+    /// as the decision cannot move the body. Zero where the next entry decides.
+    pub next_decision_at: u64,
     /// `recompiles` bodies before it were retired for their feedback, and `stuck` the places their leaves named, which
     /// it plans generically.
     pub recompiles: u8,
@@ -233,7 +236,7 @@ pub struct LaneBody {
 impl LaneBody {
     /// A body that has taken no entries, carrying `recompiles` and `stuck` on.
     pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
-        Self { entries: 0, recompiles, stuck }
+        Self { entries: 0, next_decision_at: 0, recompiles, stuck }
     }
 }
 
