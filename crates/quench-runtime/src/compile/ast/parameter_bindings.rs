@@ -1,7 +1,7 @@
 //! Function compiler core: parameter bindings.
 
-use crate::bytecode::Emit as _;
 use super::*;
+use crate::bytecode::Emit as _;
 
 /// The binary operator code of `===` (`Binary`'s operand selects it).
 const STRICT_EQUALITY_OPERATOR: u32 = 2;
@@ -93,16 +93,12 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     ) -> Vec<String> {
         let mut names = Vec::new();
         for item in &params.items {
-            Self::collect_binding_names(&item.pattern, &mut names);
+            super::super::early::collect_pattern_names(&item.pattern, &mut names);
         }
         if let Some(rest) = &params.rest {
-            Self::collect_binding_names(&rest.rest.argument, &mut names);
+            super::super::early::collect_pattern_names(&rest.rest.argument, &mut names);
         }
         names
-    }
-
-    pub(super) fn collect_binding_names(pattern: &BindingPattern<'_>, names: &mut Vec<String>) {
-        super::super::early::collect_pattern_names(pattern, names);
     }
 
     pub(in crate::compile) fn anonymous_function_definition(expression: &Expression<'_>) -> bool {
