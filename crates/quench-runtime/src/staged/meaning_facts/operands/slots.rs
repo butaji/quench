@@ -1,7 +1,7 @@
 //! The operands of local slots, arguments, constants and plain moves: the registers and slots a row reads or writes.
 
 use crate::bytecode::{Register, Traits, WideInstruction};
-use crate::staged::meaning::{Meaning, means, operation_variants};
+use crate::staged::meaning::{Meaning, means};
 use crate::staged::Operation;
 
 /// The destination, source and `TYPEOF_NAMES` index and negation of a decoded `typeof` test (`TypeofTest`).

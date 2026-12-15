@@ -1,7 +1,7 @@
 //! The operands of jumps, suspensions and returns: the registers a control row tests, yields or returns.
 
 use crate::bytecode::{Register, WideInstruction};
-use crate::staged::meaning::{Meaning, means, operation_variants};
+use crate::staged::meaning::{Meaning, means};
 use crate::staged::{Operation, Suspension};
 
 /// The record a `Jump` continues at, where `instruction` is one.

@@ -16,12 +16,12 @@ mod variants {
 }
 pub use variants::Operation;
 
-/// Every `Operation` variant except the fourteen that a classification names in an arm of its own. Each match
-/// that uses it lists those fourteen beside it, so a new variant fails to compile in each match until it is placed.
-macro_rules! plain_operation_arms {
+/// The 73 variants that are neither in `plain_operation_arms!` nor in `operation_extra_arms!`. Each match that uses
+/// these lists names its own remaining variants beside them, so a new variant fails to compile in each match until
+/// it is placed.
+macro_rules! operation_core_arms {
     () => {
-        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::LoadConst { .. } | Operation::StoreLocalPlain { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
         Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } | Operation::LoadCallee { .. } | Operation::Number { .. } |
@@ -45,14 +45,44 @@ macro_rules! plain_operation_arms {
         Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
         Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
         Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. } |
-        Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
-        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
-        Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-        Operation::WasmState { .. } | Operation::WasmAccess { .. } | Operation::WasmVector { .. }
+        Operation::Suspend { .. } | Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+        Operation::FieldAdd { .. } | Operation::Delete { .. } | Operation::IndexGetHost { .. } |
+        Operation::Call { .. } | Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+        Operation::Return { .. } | Operation::Throw { .. } | Operation::ElementReadOperand { .. } |
+        Operation::IncDecLocal { .. } | Operation::LoadCapture { .. } |
+        Operation::StoreCapture { .. } | Operation::CompareJump { .. } |
+        Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmState { .. } |
+        Operation::WasmAccess { .. } | Operation::WasmVector { .. }
+    };
+}
+
+/// The 77 variants that the dispatch matches leave to their fallback arm: `operation_core_arms!` and the four
+/// register and local reads (`Nop`, `Move`, and the plain and checked local loads).
+macro_rules! plain_operation_arms {
+    () => {
+        operation_core_arms!() | Operation::Move { .. } | Operation::LoadLocalPlain { .. } |
+        Operation::LoadLocalChecked { .. } | Operation::Nop { .. }
+    };
+}
+
+/// The fourteen variants `plain_operation_arms!` does not name.
+macro_rules! operation_extra_arms {
+    () => {
+        Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+        Operation::TypeofIndex { .. } | Operation::LoadName { .. } | Operation::Binary { .. } |
+        Operation::GlobalTypeof { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+        Operation::ElementRead { .. } | Operation::ElementWrite { .. } |
+        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::Prologue { .. } |
+        Operation::BodyEntry { .. }
+    };
+}
+
+/// Every `Operation` variant as one or-pattern: the fallback arm of each decision on an operation. Explicit arms
+/// come first and the fallback names every variant, so a new variant fails to compile at each decision until it
+/// is routed there.
+macro_rules! operation_variants {
+    () => {
+        plain_operation_arms!() | operation_extra_arms!()
     };
 }
 

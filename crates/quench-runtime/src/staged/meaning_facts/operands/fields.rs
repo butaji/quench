@@ -1,7 +1,6 @@
 //! The operands of named field and element rows: the lookups, objects and keys a row reads, stores or defines.
 
 use crate::bytecode::{FieldLookup, Register};
-use crate::staged::meaning::operation_variants;
 use crate::staged::Operation;
 
 /// The lookup a decoded `GetField` reads, where `operation` is one.
