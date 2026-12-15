@@ -143,7 +143,7 @@ impl Native {
     }
 
     pub(crate) fn is_data_view_native(self) -> bool {
-        crate::vm::data_view::data_view_element(self)
+        crate::vm::data_view::data_view_element_of(self).is_some()
             || matches!(
                 self,
                 Self::DataViewBufferGetter | Self::DataViewByteLengthGetter | Self::DataViewByteOffsetGetter

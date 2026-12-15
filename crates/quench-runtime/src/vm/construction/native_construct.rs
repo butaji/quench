@@ -3,7 +3,7 @@
 use super::*;
 
 /// The constructors whose fallback prototype is the `prototype` of a named global. Typed array
-/// constructors and WASM errors are named by their own tables.
+/// constructors, error constructors and WASM errors are named by their own tables.
 const CONSTRUCTOR_INTRINSIC_NAMES: &[(Native, &str)] = &[
     (Native::Object, "Object"),
     (Native::Function, "Function"),
@@ -18,16 +18,7 @@ const CONSTRUCTOR_INTRINSIC_NAMES: &[(Native, &str)] = &[
     (Native::DataView, "DataView"),
     (Native::Date, "Date"),
     (Native::Promise, "Promise"),
-    (Native::Error, "Error"),
-    (Native::AggregateError, "AggregateError"),
-    (Native::SuppressedError, "SuppressedError"),
-    (Native::EvalError, "EvalError"),
-    (Native::RangeError, "RangeError"),
-    (Native::ReferenceError, "ReferenceError"),
-    (Native::SyntaxError, "SyntaxError"),
-    (Native::TypeError, "TypeError"),
     (Native::RealmTypeError, "TypeError"),
-    (Native::URIError, "URIError"),
 ];
 
 /// The global whose `prototype` a native constructor falls back to: a typed array kind's global,
@@ -39,6 +30,11 @@ fn constructor_intrinsic_name(native: Native) -> Option<&'static str> {
             CONSTRUCTOR_INTRINSIC_NAMES
                 .iter()
                 .find_map(|(variant, name)| (*variant == native).then_some(*name))
+        })
+        .or_else(|| {
+            super::super::error::ERROR_CONSTRUCTORS
+                .iter()
+                .find_map(|(name, error)| (*error == native).then_some(*name))
         })
         .or_else(|| {
             super::super::wasm_js::WASM_ERRORS
@@ -308,23 +304,12 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         match native {
-            Native::Error
-            | Native::SuppressedError
-            | Native::EvalError
-            | Native::RangeError
-            | Native::ReferenceError
-            | Native::SyntaxError
-            | Native::TypeError
-            | Native::URIError
-            | Native::RealmTypeError
-            | Native::WasmCompileError
-            | Native::WasmLinkError
-            | Native::WasmRuntimeError => {
-                self.construct_error_with_new_target(p, native, args, new_target)
-            }
             Native::String => self.construct_string_wrapper(p, args),
             Native::Number => self.construct_number_wrapper(p, args),
             Native::Boolean => self.construct_boolean_wrapper(args),
+            _ if native.is_error_constructor() => {
+                self.construct_error_with_new_target(p, native, args, new_target)
+            }
             _ => Err(JsError("native is not constructible".into())),
         }
     }
@@ -360,15 +345,10 @@ impl Vm {
 
     /// `new Boolean(value)`: the wrapper of the argument's truthiness.
     fn construct_boolean_wrapper(&mut self, args: &[Value]) -> Result<Value, JsError> {
-        let value = if args
+        let value = args
             .first()
             .copied()
-            .is_some_and(|value| self.truthy(value))
-        {
-            Value::TRUE
-        } else {
-            Value::FALSE
-        };
-        self.box_primitive_object(value)
+            .is_some_and(|value| self.truthy(value));
+        self.box_primitive_object(Value::boolean(value))
     }
 }

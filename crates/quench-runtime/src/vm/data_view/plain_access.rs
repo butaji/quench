@@ -226,5 +226,7 @@ fn data_view_plain_width(native: Native) -> Option<usize> {
             | Native::DataViewSetBigInt64
             | Native::DataViewSetBigUint64
     );
-    (data_view_element(native) && !bigint).then(|| data_view_width(native))
+    data_view_element_of(native)
+        .filter(|_| !bigint)
+        .map(|element| element.width)
 }
