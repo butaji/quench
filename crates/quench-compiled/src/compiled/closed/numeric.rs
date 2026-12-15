@@ -198,7 +198,6 @@ pub fn number(
         miss,
         residue: false,
         plans: ClosedPlans::default(),
-        called: None,
         context: DecodeContext::EMPTY,
     };
     let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(

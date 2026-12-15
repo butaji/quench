@@ -202,6 +202,7 @@ pub(super) struct Registers<'a> {
     pub(super) before: &'a Snapshot,
     /// Why a write found no home for its value, if one did.
     pub(super) refused: Option<Missing>,
+    pub(super) binding: Option<quench_layers::engine::closed::Binding>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
     /// The function's low-bit proof at this step, absent on edges.
@@ -271,6 +272,16 @@ impl Registers<'_> {
 }
 
 impl Homes for Registers<'_> {
+    fn after_write(&mut self) -> Option<()> {
+        self.before = self.before.returned.as_deref()?;
+        self.wrapped = None;
+        Some(())
+    }
+
+    fn take_binding(&mut self) -> Option<quench_layers::engine::closed::Binding> {
+        self.binding.take()
+    }
+
     fn snapshot(&self) -> Option<&Snapshot> {
         Some(self.before)
     }

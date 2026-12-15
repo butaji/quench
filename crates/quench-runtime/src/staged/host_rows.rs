@@ -3,8 +3,12 @@
 //! specializer that proves a call site's arguments takes the declared operation alone, and an
 //! image links only it, not the steps the row leaves to.
 
+const SIGN: u64 = 1 << (u64::BITS - 1);
+const FRACTION: u32 = f64::MANTISSA_DIGITS - 1;
+
 mod grammar;
-pub use grammar::Grammar;
+pub(crate) mod spelling;
+pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
 use super::value::is_direct_string;
@@ -17,13 +21,84 @@ pub enum ParsedNumber {
     Float(f64),
 }
 
+pub const I64_MIN_F64: f64 = -9223372036854775808.0;
+pub const I64_BOUND_F64: f64 = 9223372036854775808.0;
+
+pub fn float_as_exact_i64(f: f64) -> Option<i64> {
+    if f.is_finite() && f.fract() == 0.0 && (I64_MIN_F64..I64_BOUND_F64).contains(&f) {
+        Some(f as i64)
+    } else {
+        None
+    }
+}
+
+/// Unary operations with a declared integer or floating result subtype.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExactUnary {
+    Abs,
+    Floor,
+    Ceil,
+    Sqrt,
+}
+
+impl ExactUnary {
+    pub fn from_intrinsic(intrinsic: crate::HostIntrinsic) -> Option<Self> {
+        use crate::HostIntrinsic;
+        match intrinsic {
+            HostIntrinsic::FloatSqrt => Some(Self::Sqrt),
+            HostIntrinsic::ExactAbs => Some(Self::Abs),
+            HostIntrinsic::ExactFloor => Some(Self::Floor),
+            HostIntrinsic::ExactCeil => Some(Self::Ceil),
+            _ => None,
+        }
+    }
+
+    pub fn apply(self, number: ParsedNumber) -> ParsedNumber {
+        use super::math::{FloatUnary, unary};
+        let apply = |op, x: f64| {
+            let mut stage = super::Concrete::new(std::ptr::null());
+            f64::from_bits(unary(&mut stage, op, x.to_bits()))
+        };
+        use ParsedNumber::{Float, Int};
+        match (self, number) {
+            (Self::Abs, Int(n)) => Int(n.wrapping_abs()),
+            (Self::Floor | Self::Ceil, Int(_)) => number,
+            (Self::Sqrt, x) => Float(apply(FloatUnary::Sqrt, x.float())),
+            (Self::Abs, Float(n)) => Float(apply(FloatUnary::Abs, n)),
+            (round, Float(n)) => {
+                let op = if round == Self::Floor { FloatUnary::Floor } else { FloatUnary::Ceil };
+                let f = apply(op, n);
+                float_as_exact_i64(f).map_or(Float(f), Int)
+            }
+        }
+    }
+}
+
+impl ParsedNumber {
+    /// Convert only after the consumer has chosen floating semantics.
+    pub fn float(self) -> f64 {
+        match self {
+            Self::Int(n) => n as f64,
+            Self::Float(n) => n,
+        }
+    }
+
+    pub(super) fn immediate(self) -> Option<Value> {
+        match self {
+            Self::Int(n) => Some(Value::integer(i32::try_from(n).ok()?)),
+            Self::Float(n) => Some(Value::from_float_bits64(n.to_bits())),
+        }
+    }
+}
+
 /// A pure grammar over text, shared with the concrete host. A declaration
 /// has static identity, independent of compiler function merging.
 #[derive(Debug)]
-pub struct NumberParser {
-    pub convert: fn(&str) -> Option<ParsedNumber>,
-    /// When present, this grammar decides conversion success completely.
-    pub grammar: Option<&'static Grammar>,
+pub enum NumberParser {
+    /// The concrete parser and the dynamic row share this grammar.
+    Staged(&'static NumberGrammar),
+    /// A host without a staged row can only fold known input.
+    Literal(fn(&str) -> Option<ParsedNumber>),
 }
 
 impl PartialEq for NumberParser {
@@ -50,14 +125,16 @@ impl NumberParser {
     }
 
     pub fn parse(&self, text: &str) -> Option<ParsedNumber> {
-        (self.convert)(text)
+        match self {
+            Self::Staged(grammar) => grammar.scan_number(text.as_bytes(), None).map(|(n, _)| n),
+            Self::Literal(parse) => parse(text),
+        }
     }
 
     /// Only values the frame can materialize exactly can replace a call.
     pub(super) fn immediate(&self, text: &str) -> Option<Value> {
         match self.parse(text) {
-            Some(ParsedNumber::Int(n)) => Some(Value::integer(i32::try_from(n).ok()?)),
-            Some(ParsedNumber::Float(n)) => Some(Value::from_float_bits64(n.to_bits())),
+            Some(number) => number.immediate(),
             None => Some(Value::UNDEFINED),
         }
     }
@@ -127,9 +204,12 @@ impl Extremum {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HostRow {
     Extremum(Extremum),
+    ExactUnary(ExactUnary),
     /// The prefix followed by all results of the previous call, as an
     /// argument array (HostIntrinsic::PackTrailingReturns).
     PackTrailingReturns,
+    /// Raw table writes starting at the supplied index, one per actual result.
+    AppendTrailing,
     /// Consume the first extra result, or nil for a shorter window.
     TakeFirstExtraReturn,
     /// Transfer to the active exception handler.

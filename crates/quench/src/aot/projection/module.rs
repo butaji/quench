@@ -2,17 +2,16 @@
 //! signature its facts name, then each defined by its rows (`function`), the support object's edges imported.
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
-use quench_layers::engine::closed::Storage;
+use quench_layers::engine::closed::{Global, Residual, Storage};
+use quench_runtime::vm::specializer::Specializer;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use quench_layers::engine::{NativeData, NativeFunction, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
-use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{self, AllocationPlan};
+use quench_runtime::staged::lifetime::AllocationPlan;
 use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
 use std::collections::HashMap;
@@ -97,9 +96,9 @@ impl Module<'_> {
 /// What the program's functions know of each other while one is defined.
 pub(super) struct Module<'a> {
     pub(super) program: &'a ResidualProgram,
-    pub(super) solved: &'a [Option<Solved>],
+    pub(super) solved: Vec<Option<Solved>>,
     /// The solve's stage: its sites and store, which the closed rows read their facts from.
-    pub(super) facts: &'a std::cell::RefCell<Abstract>,
+    pub(super) facts: std::cell::RefCell<Abstract>,
     /// Each reached body’s declaration and signature, indexed by its residual call target.
     pub(super) declared: Vec<Option<(u32, Signature)>>,
     pub(super) entry: u32,
@@ -155,7 +154,7 @@ impl Module<'_> {
         arguments: &[ir::Value],
     ) -> Vec<ir::Value> {
         let reference = import(builder, edge as u32, self.edge_abi(edge));
-        quench_layers::engine::closed_code::call(builder, reference, arguments)
+        quench_layers::engine::closed::emit(builder).invoke_target(reference, arguments)
     }
 
     /// The ABI signature of `edge`.
@@ -216,27 +215,12 @@ fn module_body(program: &ResidualProgram) -> u32 {
     }
 }
 
-/// No assumptions about the receiver or arguments supplied from outside the program.
-fn solve(
-    stage: &mut Abstract,
-    program: &ResidualProgram,
-    context: DecodeContext<'_>,
-) -> (u32, Vec<Option<Solved>>) {
-    let entry = module_body(program);
-    let mut frame = AbstractFrame::new(
-        usize::from(program.lowered_function(entry as usize).registers),
-        Slot::ANY,
-    );
-    frame.slots.fill(Slot::ANY);
-    (entry, abstract_program::project(stage, program, context, (entry, frame)))
-}
-
 /// The object of `program` for `target`, or why the projection refuses it.
 pub(super) fn object(
     program: &ResidualProgram,
     target: &NativeTarget,
     entry_path: &str,
-    mut stage: Abstract,
+    stage: Abstract,
 ) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
     let constants = |index| staged::Constant::from_pool(program, index);
@@ -244,33 +228,47 @@ pub(super) fn object(
         constant_at: Some(&constants),
         ..DecodeContext::of(program)
     };
-    let (entry, solved) = solve(&mut stage, program, context);
-    let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
-    let plans = lifetime::plans(&stage, &solved);
-    let facts = std::cell::RefCell::new(stage);
-    let mut module = Module {
-        program,
-        solved: &solved,
-        storage,
-        cells: None,
-        facts: &facts,
-        declared: vec![None; solved.len()],
-        entry,
-        call_conv: isa.default_call_conv(),
-        context,
-        frontend: isa.frontend_config(),
-        plans,
-        data: std::cell::RefCell::new((
-            vec![string_value(ENTRY_PATH.to_owned(), entry_path)],
-            Vec::new(),
-        )),
-        statics: std::cell::RefCell::new(HashMap::new()),
-    };
+    let entry = module_body(program);
+    let residual = Global { entry, stage, context }.specialize(program).map_err(Rule::Storage)?;
+    let mut module = Module::new(
+        program, context, (entry, entry_path), residual,
+        isa.default_call_conv(), isa.frontend_config(),
+    );
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
     let data = module.data.into_inner().0;
     emit_native_module_with_sites("quench_image", functions, data, isa, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
+}
+
+impl<'a> Module<'a> {
+    /// Publication owns the residual for as long as its declarations and
+    /// data addresses are live. No entry facts are reconstructed here.
+    fn new(
+        program: &'a ResidualProgram,
+        context: DecodeContext<'a>,
+        (entry, entry_path): (u32, &str),
+        residual: Residual,
+        call_conv: ir::CallConv,
+        frontend: ir::TargetFrontendConfig,
+    ) -> Self {
+        let path = string_value(ENTRY_PATH.to_owned(), entry_path);
+        Self {
+            program,
+            declared: vec![None; residual.solved.len()],
+            solved: residual.solved,
+            storage: residual.storage,
+            cells: None,
+            facts: std::cell::RefCell::new(residual.stage),
+            entry,
+            call_conv,
+            context,
+            frontend,
+            plans: residual.plans,
+            data: std::cell::RefCell::new((vec![path], Vec::new())),
+            statics: std::cell::RefCell::new(HashMap::new()),
+        }
+    }
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature

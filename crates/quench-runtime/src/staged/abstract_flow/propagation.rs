@@ -49,7 +49,17 @@ pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
     let mut frame = out.clone();
     let proved = std::mem::take(&mut frame.refinements);
     for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
-        frame.narrow(register, ty);
+        // An inductive bound can describe more than this visit's exact
+        // result. Replace its word too, so no first-iteration constant survives.
+        if let Some(range) = ty.int_range()
+            && range.fits_int32()
+            && frame.slot(register).ty.is_int32()
+            && !ty.is_subtype(frame.slot(register).ty)
+        {
+            frame.slots[usize::from(register)] = super::Slot::of_ints(range);
+        } else {
+            frame.narrow(register, ty);
+        }
     }
     let bounded = std::mem::take(&mut frame.bounds);
     for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {

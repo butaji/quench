@@ -27,6 +27,12 @@ impl Backings {
         let Err(index) = self.slots.binary_search_by_key(&site, |s| s.0) else {
             return Err(Residue);
         };
+        let slot = self.reserve(builder, bytes)?;
+        self.slots.insert(index, (site, slot));
+        Ok(())
+    }
+
+    pub(super) fn reserve(&mut self, builder: &mut Builder<'_>, bytes: u32) -> Result<ir::StackSlot, Residue> {
         let words = bytes.div_ceil(RECORD_WORD_BYTES);
         let size = words.checked_mul(RECORD_WORD_BYTES).ok_or(Residue)?;
         if size == 0 || size > LOCAL_BYTES - self.bytes {
@@ -38,9 +44,8 @@ impl Backings {
             RECORD_WORD_BYTES.trailing_zeros() as u8,
         ));
         clear_words(builder, slot, words);
-        self.slots.insert(index, (site, slot));
         self.bytes += size;
-        Ok(())
+        Ok(slot)
     }
 
     fn get(&self, site: Site) -> Option<ir::StackSlot> {

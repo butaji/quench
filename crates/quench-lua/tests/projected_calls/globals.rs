@@ -176,3 +176,281 @@ fn numeral_payloads_preserve_integer_limits_and_float_signs() {
         assert!(parser.parse(text).is_none(), "{text}");
     }
 }
+
+#[test]
+fn observing_a_dynamic_number_preserves_its_single_normal_result() {
+    use super::{Count, Effect, effects};
+
+    let bodies = project("return tonumber(arg[1])");
+    let entry = bodies[0].as_ref().unwrap();
+    assert_eq!(entry.count, Count::One);
+    assert!(entry.exits.abrupt.is_none());
+    assert_eq!(entry.returned.ty, Type::NUMBER.join(NIL));
+    let grammar = effects(entry).find_map(|row| match row {
+        Effect::ParseNumber { grammar, .. } => Some(grammar),
+        _ => None,
+    }).unwrap();
+    assert_eq!(grammar.scan_integer(b"0", None).unwrap().1, Some(0));
+    assert_eq!(grammar.scan_integer(b"1.5", None).unwrap().1, None);
+    assert!(grammar.scan_integer(b"missing", None).is_none());
+}
+
+#[test]
+fn numeric_default_is_consumed_only_by_the_absent_edge() {
+    use super::{Count, Effect, effects};
+    use quench_runtime::staged::{Concrete, value_encoding::ValueLayout};
+
+    for default in [0, 1, 27] {
+        let bodies = project(&format!("return tonumber(arg[1]) or {default}"));
+        let entry = bodies[0].as_ref().unwrap();
+        let row = effects(entry).find_map(|effect| match effect {
+            Effect::NumberOr { row, .. } => Some(row),
+            _ => None,
+        }).expect("the two number arms meet at the same destination");
+        assert_eq!(entry.count, Count::One);
+        assert_eq!(entry.returned.ty, Type::NUMBER);
+        assert!(effects(entry).any(|effect| matches!(effect, Effect::Branch(true))));
+        let mut stage = Concrete::new(std::ptr::null());
+        for (input, expected) in [
+            ("bad", default), ("0", 0), ("", default), ("-2", -2),
+            ("0xffffffffffffffff", -1), ("1.25", i64::MIN),
+        ] {
+            let length = ValueLayout::string_length_word(input.len() as u64, false);
+            let mut text = length.to_ne_bytes().to_vec();
+            text.extend_from_slice(input.as_bytes());
+            let word = row.fold(&mut stage, text.as_ptr() as u64,
+                |_, _| i64::MIN as u64, |_, n| n);
+            assert_eq!(word as i64, expected, "{input:?} or {default}");
+        }
+    }
+}
+
+#[test]
+fn an_observable_missing_arm_keeps_the_optional_value() {
+    use super::{Effect, effects};
+
+    for source in [
+        "return tonumber(arg[1]) or f()",
+        "return tonumber(arg[1]) or 1.5",
+        "return tonumber(arg[1]) and 1",
+        "local n = tonumber(arg[1]) return n or 1, n",
+    ] {
+        let bodies = project(source);
+        let entry = bodies[0].as_ref().unwrap();
+        assert!(!effects(entry).any(|effect| matches!(effect, Effect::NumberOr { .. })), "{source}");
+    }
+}
+
+#[test]
+fn only_unobserved_literal_cells_can_disappear() {
+    use super::{Effect, effects};
+    for (read, empty) in [
+        ("print(t.other)", true),
+        ("print(t.tag)", false),
+        ("print(t[arg[1]])", false),
+        ("return t", false),
+    ] {
+        let bodies = project(&format!("local t={{tag='value'}} {read}"));
+        let entry = bodies[0].as_ref().unwrap();
+        let folded = effects(entry).any(|effect| matches!(effect, Effect::EmptyRecord(_)));
+        assert_eq!(folded, empty, "{read}");
+    }
+}
+
+#[test]
+fn environment_homes_follow_lexical_identity_and_activation() {
+    use super::{Effect, effects};
+    let source = "
+        local function make()
+            local value=7
+            return function() return value end
+        end
+        local function other()
+            local value=9
+            return function() return value end
+        end
+        local a=make()
+        local b=other()
+        print(a()+b())";
+    for (input, repeated) in [(source.to_owned(), false), (source.replace("b=other()", "b=make()"), true)] {
+        let bodies = project(&input);
+        let home = |index: usize| {
+            effects(bodies[index].as_ref().unwrap()).find_map(|effect| match effect {
+                Effect::Environment { slot, .. } => Some(slot),
+                _ => None,
+            })
+        };
+        assert_eq!(home(1), home(2));
+        assert_eq!(home(1).is_none(), repeated);
+        if !repeated {
+            assert_eq!(home(3), home(4));
+            assert!(home(3).is_some());
+            assert_ne!(home(1), home(3));
+            assert_ne!(home(0), home(1));
+        }
+    }
+}
+
+#[test]
+fn dropping_an_unread_capture_preserves_its_initializer_effect() {
+    use super::{Effect, effects};
+    for (call, observed) in [("", false), ("read()", true)] {
+        let input = format!(
+            "local function owner()
+                local n=print('observed')
+                local function read() return n end
+                {call}
+            end
+            owner()"
+        );
+        let bodies = project(&input);
+        let owner = bodies[1].as_ref().unwrap();
+        assert!(effects(owner).any(|row| matches!(row, Effect::Line)));
+        assert_eq!(
+            effects(owner).any(|row| matches!(row, Effect::Environment { write: true, .. })),
+            observed
+        );
+    }
+}
+
+#[test]
+fn a_nil_declaration_and_a_later_nil_reset_have_different_reaching_values() {
+    use super::{Effect, effects};
+    for (assignment, direct) in [
+        ("f=function() return 7 end", true),
+        ("f=function() return 7 end f=nil", false),
+        ("if arg[1] then f=function() return 7 end end", false),
+    ] {
+        let source = format!(
+            "local function make()
+                local t={{}}
+                setmetatable(t, {{}})
+                local f
+                {assignment}
+                return function() return f() end
+            end
+            local call=make()
+            print(call())"
+        );
+        let bodies = project(&source);
+        let caller = bodies[3].as_ref().unwrap();
+        assert_eq!(
+            effects(caller).any(|row| matches!(row, Effect::Direct(2))),
+            direct,
+            "{assignment}"
+        );
+    }
+}
+
+#[test]
+fn publication_through_a_cached_table_preserves_only_definite_methods() {
+    use super::{Effect, effects};
+    let install = "function T:m() return 7 end";
+    for (method, direct) in [
+        (install.to_owned(), true),
+        (format!("if arg[1] then {install} end"), false),
+        (format!("{install} T.m=nil"), false),
+    ] {
+        let source = format!(
+            "local loaded
+            local function make()
+              local T={{tag='type'}}
+              function T.new() return setmetatable({{}}, {{__index=T}}) end
+              {method}
+              return {{class=T}}
+            end
+            local function get()
+              if not loaded then loaded=make() end
+              return loaded
+            end
+            local T=get().class
+            local v=T.new()
+            return v:m()"
+        );
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(matches!(effects(root).last(), Some(Effect::Direct(3))), direct);
+    }
+}
+
+const PROTECTED: &str = "local function fail(name)
+    error('absent '..name)
+end
+local function test()
+    local ok, detail=pcall(fail, 'module')
+    local function read() return detail end
+    if ok then print(read()) end
+end
+test()
+";
+
+#[test]
+fn only_an_unobserved_quiet_failure_can_reduce_to_its_status() {
+    use super::{Effect, effects};
+    for (source, discard) in [
+        (PROTECTED.to_owned(), true),
+        (PROTECTED.replace("if ok", "if not ok"), false),
+        (PROTECTED.replace("error(", "print('notice') error("), false),
+        (PROTECTED.replace("error(", "_G.saved=name error("), false),
+    ] {
+        let bodies = project(&source);
+        let owner = bodies[2].as_ref().unwrap();
+        let constant = effects(owner).any(|row| matches!(row,
+            Effect::Constant(v) if v == quench_runtime::Value::FALSE));
+        assert_eq!(constant, discard, "{source}");
+        if discard {
+            assert!(owner.exits.abrupt.is_none());
+            assert!(bodies[0].as_ref().unwrap().exits.abrupt.is_none());
+        }
+    }
+}
+
+#[test]
+fn retiring_one_read_cannot_retire_another_in_the_same_body() {
+    use super::{Effect, effects};
+    for observer in ["", "print(t.tag)", "print(t[arg[1]])"] {
+        let input = format!(
+            "local function owner()
+                local t={{tag='value'}}
+                local x=t.tag
+                local function read() return x end
+                {observer}
+            end
+            owner()"
+        );
+        let bodies = project(&input);
+        let owner = bodies[1].as_ref().unwrap();
+        assert_eq!(
+            effects(owner).any(|row| matches!(row, Effect::EmptyRecord(_))),
+            observer.is_empty()
+        );
+    }
+}
+
+#[test]
+fn a_later_store_is_invisible_only_to_a_single_earlier_read() {
+    use super::{Effect, effects};
+    for (earlier, repeat, absent) in [
+        ("", "", true),
+        ("t.x=f", "", false),
+        ("t[arg[1]]=f", "", false),
+        ("", "load('x')", false),
+    ] {
+        let source = format!(
+            "local t={{}}
+             local function f() return 1 end
+             local function load(k)
+                 local v=t[k]
+                 if v==nil then v=f t[k]=v end
+                 return v
+             end
+             {earlier}
+             load('x')
+             {repeat}"
+        );
+        let bodies = project(&source);
+        let loader = bodies.iter().flatten().find(|b| b.source == 2).unwrap();
+        let missing = effects(loader).any(|e| matches!(e, Effect::Constant(v) if v.is_undefined()));
+        assert_eq!(missing, absent, "{source}");
+    }
+}

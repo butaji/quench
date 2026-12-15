@@ -50,6 +50,8 @@ pub mod abstract_objects;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;
 #[cfg(not(stencil_build))]
+pub(crate) mod registers;
+#[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
@@ -322,7 +324,7 @@ mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
+    Row, Seq, seq, RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
     step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property,
     step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,

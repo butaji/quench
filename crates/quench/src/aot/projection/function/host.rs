@@ -4,7 +4,7 @@ use super::super::homes;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::Definer;
-use quench_layers::engine::closed::Rep;
+use quench_layers::engine::closed::{Binding, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 
 use quench_runtime::bytecode::{Operand, Register};
@@ -54,33 +54,35 @@ impl Definer<'_, '_, '_> {
     /// A line whose host row has admitted every argument.
     pub(super) fn line(
         &mut self,
+        site: quench_runtime::staged::Invocation,
         arguments: impl Iterator<Item = Register>,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
-    ) -> Result<bool, Missing> {
-        for (at, argument) in arguments.enumerate() {
-            if at > 0 {
-                self.edge(Edge::LineSpace, &[]);
-            }
+    ) -> Result<Binding, Missing> {
+        let mut values = Vec::new();
+        for argument in arguments {
             let rep = self.signature.reps[usize::from(argument)].at(before.slots[usize::from(argument)]);
             match rep {
                 Some(Rep::Int32) => {
                     let value = self.operand(Operand::register(argument), Rep::Int32, before)?;
                     let wide = code::sign_extended(self.builder, value);
-                    self.edge(Edge::LineInteger, &[wide]);
+                    values.push((self.target(Edge::LineInteger), wide));
                 }
                 Some(Rep::Float64) => {
                     let value = self.operand(Operand::register(argument), Rep::Float64, before)?;
-                    self.edge(Edge::LineNumber, &[value]);
+                    values.push((self.target(Edge::LineNumber), value));
                 }
                 Some(Rep::Word) if homes::text_word(before.slots[usize::from(argument)].ty) => {
                     let value = self.operand(Operand::register(argument), Rep::Word, before)?;
-                    self.edge(Edge::LineString, &[value]);
+                    values.push((self.target(Edge::LineString), value));
                 }
                 other => return Err(Missing::LineOutput(other)),
             }
         }
-        self.edge(Edge::LineEnd, &[]);
-        Ok(true)
+        Ok(Binding::line(site, values, self.target(Edge::LineSpace), self.target(Edge::LineEnd)))
+    }
+
+    pub(super) fn target(&mut self, edge: Edge) -> ir::FuncRef {
+        super::super::module::import(self.builder, edge as u32, self.module.edge_abi(edge))
     }
 
     /// Calls the support object's `edge` with `arguments`: its results.

@@ -2,7 +2,22 @@
 //! follow the same cells. A growing cell wakes its readers.
 use super::*;
 
+enum Write {
+    Initial(u32),
+    Named(u32),
+    Indexed(Slot),
+}
+
 impl Objects {
+    /// An assignment to length can shrink an array. A nil assignment
+    /// deletes an element under typed keys, exposing inherited values.
+    fn may_remove(&self, atom: u32, ty: Type) -> bool {
+        atom == self.length || (atom == ELEMENTS
+            && self.key_rule == crate::bytecode::KeyRule::TypedValue
+            && Type::UNDEFINED.is_subtype(ty))
+    }
+
+
     /// Unknown-key reads and escape follow just this record's outgoing edges.
     pub(in crate::staged) fn fields(&self, site: Site) -> impl Iterator<Item = Slot> + '_ {
         self.cells_of(site).map(|(_, slot)| slot)
@@ -53,11 +68,24 @@ impl Abstract {
     /// known site, or of a released one, releases the value.
     #[cold]
     pub fn named_store(&mut self, base: Slot, atom: u32, value: Slot) {
-        self.store_property(base, atom, value, false);
+        self.store_cell(base, Write::Named(atom), value);
     }
 
     #[cold]
-    pub(super) fn store_property(&mut self, base: Slot, atom: u32, value: Slot, initial: bool) {
+    pub(super) fn initialize_property(&mut self, base: Slot, atom: u32, value: Slot) {
+        self.store_cell(base, Write::Initial(atom), value);
+    }
+
+    pub(in crate::staged) fn store_index(&mut self, base: Slot, key: Slot, value: Slot) {
+        self.store_cell(base, Write::Indexed(key), value);
+    }
+
+    #[cold]
+    fn store_cell(&mut self, base: Slot, write: Write, value: Slot) {
+        let (atom, key) = match write {
+            Write::Initial(atom) | Write::Named(atom) => (atom, None),
+            Write::Indexed(key) => (ELEMENTS, Some(key)),
+        };
         // A store to `null` or `undefined` raises: it writes nothing.
         if base.ty.is_subtype(Type::NULLISH) {
             return;
@@ -66,22 +94,37 @@ impl Abstract {
             self.release([value]);
             return;
         }
-        if atom == self.objects.length {
+        if self.objects.may_remove(atom, value.ty) {
             self.holed(base);
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {
-            if !initial
-                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. })
-                    || matches!(self.sites[site as usize].0, Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)))
-                && self.objects.modified.insert_growing(site as usize)
-            {
-                self.changed(Location::Object(site));
+            if !matches!(write, Write::Initial(_)) {
+                self.modified(site);
             }
+            if atom == ELEMENTS {
+                self.extend_border(site, key);
+            }
+            self.observe_writer(site, atom);
             self.grow((site, atom), value);
             if self.objects.released.contains(site as usize) {
                 self.release([value]);
             }
+        }
+    }
+
+    /// An assignment outside initialization revokes the original shape proof.
+    fn modified(&mut self, site: Site) {
+        let literal = matches!(
+            self.allocation(site),
+            Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. }
+        );
+        let special = matches!(
+            self.sites[site as usize].0,
+            Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)
+        );
+        if (literal || special) && self.objects.modified.insert_growing(site as usize) {
+            self.changed(Location::Object(site));
         }
     }
 
@@ -104,7 +147,7 @@ impl Abstract {
         for site in self.sites(record.value).to_vec() {
             self.objects.definite.insert((site, atom));
         }
-        self.store_property(record, atom, value, true);
+        self.initialize_property(record, atom, value);
     }
 
     /// Joins `value` into the cell `key`: the program's store, so a growth re-runs its readers.
@@ -119,5 +162,37 @@ impl Abstract {
         }
         self.objects.cells.insert(key, new);
         self.changed_field(key.0, key.1);
+    }
+}
+
+impl Abstract {
+    /// Initial keys that can be elided only by proving every reader absent.
+    pub(in crate::staged) fn private_literal(&self, site: Site) -> Option<&[u32]> {
+        let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
+            return None;
+        };
+        if !self.typed_table(site) || self.objects.released.contains(site as usize) {
+            return None;
+        }
+        self.objects.literals.get(shape as usize).map(Vec::as_slice)
+    }
+
+    /// Populate the literal and prove whether its initial fields require no
+    /// stores. Only typed tables treat a nil field as an absent key.
+    #[cold]
+    pub(super) fn literal(&mut self, frame: &AbstractFrame, record: Slot, site: u32, values: impl ExactSizeIterator<Item = Slot>) -> bool {
+        let shape = site as usize;
+        if self.objects.literals.get(shape).map(Vec::len) != Some(values.len()) {
+            self.release(values);
+            return false;
+        }
+        let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
+        for (index, value) in values.enumerate() {
+            let atom = self.objects.literals[shape][index];
+            empty &= value.ty == Type::UNDEFINED;
+            let published = frame.published(self, value);
+            self.define(record, atom, published);
+        }
+        empty
     }
 }

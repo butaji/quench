@@ -12,11 +12,9 @@ use super::*;
 use crate::value::NumericPair;
 use std::cmp::Ordering;
 
-/// `-2^63`: exact minimum `i64` representable in binary64.
-const I64_MIN_AS_F64: f64 = -9223372036854775808.0;
-/// `2^63`: exact value strictly above every `i64`.
-const I64_MAX_PLUS_ONE_AS_F64: f64 = 9223372036854775808.0;
-const U64_SHIFT_WIDTH: u64 = i64::BITS as u64;
+use crate::staged::host_rows::{I64_BOUND_F64 as I64_MAX_PLUS_ONE_AS_F64, I64_MIN_F64 as I64_MIN_AS_F64};
+pub(crate) use crate::staged::host_rows::float_as_exact_i64 as float_to_exact_int64;
+use crate::staged::numeric::shift::Shift;
 
 /// Exact total order between an `i64` and an `f64`, returning `None` only for `NaN`.
 #[inline]
@@ -85,65 +83,16 @@ pub(crate) fn floor_rem_f64(left: f64, right: f64) -> f64 {
     rem
 }
 
-/// Logical 64-bit left shift; negative counts shift right, and magnitudes >= 64 yield 0.
 #[inline]
-pub(crate) const fn shift_left_i64(value: i64, shift: i64) -> i64 {
-    if shift < 0 {
-        return shift_right_u64(value as u64, shift.unsigned_abs());
-    }
-    shift_left_u64(value as u64, shift as u64)
-}
-
-/// Logical 64-bit right shift; negative counts shift left, and magnitudes >= 64 yield 0.
-#[inline]
-pub(crate) const fn shift_right_i64(value: i64, shift: i64) -> i64 {
-    if shift < 0 {
-        return shift_left_u64(value as u64, shift.unsigned_abs());
-    }
-    shift_right_u64(value as u64, shift as u64)
-}
-
-#[inline]
-const fn shift_left_u64(value: u64, amount: u64) -> i64 {
-    if amount >= U64_SHIFT_WIDTH {
-        0
-    } else {
-        (value << (amount as u32)) as i64
-    }
-}
-
-#[inline]
-const fn shift_right_u64(value: u64, amount: u64) -> i64 {
-    if amount >= U64_SHIFT_WIDTH {
-        0
-    } else {
-        (value >> (amount as u32)) as i64
-    }
-}
-
-#[inline]
-const fn extended_bitwise_i64(op: u32, left: i64, right: i64) -> i64 {
+fn extended_bitwise_i64(op: u32, left: i64, right: i64) -> i64 {
     match op {
         BINARY_OP_INT64_AND => left & right,
         BINARY_OP_INT64_OR => left | right,
         BINARY_OP_INT64_XOR => left ^ right,
-        BINARY_OP_INT64_SHL => shift_left_i64(left, right),
-        BINARY_OP_INT64_SHR => shift_right_i64(left, right),
+        BINARY_OP_INT64_SHL => Shift::<true>.exact(left, right),
+        BINARY_OP_INT64_SHR => Shift::<false>.exact(left, right),
         _ => panic!("bitwise operator already matched"),
     }
-}
-
-/// Exact integer value of an `f64` that is finite, integral, and in `[i64::MIN, i64::MAX]`.
-#[inline]
-pub(crate) fn float_to_exact_int64(float: f64) -> Option<i64> {
-    if !float.is_finite()
-        || float.fract() != 0.0
-        || float < I64_MIN_AS_F64
-        || float >= I64_MAX_PLUS_ONE_AS_F64
-    {
-        return None;
-    }
-    Some(float as i64)
 }
 
 impl Vm {

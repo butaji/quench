@@ -4,6 +4,9 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+
+mod observers;
+mod trailing;
 use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
@@ -103,14 +106,10 @@ impl Flow<'_> {
                 (*caller, frame),
                 (site, array),
             )),
-            // An open world's callee is the rest of the program's: it returns any word.
-            (Some(Effect::Call(site, _)), None) => {
-                frame.write(
-                    self.stage.get_mut(),
-                    site.result,
-                    AbstractValue::TOP,
-                    crate::typed_ir::Type::ANY,
-                );
+            // A callee outside this solve can retain every input. Apply the
+            // unknown row before overwriting any aliased argument or receiver.
+            (Some(Effect::Call(..)), None) => {
+                super::unknown(self.stage.get_mut(), frame, self.code[pc].split_return().0);
                 None
             }
             (effect, _) => effect,
@@ -119,61 +118,6 @@ impl Flow<'_> {
         if let Some(Some(before)) = self.before.get_mut(pc) {
             before.effect = effect;
         }
-    }
-
-    /// A declaration overwrites the dead-zone marker before any observer
-    /// if its initializer only moves registers or loads constants. Keep the
-    /// initializing store itself, including its captured cell and all uses.
-    fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((program, ..)) = self.program.as_ref() else { return false };
-        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
-            return false;
-        }
-        for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
-            if self.blocks.leaders.contains(at) || row.returns_from_frame() {
-                return false;
-            }
-            match Operation::<(), ()>::decode(row, self.context) {
-                Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
-                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
-        if let Some(Effect::Open(slot)) = effect
-            && self.overwritten_open(frame.at.0, pc, slot)
-        {
-            return Some(Effect::Virtual);
-        }
-        // Under nullish-or-false truth every number is present. Both
-        // successors must discard the original numeric payload.
-        let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
-        let result = self.code[pc].result_register();
-        if !self.presence_only(frame.at.0, pc, result) {
-            return Some(Effect::Callee(callee));
-        }
-        let ty = crate::typed_ir::Type::language(crate::ValueType::Boolean);
-        frame.write(self.stage.get_mut(), result, AbstractValue::TOP, ty);
-        effect
-    }
-
-    fn presence_only(&mut self, source: u32, pc: usize, result: Register) -> bool {
-        let branch = pc + 1;
-        if self.code[pc].returns_from_frame() || self.blocks.leaders.contains(branch) {
-            return false;
-        }
-        let Some(&next) = self.code.get(branch) else { return false };
-        let Some(Operation::JumpIf { register, truth: crate::staged::TruthRule::NullishOrFalse, .. }) =
-            Operation::<(), ()>::decode(next, self.context)
-        else { return false };
-        let edges = crate::bytecode::instruction_successors(branch, next);
-        let &[fallthrough, taken] = edges.as_slice() else { return false };
-        result == register
-            && self.dead_after(source, fallthrough, result)
-            && self.dead_after(source, taken, result)
     }
 
     /// A projected call names its body. A whole-function solve retains
@@ -210,6 +154,14 @@ impl Flow<'_> {
     pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
         if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
             return;
+        }
+        // A transient pack is just a register window. While its producer
+        // has no return summary, its consumer has no executable path yet.
+        match self.effect_at(pc) {
+            Some(Effect::Pack(_)) => return,
+            Some(Effect::Callee(slot)) if slot == Slot::UNSET && pc > 0
+                && matches!(self.effect_at(pc - 1), Some(Effect::Pack(None))) => return,
+            _ => {}
         }
         let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
             (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
@@ -322,10 +274,8 @@ impl Flow<'_> {
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
-        } else if let Some(pack) = self.pack(pc, frame, site) {
-            pack
         } else {
-            return original;
+            return self.trailing(pc, frame, site).or(original);
         };
         let empty = Slot::UNSET;
         frame.write(self.stage.get_mut(), site.result, empty.value, empty.ty);
@@ -353,47 +303,15 @@ impl Flow<'_> {
         let second = match self.call_count(pc - 1) {
             Count::Zero | Count::One => Extra::Nil,
             Count::Multiple(Some(value)) => value,
-            _ => return None,
+            _ => {
+                frame.write(self.stage.get_mut(), site.result, Slot::ANY.value, Slot::ANY.ty);
+                return Some(Effect::TakeFirst(site.result));
+            }
         };
         let (effect, constant) = second.constant();
         let (value, ty) = super::super::abstract_frame::constant_word(constant);
         frame.write(self.stage.get_mut(), site.result, value, ty);
         Some(effect)
-    }
-
-    /// A scalar tail is already in the last register. Zero results remove
-    /// that register, even though its primary word would also represent nil.
-    fn pack(&mut self, pc: usize, frame: &AbstractFrame, site: Invocation) -> Option<Effect> {
-        let Callee::Register(callee) = site.callee else {
-            return None;
-        };
-        let host = self.stage.get_mut().host_value(frame.slot(callee))?;
-        if !matches!(host, HostObject::Operation(_, HostRow::PackTrailingReturns)) {
-            return None;
-        }
-        let Arguments::Window { first, count } = site.arguments else {
-            return None;
-        };
-        let last = first.checked_add(count.checked_sub(1)?)?;
-        if site.forwards
-            || site.receiver == Receiver::Allocated
-            || (first..=last).contains(&site.result)
-        {
-            return None;
-        }
-        if !self.transient(pc, frame.at.0, site.result)
-            || self.code[pc - 1].defined_register() != Some(last)
-        {
-            return None;
-        }
-        let returns = match self.call_count(pc - 1) {
-            Count::Zero => 0,
-            Count::One => 1,
-            Count::Pending => return Some(Effect::Pack(None)),
-            Count::Multiple(_) | Count::Dynamic => return None,
-        };
-        let count = u16::try_from(trailing_window(usize::from(count), returns)?).ok()?;
-        Some(Effect::Pack(Some(Arguments::Window { first, count })))
     }
 
     /// The pack cannot escape into a callee, receiver, handler or later read.
@@ -432,19 +350,22 @@ impl Flow<'_> {
         let Some((program, _, _)) = self.program.as_ref() else {
             return false;
         };
-        if let Some(masks) = program.register_root_masks(source) {
-            return !masks.is_live(pc, temp);
-        }
-        self.masks
-            .get_or_init(|| {
-                RegisterMasks::of(
-                    program.function(source as usize),
-                    *program,
-                    &program.field_sites,
-                    &program.superinstructions,
-                )
-            })
-            .as_ref()
-            .is_some_and(|m| !m.is_live(pc, temp))
+        dead_at(self.masks, program, source, pc, temp)
     }
+}
+
+impl Body<'_> {
+    pub(in crate::staged) fn dead_at(&self, program: &ResidualProgram, source: u32, pc: usize, temp: Register) -> bool {
+        dead_at(&self.masks, program, source, pc, temp)
+    }
+}
+
+#[cold]
+fn dead_at(cache: &LiveMasks, program: &ResidualProgram, source: u32, pc: usize, temp: Register) -> bool {
+    if let Some(masks) = program.register_root_masks(source) {
+        return !masks.is_live(pc, temp);
+    }
+    cache.get_or_init(|| RegisterMasks::of(
+        program.function(source as usize), program, &program.field_sites, &program.superinstructions,
+    )).as_ref().is_some_and(|m| !m.is_live(pc, temp))
 }

@@ -10,8 +10,6 @@ pub(super) struct ClosedFrame<'h, H: Homes> {
     pub(super) miss: ir::Block,
     pub(super) residue: bool,
     pub(super) plans: ClosedPlans,
-    /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
-    pub(super) called: Option<staged::Invocation>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
 }
@@ -177,8 +175,26 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
-    /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
-    /// closed function (or host edge) its facts name (`Stepped::Call`).
+    fn call_activate(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation) -> Option<Flow> {
+        use std::ops::ControlFlow;
+        if !self.plans.call {
+            return None;
+        }
+        let binding = self.homes.take_binding()?;
+        match binding.invoke(site, |target, args| stage.invoke_target(target, args).first().copied())? {
+            ControlFlow::Break(()) => {
+                closed_code::unreachable(stage.builder);
+                Some(Flow::Terminated)
+            }
+            ControlFlow::Continue(value) => {
+                if let Some((word, rep)) = value {
+                    self.homes.write(stage.builder, site.result, word, rep);
+                }
+                Some(if site.returns { Flow::Return(site.result) } else { Flow::Continue })
+            }
+        }
+    }
+
     fn call_helper(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -206,8 +222,7 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
             _ => {}
         }
-        self.called = Some(*site);
-        Some(stage.constant(0))
+        None
     }
 }
 

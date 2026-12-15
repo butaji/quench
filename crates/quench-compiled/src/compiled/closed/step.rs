@@ -7,15 +7,61 @@ use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
 use std::cell::RefCell;
 
-/// What a register or flow step did: defined its registers, realized its own jump or branch on its plan's successor
-/// blocks, ended in control the caller realizes (a return, raise or branch table), or decoded a call site the caller
-/// realizes (its callee is a closed function or host edge of its facts).
+/// The caller supplies an ABI, never an instruction to append after emission.
+#[derive(Clone, Copy)]
+pub enum ReturnAbi {
+    Status(i32),
+    Value(Rep),
+    Void,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Stepped {
     Value,
     Realized,
-    Control(Flow),
-    Call(staged::Invocation),
+    Raise,
+    Table,
+}
+
+/// Both ordinary and fused returns discharge the same ABI obligation.
+/// A statically eliminated definition can still have a live return.
+pub fn step(
+    builder: &mut Builder<'_>,
+    homes: &mut impl Homes,
+    (plans, facts): (Option<ClosedPlans>, &RefCell<Abstract>),
+    instruction: WideInstruction,
+    context: DecodeContext<'_>,
+    abi: ReturnAbi,
+) -> Result<Option<Stepped>, Residue> {
+    let (ins, returning) = instruction.split_return();
+    let outcome = match plans {
+        Some(plan) => emit_row(builder, homes, (plan, facts), ins, context, abi)?,
+        None => Some(Stepped::Value),
+    };
+    if returning && matches!(outcome, Some(Stepped::Value)) {
+        homes.after_write().ok_or(Residue)?;
+        return complete(builder, homes, abi, ins.result_register());
+    }
+    Ok(outcome)
+}
+
+fn complete(
+    builder: &mut Builder<'_>,
+    homes: &mut impl Homes,
+    abi: ReturnAbi,
+    register: Register,
+) -> Result<Option<Stepped>, Residue> {
+    use staged::flow::FlowStage;
+    let result = match abi {
+        ReturnAbi::Status(status) => Some(closed_code::constant(builder, ir::types::I32, i64::from(status))),
+        ReturnAbi::Void => None,
+        ReturnAbi::Value(rep) => {
+            let (word, held) = homes.read(builder, Operand::register(register)).ok_or(Residue)?;
+            Some(convert(builder, word, held, rep).map_err(|_| Residue)?)
+        }
+    };
+    crate::compiled::object_slots::emit(builder).ret(result.as_slice());
+    Ok(Some(Stepped::Realized))
 }
 
 /// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
@@ -24,12 +70,13 @@ pub enum Stepped {
 /// with a plan: sealed fields): `Ok(None)` for any other instruction (no code emitted), `Err(Residue)` where
 /// the row read a register no word holds, reached the miss, or left the step unresolved. A field read
 /// defines the instruction's result register with the word its plan names.
-pub fn step(
+fn emit_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
+    abi: ReturnAbi,
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
@@ -44,8 +91,11 @@ pub fn step(
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
-    settle(builder, homes, plans, instruction, step, called)
+    let step = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
+    match step {
+        staged::Step::Control(Flow::Return(register)) => complete(builder, homes, abi, register),
+        _ => settle(builder, homes, plans, instruction, step),
+    }
 }
 
 /// Complete local initialization and known-value reads from the frame's facts.
@@ -80,8 +130,7 @@ fn complete_plans(
     Ok(())
 }
 
-/// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step and the call
-/// site it decoded, or `Err(Residue)` where the row read no word or reached the `miss` (`miss_block`).
+/// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step, or `Err(Residue)` where the row read no word or reached the `miss` (`miss_block`).
 fn run_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
@@ -89,15 +138,15 @@ fn run_row(
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
-) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
-    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation);
+) -> Result<staged::Step<ir::Value, Flow>, Residue> {
+    let (step, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation);
     if residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
-    Ok((step, called))
+    Ok(step)
 }
 
-/// The row's step over `homes`, with the call site it decoded and whether it read a register no word holds
+/// The row's step over `homes`, with whether it read a register no word holds
 /// or reached the `miss` block (the residue, which `run_row` turns into `Err`).
 fn execute(
     builder: &mut Builder<'_>,
@@ -108,21 +157,14 @@ fn execute(
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
 ) -> (
     staged::Step<ir::Value, Flow>,
-    Option<staged::Invocation>,
     bool,
 ) {
-    let mut stage = Emit {
-        builder: &mut *builder,
-        property_values: None,
-        gate: None,
-        payload: None,
-    };
+    let mut stage = crate::compiled::object_slots::emit(builder);
     let mut frame = ClosedFrame {
         homes,
         miss,
         residue: false,
         plans,
-        called: None,
         context,
     };
     let registers = frame.homes.register_count();
@@ -132,7 +174,7 @@ fn execute(
     let step = Guided::run(&mut stage, facts, |stage| {
         staged::step(stage, &mut guided, operation)
     });
-    (word_step(step), frame.called, frame.residue)
+    (word_step(step), frame.residue)
 }
 
 /// The step of a row whose value is its word: the word without the tag it carries beside it.
@@ -219,11 +261,7 @@ fn settle(
     plans: ClosedPlans,
     instruction: WideInstruction,
     step: staged::Step<ir::Value, Flow>,
-    called: Option<staged::Invocation>,
 ) -> Result<Option<Stepped>, Residue> {
-    if let Some(site) = called {
-        return Ok(Some(Stepped::Call(site)));
-    }
     match step {
         staged::Step::Value(word) => {
             if let Some((word, rep)) = plans.defined(word) {
@@ -247,6 +285,8 @@ fn control(
     flow: Flow,
 ) -> Result<Option<Stepped>, Residue> {
     match flow {
+        Flow::Continue => Ok(Some(Stepped::Value)),
+        Flow::Terminated => Ok(Some(Stepped::Realized)),
         Flow::Jump => {
             // Folding a conditional changes the operation, but the plan
             // still lists the original fall-through before the taken edge.
@@ -263,6 +303,8 @@ fn control(
             branch(builder, condition, taken, on);
             Ok(Some(Stepped::Realized))
         }
-        flow => Ok(Some(Stepped::Control(flow))),
+        Flow::Raise(_) => Ok(Some(Stepped::Raise)),
+        Flow::Table(..) => Ok(Some(Stepped::Table)),
+        Flow::Return(_) => Err(Residue),
     }
 }

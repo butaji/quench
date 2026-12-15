@@ -420,74 +420,43 @@ fn a_fused_return_observes_the_destination_after_the_call() {
     assert_eq!(after.slots[changed[0]], body.returned);
 }
 
-#[test]
-fn projected_numerals_preserve_lua_grammar_and_binary64_rounding() {
-    use quench_runtime::Value;
-    let tiny = Value::from_float_bits64(1);
-    let above_one = Value::from_float_bits64(1.0f64.to_bits() + 1);
-    for (text, expected) in [
-        ("NaN", Value::UNDEFINED),
-        ("inf", Value::UNDEFINED),
-        ("0x+1", Value::UNDEFINED),
-        ("-.e1", Value::UNDEFINED),
-        ("  -0x10000000000000001 ", Value::integer(-1)),
-        ("0x1p-1074", tiny),
-        ("0x1.00000000000000001p-1075", tiny),
-        ("0x1.000000000000080000001p0", above_one),
-    ] {
-        let bodies = project(&format!("local n = tonumber('{text}') return n"));
-        let body = bodies[0].as_ref().unwrap();
-        assert!(
-            effects(body).any(|row| matches!(row, Effect::Constant(n) if n.to_bits() == expected.to_bits())),
-            "{text}"
-        );
-    }
-}
+#[path = "projected_calls/numerals.rs"]
+mod numerals;
+
+#[path = "projected_calls/globals.rs"]
+mod globals;
+
+#[path = "projected_calls/sequences.rs"]
+mod sequences;
 
 #[test]
-fn only_a_presence_test_can_erase_a_dynamic_number() {
-    for (source, expected) in [
-        ("if tonumber(arg[1]) then print('yes') end", true),
-        ("if tonumber(arg[1]) then return 1 else return 0 end", true),
-        ("return tonumber(arg[1])", false),
-        ("return tonumber(arg[1]) or 1", false),
-        ("local n = tonumber(arg[1]) if n then return n end", false),
-        ("local n = tonumber(arg[1]) if n then return 1 else return n end", false),
-        ("if tonumber(arg[1], 16) then return 1 end", false),
-    ] {
-        let bodies = project(source);
-        let entry = bodies[0].as_ref().unwrap();
-        let recognized = effects(entry).any(|row| matches!(row, Effect::Recognize { .. }));
-        assert_eq!(recognized, expected, "{source}");
-    }
-}
+fn unknown_calls_can_retain_arguments_and_receivers() {
+    use staged::int32_facts::Demand;
+    use staged::lifetime::Placement::{ActivationFrame, Collector};
+    use staged::region_facts::RegionFacts;
 
-#[test]
-fn number_choices_preserve_zero_fraction_and_absence() {
-    use quench_runtime::staged::closed_numbers::NumberHeld;
-    for (left, right, expected) in [
-        ("1", "0", Some(NumberHeld::Int32)),
-        ("0", "bad", Some(NumberHeld::Optional)),
-        ("-0.0", "0", Some(NumberHeld::Float64)),
-        ("1", "2.25", Some(NumberHeld::Float64)),
-        ("-0.0", "bad", None),
-        ("1.25", "bad", None),
-        ("9007199254740993", "bad", None),
+    for (body, expected) in [
+        ("return f(a, {n=2})", vec![Collector, Collector]),
+        ("f(a) return 1", vec![Collector]),
+        ("return a:method()", vec![Collector]),
+        ("return 1", vec![ActivationFrame]),
     ] {
-        let bodies = project(&format!(
-            "local t = arg[1] and '{left}' or '{right}' return tonumber(t)"
-        ));
-        let entry = bodies[0].as_ref().unwrap();
-        let held = effects(entry).find_map(|effect| match effect {
-            Effect::Choice(choice) => Some(choice.held),
-            _ => None,
-        });
-        assert_eq!(held, expected, "{left} / {right}");
-        if let Some(held) = held {
-            assert_eq!(entry.returned.number_held(), Some(held));
+        let source = format!("return function(f) local a={{n=1}} {body} end");
+        let program = compiler::compile_chunk(source.as_bytes(), "escape.lua").unwrap();
+        let function = program.function(1);
+        let code = function.instructions().collect::<Vec<_>>();
+        for demand in [Demand::Frame, Demand::Operands] {
+            let (_, columns) = RegionFacts::solve_open(
+                (function, 1), DecodeContext::EMPTY, &code, false, demand,
+            );
+            let places = code.iter().enumerate()
+                .filter(|(_, ins)| ins.op() == quench_runtime::bytecode::OBJECT_LITERAL_ROW)
+                .map(|(pc, _)| columns.at(1, pc as u32))
+                .collect::<Vec<_>>();
+            assert_eq!(places, expected, "{source}");
         }
     }
 }
 
-#[path = "projected_calls/globals.rs"]
-mod globals;
+#[path = "projected_calls/repeated.rs"]
+mod repeated;

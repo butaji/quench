@@ -57,10 +57,7 @@ pub(crate) fn opt_float_arg(
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
         let s = String::from_utf8_lossy(&bytes);
-        return Ok(super::base::NUMBER_PARSER.parse(&s).map(|n| match n {
-            LuaNum::Int(i) => i as f64,
-            LuaNum::Float(f) => f,
-        }));
+        return Ok(super::base::NUMBER_PARSER.parse(&s).map(LuaNum::float));
     }
     Ok(None)
 }

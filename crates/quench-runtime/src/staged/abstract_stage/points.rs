@@ -27,6 +27,8 @@ enum Form {
     Table(Table),
     String(u32),
     Strings(SiteSet),
+    /// Generated ASCII text without a constant-pool identity.
+    Ascii,
 }
 
 /// The records a word may name and the form it names them in.
@@ -37,6 +39,11 @@ pub struct Points {
 }
 
 impl Points {
+    pub(in crate::staged) const ASCII: Self = Self {
+        set: 0,
+        form: Form::Ascii,
+    };
+
     pub const NONE: Self = Self {
         set: 0,
         form: Form::None,
@@ -267,7 +274,7 @@ impl super::Abstract {
         if a.word.is_bottom() {
             return b;
         }
-        if b.word.is_bottom() {
+        if a == b || b.word.is_bottom() {
             return a;
         }
         AbstractValue {
@@ -289,9 +296,15 @@ impl super::Abstract {
         }
     }
 
+    pub(in crate::staged) fn installed_fields(&self, value: AbstractValue) -> &[u32] {
+        match value.points.form {
+            Form::Record(Some(0), fields) => self.sets.members(fields),
+            _ => &[],
+        }
+    }
+
     pub(in crate::staged) fn has_field(&self, value: AbstractValue, atom: u32) -> bool {
-        matches!(value.points.form, Form::Record(Some(0), fields)
-            if self.sets.members(fields).binary_search(&atom).is_ok())
+        self.installed_fields(value).binary_search(&atom).is_ok()
     }
 
     /// The possible pool indices of a literal or a join of literals.

@@ -67,8 +67,8 @@ fn str_arith_bin(
     {
         return Ok(res);
     }
-    let fa = num_as_f64(na);
-    let fb = num_as_f64(nb);
+    let fa = na.float();
+    let fb = nb.float();
     Ok(cx.float64(float_arith(op, fa, fb)))
 }
 
@@ -109,13 +109,6 @@ fn floor_mod_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, Root
     }
     let r = x % y;
     Ok(if r != 0 && (r ^ y) < 0 { r + y } else { r })
-}
-
-fn num_as_f64(n: LuaNum) -> f64 {
-    match n {
-        LuaNum::Int(i) => i as f64,
-        LuaNum::Float(f) => f,
-    }
 }
 
 fn float_arith(op: StrArithOp, fa: f64, fb: f64) -> f64 {

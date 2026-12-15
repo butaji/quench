@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::compiled::object_slots::Emit;
+pub use crate::compiled::object_slots::emit;
 
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
@@ -37,6 +38,8 @@ pub use representation::{closure, convert, int32_slot, join, optional, parameter
 mod storage;
 pub use storage::Storage;
 mod sealed;
+mod global;
+pub use global::{Global, Residual};
 mod step;
 
 pub use numeric::number;
@@ -48,7 +51,7 @@ pub use sealed::{
     cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
     suffix, unit_or_nan, wide_unit,
 };
-pub use step::{Stepped, step};
+pub use step::{ReturnAbi, Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
@@ -64,9 +67,16 @@ pub enum Rep {
     Static,
 }
 
+pub type Binding = staged::call_native::Binding<ir::FuncRef, ir::Value, Rep>;
+
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
 pub trait Homes {
+    fn take_binding(&mut self) -> Option<Binding>;
+
+    /// Select the post-write snapshot of a fused return.
+    fn after_write(&mut self) -> Option<()>;
+
     /// Facts proved by the abstract execution of this row, when available.
     fn snapshot(&self) -> Option<&staged::abstract_frame::Snapshot> {
         None
@@ -192,6 +202,8 @@ pub struct Residue;
 /// where a condition holds (else the next instruction), or out of the function with a register.
 #[derive(Debug, Clone, Copy)]
 pub enum Flow {
+    Continue,
+    Terminated,
     Jump,
     Branch(ir::Value),
     Return(Register),

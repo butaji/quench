@@ -31,6 +31,12 @@ representative! {
 
 /// A heap read or write that may throw: its getter, setter, proxy trap or conversion may run guest code.
 pub(super) const READ_THROW: Effects = Effects::HEAP_READ.union(Effects::THROWS).union(Effects::CALLS_JS);
+/// Numeric loop conversion reads primitive strings and exact integers. Boxing
+/// a large counter or raising an error can allocate. Neither calls guest code.
+pub(super) const COUNTED_EFFECT: Effects = Effects::HEAP_READ
+    .union(Effects::THROWS)
+    .union(Effects::MAY_ALLOC)
+    .union(Effects::CONTROL);
 pub(super) const WRITE_THROW: Effects = Effects::HEAP_WRITE.union(Effects::THROWS).union(Effects::CALLS_JS);
 pub(super) const CALL_EFFECT: Effects = READ_THROW.union(Effects::HEAP_WRITE);
 /// A closure's construction: a call's reads and writes, but it runs no guest code.
@@ -390,8 +396,8 @@ opcodes!($;
     // counter at the end of the body and jumps back to the head where the loop continues. Both leave at the VM's
     // exact path where a window operand is no Number or the step is zero. `CountedLoopPrep`'s C flag marks a loop whose
     // bounds the front end proved small integers (`static_range`): its prepare skips the operand check.
-    CountedLoopPrep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(LoopWindowBase, Unused, BooleanFlag),
-    CountedLoopStep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, LoopWindowBase, Unused),
+    CountedLoopPrep => COUNTED_EFFECT; layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged Flow; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(LoopWindowBase, Unused, BooleanFlag),
+    CountedLoopStep => COUNTED_EFFECT; layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged Flow; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, LoopWindowBase, Unused),
 );
 
 const _: () = {

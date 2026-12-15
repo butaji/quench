@@ -2,37 +2,40 @@
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::{Definer, Signature, solved};
-use quench_layers::engine::closed::Rep;
+use quench_layers::engine::closed::{Binding, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
 use quench_runtime::staged::exits::Exits;
+use quench_runtime::staged::call_native::ResultHome;
 use quench_runtime::staged::{Invocation, Receiver};
 
 impl Definer<'_, '_, '_> {
-    /// The call a row decoded, realized: a host edge the build knows, or a direct call of the
-    /// one closed function its callee's facts name. Whether control falls into the next instruction.
-    pub(super) fn call(
+    /// Bind imports and argument homes before the staged invocation runs.
+    pub(super) fn binding(
         &mut self,
         pc: usize,
-        site: Invocation,
+        instruction: quench_runtime::bytecode::WideInstruction,
         before: &Snapshot,
-    ) -> Result<bool, Missing> {
+    ) -> Result<Option<Binding>, Missing> {
+        let Some(effect @ (Effect::Line | Effect::Direct(_) | Effect::Clock | Effect::Callee(_))) = before.effect else {
+            return Ok(None);
+        };
+        use quench_runtime::staged::{CallOperation, Operation};
+        let row = Operation::<(), ()>::decode_projected(instruction, self.module.context, ((), ()), true)
+            .ok_or(Missing::UnresolvedCallee)?;
+        let Operation::Call(CallOperation::Site(site)) = row.projected(Some(before)) else {
+            return Ok(None);
+        };
         if site.forwards {
             return Err(Missing::Forwarding);
         }
-        let arguments = site
-            .arguments
-            .registers(&self.module.program.method_arguments);
-        match before.effect {
-            Some(Effect::Line) => self.line(arguments, before),
-            Some(Effect::Direct(body)) => self.direct(pc, site, body, arguments, before),
-            Some(Effect::Clock) => {
-                let value = self.edge(Edge::TimeValue, &[])[0];
-                self.complete_call(site, None, Some((value, Rep::Float64)), before)
-            }
-            Some(Effect::Callee(_)) => Err(Missing::AmbiguousCallee),
-            _ => Err(Missing::UnresolvedCallee),
+        let arguments = site.arguments.registers(&self.module.program.method_arguments);
+        match effect {
+            Effect::Line => self.line(site, arguments, before).map(Some),
+            Effect::Direct(body) => self.direct(pc, site, body, arguments, before).map(Some),
+            Effect::Clock => Ok(Some(Binding::new(site, self.target(Edge::TimeValue), Vec::new(), ResultHome::Returned(Some(Rep::Float64))))),
+            _ => Err(Missing::AmbiguousCallee),
         }
     }
 
@@ -44,7 +47,7 @@ impl Definer<'_, '_, '_> {
         callee: u32,
         arguments: impl Iterator<Item = Register> + Clone,
         before: &Snapshot,
-    ) -> Result<bool, Missing> {
+    ) -> Result<Binding, Missing> {
         let exits = self.lowerable_exits(callee)?;
         let (declared, signature) = self.module.declared[callee as usize]
             .as_ref()
@@ -56,14 +59,12 @@ impl Definer<'_, '_, '_> {
         let passed = self.pass(signature, (site.receiver, constructed), arguments, before)?;
         let abi = self.module.abi(signature);
         let reference = super::super::module::import(self.builder, *declared, abi);
-        let results = code::call(self.builder, reference, &passed);
-        if exits.normal.is_none() {
-            // The callee never returns normally, so nothing after the call runs.
-            code::unreachable(self.builder);
-            return Ok(false);
-        }
-        let result = results.first().copied().zip(signature.returned);
-        self.complete_call(site, constructed, result, before)
+        let home = match (exits.normal, constructed) {
+            (None, _) => ResultHome::Diverges,
+            (_, Some(record)) => ResultHome::Receiver(record, Rep::Word),
+            _ => ResultHome::Returned(signature.returned.filter(|rep| super::super::homes::machine(*rep).is_some())),
+        };
+        Ok(Binding::new(site, reference, passed, home))
     }
 
     /// The exits of the closed function `callee` a call of it lowers with. A callee that may throw out of itself is
@@ -74,27 +75,6 @@ impl Definer<'_, '_, '_> {
             Some(_) => Err(Missing::Throw),
             None => Ok(exits),
         }
-    }
-
-    fn complete_call(
-        &mut self,
-        site: Invocation,
-        constructed: Option<ir::Value>,
-        returned: Option<(ir::Value, Rep)>,
-        before: &Snapshot,
-    ) -> Result<bool, Missing> {
-        let result = match constructed {
-            Some(record) => Some((record, Rep::Word)),
-            None => returned,
-        };
-        if let Some((value, rep)) = result {
-            self.write(site.result, value, rep, before)?;
-        }
-        if site.returns {
-            self.ret(site.result, before)?;
-            return Ok(false);
-        }
-        Ok(true)
     }
 
     fn pass(

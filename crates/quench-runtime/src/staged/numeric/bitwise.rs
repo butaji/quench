@@ -16,32 +16,47 @@ pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     op: BitwiseOperation,
 ) -> Step<S::Word, F::Control> {
-    let BitwiseOperation {
-        destination,
-        left,
-        right,
-        operation,
-        mode,
-    } = op;
     let miss = frame.miss();
-    let read = match mode {
+    let read = match op.mode {
         ArithmeticMode::Canonical => bitwise_word::<S, F>,
         ArithmeticMode::Exact => int32_word::<S, F>,
     };
-    let Some(left) = read(stage, frame, left, miss).map(Int32::word) else {
+    let Some(left) = read(stage, frame, op.left, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
-    let Some(right) = read(stage, frame, right, miss).map(Int32::word) else {
+    let Some(right) = read(stage, frame, op.right, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
-    if operation == NumberBitwise::ShiftRightUnsigned
-        && let Some(step) =
-            unsigned_shift(stage, frame, destination, (left, right), operation, miss)
-    {
-        return step;
+    let bits = if op.mode == ArithmeticMode::Exact {
+        let Some(bits) = exact_bits(stage, op.operation, left, right, miss) else {
+            return Step::Unresolved;
+        };
+        bits
+    } else {
+        if op.operation == NumberBitwise::ShiftRightUnsigned
+            && let Some(step) = unsigned_shift(stage, frame, op.destination, (left, right), miss)
+        {
+            return step;
+        }
+        stage.int_bitwise(op.operation, left, right)
+    };
+    define_int(stage, frame, op.destination, bits)
+}
+
+#[cfg_attr(stencil_build, inline(always))]
+#[cfg_attr(not(stencil_build), inline)]
+fn exact_bits<S: NumericStage>(
+    stage: &mut S,
+    operation: NumberBitwise,
+    left: S::Word,
+    right: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    match operation {
+        NumberBitwise::ShiftLeft => shift::Shift::<true>.checked(stage, left, right, miss),
+        NumberBitwise::ShiftRightUnsigned => shift::Shift::<false>.checked(stage, left, right, miss),
+        _ => Some(stage.int_bitwise(operation, left, right)),
     }
-    let bits = stage.int_bitwise(operation, left, right);
-    define_int(stage, frame, destination, bits)
 }
 
 /// The zero-fill shift `>>>` of `left` by `right`: a count of zero over a negative dividend is above int32, which a
@@ -53,7 +68,6 @@ fn unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     destination: Register,
     (left, right): (S::Word, S::Word),
-    operation: NumberBitwise,
     miss: S::Miss,
 ) -> Option<Step<S::Word, F::Control>> {
     let count = stage.and_imm(right, SHIFT_COUNT_MASK);
@@ -66,7 +80,7 @@ fn unsigned_shift<S: NumericStage, F: ArithFrame<S>>(
             frame,
             destination,
             (left, right, widens),
-            (operation, fact),
+            (NumberBitwise::ShiftRightUnsigned, fact),
         ));
     }
     stage

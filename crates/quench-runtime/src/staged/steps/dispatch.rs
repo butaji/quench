@@ -101,12 +101,11 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             phase,
             register,
             window,
-            static_range,
-            ..
+            bounds, ..
         } => admitted_arm!(
             KIND,
             &[super::op_kind::COUNTED_LOOP],
-            super::counted_loop::step(stage, frame, phase, register, window, static_range)
+            super::counted_loop::step(stage, frame, phase, register, window, bounds)
         ),
         Operation::JumpIf {
             register,

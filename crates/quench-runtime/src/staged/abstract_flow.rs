@@ -20,6 +20,7 @@ use crate::bytecode::{
 use crate::compile::aot_facts::Blocks;
 use crate::dataflow;
 
+pub(super) mod coverage;
 mod induction;
 mod propagation;
 use propagation::refined;
@@ -57,9 +58,9 @@ pub(super) struct Open {
 /// Function data independent of the incoming frame and shared store.
 /// A closed solve prepares it when a function first becomes reachable.
 pub(super) struct Body<'code> {
-    code: Cow<'code, [WideInstruction]>,
-    blocks: Blocks,
-    constants: Constants,
+    pub(super) code: Cow<'code, [WideInstruction]>,
+    pub(super) blocks: Blocks,
+    pub(super) constants: Constants,
     masks: LiveMasks,
     induction: induction::Induction,
 }
@@ -228,18 +229,6 @@ impl<'a> Flow<'a> {
             }
         }
         control
-    }
-
-    /// An array literal its block's definitions fill below its length holds every element below it
-    /// (`Abstract::made_dense`): its records are made with them, before code may read one.
-    fn literal_filled(&mut self, frame: &AbstractFrame, pc: usize, end: usize) {
-        let make = self.code[pc];
-        if make.op() != crate::bytecode::Op::MakeArray {
-            return;
-        }
-        if let Some(length) = super::allocation::literal_defined(make, &self.code[pc + 1..end]) {
-            self.stage.get_mut().made_dense(frame.slot(make.result_register()), length);
-        }
     }
 
     /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its
@@ -418,7 +407,12 @@ fn row(
             Operation::decode_equality(instruction)
                 .map(|operation| super::step(stage, frame, operation))
         });
+    // A conditional row can settle its edge after updating the frame.
+    // Preserve which successor took those updates even for a constant test.
+    let conditional = instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::ConditionalJump;
     match stepped {
+        Some(Step::Value(_)) if conditional => Some(AbstractControl::Branch(AbstractCond::False)),
+        Some(Step::Control(AbstractControl::Jump)) if conditional => Some(AbstractControl::Branch(AbstractCond::True)),
         Some(Step::Control(control)) => Some(control),
         // A row defines its registers itself; its word is the interpreter's to ignore too.
         Some(Step::Value(_)) => None,

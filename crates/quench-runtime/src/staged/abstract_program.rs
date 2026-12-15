@@ -6,8 +6,15 @@
 //! context-insensitive view joins the same transfers into one summary per source.
 
 mod readers;
+mod prepared;
+use prepared::{Solution, prepare};
 mod scalarize;
 mod views;
+mod sequences;
+mod limits;
+mod closed;
+pub use closed::{Kernel, Reduction};
+mod observers;
 pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
@@ -86,6 +93,7 @@ const MAX_VARIANTS: usize = 8;
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
+    fixed: Vec<(usize, Slot)>,
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
     /// What each function throws out of itself (`Solved::exits`): what a call of it throws out of its caller.
@@ -113,6 +121,7 @@ impl Calls {
     #[cold]
     fn new(functions: usize, versioned: bool) -> Self {
         Self {
+            fixed: Vec::new(),
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             abrupt: vec![Slot::UNSET; functions],
@@ -245,7 +254,12 @@ impl Calls {
 
     /// Joins `returned` into what function `index` returns; its callers run again where that grew.
     #[cold]
-    fn returns(&mut self, stage: &mut Abstract, index: usize, solved: &Solved) {
+    fn returns(&mut self, stage: &mut Abstract, index: usize, solved: &mut Solved) {
+        if let Ok(i) = self.fixed.binary_search_by_key(&index, |item| item.0) {
+            let slot = self.fixed[i].1;
+            solved.returned = slot;
+            solved.exits = super::exits::Exits::of(slot, Slot::UNSET);
+        }
         let before = self.returned[index];
         let mut joined = before.join(stage, solved.returned);
         let count = self.counts[index].join(solved.count);
@@ -330,7 +344,7 @@ pub fn solve(
         context,
         entry,
         Calls::new(program.functions.len(), false),
-    )
+    ).solved
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -342,37 +356,34 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
+    project_with::<super::Concrete>(stage, program, context, entry)
+}
+
+/// Provision the stage for closed reductions independently of the solve.
+#[cold]
+pub fn project_with<R: Reduction>(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    context: DecodeContext<'_>,
+    entry: (u32, AbstractFrame),
+) -> Vec<Option<Solved>> {
     let calls = Calls::new(program.functions.len(), true);
-    let mut solved = propagate(stage, program, context, entry, calls);
+    let fresh = stage.sites.is_empty() && stage.bare.is_some();
+    let mut initial = propagate(stage, program, context, entry.clone(), calls);
+    sequences::scalarize(stage, program, context, &initial.bodies, &mut initial.solved);
+    let mut solution = if fresh {
+        closed::narrow::<R>(stage, program, context, entry, initial)
+    } else { initial };
+    scalarize::unobserved(stage, program, context, &mut solution);
+    let Solution { mut solved, bodies, .. } = solution;
     views::scalarize(stage, program, &mut solved);
+    limits::resolve(program, &bodies, &mut solved);
     scalarize::time_values(stage, program, &mut solved);
-    stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
+    stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalarize::scalar_calls(&solved);
     if stage.scalar_calls {
         scalarize::return_windows(&mut solved);
     }
     solved
-}
-
-/// A direct call only transfers the primary result to its destination.
-/// Tail forwarding cannot expose the count unless some reachable observer
-/// consumes it. Keep the effect match exhaustive so new host rows have to
-/// state their demand. Unresolved calls include pack and spread helpers.
-#[cold]
-fn scalar_calls(solved: &[Option<Solved>]) -> bool {
-    solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
-        .filter_map(|row| row.effect)
-        .all(scalar_effect)
-}
-
-fn scalar_effect(effect: Effect) -> bool {
-    match effect {
-        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
-        Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-        Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
-        | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-        | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-        | Effect::Environment { .. } | Effect::Field { .. } => true,
-    }
 }
 
 #[cold]
@@ -382,7 +393,7 @@ fn propagate(
     context: DecodeContext<'_>,
     (entry, frame): (u32, AbstractFrame),
     mut calls: Calls,
-) -> Vec<Option<Solved>> {
+) -> Solution {
     let functions = program.functions.len();
     stage.bind_program(program);
     stage.enter_once(entry);
@@ -396,42 +407,22 @@ fn propagate(
         };
         stage.readers.current = Some(index);
         let source = calls.source(index as u32);
-        let body = bodies[source as usize].get_or_insert_with(|| {
-            stage.prepare_scope(program, source as usize);
-            let function = program.function(source as usize);
-            Box::new(Body::new(function, context, function.instructions().collect()))
-        });
-        let function = body.solve(
+        let body = bodies[source as usize]
+            .get_or_insert_with(|| prepare(stage, program, context, source as usize));
+        let mut function = body.solve(
             stage,
             context,
             (source, entry),
             (program, index as u32, &mut calls),
         );
-        calls.returns(stage, index, &function);
+        calls.returns(stage, index, &mut function);
         calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
-        enter_released(stage, program, &mut calls);
+        prepared::enter_released(stage, program, &mut calls);
         stage.schedule(&mut calls.dirty, &solved);
     }
-    stage.readers = Readers::default();
-    solved
-}
-
-/// A function whose closure was released may be called by anything with anything.
-#[cold]
-fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut Calls) {
-    let anything = Passed {
-        listed: Vec::new(),
-        rest: Slot::ANY,
-    };
-    for released in stage.take_released() {
-        stage.observe_call(released, None);
-        let mut any = entered(stage, program, (Slot::ANY, &anything), released);
-        stage.callback_entry(released, &mut any);
-        calls.enter(stage, program, released, any);
-        calls.pass_extras(stage, program, released, &anything);
-    }
+    Solution::finish(stage, calls, entry, solved, bodies)
 }
 
 #[cfg(test)]

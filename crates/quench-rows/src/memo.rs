@@ -116,7 +116,8 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
     /// retired it (a dead consumer's release).
     pub fn drop_frame(&mut self, frame: FrameId) -> Option<R> {
         let key = self.frames.remove(&frame)?;
-        self.entries.remove(&key).map(Entry::into_residual)
+        let retired = self.entries.remove(&key)?.retire();
+        Some(retired.into_residual())
     }
 
     /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change

@@ -20,6 +20,9 @@ impl AbstractFrame {
             return None;
         };
         match row {
+            HostRow::ExactUnary(op) => {
+                crate::staged::abstract_host::numbers::unary(op, callee, args, site, program, stage, self)
+            }
             HostRow::Extremum(order) => extremum(order, program, site, args),
             HostRow::SetDescriptor { index } => {
                 self.set_descriptor(stage, program, site, args, (callee, index))

@@ -25,6 +25,5 @@ pub use control::{
 mod arithmetic;
 pub use arithmetic::sign_extended;
 mod calls;
-pub use calls::call;
 mod memory;
 pub use memory::{data_address, record_slot, slot_address};

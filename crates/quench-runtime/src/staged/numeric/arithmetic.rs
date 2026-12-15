@@ -111,19 +111,14 @@ fn exact_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let packed = packed_exact_int(stage, operation, ints, tests);
+    let fits = stage.ne_imm(packed, EXACT_OVERFLOW);
+    stage.guard(fits, frame.miss())?;
     let boxed_int = frame.int_result(stage, packed);
     let was_int = stage.ne_imm(packed, NOT_INT32);
     stage.choose_leaving(
         was_int,
         #[inline(always)]
-        |stage| {
-            let fits = stage.ne_imm(packed, EXACT_OVERFLOW);
-            stage.choose_leaving(
-                fits,
-                #[inline(always)] |_| Some(boxed_int),
-                #[inline(always)] |_| None,
-            )
-        },
+        |_| Some(boxed_int),
         #[inline(always)]
         |stage| exact_float_word(stage, frame, operands, operation),
     )
@@ -156,6 +151,7 @@ fn exact_int_fast_result<S: NumericStage>(
     right: S::Word,
 ) -> S::Word {
     let (result, overflowed) = stage.int_arithmetic(operation, left, right);
+    let result = stage.uextend32(result);
     let overflow_word = stage.constant(EXACT_OVERFLOW);
     stage.select(overflowed, overflow_word, result)
 }
@@ -260,5 +256,7 @@ fn float_operation<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let (left, right) = operands(stage, frame, left, right, Domain::Float64)?;
-    Some(stage.float_arithmetic(operation, left, right))
+    use crate::staged::steps::Row;
+    let row = Floating::Pair(operation, [left, right]).map(Float64::of_row);
+    Some(row.run(stage, (), &mut ()).word())
 }

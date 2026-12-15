@@ -6,26 +6,8 @@
 
 use super::*;
 use crate::bytecode::{ResidualProgram, Register};
-use crate::staged::counted_loop::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP};
-
-/// `2^63`: the binary64 just past every `i64`.
-const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
-
-/// A loop operand as Lua's `forprep` reads it: an exact integer, or a binary64 Number (a string converts).
-#[derive(Clone, Copy)]
-enum LoopNumber {
-    Int(i64),
-    Float(f64),
-}
-
-impl LoopNumber {
-    fn float(self) -> f64 {
-        match self {
-            Self::Int(integer) => integer as f64,
-            Self::Float(float) => float,
-        }
-    }
-}
+use crate::staged::counted_loop::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP, Window};
+use crate::staged::host_rows::{I64_BOUND_F64, I64_MIN_F64, ParsedNumber};
 
 /// The iterations after the first of an integer loop from `init` to `bound` by `step` (nonzero, and `init` within
 /// the loop's direction): Lua's unsigned count, exact for any `i64`.
@@ -56,12 +38,12 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         what: &str,
-    ) -> Result<LoopNumber, JsError> {
+    ) -> Result<ParsedNumber, JsError> {
         if let Some(exact) = self.as_exact_int64(value) {
-            return Ok(LoopNumber::Int(exact));
+            return Ok(ParsedNumber::Int(exact));
         }
         match self.primitive_to_number(value) {
-            Some(number) => Ok(LoopNumber::Float(number)),
+            Some(number) => Ok(ParsedNumber::Float(number)),
             None => Err(self.type_error(p, format!("'for' {what} must be a number"))),
         }
     }
@@ -74,9 +56,10 @@ impl Vm {
         f: usize,
         window: Register,
     ) -> Result<bool, JsError> {
-        let init = self.read(f, window);
-        let limit = self.read(f, window + 1);
-        let step = self.read(f, window + 2);
+        let window = Window(window);
+        let init = self.read(f, window.counter());
+        let limit = self.read(f, window.limit());
+        let step = self.read(f, window.step());
         match (self.as_exact_int64(init), self.as_exact_int64(step)) {
             (Some(init), Some(step)) => self.prepare_integer(p, f, window, init, limit, step),
             _ => self.prepare_float(p, f, window, init, limit, step),
@@ -88,7 +71,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        window: Register,
+        window: Window,
         init: i64,
         limit: Value,
         step: i64,
@@ -106,10 +89,10 @@ impl Vm {
         let count = integer_count(init, bound, step) as i64;
         for (offset, word) in [init, bound, step, count].into_iter().enumerate() {
             let value = self.exact_int64(word);
-            self.write(f, window + offset as u16, value);
+            self.write(f, window.counter() + offset as u16, value);
         }
         let mode = Value::number(MODE_REM);
-        self.write(f, window + 4, mode);
+        self.write(f, window.mode(), mode);
         Ok(false)
     }
 
@@ -122,11 +105,11 @@ impl Vm {
         step: i64,
     ) -> Result<Option<i64>, JsError> {
         let number = match self.loop_number(p, limit, "limit")? {
-            LoopNumber::Int(bound) => return Ok(Some(bound)),
-            LoopNumber::Float(float) => float,
+            ParsedNumber::Int(bound) => return Ok(Some(bound)),
+            ParsedNumber::Float(float) => float,
         };
         let rounded = if step < 0 { number.ceil() } else { number.floor() };
-        if (-TWO_POW_63..TWO_POW_63).contains(&rounded) {
+        if (I64_MIN_F64..I64_BOUND_F64).contains(&rounded) {
             return Ok(Some(rounded as i64));
         }
         // Past the integers (or NaN): `0 < limit` is Lua's test for a limit too large, which only an ascending loop
@@ -145,7 +128,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        window: Register,
+        window: Window,
         init: Value,
         limit: Value,
         step: Value,
@@ -169,26 +152,27 @@ impl Vm {
         };
         self.write_float(f, window, [init, limit, step]);
         let remaining = self.exact_int64(0);
-        self.write(f, window + 3, remaining);
+        self.write(f, window.remaining(), remaining);
         let mode = Value::number(mode);
-        self.write(f, window + 4, mode);
+        self.write(f, window.mode(), mode);
         Ok(false)
     }
 
     /// Writes binary64 `words` to the window's counter, limit and step, each as a float (`from_float_bits64`).
-    fn write_float(&mut self, f: usize, window: Register, words: [f64; 3]) {
+    fn write_float(&mut self, f: usize, window: Window, words: [f64; 3]) {
         for (offset, word) in words.into_iter().enumerate() {
             let value = Value::from_float_bits64(word.to_bits());
-            self.write(f, window + offset as u16, value);
+            self.write(f, window.counter() + offset as u16, value);
         }
     }
 
     /// `CountedLoopStep` on frame `f`: advances the window at `window` by one iteration (`OP_FORLOOP`), defines the
     /// visible register `visible` with the new counter, and returns whether the loop continues to its head.
     pub(crate) fn counted_loop_advance(&mut self, f: usize, visible: Register, window: Register) -> bool {
-        let mode = self.read(f, window + 4).as_number().unwrap_or(MODE_SKIP);
-        let counter = self.read(f, window);
-        let step = self.read(f, window + 2);
+        let window = Window(window);
+        let mode = self.read(f, window.mode()).as_number().unwrap_or(MODE_SKIP);
+        let counter = self.read(f, window.counter());
+        let step = self.read(f, window.step());
         if mode == MODE_REM
             && let (Some(counter), Some(step)) =
                 (self.as_exact_int64(counter), self.as_exact_int64(step))
@@ -204,30 +188,30 @@ impl Vm {
         &mut self,
         f: usize,
         visible: Register,
-        window: Register,
+        window: Window,
         counter: i64,
         step: i64,
     ) -> bool {
-        let remaining = count_of(self, self.read(f, window + 3));
+        let remaining = count_of(self, self.read(f, window.remaining()));
         let next = counter.wrapping_add(step);
         let left = remaining.saturating_sub(1);
         let next_value = self.exact_int64(next);
-        self.write(f, window, next_value);
+        self.write(f, window.counter(), next_value);
         self.write(f, visible, next_value);
         let left_value = self.exact_int64(left as i64);
-        self.write(f, window + 3, left_value);
+        self.write(f, window.remaining(), left_value);
         remaining > 0
     }
 
     /// The float step: the counter moves by the step; the loop continues while the counter is within the limit in
     /// the loop's direction. A `MODE_REM` loop (a NaN operand) runs its one iteration and stops.
-    fn advance_float(&mut self, f: usize, visible: Register, window: Register, mode: f64) -> bool {
-        let counter = self.read(f, window).as_number().unwrap_or(f64::NAN);
-        let limit = self.read(f, window + 1).as_number().unwrap_or(f64::NAN);
-        let step = self.read(f, window + 2).as_number().unwrap_or(f64::NAN);
+    fn advance_float(&mut self, f: usize, visible: Register, window: Window, mode: f64) -> bool {
+        let counter = self.read(f, window.counter()).as_number().unwrap_or(f64::NAN);
+        let limit = self.read(f, window.limit()).as_number().unwrap_or(f64::NAN);
+        let step = self.read(f, window.step()).as_number().unwrap_or(f64::NAN);
         let next = counter + step;
         let value = Value::from_float_bits64(next.to_bits());
-        self.write(f, window, value);
+        self.write(f, window.counter(), value);
         self.write(f, visible, value);
         if mode == MODE_REM {
             return false;

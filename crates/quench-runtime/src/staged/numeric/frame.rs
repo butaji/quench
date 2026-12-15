@@ -34,6 +34,14 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     fn held_int(&mut self, _stage: &mut S, _operand: Operand) -> Option<IntOf<S>> {
         None
     }
+    /// An integer available without introducing a residual guard. A
+    /// concrete frame may discharge the operand edge immediately.
+    #[cfg_attr(stencil_build, inline(always))]
+    #[cfg_attr(not(stencil_build), inline)]
+    fn available_int(&mut self, stage: &mut S, operand: Operand) -> Option<IntOf<S>> {
+        self.held_int(stage, operand)
+    }
+
     /// The program constant `operand` names, where it names one: the value a numeric operation folds into
     /// its stage (`int32_word`, `float_word`: `i32_constant`, `f64_constant`) in place of reading it, in every
     /// tier. `None` for a register or a local, and where the frame holds no constant table.

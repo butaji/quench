@@ -21,7 +21,7 @@ struct Call<'a> {
     context: super::DecodeContext<'a>,
     caller: u32,
     at: (u32, u32),
-    entry_edge: Option<u32>,
+    prefix_pc: Option<u32>,
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,
@@ -99,7 +99,11 @@ fn enter(
     let mut returned = Slot::UNSET;
     for callee in callees {
         let source = calls.source(callee);
-        stage.observe_call(source, call.entry_edge);
+        let edge = call.prefix_pc.map(|pc| (call.caller, pc));
+        stage.observe_call(source, edge);
+        if callee != source {
+            stage.observe_call(callee, edge);
+        }
         let mut entry = entered(stage, program, (this, passed), source);
         entry.stored.extend_from_slice(&call.stored);
         calls.enter(stage, program, callee, entry);

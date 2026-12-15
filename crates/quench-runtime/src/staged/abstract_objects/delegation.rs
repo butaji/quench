@@ -73,14 +73,15 @@ impl Abstract {
             )
     }
 
-    fn local_record(&mut self, slot: Slot) -> Option<Site> {
+    pub(in crate::staged) fn local_record(&mut self, slot: Slot) -> Option<Site> {
         if self.escaped() || slot.ty != Type::language(ValueType::Object) {
             return None;
         }
         let &[site] = self.sites(slot.value) else {
             return None;
         };
-        self.watch(Location::Object(site));
+        // Field values do not affect record identity or release.
+        self.watch(Location::Structure(site));
         if self.objects.released.contains(site as usize) {
             return None;
         }
@@ -105,11 +106,18 @@ impl Abstract {
         if operand.ty == Type::NEVER {
             return Type::NEVER;
         }
-        if operand.ty == Type::language(ValueType::String)
-            || self
-                .plain_table(operand)
-                .is_some_and(|site| !self.objects.links.contains_key(&site))
+        if operand.ty == Type::language(ValueType::String) {
+            return Type::NUMBER;
+        }
+        if let Some(site) = self.plain_table(operand)
+            && !self.objects.links.contains_key(&site)
         {
+            self.watch_field(site, ELEMENTS);
+            if !self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
+                && let Some(&border) = self.objects.borders.get(&site)
+            {
+                return border;
+            }
             return Type::NUMBER;
         }
         self.release([operand]);
@@ -118,6 +126,7 @@ impl Abstract {
 
     fn index_descriptor(&mut self, slot: Slot, index: &str) -> Option<(Site, Slot)> {
         let site = self.local_record(slot)?;
+        self.watch(Location::Object(site));
         let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
             return None;
         };
@@ -139,7 +148,7 @@ impl Abstract {
         if !matches!(self.allocation(site), Allocation::ObjectLiteral { .. }) {
             return false;
         }
-        self.watch(Location::Object(site));
+        self.watch(Location::Structure(site));
         self.objects.descriptors.contains(site as usize)
             && !self.objects.modified.contains(site as usize)
             && !self.objects.released.contains(site as usize)
@@ -221,5 +230,32 @@ impl Abstract {
             return self.site_load(at, atom, seen);
         }
         inherited
+    }
+}
+
+/// A border can never exceed the greatest positive key written to an
+/// initially empty table. Round outward to powers of two so a loop
+/// writing at its own length plus one reaches a fixed point quickly.
+fn border(key: Option<Slot>) -> Option<Type> {
+    use crate::typed_ir::IntRange;
+    let key = key?.integer_range()?.max.max(0);
+    let bound = u32::try_from(key).ok()?.checked_next_power_of_two()?;
+    let max = i64::from(i32::try_from(bound).ok()?);
+    Some(Type::int(IntRange { min: 0, max }))
+}
+
+impl Abstract {
+    pub(super) fn extend_border(&mut self, site: Site, key: Option<Slot>) {
+        if !self.typed_table(site)
+            || !matches!(self.allocation(site), Allocation::Array { length: 0, one_based: true, .. })
+        {
+            return;
+        }
+        let old = self.objects.borders.get(&site).copied().unwrap_or(Type::NEVER);
+        let new = old.join(border(key).unwrap_or(Type::NUMBER));
+        if old != new {
+            self.objects.borders.insert(site, new);
+            self.changed_field(site, ELEMENTS);
+        }
     }
 }

@@ -116,10 +116,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         value: u64,
         fact: InterpreterFact,
     ) {
-        let value = match fact {
-            InterpreterFact::Value => Value::from_bits(value),
-            InterpreterFact::Double => Value::number(f64::from_bits(value)),
-        };
+        let value = fact.tag(value);
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) = value };
     }

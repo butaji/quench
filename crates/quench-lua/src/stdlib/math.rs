@@ -4,7 +4,7 @@ use super::helpers::{
     ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64, opt_float_arg,
     opt_lua_num,
 };
-use quench_runtime::staged::host_rows::Extremum;
+use quench_runtime::staged::host_rows::{ExactUnary, Extremum};
 use quench_runtime::staged::math::{
     exact_remainder_truncated, float_remainder_truncated, float_split,
 };
@@ -36,48 +36,29 @@ fn req_float(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, idx: usize
     opt_float_arg(cx, val)?.ok_or_else(|| bad_arg(cx, name, idx, "number expected"))
 }
 
-pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let val = check_arg(args, cx, "abs", 1)?;
-    match opt_lua_num(cx, val)? {
-        Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i.wrapping_abs())),
-        Some(LuaNum::Float(f)) => Ok(cx.float64(f.abs())),
-        None => Err(bad_arg(cx, "abs", 1, "number expected")),
+fn exact_unary(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, op: ExactUnary) -> Result<RootId, RootedError> {
+    let val = check_arg(args, cx, name, 1)?;
+    match opt_lua_num(cx, val)?.map(|number| op.apply(number)) {
+        Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i)),
+        Some(LuaNum::Float(f)) => Ok(cx.float64(f)),
+        None => Err(bad_arg(cx, name, 1, "number expected")),
     }
+}
+
+pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    exact_unary(cx, args, "abs", ExactUnary::Abs)
 }
 
 pub(crate) fn host_math_floor(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let val = check_arg(args, cx, "floor", 1)?;
-    match opt_lua_num(cx, val)? {
-        Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i)),
-        Some(LuaNum::Float(f)) => {
-            let floored = f.floor();
-            Ok(match float_as_exact_i64(floored) {
-                Some(i) => cx.exact_int64(i),
-                None => cx.float64(floored),
-            })
-        }
-        None => Err(bad_arg(cx, "floor", 1, "number expected")),
-    }
+    exact_unary(cx, args, "floor", ExactUnary::Floor)
 }
 
 pub(crate) fn host_math_ceil(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let val = check_arg(args, cx, "ceil", 1)?;
-    match opt_lua_num(cx, val)? {
-        Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i)),
-        Some(LuaNum::Float(f)) => {
-            let ceiled = f.ceil();
-            Ok(match float_as_exact_i64(ceiled) {
-                Some(i) => cx.exact_int64(i),
-                None => cx.float64(ceiled),
-            })
-        }
-        None => Err(bad_arg(cx, "ceil", 1, "number expected")),
-    }
+    exact_unary(cx, args, "ceil", ExactUnary::Ceil)
 }
 
 pub(crate) fn host_math_sqrt(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let v = req_float(cx, args, "sqrt", 1)?.sqrt();
-    Ok(cx.float64(v))
+    exact_unary(cx, args, "sqrt", ExactUnary::Sqrt)
 }
 
 pub(crate) fn host_math_sin(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -148,11 +129,7 @@ pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[
             let rem = exact_remainder_truncated(x, y).ok_or_else(|| bad_arg(cx, "fmod", ARG_2, "zero"))?;
             Ok(cx.exact_int64(rem))
         }
-        _ => {
-            let fx = match a { LuaNum::Int(x) => x as f64, LuaNum::Float(f) => f };
-            let fy = match b { LuaNum::Int(y) => y as f64, LuaNum::Float(f) => f };
-            Ok(cx.float64(float_remainder_truncated(fx, fy)))
-        }
+        _ => Ok(cx.float64(float_remainder_truncated(a.float(), b.float()))),
     }
 }
 

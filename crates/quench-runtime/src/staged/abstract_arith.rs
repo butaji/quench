@@ -106,6 +106,23 @@ impl AbstractFrame {
         }
     }
 
+    /// Integer spelling preserves ASCII. A generated string has no
+    /// literal identity, even if both operands have known spellings.
+    #[cold]
+    fn ascii_part(stage: &Abstract, slot: Slot) -> bool {
+        if slot.ty.is_subtype(Type::NUMBER) {
+            return true;
+        }
+        slot.value.points == super::abstract_stage::Points::ASCII
+            || stage.string_indices(&slot.value).is_some_and(|indices| {
+                !indices.is_empty() && indices.iter().all(|&index| {
+                    stage.objects.string_keys.get(index as usize).copied().flatten()
+                        .and_then(|atom| stage.objects.names.get(atom as usize))
+                        .is_some_and(|text| text.is_ascii())
+                })
+            })
+    }
+
     /// The extended operator concatenates strings and numeric spellings.
     /// Only inline integers share the ordinary Number formatter. A hook
     /// on either operand may instead return an arbitrary value.
@@ -125,10 +142,14 @@ impl AbstractFrame {
             stage.converted(operands);
             return (AbstractValue::TOP, Type::ANY);
         }
+        let mut result = AbstractValue::TOP;
         if types.iter().all(|ty| *ty == text || ty.is_int32()) {
             self.effect = concatenate(binary, types);
         }
-        (AbstractValue::TOP, text)
+        if operands.into_iter().all(|part| Self::ascii_part(stage, part)) {
+            result.points = super::abstract_stage::Points::ASCII;
+        }
+        (result, text)
     }
 
     /// The VM's binary operator on the abstract frame: its type, with its operands released where
@@ -255,6 +276,10 @@ impl Abstract {
 }
 
 impl super::ArithFrame<Abstract> for AbstractFrame {
+    fn number_by_facts(&self, decoded: super::NumberOperation) -> super::NumberOperation {
+        self.exact_arithmetic(decoded)
+    }
+
     fn general_operators(&self) -> bool {
         true
     }
@@ -296,7 +321,9 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     ) -> Option<(AbstractValue, Type)> {
         let operand = self.slot(source);
         if operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH {
-            return Some((AbstractValue::TOP, stage.sequence_type(operand)));
+            let ty = stage.sequence_type(operand);
+            let value = ty.int_range().map_or(AbstractValue::TOP, super::abstract_stage::int_value);
+            return Some((value, ty));
         }
         let ty = unary_type(operator);
         if operator == unary::UnaryPlus && text_word(operand.ty) {
@@ -380,15 +407,7 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         _stage: &mut Abstract,
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
-        let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
-        if number_and_absent(left, right) {
-            return Some(super::compare::PairFact::Absent);
-        }
-        // A plain number read requires a Number proof on both sides.
-        // An optional operand has that proof only on its present edge.
-        let domains = [left, right].map(comparison_domain);
-        let optional = domains.contains(&super::compare::Held::Optional);
-        super::compare::pair_fact(domains[0], domains[1], optional)
+        comparison(self.operand_slot(left)?.ty, self.operand_slot(right)?.ty)
     }
     /// A number and a missing value differ. Two optional values can
     /// agree on either outcome, so the solve must retain both edges.
@@ -429,4 +448,16 @@ fn comparison_domain(ty: Type) -> super::compare::Held {
     } else {
         Held::Other
     }
+}
+
+/// The operand domain proved by a pair of entry facts, before any stage chooses its homes.
+pub(super) fn comparison(left: Type, right: Type) -> Option<super::compare::PairFact> {
+    if number_and_absent(left, right) {
+        return Some(super::compare::PairFact::Absent);
+    }
+    // A plain number read requires a Number proof on both sides.
+    // An optional operand has that proof only on its present edge.
+    let domains = [left, right].map(comparison_domain);
+    let optional = domains.contains(&super::compare::Held::Optional);
+    super::compare::pair_fact(domains[0], domains[1], optional)
 }

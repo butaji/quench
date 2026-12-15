@@ -15,7 +15,7 @@ fn run(
     let mut stage = Concrete::new(std::ptr::null());
     let mut registers: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
     registers.push(0);
-    let mut frame = ConcreteFrame { registers, heap };
+    let mut frame = ConcreteFrame { registers, inputs: heap };
     let step = step(&mut stage, &mut frame, operation);
     (step, frame.registers)
 }

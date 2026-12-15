@@ -6,7 +6,7 @@
 
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, records, undefined};
+use super::abstract_objects::{records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -139,12 +139,11 @@ impl Abstract {
         if !self.within_elements(base, key) {
             self.holed(base);
         }
-        let cell = if key.ty.is_subtype(index()) {
-            ELEMENTS
+        if key.ty.is_subtype(index()) {
+            self.store_index(base, key, value);
         } else {
-            ANY_KEY
-        };
-        self.named_store(base, cell, value);
+            self.named_store(base, ANY_KEY, value);
+        }
         None
     }
 
@@ -236,9 +235,11 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
-        self.effect = match named {
-            Some(atom) => Some(stage.field_read(base, atom, destination, read)),
-            None => stage.argument_read(base, key, index),
+        let read = if let Some(atom) = named {
+            self.named_read(stage, base, atom, destination, read)
+        } else {
+            self.effect = stage.argument_read(base, key, index);
+            read
         };
         Some((read.value, read.ty))
     }
@@ -249,7 +250,7 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     ) -> Option<AbstractValue> {
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
-        if let Some(atom) = stage.write_key(base, key, value) {
+        if let Some(atom) = stage.writing(self.at.1, |s| s.write_key(base, key, value)) {
             self.effect = Some(Effect::Field {
                 base,
                 atom,
@@ -360,6 +361,41 @@ impl AbstractFrame {
             self.mark_copies(stage, register, atom);
         } else {
             stage.mark_field(&mut self.this.value, atom);
+        }
+    }
+}
+
+impl AbstractFrame {
+    /// A literal publishes its operands along with their definite keys.
+    /// Recheck the site proof before attaching a fact to a particular
+    /// reference. A join keeps only keys present on every incoming path.
+    pub(super) fn published(&self, stage: &mut Abstract, mut value: Slot) -> Slot {
+        if value.ty != Type::language(crate::ValueType::Object) || !stage.closed() {
+            return value;
+        }
+        let &[site] = stage.sites(value.value) else { return value };
+        for &fact in &self.stored {
+            if let Stored::Field(owner, atom) = fact
+                && owner == site
+                && stage.field_owner(site, atom).is_some()
+            {
+                stage.mark_field(&mut value.value, atom);
+            }
+        }
+        value
+    }
+
+    /// A definite field on an acquired reference can be shared with its
+    /// aliases. The reader still checks uniqueness and current contents.
+    pub(super) fn received(&mut self, stage: &Abstract, value: Slot) {
+        if stage.undecided() || value.ty != Type::language(crate::ValueType::Object) {
+            return;
+        }
+        let &[site] = stage.sites(value.value) else { return };
+        for &atom in stage.installed_fields(value.value) {
+            if stage.data_field(site, atom) {
+                self.remember(Stored::Field(site, atom));
+            }
         }
     }
 }

@@ -28,6 +28,25 @@ pub struct Pending;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Live;
 
+/// A memo has removed this frame from its live index.
+#[derive(Debug)]
+pub struct Retired;
+
+/// A registry identity with a linear right to use it in the memo.
+/// Only publication can create a live frame. Retirement consumes it.
+#[derive(Debug)]
+#[repr(transparent)]
+pub struct Frame<S> {
+    id: FrameId,
+    state: PhantomData<S>,
+}
+
+impl Frame<Live> {
+    fn retire(self) -> Frame<Retired> {
+        Frame { id: self.id, state: PhantomData }
+    }
+}
+
 /// A specialized residual awaiting installation, with the generations it rests on. Only `specialize` makes one.
 ///
 /// ```compile_fail,E0451
@@ -54,22 +73,20 @@ impl<R> Plan<Pending, R> {
 ///
 /// ```compile_fail,E0451
 /// use quench_rows::lifecycle::{Entry, Live};
-/// use quench_rows::registry::FrameId;
 /// fn forge(entry: Entry<Live, u32>) -> Entry<Live, u32> {
-///     Entry { frame: FrameId(0), residual: 1, ..entry }
+///     Entry { residual: 1, ..entry }
 /// }
 /// ```
 #[derive(Debug)]
 pub struct Entry<S, R> {
-    frame: FrameId,
+    frame: Frame<S>,
     residual: R,
     evidence: Evidence,
-    _state: PhantomData<S>,
 }
 
 impl<R> Entry<Live, R> {
     pub fn frame(&self) -> FrameId {
-        self.frame
+        self.frame.id
     }
     pub fn residual(&self) -> &R {
         &self.residual
@@ -77,7 +94,20 @@ impl<R> Entry<Live, R> {
     pub fn stamps(&self) -> &[Stamp] {
         self.evidence.stamps()
     }
-    /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
+    pub(crate) fn retire(self) -> Entry<Retired, R> {
+        Entry { frame: self.frame.retire(), residual: self.residual, evidence: self.evidence }
+    }
+}
+
+impl<R> Entry<Retired, R> {
+    /// Extracting code requires eviction from the live index.
+    ///
+    /// ```compile_fail,E0599
+    /// use quench_rows::lifecycle::{Entry, Live};
+    /// fn bypass_eviction(entry: Entry<Live, u32>) -> u32 {
+    ///     entry.into_residual()
+    /// }
+    /// ```
     pub fn into_residual(self) -> R {
         self.residual
     }
@@ -190,8 +220,8 @@ fn publish_with<R>(
     if !changed.is_empty() {
         return Err(Stale { changed });
     }
-    let frame = registry.enroll(&stamps);
-    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), _state: PhantomData })
+    let frame = Frame { id: registry.enroll(&stamps), state: PhantomData };
+    Ok(Entry { frame, residual, evidence: Evidence::new(stamps) })
 }
 
 fn changed(stamp: &Stamp, registry: &impl Registry) -> Option<Changed> {

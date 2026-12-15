@@ -22,19 +22,104 @@ pub(in crate::staged) enum Location {
 #[derive(Default)]
 pub(in crate::staged) struct Readers {
     pub(super) current: Option<usize>,
-    by_location: HashMap<Location, BitSet>,
+    field_read: Option<usize>,
+    field_write: Option<u32>,
+    writers: HashMap<(Site, u32), Option<(usize, u32)>>,
+    by_location: HashMap<Location, Subscription>,
     pub(super) pending: BitSet,
+}
+
+/// Retain the instruction only while there is exactly one explicit
+/// reader. Implicit consumers and joins require the full dependency.
+struct Subscription {
+    bodies: BitSet,
+    sole: Option<(usize, usize)>,
 }
 
 impl Abstract {
     pub(in crate::staged) fn watch(&mut self, location: Location) {
         if let Some(index) = self.readers.current {
-            self.readers
-                .by_location
-                .entry(location)
-                .or_default()
-                .insert_growing(index);
+            let point = self.readers.field_read.map(|pc| (index, pc));
+            let readers =
+                self.readers
+                    .by_location
+                    .entry(location)
+                    .or_insert_with(|| Subscription {
+                        bodies: BitSet::default(),
+                        sole: point,
+                    });
+            if readers.sole != point {
+                readers.sole = None;
+            }
+            readers.bodies.insert_growing(index);
         }
+    }
+
+    pub(in crate::staged) fn reading<T>(
+        &mut self,
+        pc: u32,
+        read: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self.readers.field_read.replace(pc as usize);
+        let result = read(self);
+        self.readers.field_read = previous;
+        result
+    }
+
+    pub(in crate::staged) fn writing<T>(
+        &mut self,
+        pc: u32,
+        write: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self.readers.field_write.replace(pc);
+        let result = write(self);
+        self.readers.field_write = previous;
+        result
+    }
+
+    /// A second writer invalidates the order proof even when it stores
+    /// the same value. Initialization and implicit writes have no point.
+    pub(in crate::staged) fn observe_writer(&mut self, site: Site, atom: u32) {
+        if self.bare.is_none() || !self.typed_table(site) {
+            return;
+        }
+        let point = self.readers.current.zip(self.readers.field_write);
+        let sole = self.readers.writers.entry((site, atom)).or_insert(point);
+        if sole.is_some() && *sole != point {
+            *sole = None;
+            self.changed_field(site, atom);
+        }
+    }
+
+    /// Before the first backward target, no path from a later store
+    /// reaches this read. A second invocation would break that proof.
+    pub(in crate::staged) fn before_write(
+        &mut self,
+        base: super::Slot,
+        atom: u32,
+        at: (u32, u32),
+    ) -> bool {
+        let Some(site) = super::views::single(self, base) else {
+            return false;
+        };
+        let Some(&Some((summary, write))) = self.readers.writers.get(&(site, atom)) else {
+            return false;
+        };
+        if self.readers.current != Some(summary)
+            || at.1 >= write
+            || !self.once_per_frame(at.0, at.1)
+        {
+            return false;
+        }
+        self.watch_field(site, atom);
+        !self.escaped()
+            && self.single_entry(summary as u32)
+            && !self.objects.released.contains(site as usize)
+            && !self.objects.links.contains_key(&site)
+            && !self
+                .objects
+                .cells
+                .contains_key(&(site, crate::staged::abstract_keys::ANY_KEY))
     }
 
     pub(in crate::staged) fn watch_field(&mut self, site: Site, atom: u32) {
@@ -64,7 +149,7 @@ impl Abstract {
         if self.readers.current.is_none() {
             self.mark_grown();
         } else if let Some(readers) = self.readers.by_location.remove(&location) {
-            self.readers.pending.union_with(&readers);
+            self.readers.pending.union_with(&readers.bodies);
         }
     }
 
@@ -79,5 +164,34 @@ impl Abstract {
                 }
             }
         }
+    }
+}
+
+impl Readers {
+    /// A binding has one identity independent of its current contents.
+    #[cold]
+    pub(super) fn observed(&self, location: Location, live: &BitSet) -> bool {
+        self.by_location
+            .get(&location)
+            .is_some_and(|r| r.bodies.iter().any(|i| live.contains(i)))
+    }
+
+    pub(super) fn retire_read(&mut self, site: Site, atom: u32, point: (usize, usize)) {
+        let key = Location::Field(site, atom);
+        if self
+            .by_location
+            .get(&key)
+            .is_some_and(|read| read.sole == Some(point))
+        {
+            self.by_location.remove(&key);
+        }
+    }
+
+    /// A whole-record read can observe any of its fields.
+    pub(super) fn observers(&self, site: Site, atom: u32) -> impl Iterator<Item = usize> + '_ {
+        [Location::Field(site, atom), Location::Object(site)]
+            .into_iter()
+            .filter_map(|key| self.by_location.get(&key))
+            .flat_map(|set| set.bodies.iter())
     }
 }

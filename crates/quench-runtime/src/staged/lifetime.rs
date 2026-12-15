@@ -23,6 +23,7 @@ pub enum Lifetime {
 
 /// Where a record's words are placed. A backend dispatches on this, never on `Lifetime` itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Placement {
     /// The image's writable data, declared once per site and zeroed, scanned by the collector as image records.
     ///
@@ -31,11 +32,11 @@ pub enum Placement {
     /// and `Heap::alloc_object_from_header` (crates/quench-runtime/src/vm/iterators/array_steps.rs:400 calls it). The
     /// hook is a per-site `Lifetime` table the solve writes into the residual program, read at each of those entries
     /// by the site (function index and pc). Until then every interpreter record takes `Placement::Collector`.
-    StaticData,
+    StaticData = 1,
     /// The activation's stack frame: freed when the function returns, with no collector work.
-    ActivationFrame,
+    ActivationFrame = 2,
     /// The collector's arena.
-    Collector,
+    Collector = 0,
 }
 
 impl Lifetime {
@@ -49,54 +50,93 @@ impl Lifetime {
     }
 }
 
-/// A site's proven lifetime, with the function that makes it. Its fields are private to this module.
+/// A proof attached to the function that owns the allocation. A host
+/// object has no such owner and cannot inhabit either private placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AllocationPlan {
-    owner: Option<u32>,
-    lifetime: Lifetime,
+pub struct Alloc<L> {
+    owner: u32,
+    lifetime: std::marker::PhantomData<L>,
+}
+
+impl<L> Alloc<L> {
+    pub(in crate::staged) fn of(owner: u32) -> Self {
+        Self { owner, lifetime: std::marker::PhantomData }
+    }
+
+    pub fn owner(self) -> u32 {
+        self.owner
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Static {}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Region {}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heap {}
+
+/// Erase the lifetime only at the heterogeneous site table. Each arm
+/// retains its proof for consumers that need the owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllocationPlan {
+    Static(Alloc<Static>),
+    Region(Alloc<Region>),
+    Heap(Option<Alloc<Heap>>),
 }
 
 impl AllocationPlan {
-    /// The function whose instruction makes the record; `None` for a construction's receiver or a host's object.
     pub fn owner(&self) -> Option<u32> {
-        self.owner
+        match *self {
+            Self::Static(site) => Some(site.owner()),
+            Self::Region(site) => Some(site.owner()),
+            Self::Heap(site) => site.map(Alloc::owner),
+        }
     }
 
     pub fn lifetime(&self) -> Lifetime {
-        self.lifetime
+        match self {
+            Self::Static(_) => Lifetime::Static,
+            Self::Region(_) => Lifetime::Region,
+            Self::Heap(_) => Lifetime::Heap,
+        }
     }
 }
 
 /// The plan of every site the solve names, indexed by site.
 pub fn plans(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<AllocationPlan> {
     (0..stage.sites.len())
-        .map(|index| {
-            let (position, _) = stage.sites[index];
-            let owner = match position {
-                Position::Allocation(owner, _) => Some(owner),
-                _ => None,
-            };
-            let lifetime = lifetime(stage, solved, index as Site);
-            AllocationPlan { owner, lifetime }
-        })
+        .map(|index| plan(stage, solved, index as Site))
         .collect()
 }
 
-/// The first rule `site`'s records satisfy, in the order `Static`, `Region`, else `Heap`.
-fn lifetime(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Lifetime {
+fn plan(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> AllocationPlan {
     let (position, allocation) = stage.sites[site as usize];
     let Position::Allocation(owner, pc) = position else {
-        return Lifetime::Heap;
+        return AllocationPlan::Heap(None);
     };
-    if !makes_record(allocation) || stage.objects.released.contains(site as usize) {
-        Lifetime::Heap
-    } else if stage.closed() && stage.entry_edge((owner, pc)).is_some() {
-        Lifetime::Static
-    } else if stage.at_most_once(owner, pc) && fields_immediate(stage, site) && !escapes(stage, solved, site) {
-        Lifetime::Region
-    } else {
-        Lifetime::Heap
+    if makes_record(allocation) && !stage.objects.released.contains(site as usize)
+        && stage.closed() && stage.entry_edge((owner, pc)).is_some()
+    {
+        return AllocationPlan::Static(Alloc::of(owner));
     }
+    if let Some(local) = activation(stage, solved, site) {
+        return AllocationPlan::Region(local);
+    }
+    AllocationPlan::Heap(Some(Alloc::of(owner)))
+}
+
+/// A static site can also use activation storage if no reference
+/// survives the activation. Use the same escape proof for both choices.
+pub(super) fn activation(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Option<Alloc<Region>> {
+    let (Position::Allocation(owner, pc), allocation) = stage.sites[site as usize] else {
+        return None;
+    };
+    (makes_record(allocation)
+        && !stage.objects.released.contains(site as usize)
+        && stage.once_per_frame(owner, pc)
+        && fields_immediate(stage, site)
+        && !escapes(stage, solved, site))
+        .then(|| Alloc::of(owner))
 }
 
 /// Whether `allocation` makes an object or an array: a record whose fields the backend lays out as words.
@@ -129,7 +169,9 @@ fn fields_immediate(stage: &Abstract, site: Site) -> bool {
 /// the same test holds for open and closed solves.
 fn escapes(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> bool {
     let names = |value: AbstractValue| stage.reachable_sites(value).contains(&site);
-    solved.iter().flatten().any(|body| names(body.returned.value))
+    solved.iter().flatten().any(|body| {
+        names(body.returned.value) || body.exits.abrupt.is_some_and(|slot| names(slot.value))
+    })
         || stage.objects.cells.values().any(|slot| names(slot.value))
         || stage.objects.links.values().any(|slot| names(slot.value))
         || stage.bindings().bound_slots().any(|slot| names(slot.value))
@@ -169,7 +211,7 @@ impl PlacementColumns {
     }
 
     /// The bytes of these columns: a little-endian u32 function count, then per function a u32 entry count and
-    /// each entry as a u32 pc and a u8 placement code (`placement_code`).
+    /// each entry as a u32 pc and the u8 discriminant of `Placement`.
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&(self.functions.len() as u32).to_le_bytes());
@@ -177,7 +219,7 @@ impl PlacementColumns {
             bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
             for &(pc, placement) in entries {
                 bytes.extend_from_slice(&pc.to_le_bytes());
-                bytes.push(placement_code(placement));
+                bytes.push(placement as u8);
             }
         }
         bytes
@@ -237,21 +279,11 @@ fn unambiguous_by_pc(mut entries: Vec<(u32, Placement)>) -> Vec<(u32, Placement)
         .collect()
 }
 
-fn placement_code(placement: Placement) -> u8 {
-    match placement {
-        Placement::Collector => 0,
-        Placement::StaticData => 1,
-        Placement::ActivationFrame => 2,
-    }
-}
-
+#[cold]
 fn placement_of(code: u8) -> Option<Placement> {
-    match code {
-        0 => Some(Placement::Collector),
-        1 => Some(Placement::StaticData),
-        2 => Some(Placement::ActivationFrame),
-        _ => None,
-    }
+    [Placement::Collector, Placement::StaticData, Placement::ActivationFrame]
+        .into_iter()
+        .find(|&placement| placement as u8 == code)
 }
 
 fn take_u8(bytes: &[u8], at: &mut usize) -> Option<u8> {

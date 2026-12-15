@@ -64,6 +64,7 @@ const fn operation(name: &str) -> HostFunctionId {
 
 pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = operation("co_wrap_call");
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = operation("str_gmatch_next");
+pub(super) const APPEND_TAIL_ID: HostFunctionId = operation("__qlua_append_tail");
 pub(crate) const RET_TAIL_ID: HostFunctionId = operation("__qlua_ret_tail");
 pub(super) const UTF8_NEXT_ID: HostFunctionId = operation("utf8_next");
 pub(super) const MIN_ID: HostFunctionId = operation("math_min");

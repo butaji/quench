@@ -21,6 +21,8 @@ pub enum Binding {
     Name(Atom),
 }
 
+pub use activations::EnvironmentId;
+
 /// A cell with one address on every path to a read. Its contents still
 /// come from the shared store, including all later writes through aliases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +90,7 @@ impl Bindings {
 pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
+    addresses: HashMap<Binding, EnvironmentId>,
     rounds: crate::dataflow::Widening<Binding>,
     /// The function the solve enters once from its edge, while no call enters it again: its
     /// environment's slots are one instance each, as a script's globals are.
@@ -232,16 +235,6 @@ impl AbstractFrame {
     pub(super) fn remember(&mut self, cell: Stored) {
         if !self.stored.contains(&cell) {
             self.stored.push(cell);
-        }
-    }
-
-    /// Only a binding with one instance has a program-wide address. Record the
-    /// value the row actually transferred, before any successor joins.
-    fn environment_access(&mut self, stage: &Abstract, binding: Binding, value: Slot, write: bool) {
-        if let Binding::Slot { slot, .. } = binding
-            && stage.single(binding)
-        {
-            self.effect = Some(Effect::Environment { slot, value, write });
         }
     }
 
@@ -460,7 +453,9 @@ impl HostStepFrame<Abstract> for AbstractFrame {
             LocalStep::Store { slot, .. } => {
                 let (binding, value) = (at(slot), self.operand(operand));
                 self.environment_access(stage, binding, value, true);
-                self.store(stage, binding, value);
+                if !self.initial_nil(stage, binding, value) {
+                    self.store(stage, binding, value);
+                }
                 answer(value)
             }
             _ => None,

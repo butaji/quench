@@ -27,6 +27,9 @@ impl Vm {
         self.append_symbol_roots(roots);
         self.append_startup_roots(roots, all_roots);
         self.append_frame_roots(roots);
+        // Region ownership ends at frame retirement. Even a dead register's
+        // record must retain its identity until leave_region releases it.
+        roots.extend(self.region_records.iter().copied().map(Value::direct_object));
         self.append_meta_and_coroutine_roots(roots);
         roots.extend(external_roots);
     }

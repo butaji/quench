@@ -13,6 +13,13 @@ pub fn write_typed<S: NumericStage, F: ElementFrame<S>>(
     (value, key): (Register, Register),
 ) -> Option<S::Word> {
     let miss = frame.miss();
+    #[cfg(not(stencil_build))]
+    if let super::super::typed_elements::ViewKind::Bits(bits) = view.kind {
+        let truth = frame.truthiness(stage, value)?;
+        let index = frame.index_key(stage, Operand::register(key), miss)?;
+        let index = stage.uextend32(index);
+        return Some(bits.write(stage, view.values, index, truth));
+    }
     // The frame can supply the low word directly for wrapping integer kinds.
     if let super::super::typed_elements::ViewKind::Static(native) = view.kind
         && native.wraps_int32()

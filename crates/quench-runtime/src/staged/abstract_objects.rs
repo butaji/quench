@@ -80,6 +80,8 @@ pub struct Objects {
     /// The fewest elements every record of an array site holds from its making on, for a site no code has left a
     /// hole in or shrunk (`Abstract::dense_at`); its elements below that are all present.
     pub(super) lengths: HashMap<Site, u32>,
+    /// Bounds on the border of a one-based table, even if it has holes.
+    borders: HashMap<Site, Type>,
     /// The array sites a store past their elements, a removal or a length store may have left holes in or shrunk.
     pub(super) holey: Vec<Site>,
     /// The functions of released closures, which code the solve does not see may call with any
@@ -88,7 +90,7 @@ pub struct Objects {
     callbacks: crate::bitset::BitSet,
     /// Slots initialized at every creation of a function's closures.
     initialized: Vec<Option<crate::bitset::BitSet>>,
-    captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,
+    captures: HashMap<Site, Vec<super::abstract_bindings::Stored>>,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
     /// Pool index to named property, excluding keys that may alias elements.
@@ -239,16 +241,20 @@ impl Abstract {
         })
     }
 
-    /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
-    /// (`dense_at`).
+    /// Every possible receiver must cover the entire key interval in its
+    /// own index space. Zero is outside a one-based sequence.
+    #[cold]
     pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
-        let range = key.integer_range();
-        let sites = match records(self, base) && !self.escaped() {
-            true => self.sites(base.value),
-            false => &[],
+        let Some(range) = key.integer_range() else {
+            return false;
         };
-        let fewest = sites.iter().map(|&site| self.dense_at(site)).min().flatten();
-        matches!((range, fewest), (Some(range), Some(fewest)) if range.min >= 0 && range.max < i64::from(fewest))
+        records(self, base) && !self.escaped() && self.sites(base.value).iter().all(|&site| {
+            let first = i64::from(matches!(self.allocation(site),
+                Allocation::Array { one_based: true, .. } | Allocation::ArrayOf { one_based: true, .. }));
+            self.dense_at(site).is_some_and(|length| {
+                range.min >= first && range.max < first + i64::from(length)
+            })
+        })
     }
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
@@ -271,7 +277,7 @@ impl Abstract {
         for site in self.sites(base.value).to_vec() {
             if self.objects.lengths.contains_key(&site) && !self.objects.holey.contains(&site) {
                 self.objects.holey.push(site);
-                self.mark_grown();
+                self.changed(Location::Object(site));
             }
         }
     }
@@ -302,24 +308,6 @@ impl Abstract {
             ty: Type::language(ValueType::Object),
         }
     }
-
-    /// Populate the literal and prove whether its initial fields require no
-    /// stores. Only typed tables treat a nil field as an absent key.
-    #[cold]
-    fn literal(&mut self, record: Slot, site: u32, values: impl ExactSizeIterator<Item = Slot>) -> bool {
-        let shape = site as usize;
-        if self.objects.literals.get(shape).map(Vec::len) != Some(values.len()) {
-            self.release(values);
-            return false;
-        }
-        let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
-        for (index, value) in values.enumerate() {
-            let atom = self.objects.literals[shape][index];
-            empty &= value.ty == Type::UNDEFINED;
-            self.define(record, atom, value);
-        }
-        empty
-    }
 }
 
 impl AbstractFrame {
@@ -342,11 +330,11 @@ impl AbstractFrame {
                 first,
                 second,
             } => {
-                return stage.literal(record, site, [first, second].into_iter().map(|r| self.slot(r)));
+                return stage.literal(self, record, site, [first, second].into_iter().map(|r| self.slot(r)));
             }
             Allocation::ObjectLiteral { site, window } => {
                 let values = (0..window.count).map(|at| self.slot(window.base + at));
-                return stage.literal(record, site, values);
+                return stage.literal(self, record, site, values);
             }
             Allocation::ArrayOf { elements, .. } => {
                 for register in elements.registers() {
@@ -354,11 +342,31 @@ impl AbstractFrame {
                 }
             }
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
-                stage.store_property(record, ELEMENTS, Slot::ANY, true);
+                stage.initialize_property(record, ELEMENTS, Slot::ANY);
             }
             _ => {}
         }
         allocation.empty_kind().is_some()
+    }
+}
+
+impl AbstractFrame {
+    /// Named and indexed reads of the same atom share its reaching stores.
+    pub(super) fn named_read(
+        &mut self,
+        stage: &mut Abstract,
+        base: Slot,
+        atom: u32,
+        destination: Register,
+        read: Slot,
+    ) -> Slot {
+        if stage.before_write(base, atom, self.at) {
+            self.effect = Some(super::abstract_frame::Effect::Constant(Value::UNDEFINED));
+            return undefined();
+        }
+        self.received(stage, read);
+        self.effect = Some(stage.field_read(base, atom, destination, read));
+        read
     }
 }
 
@@ -374,9 +382,8 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
         let read = match lookup {
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
-                let read = stage.read_field(base, atom, &self.stored);
-                self.effect = Some(stage.field_read(base, atom, destination, read));
-                read
+                let read = stage.reading(self.at.1, |s| s.read_field(base, atom, &self.stored));
+                self.named_read(stage, base, atom, destination, read)
             }
             FieldLookup::Site(_) => Slot::ANY,
         };
@@ -390,7 +397,7 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
             atom: store.atom,
             access: super::abstract_frame::Access::Store(store.value),
         });
-        stage.named_store(base, store.atom, self.slot(store.value));
+        stage.writing(self.at.1, |s| s.named_store(base, store.atom, self.slot(store.value)));
         self.remember_field(stage, store.object, store.atom);
         Some(AbstractValue::TOP)
     }
@@ -442,7 +449,7 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             value: array,
             ty: Type::language(ValueType::Object),
         };
-        stage.store_property(array, ELEMENTS, value, true);
+        stage.initialize_property(array, ELEMENTS, value);
         Some(())
     }
 }

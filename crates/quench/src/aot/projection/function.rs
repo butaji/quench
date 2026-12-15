@@ -5,8 +5,6 @@
 mod calls;
 #[path = "function/fields.rs"]
 mod fields;
-#[path = "function/flow.rs"]
-mod flow;
 #[path = "function/host.rs"]
 mod host;
 #[path = "function/numbers.rs"]
@@ -27,6 +25,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{Snapshot, Effect};
 use quench_runtime::staged::demand::Wraps;
+use quench_runtime::staged::flow::FlowStage;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
 /// it returns; with the representation each register keeps over the whole function.
@@ -267,7 +266,7 @@ impl<'f> Definer<'_, '_, 'f> {
             let _ = homes::define(self.builder, &self.vars[usize::from(home)], value, rep);
         }
         if let Some(first) = self.blocks[0] {
-            code::jump(self.builder, first, &[]);
+            closed::emit(self.builder).jump(first, &[]);
         }
     }
 
@@ -278,7 +277,7 @@ impl<'f> Definer<'_, '_, 'f> {
         for (pc, &instruction) in code.iter().enumerate() {
             if let Some(block) = self.blocks[pc] {
                 if open {
-                    code::jump(self.builder, block, &[]);
+                    closed::emit(self.builder).jump(block, &[]);
                 }
                 self.builder.switch_to_block(block);
                 open = true;
@@ -309,33 +308,30 @@ impl<'f> Definer<'_, '_, 'f> {
         instruction: WideInstruction,
         before: &Snapshot,
     ) -> Result<bool, Missing> {
-        let (instruction, returning) = instruction.split_return();
-        let falls = self.step(pc, instruction, before)?;
-        if returning {
-            let after = before.returned.as_deref().ok_or(Missing::NoReturnValue)?;
-            self.ret(instruction.result_register(), after)?;
-            return Ok(false);
+        let (ins, returning) = instruction.split_return();
+        if returning && before.returned.is_none() {
+            return Err(Missing::NoReturnValue);
         }
-        Ok(falls)
+        let plans = if self.static_fold(pc, ins, before)? {
+            None
+        } else {
+            Some(self.plans(pc, ins, before)?)
+        };
+        match self.emit(pc, instruction, before, plans)? {
+            Stepped::Value => Ok(falls_into_next(pc, ins)),
+            Stepped::Realized => Ok(false),
+            Stepped::Raise => Err(Missing::Throw),
+            Stepped::Table => Err(Missing::BranchTable),
+        }
     }
 
-    /// The instruction at `pc`, with no return of its own, by its row: whether control falls into the next one.
-    pub(super) fn step(
-        &mut self,
-        pc: usize,
-        instruction: WideInstruction,
-        before: &Snapshot,
-    ) -> Result<bool, Missing> {
-        if self.static_fold(pc, instruction, before)? {
-            return Ok(falls_into_next(pc, instruction));
+    fn return_abi(&self) -> closed::ReturnAbi {
+        if self.index == self.module.entry {
+            return closed::ReturnAbi::Status(0);
         }
-        let plans = self.plans(pc, instruction, before)?;
-        let stepped = self.emit(pc, instruction, before, plans)?;
-        match stepped {
-            Stepped::Value => Ok(falls_into_next(pc, instruction)),
-            Stepped::Realized => Ok(false),
-            Stepped::Control(flow) => self.flow(flow, before),
-            Stepped::Call(site) => self.call(pc, site, before),
+        match self.signature.returned {
+            Some(rep) if homes::machine(rep).is_some() => closed::ReturnAbi::Value(rep),
+            _ => closed::ReturnAbi::Void,
         }
     }
 
@@ -399,6 +395,7 @@ impl<'f> Definer<'_, '_, 'f> {
             reps: &self.signature.reps,
             before,
             refused: None,
+            binding: None,
             this: self.this,
             wrapped: None,
         };
@@ -410,13 +407,16 @@ impl<'f> Definer<'_, '_, 'f> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-        plans: ClosedPlans,
+        plans: Option<ClosedPlans>,
     ) -> Result<Stepped, Missing> {
-        let (facts, context) = (self.module.facts, self.module.context);
+        let abi = self.return_abi();
+        let binding = self.binding(pc, instruction.split_return().0, before)?;
+        let (facts, context) = (&self.module.facts, self.module.context);
         let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
+        homes.binding = binding;
         homes.wrapped = Some((wrapped, pc));
-        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
+        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, abi)
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);

@@ -95,13 +95,42 @@ impl Registers {
                 if old != incoming {
                     let new = old.join(stage, incoming);
                     if new != old {
-                        self[at] = if widen { new.widened(old) } else { new };
+                        self[at] = if widen { new.widen_at(stage, old) } else { new };
                         changed = true;
                     }
                 }
             }
         }
         changed
+    }
+}
+
+impl Slot {
+    fn widen_at(self, stage: &Abstract, old: Self) -> Self {
+        let widened = self.widened(old);
+        let cuts = &stage.thresholds;
+        if cuts.is_empty() {
+            return widened;
+        }
+        let (Some(joined), Some(mut next)) = (self.integer_range(), widened.integer_range()) else {
+            return widened;
+        };
+        // Only trim the part added by widening. Even a skipped guard
+        // must preserve every incoming value and the machine encoding.
+        if !next.fits_int32() || !next.contains(joined) {
+            return widened;
+        }
+        if let Some(&min) = cuts.range(next.min..=joined.min).next_back() {
+            next.min = min;
+        }
+        if let Some(&max) = cuts.range(joined.max..=next.max).next() {
+            next.max = max;
+        }
+        if self.ty.is_int32() {
+            Self::of_ints(next)
+        } else {
+            Self::of_reals(crate::typed_ir::Reals::of_ints(next))
+        }
     }
 }
 

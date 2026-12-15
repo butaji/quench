@@ -47,7 +47,7 @@ impl Abstract {
         };
         let tail = passed.listed.get(fixed..).unwrap_or_default();
         for &arg in tail {
-            self.store_property(array, ELEMENTS, arg, true);
+            self.initialize_property(array, ELEMENTS, arg);
         }
         if passed.rest != undefined() {
             self.named_store(array, ELEMENTS, passed.rest);

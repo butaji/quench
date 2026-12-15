@@ -174,3 +174,27 @@ fn symbol_shapes_keep_gc_roots(root: &Shape) {
     );
     assert!(deleted_symbol_shape.facts.may_have_gc_roots());
 }
+
+#[test]
+fn region_records_remain_roots_until_their_own_frame_retires() {
+    use crate::heap::Object;
+    let mut vm = crate::vm::Vm::new_static(crate::SystemHost);
+    let outer = vm.enter_region();
+    let first = vm.heap.alloc_object(Object::new(Value::NULL));
+    vm.record_region(first);
+    let inner = vm.enter_region();
+    let second = vm.heap.alloc_object(Object::new(Value::NULL));
+    vm.record_region(second);
+
+    let mut roots = Vec::new();
+    vm.gather_roots(&mut roots, true, Vec::new());
+    assert!(roots.contains(&first) && roots.contains(&second));
+    vm.leave_region(inner);
+    roots.clear();
+    vm.gather_roots(&mut roots, false, Vec::new());
+    assert!(roots.contains(&first) && !roots.contains(&second));
+    vm.leave_region(outer);
+    roots.clear();
+    vm.gather_roots(&mut roots, true, Vec::new());
+    assert!(!roots.contains(&first));
+}

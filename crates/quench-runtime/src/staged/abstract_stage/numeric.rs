@@ -126,6 +126,28 @@ impl NumberRelationStage<IntRange> for Intervals {
     }
 }
 
+impl crate::staged::abstract_frame::AbstractFrame {
+    /// An exact integer expression can feed another counted loop. Prove
+    /// the result range before selecting the integer row. Integral floats
+    /// alone do not imply Lua integer arithmetic.
+    pub(in crate::staged) fn exact_arithmetic(&self, decoded: crate::staged::NumberOperation) -> crate::staged::NumberOperation {
+        use crate::staged::{ArithmeticMode, NumberOperation};
+        let integer = |operand| {
+            let ty = self.operand_slot(operand)?.ty;
+            ty.int_range().filter(IntRange::fits_int32)
+        };
+        if let NumberOperation::Arithmetic(op) = decoded
+            && op.mode == ArithmeticMode::Exact
+            && op.operation.integral()
+            && let (Some(a), Some(b)) = (integer(op.left), integer(op.right))
+            && op.operation.apply(&mut Intervals, a, b).is_some()
+        {
+            return decoded.by_facts(|_| true, false);
+        }
+        decoded
+    }
+}
+
 impl NumberArithmeticStage<IntRange> for Intervals {
     type Output = Option<IntRange>;
     fn add(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {

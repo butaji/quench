@@ -5,14 +5,12 @@ use quench_emit::Builder;
 use quench_runtime::staged::closed_access::{RECORD_WORD_BYTES, store_record};
 use super::memory::{RECORD_ALIGN_SHIFT, slot_address};
 
-/// Calls `callee` with `arguments`: its results.
-pub fn call(
-    builder: &mut Builder<'_>,
-    callee: ir::FuncRef,
-    arguments: &[ir::Value],
-) -> Vec<ir::Value> {
-    let passed = passed(builder, callee, arguments);
-    quench_runtime::staged::closed_access::call(builder, callee, &passed)
+impl crate::compiled::object_slots::Emit<'_, '_> {
+    /// A provisioned direct call, with the same ABI for host and program targets.
+    pub fn invoke_target(&mut self, callee: ir::FuncRef, arguments: &[ir::Value]) -> Vec<ir::Value> {
+        let passed = passed(self.builder, callee, arguments);
+        quench_runtime::staged::closed_access::call(self.builder, callee, &passed)
+    }
 }
 
 /// What a call of `callee` passes for `arguments`: themselves, or, where `callee` keeps every register (`preserve_all`,

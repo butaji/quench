@@ -16,6 +16,12 @@ use crate::Value;
 use crate::bytecode::Register;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
+#[cfg(not(stencil_build))]
+#[path = "call_native/binding.rs"]
+mod binding;
+#[cfg(not(stencil_build))]
+pub use binding::{Binding, ResultHome};
+
 #[path = "call_native/number_natives.rs"]
 mod number_natives;
 pub use number_natives::{MathCall, NumberNative, concrete_math_call};

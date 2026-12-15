@@ -29,11 +29,23 @@ pub enum Effect {
     },
     /// The input belongs to a closed set of literals with two possible results.
     Choice(LiteralChoice),
-    /// A grammar decides success. Flow keeps this only if no payload is read.
+    /// The host conversion is pure and returns one number or nil. The
+    /// numeric subtype and the payload are still observable.
+    ParseNumber {
+        source: Register,
+        grammar: &'static crate::staged::host_rows::NumberGrammar,
+    },
+    /// The missing arm writes a numeric literal to this same destination.
+    NumberOr {
+        source: Register,
+        row: crate::staged::host_rows::NumberOr,
+    },
+    /// An unobserved induction variable permits counting trips alone.
+    Trips(crate::staged::counted_loop::Trips),
+    /// The sole consumer observes success and discards the numeric payload.
     Recognize {
         source: Register,
         grammar: &'static crate::staged::host_rows::Grammar,
-        callee: Slot,
     },
     /// The call's effects are static and its result aliases an argument.
     Alias(Register),
@@ -45,11 +57,16 @@ pub enum Effect {
     },
     /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
+    /// Consume the first extra result or nil. The payload may be
+    /// unknown, but the operation always returns exactly one word.
+    TakeFirst(Register),
     /// A transient argument array whose only use applies this window.
     /// None while a callee's result count is still pending.
     Pack(Option<crate::staged::Arguments>),
     /// The branch direction, after applying the instruction's polarity.
     Branch(bool),
+    /// A consumed predicate has the integer encoding zero or one.
+    Predicate(Register),
     /// The ordinary literal pool holds this immutable read.
     Literal(u32),
     Input(crate::staged::abstract_host::Input),
@@ -70,7 +87,7 @@ pub enum Effect {
     Open(u16),
     /// An environment cell the program enters only once.
     Environment {
-        slot: u16,
+        slot: crate::staged::abstract_bindings::EnvironmentId,
         value: Slot,
         write: bool,
     },
@@ -131,9 +148,12 @@ impl Effect {
             Effect::Line => NormalResults::Line,
             Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
             Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::Virtual
+            | Effect::TakeFirst(_)
             | Effect::Alias(_)
             | Effect::Constant(_)
             | Effect::Choice(_)
+            | Effect::NumberOr { .. }
+            | Effect::ParseNumber { .. }
             | Effect::Recognize { .. }
             | Effect::Literal(_)
             | Effect::Math { .. }

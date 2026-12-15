@@ -300,6 +300,16 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    fn activation_bytes(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _proof: staged::lifetime::Alloc<staged::lifetime::Region>,
+        bytes: u32,
+    ) -> Option<ir::Value> {
+        let slot = self.homes.locals()?.backings.reserve(stage.builder, bytes).ok()?;
+        Some(staged::emitted_words::slot_address(stage.machine(), slot, 0))
+    }
+
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
         &mut self,

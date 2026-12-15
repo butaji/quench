@@ -74,16 +74,7 @@ pub fn to_lua_integer(cx: &mut NativeContext<'_>, val: RootId) -> Option<i64> {
 pub const ARG_2: usize = 2;
 pub const ARG_3: usize = 3;
 
-pub const I64_MIN_F64: f64 = -9223372036854775808.0;
-pub const I64_BOUND_F64: f64 = 9223372036854775808.0;
-
-pub fn float_as_exact_i64(f: f64) -> Option<i64> {
-    if f.is_finite() && f.fract() == 0.0 && (I64_MIN_F64..I64_BOUND_F64).contains(&f) {
-        Some(f as i64)
-    } else {
-        None
-    }
-}
+pub use crate::staged::host_rows::{I64_BOUND_F64, I64_MIN_F64, float_as_exact_i64};
 
 pub fn lua_type_name(cx: &NativeContext<'_>, val: RootId) -> &'static str {
     if cx.is_coroutine_rooted(val) {

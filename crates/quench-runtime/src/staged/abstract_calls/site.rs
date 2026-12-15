@@ -22,7 +22,7 @@ impl<'a> Call<'a> {
             callee,
             known: None,
             this: Some(this),
-            entry_edge: None,
+            prefix_pc: None,
             ..self
         }
     }
@@ -40,7 +40,7 @@ impl<'a> Call<'a> {
             context,
             caller,
             at: frame.at,
-            entry_edge: stage.entry_edge(frame.at),
+            prefix_pc: stage.once_per_frame(frame.at.0, frame.at.1).then_some(frame.at.1),
             callee,
             known,
             this,

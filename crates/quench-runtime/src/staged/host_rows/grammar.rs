@@ -3,6 +3,8 @@
 //! read the same transitions. No table addresses survive specialization.
 use crate::staged::{Concrete, Stage, region::Region, sealed, value_encoding::ValueLayout};
 
+/// The cursor and grammar state precede any consumer payload.
+const SCAN_WORDS: usize = 2;
 const BYTE_VALUES: usize = 1 << u8::BITS;
 const BITS: u64 = 4;
 const MASK: u64 = (1 << BITS) - 1;
@@ -120,45 +122,78 @@ impl Grammar {
         (self.accepting & (1 << state) != 0).then(|| &bytes[start..end])
     }
 
-    /// A text word or an absence sentinel. Read neither a missing header
-    /// nor the first byte of an empty string.
-    pub fn recognizes<S: Stage>(&self, s: &mut S, text: S::Word) -> S::Cond {
+    /// An absent word has no readable header. A present empty string
+    /// has a header but no readable payload.
+    fn length<S: Stage>(s: &mut S, text: S::Word) -> S::Word {
         let present = s.ugt_imm(text, ValueLayout::UNDEFINED_WORD as u64);
-        let length = s.choose(
+        s.choose(
             present,
             |s| {
                 let header = sealed::read(s, text, sealed::Place::word(0, sealed::Held::Word));
                 s.and_imm(header, !ValueLayout::STRING_NON_ASCII)
             },
             |s| s.constant(0),
-        );
-        let nonempty = s.ne_imm(length, 0u64);
-        let state = s.choose(
-            nonempty,
-            |s| self.consume(s, text, length),
-            |s| s.constant(REJECT),
-        );
-        let accepting = s.constant(self.accepting);
+        )
+    }
+
+    fn member<S: Stage>(s: &mut S, states: u64, state: S::Word) -> S::Cond {
+        let accepting = s.constant(states);
         let shifted = s.shr(accepting, state);
         let bit = s.and_imm(shifted, 1u64);
         s.ne_imm(bit, 0u64)
     }
 
-    fn consume<S: Stage>(&self, s: &mut S, text: S::Word, length: S::Word) -> S::Word {
+    pub fn recognizes<S: Stage>(&self, s: &mut S, text: S::Word) -> S::Cond {
+        let length = Self::length(s, text);
+        let nonempty = s.ne_imm(length, 0u64);
+        let state = s.choose(
+            nonempty,
+            |s| self.consume::<_, SCAN_WORDS>(s, text, length, |_, _, _, _| {})[1],
+            |s| s.constant(REJECT),
+        );
+        Self::member(s, self.accepting, state)
+    }
+
+    /// Carry only the words demanded by the consumer. The two fixed
+    /// positions are the cursor and DFA state. Empty input is handled
+    /// by the caller before the first load.
+    fn consume<S: Stage, const N: usize>(
+        &self,
+        s: &mut S,
+        text: S::Word,
+        length: S::Word,
+        fold: impl FnMut(&mut S, S::Word, S::Word, &mut [S::Word; N]),
+    ) -> [S::Word; N] {
+        let bytes = s.add_imm(text, ValueLayout::STRING_LENGTH_BYTES as u64);
+        self.consume_bytes(s, bytes, length, fold)
+    }
+
+    fn consume_bytes<S: Stage, const N: usize>(
+        &self,
+        s: &mut S,
+        text: S::Word,
+        length: S::Word,
+        mut fold: impl FnMut(&mut S, S::Word, S::Word, &mut [S::Word; N]),
+    ) -> [S::Word; N] {
         let zero = s.constant(0);
-        let [_, state] = s.loop_words([zero, zero], |s, [index, state]| {
-            let address = s.add(text, index);
+        s.loop_words([zero; N], |s, mut words| {
+            let address = s.add(text, words[0]);
             let byte = s.load_u8(
                 Region::Fields.readonly(),
                 address,
-                ValueLayout::STRING_LENGTH_BYTES as i32,
+                0,
             );
-            let next = self.step(s, state, byte);
-            let index = s.add_imm(index, 1u64);
-            let more = s.ult(index, length);
+            let next = self.step(s, words[1], byte);
+            fold(s, next, byte, &mut words);
+            words[0] = s.add_imm(words[0], 1u64);
+            words[1] = next;
+            let more = s.ult(words[0], length);
             let valid = s.ne_imm(next, REJECT);
-            (s.all(more, valid), [index, next])
-        });
-        state
+            (s.all(more, valid), words)
+        })
     }
 }
+
+mod integer;
+mod floating;
+pub use integer::{NumberGrammar, NumberOr};

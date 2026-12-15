@@ -21,6 +21,7 @@ pub(super) enum Initial {
 
 #[derive(Clone)]
 struct Scope {
+    declarations: usize,
     dead_zones: crate::bitset::BitSet,
     parameters: u16,
     unknown_arguments: bool,
@@ -81,7 +82,17 @@ impl Scopes {
         while self.prepared[index].is_none() {
             let function = program.function(index);
             let mapped = function.arguments_slot.is_some() && function.arguments_alias_parameters();
+            // Along one straight path, every earlier store is definite.
+            // Until a closure exposes this activation, even calls cannot
+            // write its private slots. A handler could bypass a store.
+            let declarations = function.instructions().take_while(|ins| {
+                use crate::bytecode::ControlFlowLayout::{Call, Fallthrough};
+                function.handlers.is_empty()
+                    && !ins.op().makes_closure()
+                    && matches!(ins.op().control_flow_layout(), Fallthrough | Call)
+            }).count();
             self.prepared[index] = Some(Scope {
+                declarations,
                 dead_zones: function.dead_zone_slots(),
                 parameters: function.local_parameter_count(),
                 unknown_arguments: external || mapped,
@@ -91,6 +102,11 @@ impl Scopes {
             };
             index = parent as usize;
         }
+    }
+
+    pub(super) fn declaration(&self, (owner, pc): (u32, u32)) -> bool {
+        self.prepared.get(owner as usize).and_then(Option::as_ref)
+            .is_some_and(|scope| (pc as usize) < scope.declarations)
     }
 
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the

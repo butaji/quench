@@ -9,7 +9,6 @@ use numbers::{NumLit, scan_number_token};
 use strings::{Cursor, count_open_equals, scan_long_bracket, scan_short_string};
 
 pub(crate) use grammar::NUMERAL;
-pub(crate) use numbers::parse_lua_number_str;
 pub(crate) use strings::push_extended_utf8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

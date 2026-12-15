@@ -21,7 +21,6 @@ impl<W, P> Operation<W, P> {
             Decoder::Element => Self::decode_element(instruction),
             Decoder::Call => Self::decode_call(instruction, context),
             Decoder::Names => names::decode(instruction),
-            Decoder::CountedLoop => Self::decode_counted_loop(instruction),
             // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
             // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
             Decoder::Proved | Decoder::Literal | Decoder::Lane => None,
@@ -244,6 +243,9 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     fn flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
+            Op::CountedLoopPrep | Op::CountedLoopStep => {
+                return Self::decode_counted_loop(instruction.wide());
+            }
             Op::Await | Op::Yield | Op::YieldStar => {
                 return Self::decode_suspend(instruction.wide());
             }

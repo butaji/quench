@@ -466,7 +466,7 @@ fn reads(instruction: WideInstruction) -> Vec<Register> {
     read_registers(instruction).unwrap_or_else(|named| named)
 }
 
-/// The registers `instruction` reads: every register it names, windows whole, but its result (field A, named first);
+/// The registers `instruction` reads: every register it names, input windows only, but its result (field A, named first);
 /// `Err` with those named so far where the renamer refuses it.
 pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec<Register>> {
     let mut registers = Vec::new();
@@ -481,6 +481,10 @@ pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec
 /// renamer stopped early and the visitor saw only a prefix.
 pub(crate) fn visit_reads(instruction: WideInstruction, visit: &mut dyn FnMut(Register)) -> bool {
     let (instruction, _) = instruction.split_return();
+    if let Some(inputs) = crate::staged::counted_loop::inputs(instruction) {
+        inputs.for_each(visit);
+        return true;
+    }
     let mut result = instruction.defined_register().is_some();
     let read = std::cell::RefCell::new(|register| {
         if !std::mem::take(&mut result) {

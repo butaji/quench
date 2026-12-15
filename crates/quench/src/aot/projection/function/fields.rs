@@ -4,7 +4,7 @@ use super::super::homes;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::{Definer, solved};
-use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
+use quench_layers::engine::closed::{FieldAt, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
@@ -50,19 +50,6 @@ impl Definer<'_, '_, '_> {
             }
             _ => Err(Missing::NoWordField { name: name().to_owned() }),
         }
-    }
-
-    /// Writes `value` of representation `rep` to `register`'s home.
-    pub(super) fn write(
-        &mut self,
-        register: Register,
-        value: ir::Value,
-        rep: Rep,
-        before: &Snapshot,
-    ) -> Result<(), Missing> {
-        let (builder, mut homes) = self.registers(before);
-        homes.write(builder, register, value, rep);
-        homes.refused.map_or(Ok(()), Err)
     }
 
     /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,

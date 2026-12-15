@@ -95,8 +95,9 @@ impl Abstract {
     #[cold]
     pub(super) fn capture_slots(&mut self, site: Site, owner: u32, stored: &[Stored]) {
         let captures = stored.iter().filter_map(|fact| match *fact {
-            Stored::Local(slot) => Some(Binding::Slot { owner, slot }),
-            Stored::Captured(binding) => Some(binding),
+            Stored::Local(slot) => Some(Stored::Captured(Binding::Slot { owner, slot })),
+            // A field read rechecks uniqueness and escape against the current store.
+            Stored::Captured(_) | Stored::Field(..) => Some(*fact),
             _ => None,
         });
         if let Some(previous) = self.objects.captures.get_mut(&site) {
@@ -123,12 +124,11 @@ impl Abstract {
             && self.objects.captures.contains_key(&site)
         {
             self.watch(Location::Object(site));
-            facts.extend(
-                self.objects.captures[&site]
-                    .iter()
-                    .copied()
-                    .map(Stored::Captured),
-            );
+            for &fact in &self.objects.captures[&site] {
+                if !facts.contains(&fact) {
+                    facts.push(fact);
+                }
+            }
         }
         facts
     }
