@@ -49,13 +49,7 @@ fn suspend_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
             super::op_kind::kind_types::Suspend_,
             super::suspend::suspend(stage, frame, kind, destination, value)
         ),
-        _ => {
-            if const { super::op_kind::outside::<KIND, CallArms_>() } {
-                unreachable!("`step` sends only calls, returns and suspensions")
-            } else {
-                unreachable!()
-            }
-        }
+        _ => Step::Unresolved,
     }
 }
 

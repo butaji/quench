@@ -125,19 +125,17 @@ pub fn is_jump(instruction: WideInstruction) -> bool {
 /// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
 #[inline]
 pub fn is_jump_true(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::JumpIf { taken, .. }) => taken,
-        _ => false,
-    }
+    performed(instruction)
+        .and_then(|op| op.as_jump_if())
+        .is_some_and(|fields| fields.taken)
 }
 
 /// A jump on a register's truthiness, taken where the register is falsy (`JumpFalse`).
 #[inline]
 pub fn is_jump_false(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::JumpIf { taken, .. }) => !taken,
-        _ => false,
-    }
+    performed(instruction)
+        .and_then(|op| op.as_jump_if())
+        .is_some_and(|fields| !fields.taken)
 }
 
 /// The record of a return of `register` (`Return`), built with the same operands a return record carries.
@@ -197,10 +195,9 @@ pub(crate) fn is_numeric_unary(instruction: WideInstruction) -> bool {
 /// operation, so the record's class narrows it.
 #[inline]
 pub(crate) fn is_call(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Call(_)) => means(instruction, Meaning::Call),
-        _ => false,
-    }
+    performed(instruction)
+        .and_then(|op| op.as_call())
+        .is_some_and(|_| means(instruction, Meaning::Call))
 }
 
 /// The register a call (`is_call`) names its callee by; `None` for any other record.

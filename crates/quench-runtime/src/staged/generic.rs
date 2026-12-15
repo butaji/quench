@@ -122,14 +122,14 @@ impl<W, P> Operation<W, P> {
     }
 }
 
-/// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row never reaches it.
+/// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row is `Unresolved`.
 /// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
 macro_rules! admitted_row {
     ($kind:ident, $row:expr, $step:expr) => {
         if const { super::op_kind::admits::<$kind, $row>() } {
             $step
         } else {
-            unreachable!()
+            Step::Unresolved
         }
     };
 }
@@ -204,7 +204,7 @@ pub(in crate::staged) fn equality_row_of<
 }
 
 /// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
-/// operand of a unary `+`; every other operation is the kind's `unlisted` row.
+/// operand of a unary `+`; every other operation is `Unresolved`.
 #[inline(always)]
 fn callout_operator<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -237,7 +237,7 @@ fn callout_operator<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         } if frame.general_operators() => {
             unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
         }
-        _ => unlisted::<KIND, S, F>(),
+        _ => Step::Unresolved,
     }
 }
 
@@ -280,19 +280,6 @@ fn unary_row<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         let answer = frame.general_unary(stage, operator, source);
         super::callout::defining(stage, frame, answer, Some(destination))
     })
-}
-
-kind_group!(UnlistedKinds_ = super::op_kind::kind_types::Void_, super::op_kind::kind_types::PropertyKey_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::CompareJump_);
-
-/// The row of an operation the kind's dispatch leaves to the VM: `Unresolved`, or unreachable where
-/// the kind's own rows take it.
-#[inline(always)]
-fn unlisted<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>() -> Step<S::Word, F::Control> {
-    if const { super::op_kind::outside::<KIND, UnlistedKinds_>() } {
-        Step::Unresolved
-    } else {
-        unreachable!()
-    }
 }
 
 /// `UNARY_ADD_OPERAND_STRING` of a string chain: a Number, a string or a primitive that is not a heap

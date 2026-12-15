@@ -123,24 +123,15 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
 pub fn set_field_store<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Register, Option<Register>, u32, u16, bool)> {
-    match operation {
-        Some(Operation::SetField {
-            value,
-            base,
-            atom,
-            site,
-            strict,
-        }) => Some((*value, *base, *atom, *site, *strict)),
-        _ => None,
-    }
+    let fields = operation?.as_set_field()?;
+    Some((fields.value, fields.base, fields.atom, fields.site, fields.strict))
 }
 
 /// Whether the decoded `operation` is a comparison jump whose comparison is the one `operator` names (`Comparison::of_operator`).
 pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u32) -> bool {
-    matches!(
-        operation,
-        Some(Operation::CompareJump { comparison, .. }) if *comparison == Comparison::of_operator(operator)
-    )
+    operation
+        .and_then(|op| op.as_compare_jump())
+        .is_some_and(|fields| fields.comparison == Comparison::of_operator(operator))
 }
 
 /// The comparison jump `operation` decodes to, its comparison and operands rewritten by `rewrite`; `None` for any
@@ -152,23 +143,14 @@ pub fn compare_jump_with<W, P>(
     operation: Option<Operation<W, P>>,
     rewrite: impl FnOnce(Comparison, Operand, Operand) -> (Comparison, Operand, Operand),
 ) -> Option<Operation<W, P>> {
-    match operation {
-        Some(Operation::CompareJump {
-            comparison,
-            left,
-            right,
-            negate,
-        }) => {
-            let (comparison, left, right) = rewrite(comparison, left, right);
-            Some(Operation::CompareJump {
-                comparison,
-                left,
-                right,
-                negate,
-            })
-        }
-        _ => None,
-    }
+    let fields = operation?.as_compare_jump()?;
+    let (comparison, left, right) = rewrite(fields.comparison, fields.left, fields.right);
+    Some(Operation::CompareJump {
+        comparison,
+        left,
+        right,
+        negate: fields.negate,
+    })
 }
 
 /// The element access a decoded operation makes: a read of `base[key]` into `destination`, or a store of `value`.

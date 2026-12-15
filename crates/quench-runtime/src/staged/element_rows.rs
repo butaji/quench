@@ -12,13 +12,13 @@
 //! The interpreter's reads and replacements of a record array are the same rows without a
 //! frame (`elements::concrete_record_element`, `concrete_record_replace`).
 
-use crate::staged::op_kind::{KindGroup, kind_group};
+use crate::staged::op_kind::KindGroup;
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::op_kind::kind_types::{ElementReadFields, ElementReadOperandFields, ElementWriteFields};
+use super::op_kind::{admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -331,20 +331,6 @@ fn element_store_call<S: NumericStage, F: ElementFrame<S>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
-kind_group!(ElementRowKinds_ = super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
-
-/// The element rows of an operation no element row admits: the frame's catch-all arm.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
-fn unlisted_step<KIND: KindGroup, S: NumericStage, F: ElementFrame<S>>() -> Step<S::Word, F::Control>
-{
-    if const { super::op_kind::outside::<KIND, ElementRowKinds_>() } {
-        Step::Unresolved
-    } else {
-        unreachable!()
-    }
-}
-
 /// The element rows of `step`: the word each produces, or `Unresolved` where the frame holds
 /// no array records or no host path for what the dense arm leaves.
 #[inline(always)]
@@ -353,25 +339,16 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::ElementRead {
-            base,
-            key,
-            destination,
-        } => read_step(stage, frame, ElementReadFields { base, key, destination }),
-        Operation::ElementReadOperand {
-            destination,
-            base,
-            key,
-        } => load_operand_step(stage, frame, ElementReadOperandFields { destination, base, key }),
-        Operation::ElementWrite {
-            value,
-            base,
-            key,
-            strict,
-        } => write_step(stage, frame, ElementWriteFields { value, base, key, strict }),
-        _ => unlisted_step::<KIND, S, F>(),
+    if let Some(fields) = admitted::<KIND, ElementRead_, _, _>(operation) {
+        return read_step(stage, frame, fields);
     }
+    if let Some(fields) = admitted::<KIND, ElementReadOperand_, _, _>(operation) {
+        return load_operand_step(stage, frame, fields);
+    }
+    if let Some(fields) = admitted::<KIND, ElementWrite_, _, _>(operation) {
+        return write_step(stage, frame, fields);
+    }
+    Step::Unresolved
 }
 
 /// The interpreter's replacement of the present element `index` of a direct array among the array

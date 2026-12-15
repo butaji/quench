@@ -62,13 +62,9 @@ pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 
 /// Whether the decoded `operation` suspends its activation on an `await`.
 pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Suspend {
-            kind: super::Suspension::Await,
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_suspend())
+        .is_some_and(|fields| matches!(fields.kind, super::Suspension::Await))
 }
 
 /// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
@@ -119,35 +115,23 @@ pub fn is_store_capture_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 
 /// Whether the decoded `operation` is a call spreading a rest parameter (`SpreadCall` with `Passing::Rest`).
 pub fn is_rest_spread_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::SpreadCall {
-            passing: Passing::Rest,
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_spread_call())
+        .is_some_and(|fields| matches!(fields.passing, Passing::Rest))
 }
 
 /// Whether the decoded `operation` names a function (`SetFunctionName`, a class protocol step).
 pub fn is_set_function_name_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Class(ClassStep::SetFunctionName { .. }),
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_protocol())
+        .is_some_and(|fields| matches!(fields.step, Protocol::Class(ClassStep::SetFunctionName { .. })))
 }
 
 /// Whether the decoded `operation` defines a named class field (`DefineField`).
 pub fn is_define_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Class(ClassStep::DefineField { .. }),
-            ..
-        })
-    )
+    operation.and_then(|op| op.as_protocol()).is_some_and(|fields| {
+        matches!(fields.step, Protocol::Class(ClassStep::DefineField { .. }))
+    })
 }
 
 /// Whether the decoded `operation` reads a named field (`GetField`).
@@ -258,15 +242,16 @@ pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
 /// Whether the decoded `operation` is a named field store a loop region admits: every `SetField` but a strict
 /// one to `this`.
 pub fn is_admitted_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::SetField { base, strict, .. }) if !(*strict && base.is_none())
-    )
+    operation
+        .and_then(|op| op.as_set_field())
+        .is_some_and(|fields| !(fields.strict && fields.base.is_none()))
 }
 
 /// Whether the decoded `operation` is a by-name read with no receiver (`LoadName`).
 pub fn is_bare_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::LoadName { receiver: None, .. }))
+    operation
+        .and_then(|op| op.as_load_name())
+        .is_some_and(|fields| fields.receiver.is_none())
 }
 
 /// Whether the decoded `operation` stores a binding: a capture store, or a global write that does not initialize.
@@ -305,13 +290,9 @@ pub fn is_nop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 
 /// Whether the decoded `operation` is a by-name read of a call's receiver (`LoadName` with a receiver).
 pub fn is_receiver_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::LoadName {
-            receiver: Some(_),
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_load_name())
+        .is_some_and(|fields| fields.receiver.is_some())
 }
 
 /// Whether the decoded `operation` returns (`Return`).

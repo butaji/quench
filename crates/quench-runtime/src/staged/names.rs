@@ -7,6 +7,7 @@ use crate::staged::op_kind::{KindGroup, kind_group};
 use crate::staged::ArenaStage;
 use super::callout::defining;
 use super::op_kind;
+use op_kind::{admitted, kind_types::*};
 use super::{NumericFrame, NumericStage, Operation, Register, Step};
 
 #[cfg(not(stencil_build))]
@@ -115,15 +116,6 @@ kind_group!(RoutedKinds_ = op_kind::kind_types::LoadEnvLocal_, op_kind::kind_typ
 use super::captures::CaptureKinds_;
 kind_group!(SpreadKinds_ = op_kind::kind_types::SpreadCall_, op_kind::kind_types::SuperCall_);
 
-/// Asserts that a dispatcher instantiated for `KIND` admits the operation `OP`; elsewhere the arm is
-/// unreachable. The arm runs in place after it, no closure taking the frame's address.
-#[inline(always)]
-fn admitted<KIND: KindGroup, OP: KindGroup>() {
-    if !const { op_kind::admits::<KIND, OP>() } {
-        unreachable!()
-    }
-}
-
 /// Run a name, environment or iteration `operation` on `frame`; `Unresolved` where the frame
 /// has neither the row's own reading nor a host for its callout. The routes below hold each
 /// opcode's arm once: an operation an arm does not name goes to the next route.
@@ -133,34 +125,19 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::LoadEnvLocal { destination, slot } => {
-            admitted::<KIND, op_kind::kind_types::LoadEnvLocal_>();
-            load_environment(stage, frame, destination, slot)
-        }
-        Operation::StoreEnvLocal {
-            source,
-            slot,
-            result,
-            initialize,
-        } => {
-            admitted::<KIND, op_kind::kind_types::StoreEnvLocal_>();
-            store_environment(stage, frame, (source, slot, initialize), result)
-        }
-        Operation::ArgumentsLength { destination, slot } => {
-            admitted::<KIND, op_kind::kind_types::ArgumentsLength_>();
-            arguments_length(stage, frame, destination, slot)
-        }
-        Operation::ArgumentGet {
-            destination,
-            index,
-            slot,
-        } => {
-            admitted::<KIND, op_kind::kind_types::ArgumentGet_>();
-            argument_get(stage, frame, destination, index, slot)
-        }
-        _ => global_step::<KIND, S, F>(stage, frame, operation),
+    if let Some(LoadEnvLocalFields { destination, slot }) = admitted::<KIND, LoadEnvLocal_, _, _>(operation) {
+        return load_environment(stage, frame, destination, slot);
     }
+    if let Some(StoreEnvLocalFields { source, slot, result, initialize }) = admitted::<KIND, StoreEnvLocal_, _, _>(operation) {
+        return store_environment(stage, frame, (source, slot, initialize), result);
+    }
+    if let Some(ArgumentsLengthFields { destination, slot }) = admitted::<KIND, ArgumentsLength_, _, _>(operation) {
+        return arguments_length(stage, frame, destination, slot);
+    }
+    if let Some(ArgumentGetFields { destination, index, slot }) = admitted::<KIND, ArgumentGet_, _, _>(operation) {
+        return argument_get(stage, frame, destination, index, slot);
+    }
+    global_step::<KIND, S, F>(stage, frame, operation)
 }
 
 /// `step_of` for the global-name writes and reads of `typeof`, and of the function naming.
@@ -170,34 +147,16 @@ fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::GlobalTypeof {
-            destination,
-            atom,
-            site,
-        } => {
-            admitted::<KIND, op_kind::kind_types::GlobalTypeof_>();
-            global_typeof(stage, frame, destination, (atom, site))
-        }
-        Operation::SetFunctionName {
-            function,
-            name,
-            site,
-        } => {
-            admitted::<KIND, op_kind::kind_types::SetFunctionName_>();
-            set_function_name(stage, frame, function, (name, site))
-        }
-        Operation::GlobalWrite {
-            source,
-            atom,
-            site,
-            initialize,
-        } => {
-            admitted::<KIND, op_kind::kind_types::GlobalWrite_>();
-            global_write(stage, frame, source, (atom, site, initialize))
-        }
-        _ => lexical_step::<KIND, S, F>(stage, frame, operation),
+    if let Some(GlobalTypeofFields { destination, atom, site }) = admitted::<KIND, GlobalTypeof_, _, _>(operation) {
+        return global_typeof(stage, frame, destination, (atom, site));
     }
+    if let Some(SetFunctionNameFields { function, name, site }) = admitted::<KIND, SetFunctionName_, _, _>(operation) {
+        return set_function_name(stage, frame, function, (name, site));
+    }
+    if let Some(GlobalWriteFields { source, atom, site, initialize }) = admitted::<KIND, GlobalWrite_, _, _>(operation) {
+        return global_write(stage, frame, source, (atom, site, initialize));
+    }
+    lexical_step::<KIND, S, F>(stage, frame, operation)
 }
 
 /// `step_of` for the script-top-level lexical accesses and the global-name read.
@@ -207,36 +166,16 @@ fn lexical_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::GlobalLexicalLoad {
-            destination,
-            declaration,
-            site,
-        } => {
-            admitted::<KIND, op_kind::kind_types::GlobalLexicalLoad_>();
-            global_lexical_load(stage, frame, destination, (declaration, site))
-        }
-        Operation::GlobalLexicalStore {
-            source,
-            declaration,
-            site,
-            initialize,
-        } => {
-            admitted::<KIND, op_kind::kind_types::GlobalLexicalStore_>();
-            global_lexical_store(stage, frame, source, (declaration, site, initialize))
-        }
-        Operation::LoadName {
-            destination,
-            atom,
-            site,
-            receiver,
-            proof,
-        } => {
-            admitted::<KIND, op_kind::kind_types::LoadName_>();
-            load_name(stage, frame, (destination, receiver), (atom, site), proof)
-        }
-        _ => protocol_step::<KIND, S, F>(stage, frame, operation),
+    if let Some(GlobalLexicalLoadFields { destination, declaration, site }) = admitted::<KIND, GlobalLexicalLoad_, _, _>(operation) {
+        return global_lexical_load(stage, frame, destination, (declaration, site));
     }
+    if let Some(GlobalLexicalStoreFields { source, declaration, site, initialize }) = admitted::<KIND, GlobalLexicalStore_, _, _>(operation) {
+        return global_lexical_store(stage, frame, source, (declaration, site, initialize));
+    }
+    if let Some(LoadNameFields { destination, atom, site, receiver, proof }) = admitted::<KIND, LoadName_, _, _>(operation) {
+        return load_name(stage, frame, (destination, receiver), (atom, site), proof);
+    }
+    protocol_step::<KIND, S, F>(stage, frame, operation)
 }
 
 /// `step_of` for the protocol steps and the callouts that name no register of their own.
@@ -246,33 +185,27 @@ fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        // A frame's in-place rest read answers the value, which the row defines as every other
-        // names row defines its own (`row_writes_result` holds for `RestLength` and `RestGet`).
-        Operation::Protocol {
-            step: Protocol::RestView { get, fixed, .. },
-            destination: Some(destination),
-            operands,
-        } if let Some((value, fact)) = frame.rest_view(stage, get, fixed, operands[0]) => {
-            admitted::<KIND, op_kind::kind_types::Protocol_>();
+    // A frame's in-place rest read answers the value, which the row defines as every other
+    // names row defines its own (`row_writes_result` holds for `RestLength` and `RestGet`).
+    if let Some(ProtocolFields {
+        step: Protocol::RestView { get, fixed, .. },
+        destination: Some(destination),
+        operands,
+    }) = admitted::<KIND, Protocol_, _, _>(operation)
+    {
+        if let Some((value, fact)) = frame.rest_view(stage, get, fixed, operands[0]) {
             frame.write(stage, destination, value, fact);
-            Step::Value(value)
+            return Step::Value(value);
         }
-        Operation::Protocol {
-            step,
-            destination,
-            operands,
-        } => {
-            admitted::<KIND, op_kind::kind_types::Protocol_>();
-            let answer = frame.protocol(stage, step, operands);
-            defining(stage, frame, answer, destination)
-        }
-        Operation::CloneEnv { plan } => {
-            admitted::<KIND, op_kind::kind_types::CloneEnv_>();
-            locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None))
-        }
-        _ => iteration_step::<KIND, S, F>(stage, frame, operation),
     }
+    if let Some(ProtocolFields { step, destination, operands }) = admitted::<KIND, Protocol_, _, _>(operation) {
+        let answer = frame.protocol(stage, step, operands);
+        return defining(stage, frame, answer, destination);
+    }
+    if let Some(CloneEnvFields { plan }) = admitted::<KIND, CloneEnv_, _, _>(operation) {
+        return locals::by_host(stage, frame, LocalStep::Clone { plan }, (None, None));
+    }
+    iteration_step::<KIND, S, F>(stage, frame, operation)
 }
 
 /// `step_of` for the for-in and enumeration steps; the cleanup stack's route comes next.
@@ -282,22 +215,13 @@ fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::ForInNext { destination, state } => {
-            admitted::<KIND, op_kind::kind_types::ForInNext_>();
-            for_in_next(stage, frame, destination, state)
-        }
-        Operation::EnumeratedGet {
-            destination,
-            state,
-            base,
-            key,
-        } => {
-            admitted::<KIND, op_kind::kind_types::EnumeratedGet_>();
-            enumerated_get(stage, frame, destination, [state, base, key])
-        }
-        _ => cleanup_step::<KIND, S, F>(stage, frame, operation),
+    if let Some(ForInNextFields { destination, state }) = admitted::<KIND, ForInNext_, _, _>(operation) {
+        return for_in_next(stage, frame, destination, state);
     }
+    if let Some(EnumeratedGetFields { destination, state, base, key }) = admitted::<KIND, EnumeratedGet_, _, _>(operation) {
+        return enumerated_get(stage, frame, destination, [state, base, key]);
+    }
+    cleanup_step::<KIND, S, F>(stage, frame, operation)
 }
 
 /// `step_of` for the iterator cleanup stack; an operation no route names goes to the delegated
@@ -308,56 +232,34 @@ fn cleanup_step<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::IteratorCleanupPush { iterator, done } => {
-            admitted::<KIND, op_kind::kind_types::IteratorCleanupPush_>();
-            iterator_cleanup_push(stage, frame, iterator, done)
-        }
-        Operation::IteratorCleanupPop => {
-            admitted::<KIND, op_kind::kind_types::IteratorCleanupPop_>();
-            iterator_cleanup_pop(stage, frame)
-        }
-        _ => {
-            if const { op_kind::outside::<KIND, RoutedKinds_>() } {
-                delegated_step_of::<KIND, S, F>(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
+    if let Some(IteratorCleanupPushFields { iterator, done }) = admitted::<KIND, IteratorCleanupPush_, _, _>(operation) {
+        return iterator_cleanup_push(stage, frame, iterator, done);
     }
+    if admitted::<KIND, IteratorCleanupPop_, _, _>(operation).is_some() {
+        return iterator_cleanup_pop(stage, frame);
+    }
+    delegated_step_of::<KIND, S, F>(stage, frame, operation)
 }
 
-/// The spread, super and capture operations, which have modules of their own.
+/// The spread, super and capture operations, which have modules of their own. Where no route
+/// admits the operation under `KIND`, it is `Unresolved`.
 #[inline(always)]
 fn delegated_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::SpreadCall { .. } | Operation::SuperCall { .. } => {
-            if const { op_kind::admits::<KIND, SpreadKinds_>() } {
-                super::spread::step_of::<KIND, _, _>(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } => {
-            if const { op_kind::admits::<KIND, CaptureKinds_>() } {
-                super::captures::step_of::<KIND, _, _>(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { op_kind::outside::<KIND, SpreadKinds_>() && op_kind::outside::<KIND, CaptureKinds_>() }
-            {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+    if const { op_kind::admits::<KIND, SpreadKinds_>() }
+        && matches!(operation, Operation::SpreadCall { .. } | Operation::SuperCall { .. })
+    {
+        return super::spread::step_of::<KIND, _, _>(stage, frame, operation);
     }
+    if const { op_kind::admits::<KIND, CaptureKinds_>() }
+        && matches!(operation, Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
+    {
+        return super::captures::step_of::<KIND, _, _>(stage, frame, operation);
+    }
+    Step::Unresolved
 }
 
 /// Define `destination` with a callout's word and fact.

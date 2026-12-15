@@ -86,7 +86,7 @@ pub(crate) fn step_typeof_test_of<
     if const { crate::staged::op_kind::admits::<KIND, crate::staged::op_kind::kind_types::TypeofTest_>() } {
         super::super::control::typeof_test_instance::<S, F, NEGATED>(stage, frame, destination, source, index)
     } else {
-        unreachable!()
+        Step::Unresolved
     }
 }
 

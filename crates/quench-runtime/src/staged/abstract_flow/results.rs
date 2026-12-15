@@ -188,14 +188,15 @@ impl Flow<'_> {
         let Some(&next) = self.code.get(branch) else {
             return false;
         };
-        let Some(Operation::JumpIf {
-            register,
-            truth: crate::staged::TruthRule::NullishOrFalse,
-            ..
-        }) = Operation::<(), ()>::decode(next, self.context)
+        let Some(fields) = Operation::<(), ()>::decode(next, self.context)
+            .and_then(|op| op.as_jump_if())
         else {
             return false;
         };
+        if !matches!(fields.truth, crate::staged::TruthRule::NullishOrFalse) {
+            return false;
+        }
+        let register = fields.register;
         let edges = crate::bytecode::instruction_successors(branch, next);
         let &[fallthrough, taken] = edges.as_slice() else {
             return false;

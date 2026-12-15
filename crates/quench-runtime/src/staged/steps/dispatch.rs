@@ -309,7 +309,7 @@ fn step_of_values<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     if const { super::op_kind::outside::<KIND, RoutedGroups_>() } {
         value_step_of::<KIND, _, _>(stage, frame, operation)
     } else {
-        unreachable!()
+        Step::Unresolved
     }
 }
 

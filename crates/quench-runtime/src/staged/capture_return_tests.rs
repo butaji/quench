@@ -76,7 +76,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
-        unreachable!()
+        None
     }
     fn number_operand(
         &mut self,
@@ -84,7 +84,7 @@ impl ArithFrame<Concrete> for ScopeFrame {
         _operand: crate::bytecode::Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!()
+        None
     }
     fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
         Value::from_bits(self.read(stage, register))

@@ -28,13 +28,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
             depth,
             slot,
         } => store_capture_of::<KIND, S, F>(stage, frame, source, depth, slot),
-        _ => {
-            if const { super::op_kind::outside::<KIND, CaptureKinds_>() } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        _ => Step::Unresolved,
     }
 }
 
@@ -58,7 +52,7 @@ fn load_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
             None => Step::Unresolved,
         }
     } else {
-        unreachable!()
+        Step::Unresolved
     }
 }
 
@@ -78,7 +72,7 @@ fn store_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
             None => Step::Unresolved,
         }
     } else {
-        unreachable!()
+        Step::Unresolved
     }
 }
 

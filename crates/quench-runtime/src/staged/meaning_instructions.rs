@@ -40,10 +40,9 @@ pub fn loaded_name_atom(instruction: WideInstruction) -> Option<u32> {
 /// Whether `instruction` is a by-name read (`LoadName`) that takes no receiver.
 #[cfg(not(stencil_build))]
 pub(crate) fn is_receiverless_load_name(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<(), ()>::decode_load_name(instruction, ()),
-        Some(Operation::LoadName { receiver: None, .. })
-    )
+    Operation::<(), ()>::decode_load_name(instruction, ())
+        .and_then(|op| op.as_load_name())
+        .is_some_and(|fields| fields.receiver.is_none())
 }
 
 /// The constant range `start..start + count` a string-case selector reads (`StringCaseIndex`: `imm` the start, `b`

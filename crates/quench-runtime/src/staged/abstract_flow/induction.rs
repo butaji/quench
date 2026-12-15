@@ -183,8 +183,9 @@ fn update(
         _ => return None,
     };
     if result != register
-        && !matches!(decoded((*code.get(1)?, &code[2..]), context, false),
-        Some(Operation::Move { source, destination }) if source == result && destination == register)
+        && !decoded((*code.get(1)?, &code[2..]), context, false)
+            .and_then(|op| op.as_move())
+            .is_some_and(|fields| fields.source == result && fields.destination == register)
     {
         return None;
     }
