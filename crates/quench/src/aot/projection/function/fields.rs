@@ -26,7 +26,6 @@ impl Definer<'_, '_, '_> {
         &self,
         pc: usize,
         instruction: WideInstruction,
-        before: &Snapshot,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
         let stage = module.stage();
@@ -52,7 +51,8 @@ impl Definer<'_, '_, '_> {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
-                if homes::rep_of(&stage, before.slots[usize::from(value)])? == Some(Rep::Static) =>
+                if homes::proven_rep(self.proven(|proofs| proofs.rep_at(self.index, pc, value)))?
+                    == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
@@ -74,11 +74,12 @@ impl Definer<'_, '_, '_> {
             .storage
             .element_place(element.sites())?
             .ok_or("an element of records that keep no element word")?;
-        let Some(value) = element.write() else {
+        let Some(proof) = element.write() else {
             return Ok((Some(ElementAt::Indexed(place)), None, None));
         };
+        let rep = homes::proven_rep(proof).map_err(|why| why.to_string())?;
         // An int32 widens into a binary64 element; any other representation must be the element's own.
-        let widen = match (homes::rep_of(&stage, value)?, place.held) {
+        let widen = match (rep, place.held) {
             (Some(Rep::Int32), Held::Float64) => true,
             (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
             _ => return Err("an element stored a representation its place does not keep".into()),
@@ -106,12 +107,7 @@ impl Definer<'_, '_, '_> {
     /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,
     /// a constant) into a register or an environment slot, so it emits nothing. Every read of such a slot reads the
     /// value whole too (its fact is the join of its stores), so no store needs to happen.
-    pub(super) fn static_fold(
-        &self,
-        pc: usize,
-        instruction: WideInstruction,
-        before: &Snapshot,
-    ) -> Result<bool, Missing> {
+    pub(super) fn static_fold(&self, pc: usize, instruction: WideInstruction) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
         if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
             let (program, local) = self.module.set.function(solved(self.module, self.index)?.source);
@@ -130,8 +126,8 @@ impl Definer<'_, '_, '_> {
             return self.defines_static(pc, instruction, register);
         }
         if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = before.slots[usize::from(instruction.register_a())];
-            return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
+            let stored = self.proven(|proofs| proofs.rep_at(self.index, pc, instruction.register_a()));
+            return Ok(homes::proven_rep(stored)? == Some(Rep::Static));
         }
         Ok(false)
     }
@@ -139,12 +135,8 @@ impl Definer<'_, '_, '_> {
     /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
     /// where each successor starts.
     pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, Missing> {
-        let solved = solved(self.module, self.index)?;
-        let defined = solved.normal_result(pc, instruction, register);
-        Ok(match defined {
-            Some(slot) => homes::rep_of(&*self.module.stage(), slot)? == Some(Rep::Static),
-            None => false,
-        })
+        let defined = self.proven(|proofs| proofs.rep_normal(self.index, pc, instruction, register));
+        Ok(homes::proven_rep(defined)? == Some(Rep::Static))
     }
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields

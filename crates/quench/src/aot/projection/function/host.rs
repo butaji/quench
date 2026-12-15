@@ -1,6 +1,5 @@
 //! The host and edge calls of a function's rows: a string operand's value, the host values the build holds whole,
 //! and the calls the support object's edges serve (`Edge`).
-use super::super::homes;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::Definer;
@@ -92,13 +91,15 @@ impl Definer<'_, '_, '_> {
     pub(super) fn line(
         &mut self,
         arguments: impl Iterator<Item = Register>,
+        pc: usize,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
     ) -> Result<bool, Missing> {
         for (at, argument) in arguments.enumerate() {
             if at > 0 {
                 self.edge(Edge::LineSpace, &[]);
             }
-            let rep = self.signature.reps[usize::from(argument)].at(before.slots[usize::from(argument)]);
+            let class = self.proven(|proofs| proofs.held_class(self.index, pc, argument));
+            let rep = class.and_then(|class| self.signature.reps[usize::from(argument)].at(class));
             match rep {
                 Some(Rep::Int32) => {
                     let value = self.operand(Operand::register(argument), Rep::Int32, before)?;
@@ -113,7 +114,7 @@ impl Definer<'_, '_, '_> {
                     let value = self.operand(Operand::register(argument), Rep::MaybeNumber, before)?;
                     self.print_maybe(value, (Edge::LineNumber, Edge::LineString));
                 }
-                Some(Rep::Word) if homes::text_word(before.slots[usize::from(argument)].ty) => {
+                Some(Rep::Word) if self.proven(|proofs| proofs.text_at(self.index, pc, argument)) => {
                     let value = self.operand(Operand::register(argument), Rep::Word, before)?;
                     self.edge(Edge::LineString, &[value]);
                 }

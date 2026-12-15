@@ -2,7 +2,8 @@
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
 use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes, absent_number_bits};
-use super::representation::{join, rep_of};
+use super::representation::join;
+use quench_runtime::staged::proofs::rep_of_slot;
 use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
@@ -29,6 +30,11 @@ struct Record {
     length: usize,
 }
 
+/// The representation the solver proves `slot` takes, as the closed layer's word for it (`Rep`).
+fn stored_rep(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
+    rep_of_slot(stage, slot).map(|rep| rep.map(Rep::from)).map_err(|why| why.to_string())
+}
+
 type Store = ((Site, u32), Option<Rep>);
 
 /// An element store of an array site: the site and the representation the stored value keeps.
@@ -44,7 +50,7 @@ fn collect_element(
     value: Slot,
 ) {
     let sites = stage.sites(base.value);
-    match rep_of(stage, value) {
+    match stored_rep(stage, value) {
         Ok(rep) => elements.extend(sites.iter().map(|&site| (site, rep))),
         Err(_) => unplaced.extend_from_slice(sites),
     }
@@ -63,7 +69,7 @@ fn collect_fields(
         Access::Read(..) => return Ok(()),
         Access::Store(value) => {
             let slot = row.slots[usize::from(value)];
-            ("store", rep_of(stage, slot).map_err(|why| ("store", why))?)
+            ("store", stored_rep(stage, slot).map_err(|why| ("store", why))?)
         }
     };
     for &site in stage.sites(base.value) {
@@ -89,7 +95,7 @@ impl Storage {
                 let at = |kind, why| format!("function {index}: pc {pc} {kind}: {why}");
                 match row.effect {
                     Some(Effect::Environment { slot, value, .. }) => {
-                        let rep = rep_of(stage, value).map_err(|why| at("capture", why))?;
+                        let rep = stored_rep(stage, value).map_err(|why| at("capture", why))?;
                         let index = usize::from(slot);
                         if index >= cells.len() {
                             cells.resize(index + 1, None);
@@ -284,7 +290,7 @@ impl Storage {
         let Some(place) = self.cells[usize::from(slot)] else {
             return Ok(Some(SlotAt::Known));
         };
-        let rep = rep_of(stage, value)?;
+        let rep = stored_rep(stage, value)?;
         // A cell's write takes the word alone: an int32-or-absent word has no conversion to its binary64 there.
         if write && place.held == Held::Float64 && rep == Some(Rep::Optional) {
             return Err("an int32-or-undefined value written to a Number-or-undefined cell".into());

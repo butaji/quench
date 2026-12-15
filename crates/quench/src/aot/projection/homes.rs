@@ -8,17 +8,16 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::abstract_frame::{Snapshot, Slot};
-use quench_runtime::staged::closed_numbers::Absent;
+use quench_runtime::staged::proofs::{HeldClass, Proofs, RepResult};
 use quench_runtime::typed_ir::{Reals, Type};
 
-pub(super) use quench_layers::engine::closed::{int32_slot, text_word};
-use quench_layers::engine::closed::{convert, join, optional};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
-/// The representation the solve's `slot` takes over `stage`, or why none is (`closed::rep_of`).
-pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, Missing> {
-    quench_layers::engine::closed::rep_of(stage, slot).map_err(Missing::Representation)
+/// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
+/// refusal the solver gave it. Every proof class maps to its word by the closed layer's total `From`.
+pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
+    proof.map(|proof| proof.map(Rep::from)).map_err(|why| Missing::Representation(why.to_string()))
 }
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, a
@@ -48,19 +47,14 @@ fn class(rep: Rep) -> Option<usize> {
     }
 }
 
-/// The class of the value the solve holds in `slot`: a Number's by the proof `rep_of` takes for an int32.
-fn class_of_slot(slot: Slot) -> usize {
-    let number = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER);
-    if int32_slot(slot) {
-        INT32
-    } else if number {
-        FLOAT64
-    } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
-        BYTE
-    } else if slot.ty == optional() {
-        OPTIONAL
-    } else {
-        WORD
+/// The home class a register's value of class `class` is kept in.
+fn class_index(class: HeldClass) -> usize {
+    match class {
+        HeldClass::Int32 => INT32,
+        HeldClass::Float64 => FLOAT64,
+        HeldClass::Byte => BYTE,
+        HeldClass::Optional => OPTIONAL,
+        HeldClass::Word => WORD,
     }
 }
 
@@ -96,10 +90,10 @@ impl Reps {
         }
     }
 
-    /// The representation of the home holding the value the solve holds in `slot`: a Number a register keeps no
-    /// home of its own class for is in its other Number home, which every Number definition writes too.
-    pub(super) fn at(&self, slot: Slot) -> Option<Rep> {
-        let at = class_of_slot(slot);
+    /// The representation of the home holding a value of class `class`: a Number a register keeps no home of its own
+    /// class for is in its other Number home, which every Number definition writes too.
+    pub(super) fn at(&self, class: HeldClass) -> Option<Rep> {
+        let at = class_index(class);
         let other = match at {
             INT32 => self.classes[FLOAT64],
             FLOAT64 => self.classes[INT32],
@@ -197,6 +191,8 @@ pub(super) struct Registers<'a> {
     pub(super) module: &'a super::module::Unit<'a>,
     /// The global function whose rows these are (`Solved::source`): its file's constants decode them.
     pub(super) source: u32,
+    /// The solve's function and row this step defines, which key every sealed answer about its registers.
+    pub(super) at: (u32, usize),
     /// Each register's variables, one per class of representation it keeps.
     pub(super) vars: &'a [Vars],
     /// Each register's representations.
@@ -223,13 +219,12 @@ impl Registers<'_> {
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
-        let slot = *self.before.slots.get(at)?;
-        let rep = self.reps.get(at)?.at(slot)?;
-        if rep == Rep::Word {
-            let stage = self.module.stage();
-            if stage.may_lack_address(slot) && !matches!(rep_of(&stage, slot), Ok(Some(Rep::Word))) {
-                return None;
-            }
+        let (function, pc) = self.at;
+        let stage = self.module.stage();
+        let proofs = Proofs::of(&stage, &self.module.solved);
+        let rep = self.reps.get(at)?.at(proofs.held_class(function, pc, register)?)?;
+        if rep == Rep::Word && proofs.word_unproven(function, pc, register) {
+            return None;
         }
         var_for(self.vars.get(at)?, rep)
     }
@@ -243,20 +238,13 @@ impl Registers<'_> {
         register: Register,
     ) -> Option<Option<(ir::Value, Rep)>> {
         let home = self.fact(register);
-        let slot = *self.before.slots.get(usize::from(register))?;
-        let constant = slot.value.word.as_constant().is_some();
-        let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
-        let objects = Type::language(quench_runtime::ValueType::Object)
-            .join(Type::language(quench_runtime::ValueType::Function));
-        let mut absent = |absent: Absent| Some(Some((code::absent(builder, absent), Rep::Word)));
-        match () {
-            _ if constant && words(quench_runtime::ValueType::Undefined) => absent(Absent::Undefined),
-            _ if constant && words(quench_runtime::ValueType::Null) => absent(Absent::Null),
-            _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
-                Some(None)
-            }
-            _ => None,
+        let (function, pc) = self.at;
+        let stage = self.module.stage();
+        let proofs = Proofs::of(&stage, &self.module.solved);
+        if let Some(absent) = proofs.held_absent(function, pc, register) {
+            return Some(Some((code::absent(builder, absent), Rep::Word)));
         }
+        (home != Rep::Word && proofs.object_valued(function, pc, register)).then_some(None)
     }
 
     /// The word and representation of the constant `index` of the function's own file.

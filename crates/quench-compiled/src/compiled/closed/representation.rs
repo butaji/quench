@@ -1,65 +1,15 @@
-//! Representation decisions shared by registers, fields and captured cells.
-use super::{Builder, Rep, closed_code as code, ir, text_word};
+//! Representation decisions shared by registers, fields and captured cells. The solver decides a slot's representation
+//! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
+use super::{Builder, Rep, closed_code as code, ir};
 use quench_runtime::staged::closed_numbers::NumberHeld;
+use quench_runtime::staged::proofs::RepProof;
 use quench_runtime::ValueType;
-use quench_runtime::staged::abstract_frame::Slot;
-use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::typed_ir::Type;
-
-/// Select the representation proved by a slot. Unreachable definitions
-/// contribute nothing. A reachable value needs a proof or a machine home.
-pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
-    if slot == Slot::UNSET {
-        return Ok(None);
-    }
-    if held(stage, slot) || stage.prototype_held(slot, static_field) {
-        return Ok(Some(Rep::Static));
-    }
-    if let Some(rep) = scalar(slot) {
-        return Ok(Some(rep));
-    }
-    let objects = Type::language(ValueType::Object).join(Type::NULLISH);
-    if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        if stage.may_lack_address(slot) && !stage.prototype_object(slot) {
-            return Err("a static reference joined with another value".into());
-        }
-        return Ok(Some(Rep::Word));
-    }
-    if text_word(slot.ty) {
-        return Ok(Some(Rep::Word));
-    }
-    Err(format!("a value of type {:?} no one word holds", slot.ty))
-}
-
-fn held(stage: &Abstract, slot: Slot) -> bool {
-    closure(stage, slot).is_some()
-        || stage.host_value(slot).is_some()
-        || stage.realm_held(slot)
-        || stage.virtual_view(slot)
-}
-
-/// Leaves of the prototype proof. The runtime visits prototype edges itself.
-fn static_field(stage: &Abstract, slot: Slot) -> bool {
-    slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(Rep::Static)
-}
 
 /// A dynamic Number or `undefined`: an int32-or-absent word where its Number side is proved an int32
 /// (`Rep::Optional`), else a Number-or-undefined binary64 (`Rep::MaybeNumber`).
 pub fn optional() -> Type {
     Type::NUMBER.join(Type::language(ValueType::Undefined))
-}
-
-fn scalar(slot: Slot) -> Option<Rep> {
-    if let Some(held) = slot.number_held() {
-        return Some(held.into());
-    }
-    if slot.ty.is_subtype(Type::language(ValueType::Boolean)) {
-        return Some(Rep::Byte);
-    }
-    if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
-        return Some(Rep::Static);
-    }
-    None
 }
 
 pub use quench_runtime::staged::abstract_program::closure;
@@ -85,42 +35,18 @@ pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
     })
 }
 
-/// Whether the solve proves the value it holds in `slot` an int32, the proof `rep_of` takes.
-pub fn int32_slot(slot: Slot) -> bool {
-    slot.number_held() == Some(NumberHeld::Int32)
-}
-
-/// Only residual parameters need a machine argument. An environment
-/// parameter may disappear when every read can recover its entire value
-/// from the joined binding, including writes through nested closures.
-pub fn parameter_homes(
-    stage: &Abstract,
-    function: &quench_runtime::bytecode::Function,
-    source: u32,
-) -> Result<Vec<(u16, quench_runtime::bytecode::Register)>, String> {
-    // A materialized rest array belongs to the activation. A positional
-    // machine argument at the same index would supply its first element.
-    if function.rest && !function.rest_view() {
-        return Err("a rest array requiring an activation".into());
-    }
-    let homes = quench_runtime::bytecode::unfold::parameter_homes(function);
-    if homes.len() != usize::from(function.params) {
-        for parameter in 0..function.params {
-            if homes
-                .binary_search_by_key(&parameter, |&(position, _)| position)
-                .is_ok()
-            {
-                continue;
-            }
-            let value = stage
-                .captured_parameter(source, parameter)
-                .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
-            if rep_of(stage, value)? != Some(Rep::Static) {
-                return Err(format!("a dynamic environment parameter {parameter}"));
-            }
+impl From<RepProof> for Rep {
+    fn from(proof: RepProof) -> Self {
+        match proof {
+            RepProof::Int32 => Self::Int32,
+            RepProof::Float64 => Self::Float64,
+            RepProof::Optional => Self::Optional,
+            RepProof::MaybeNumber => Self::MaybeNumber,
+            RepProof::Word => Self::Word,
+            RepProof::Byte => Self::Byte,
+            RepProof::Static => Self::Static,
         }
     }
-    Ok(homes)
 }
 
 impl From<NumberHeld> for Rep {

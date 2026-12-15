@@ -33,7 +33,7 @@ impl Definer<'_, '_, '_> {
         let (program, _) = self.module.set.function(self.source);
         let arguments = site.arguments.registers(&program.method_arguments);
         match self.proven(|proofs| proofs.target_at(self.index, pc)) {
-            Target::Line => self.line(arguments, before),
+            Target::Line => self.line(arguments, pc, before),
             Target::Direct(body) => self.direct(pc, site, body, arguments, before),
             Target::Clock => {
                 let value = self.edge(Edge::TimeValue, &[])[0];

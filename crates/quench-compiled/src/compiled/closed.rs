@@ -34,7 +34,7 @@ mod plans;
 #[cfg(test)]
 mod encoding;
 mod representation;
-pub use representation::{closure, convert, int32_slot, join, optional, parameter_homes, rep_of};
+pub use representation::{closure, convert, join, optional};
 mod storage;
 pub use storage::{Storage, initial_word};
 mod sealed;

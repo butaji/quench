@@ -28,7 +28,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_stage::Site;
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
-use quench_runtime::staged::proofs::{Making, Proofs};
+use quench_runtime::staged::proofs::{HeldClass, Making, Proofs};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -56,6 +56,13 @@ fn solved<'m>(module: &'m Unit<'_>, index: u32) -> Result<&'m Solved, Missing> {
         .ok_or(Missing::NotReached { function: index })
 }
 
+/// The solve's sealed facts of the program, answering one question. The view borrows the solve's stage only for the
+/// question, so the answer is an owned value (a decision), never a borrow of the solve.
+fn proven<T>(module: &Unit<'_>, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
+    let stage = module.stage();
+    query(&Proofs::of(&stage, &module.solved))
+}
+
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
 fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
@@ -64,7 +71,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
     let code: Vec<WideInstruction> = module.set.instructions(solved.source);
     for (pc, instruction) in code.iter().enumerate() {
-        if solved.before.get(pc).is_none_or(Option::is_none) {
+        if !proven(module, |proofs| proofs.reached(index, pc)) {
             continue;
         }
         let (row, returning) = instruction.split_return();
@@ -77,7 +84,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
     let wraps = match function.handlers.is_empty() {
-        true => wrapped(module, (&code, &solved), &reps),
+        true => wrapped(module, index, (&code, &solved), &reps),
         false => Wraps::default(),
     };
     let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
@@ -94,10 +101,10 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
 fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
     let solve = solved(module, index)?;
     let function = module.set.record(solve.source);
-    if let Some(Some(entry)) = solve.before.first() {
+    if proven(module, |proofs| proofs.reached(index, 0)) {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
             let at = usize::from(home);
-            let rep = homes::rep_of(&module.stage(), entry.slots[at])
+            let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, 0, home)))
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             reps[at] = reps[at].with(rep)?;
         }
@@ -116,16 +123,12 @@ fn definition_reps(
     mut reps: Reps,
 ) -> Result<Reps, Missing> {
     let solved = solved(module, index)?;
-    let stage = module.stage();
     if returning {
-        return reps.with(homes::rep_of(&stage, solved.returned)?);
+        return reps.with(homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))?);
     }
     for next in instruction_successors(pc, instruction) {
-        let Some(Some(after)) = solved.before.get(next) else {
-            continue;
-        };
-        let slot = after.slots[usize::from(register)];
-        let rep = homes::rep_of(&stage, slot).or_else(|why| {
+        // An unreached successor defines nothing: its proof is `None`.
+        let rep = homes::proven_rep(proven(module, |proofs| proofs.rep_at(index, next, register))).or_else(|why| {
             let (program, local) = module.set.function(solved.source);
             let masks = program.register_root_masks(local);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
@@ -141,15 +144,14 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Unit<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
+fn wrapped(module: &Unit<'_>, index: u32, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
     let (program, _) = module.set.function(solved.source);
-    let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
-        (Some(register), Some(Some(before))) => {
-            let slot = before.slots[usize::from(register)];
-            homes::int32_slot(slot) && reps[usize::from(register)].at(slot) == Some(Rep::Int32)
+    let int32 = |pc: usize, operand: Operand| match operand.register_index() {
+        Some(register) => {
+            proven(module, |proofs| proofs.holds_int32(index, pc, register))
+                && reps[usize::from(register)].at(HeldClass::Int32) == Some(Rep::Int32)
         }
-        (Some(_), _) => false,
-        (None, _) => homes::constant_is_int32(program, operand),
+        None => homes::constant_is_int32(program, operand),
     };
     quench_runtime::staged::demand::wraps(
         code,
@@ -177,8 +179,8 @@ pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refu
         signature.returns.push(types::I32);
     } else {
         let solve = solved(module, index)?;
-        signature.parameters(module, solve)?;
-        signature.returned = homes::rep_of(&module.stage(), solve.returned)
+        signature.parameters(module, index, solve)?;
+        signature.returned = homes::proven_rep(proven(module, |proofs| proofs.rep_returned(index)))
             .map_err(|why| Missing::Return(Box::new(why)))?;
         signature.returns.extend(signature.returned.and_then(homes::machine));
     }
@@ -188,20 +190,19 @@ pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refu
 impl Signature {
     /// Derive each parameter's machine type and home together. A value held
     /// entirely by the solve consumes no argument in the residual call.
-    fn parameters(&mut self, module: &Unit<'_>, solve: &Solved) -> Result<(), Missing> {
+    fn parameters(&mut self, module: &Unit<'_>, index: u32, solve: &Solved) -> Result<(), Missing> {
         let function = module.set.record(solve.source);
-        let homes = closed::parameter_homes(&module.stage(), function, solve.source).map_err(Missing::Parameters)?;
-        let entry = solve.before.first().and_then(Option::as_ref);
-        if entry.is_some_and(|row| {
-            homes::rep_of(&module.stage(), row.this).ok().flatten() == Some(Rep::Word)
-        }) {
+        let homes = proven(module, |proofs| proofs.parameter_homes(function, solve.source)).map_err(Missing::Parameters)?;
+        let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten().map(Rep::from);
+        if this == Some(Rep::Word) {
             self.this = true;
             self.params.push(types::I64);
         }
         for (position, home) in homes {
             let at = usize::from(home);
-            let slot = entry.map_or(quench_runtime::staged::abstract_frame::Slot::UNSET, |row| row.slots[at]);
-            let Some(rep) = self.reps[at].at(slot) else { continue };
+            // The entry holds every parameter; an entry no path reaches holds `Slot::UNSET`, which keeps a word.
+            let class = proven(module, |proofs| proofs.held_class(index, 0, home)).unwrap_or(HeldClass::Word);
+            let Some(rep) = self.reps[at].at(class) else { continue };
             let Some(ty) = homes::machine(rep) else { continue };
             self.homes.push((position, home));
             self.passed.push(rep);
@@ -215,6 +216,8 @@ impl Signature {
 struct Definer<'m, 'b, 'f> {
     module: &'m Unit<'m>,
     index: u32,
+    /// The row (pc) being defined: with `index`, the key of the solve's sealed answers about its registers.
+    row: usize,
     /// The global function whose rows the body is defined by (`Solved::source`).
     source: u32,
     builder: &'b mut Builder<'f>,
@@ -251,6 +254,7 @@ pub(super) fn define(
     let mut definer = Definer {
         module,
         index,
+        row: 0,
         source: solve.source,
         builder: &mut builder,
         signature,
@@ -271,8 +275,7 @@ impl Definer<'_, '_, '_> {
     /// The solve's sealed facts of the program, answering one question. The view borrows the solve's stage only for
     /// the question, so the answer is an owned value (a decision), never a borrow of the solve.
     pub(super) fn proven<T>(&self, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
-        let stage = self.module.stage();
-        query(&Proofs::of(&stage, &self.module.solved))
+        proven(self.module, query)
     }
 }
 
@@ -311,6 +314,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let solved = solved(self.module, self.index)?;
         let mut open = false;
         for (pc, &instruction) in code.iter().enumerate() {
+            self.row = pc;
             if let Some(block) = self.blocks[pc] {
                 if open {
                     code::jump(self.builder, block, &[]);
@@ -361,7 +365,7 @@ impl<'f> Definer<'_, '_, 'f> {
         instruction: WideInstruction,
         before: &Snapshot,
     ) -> Result<bool, Missing> {
-        if self.static_fold(pc, instruction, before)? {
+        if self.static_fold(pc, instruction)? {
             return Ok(falls_into_next(pc, instruction));
         }
         if self.register_field(pc, before)? {
@@ -401,7 +405,7 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &Snapshot,
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
-        let (field, store) = self.field_plans(pc, instruction, before)?;
+        let (field, store) = self.field_plans(pc, instruction)?;
         let (element_read, element_store, element_write) = self.element_plans(pc)?;
         let allocated = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
@@ -436,6 +440,7 @@ impl<'f> Definer<'_, '_, 'f> {
             locals: &mut self.locals,
             module: self.module,
             source: self.source,
+            at: (self.index, self.row),
             vars: &self.vars,
             reps: &self.signature.reps,
             before,

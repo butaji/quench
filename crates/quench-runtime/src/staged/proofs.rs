@@ -4,12 +4,17 @@
 //! Every answer is a value only this module builds from the solve, and no answer carries a fact the solve did not
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
 use super::abstract_flow::Solved;
-use super::abstract_frame::{Access, Effect, Slot, Snapshot, TextPart};
+use super::abstract_frame::{Access, Effect, Slot, Snapshot, TextPart, text_word};
 use super::abstract_host::Input;
 use super::abstract_stage::{Abstract, Site};
-use crate::bytecode::{Operand, Register};
+use super::closed_numbers::Absent;
+use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::typed_ir::Type;
 use crate::ValueType;
+
+mod rep;
+pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, rep_of_slot};
+use rep::held_class_of;
 
 /// The solve of a program: its stage's facts and each reached body's solve, by global function id.
 #[derive(Clone, Copy)]
@@ -127,7 +132,7 @@ impl<'a> Field<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Element<'a> {
     sites: &'a [Site],
-    write: Option<Slot>,
+    write: Option<RepResult>,
 }
 
 impl<'a> Element<'a> {
@@ -136,8 +141,8 @@ impl<'a> Element<'a> {
         self.sites
     }
 
-    /// The value an element store or a literal's definition stores; `None` for a read.
-    pub fn write(&self) -> Option<Slot> {
+    /// The representation of the value an element store or a literal's definition stores; `None` for a read.
+    pub fn write(&self) -> Option<RepResult> {
         self.write
     }
 }
@@ -218,9 +223,10 @@ impl<'a> Proofs<'a> {
     /// The indexed access `pc` of `function` makes, where the solve bounds it within its records' fixed elements.
     pub fn element_at(&self, function: u32, pc: usize) -> Option<Element<'a>> {
         match self.effect(function, pc)? {
-            Effect::Element { base, bounded: true, write } => {
-                Some(Element { sites: self.stage.sites(base.value), write })
-            }
+            Effect::Element { base, bounded: true, write } => Some(Element {
+                sites: self.stage.sites(base.value),
+                write: write.map(|slot| rep_of_slot(self.stage, slot)),
+            }),
             _ => None,
         }
     }
@@ -246,6 +252,107 @@ impl<'a> Proofs<'a> {
     /// The import binding store the solve proved, if any: a program with one has no projection.
     pub fn stored_import(&self) -> Option<StoredImport> {
         self.stage.import_stored().then_some(StoredImport { _sealed: () })
+    }
+
+    /// Whether some path reaches row `pc` of `function`.
+    pub fn reached(&self, function: u32, pc: usize) -> bool {
+        self.before(function, pc).is_some()
+    }
+
+    /// The slot register `register` holds before row `pc` of `function`; `None` where no path reaches the row.
+    fn slot(&self, function: u32, pc: usize, register: Register) -> Option<Slot> {
+        self.before(function, pc)?.slots.get(usize::from(register)).copied()
+    }
+
+    /// The representation register `register` holds before row `pc` of `function`.
+    pub fn rep_at(&self, function: u32, pc: usize, register: Register) -> RepResult {
+        self.slot(function, pc, register).map_or(Ok(None), |slot| rep_of_slot(self.stage, slot))
+    }
+
+    /// The representation of `function`'s `this` on entry.
+    pub fn rep_of_this(&self, function: u32) -> RepResult {
+        self.before(function, 0).map_or(Ok(None), |row| rep_of_slot(self.stage, row.this))
+    }
+
+    /// The representation `function` returns, where the solve reaches it (`Solved::returned`).
+    pub fn rep_returned(&self, function: u32) -> RepResult {
+        self.body(function).map_or(Ok(None), |solved| rep_of_slot(self.stage, solved.returned))
+    }
+
+    /// The representation register `register` takes from the normal results of row `pc` (`Solved::normal_result`).
+    pub fn rep_normal(&self, function: u32, pc: usize, instruction: WideInstruction, register: Register) -> RepResult {
+        let normal = self.body(function).and_then(|solved| solved.normal_result(pc, instruction, register));
+        normal.map_or(Ok(None), |slot| rep_of_slot(self.stage, slot))
+    }
+
+    /// The class of the value register `register` holds before row `pc` of `function`.
+    pub fn held_class(&self, function: u32, pc: usize, register: Register) -> Option<HeldClass> {
+        self.slot(function, pc, register).map(held_class_of)
+    }
+
+    /// Whether register `register` holds an int32 before row `pc` of `function`.
+    pub fn holds_int32(&self, function: u32, pc: usize, register: Register) -> bool {
+        self.held_class(function, pc, register) == Some(HeldClass::Int32)
+    }
+
+    /// Whether register `register` holds a text word before row `pc` of `function`.
+    pub fn text_at(&self, function: u32, pc: usize, register: Register) -> bool {
+        self.slot(function, pc, register).is_some_and(|slot| text_word(slot.ty))
+    }
+
+    /// The absent word register `register` holds whole before row `pc` of `function`: `undefined`'s or `null`'s.
+    pub fn held_absent(&self, function: u32, pc: usize, register: Register) -> Option<Absent> {
+        let slot = self.slot(function, pc, register)?;
+        if slot.value.word.as_constant().is_none() {
+            return None;
+        }
+        if slot.ty == Type::language(ValueType::Undefined) {
+            Some(Absent::Undefined)
+        } else if slot.ty == Type::language(ValueType::Null) {
+            Some(Absent::Null)
+        } else {
+            None
+        }
+    }
+
+    /// Whether register `register` holds an object or function value before row `pc` of `function`.
+    pub fn object_valued(&self, function: u32, pc: usize, register: Register) -> bool {
+        let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
+        self.slot(function, pc, register).is_some_and(|slot| slot.ty != Type::NEVER && slot.ty.is_subtype(objects))
+    }
+
+    /// Whether register `register` may lack an address before row `pc` of `function` while no representation proof
+    /// gives it a word, so a word home of it is not read.
+    pub fn word_unproven(&self, function: u32, pc: usize, register: Register) -> bool {
+        self.slot(function, pc, register).is_some_and(|slot| {
+            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(RepProof::Word)))
+        })
+    }
+
+    /// The parameters of `function` (its record) in the order its calling convention passes them: the bytecode's
+    /// parameter homes, and each environment parameter they omit must be a static capture of `source` the solve proves.
+    pub fn parameter_homes(&self, function: &Function, source: u32) -> Result<Vec<(u16, Register)>, String> {
+        // A materialized rest array belongs to the activation. A positional
+        // machine argument at the same index would supply its first element.
+        if function.rest && !function.rest_view() {
+            return Err("a rest array requiring an activation".into());
+        }
+        let homes = unfold::parameter_homes(function);
+        if homes.len() != usize::from(function.params) {
+            for parameter in 0..function.params {
+                if homes.binary_search_by_key(&parameter, |&(position, _)| position).is_ok() {
+                    continue;
+                }
+                let value = self
+                    .stage
+                    .captured_parameter(source, parameter)
+                    .ok_or_else(|| format!("an unproven environment parameter {parameter}"))?;
+                if rep_of_slot(self.stage, value).map_err(|why| why.to_string())? != Some(RepProof::Static) {
+                    return Err(format!("a dynamic environment parameter {parameter}"));
+                }
+            }
+        }
+        Ok(homes)
     }
 
     /// How often body `function` runs in one run of the program.
