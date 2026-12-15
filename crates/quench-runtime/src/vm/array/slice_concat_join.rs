@@ -74,7 +74,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         if self.call.declined_fast.take() != Some(Native::ArraySlice)
-            && let Some(sliced) = self.plain_array_slice(this, args)
+            && let Some(sliced) = self
+                .prove_dense(this)
+                .and_then(|proof| self.plain_array_slice(proof, args))
         {
             return Ok(sliced);
         }

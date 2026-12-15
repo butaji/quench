@@ -36,7 +36,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The plain body (`plain_array_at`) first: an int32 index into a present element needs
         // no guest code.
-        if let Some(value) = self.plain_array_at(this, args) {
+        if let Some(value) = self
+            .prove_dense(this)
+            .and_then(|proof| self.plain_array_at(proof, args))
+        {
             return Ok(value);
         }
         let object = self.box_object_or_type_error(p, this)?;
