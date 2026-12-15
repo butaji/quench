@@ -243,7 +243,7 @@ impl<'f> Definer<'_, '_, 'f> {
             if !open {
                 continue;
             }
-            let Some(before) = self.proven(|proofs| proofs.row(self.index, pc)) else {
+            let Some(before) = self.module.world.row(self.index, pc) else {
                 // No path reaches this pc: its block traps, which no run reaches.
                 code::unreachable(self.builder);
                 open = false;
@@ -320,7 +320,7 @@ impl<'f> Definer<'_, '_, 'f> {
     }
 
     /// All row, call and edge accesses use the same Cranelift homes.
-    fn registers<'a>(&'a mut self, before: &'a RowFacts) -> (&'a mut Builder<'f>, Registers<'a>) {
+    fn registers<'a>(&'a mut self, before: &'a RowFacts<'a>) -> (&'a mut Builder<'f>, Registers<'a>) {
         let homes = Registers {
             locals: &mut self.locals,
             module: self.module,

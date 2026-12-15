@@ -69,7 +69,7 @@ pub use quench_runtime::staged::proofs::ClosedRep as Rep;
 /// representation its fact names.
 pub trait Homes {
     /// The decided facts of the row being defined, when the caller has them (`RowFacts`, sealed by the solve).
-    fn row(&self) -> Option<&RowFacts> {
+    fn row(&self) -> Option<&RowFacts<'_>> {
         None
     }
 
