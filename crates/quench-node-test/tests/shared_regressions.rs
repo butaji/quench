@@ -3,90 +3,20 @@
 mod support;
 
 use quench_stack::verdict::Verdict;
-use support::{matches_node as run_regression, observe_node_source, observe_source};
+use support::{matches_node as run_regression, observe_source};
 
 #[macro_use]
 #[path = "support/fixture.rs"]
 mod fixture;
 regression!(strict_assert_aliases_preserve_identity_and_strict_comparison);
-
-const DELETED_GLOBAL_READ_SOURCE: &str = r#"
-globalThis.LateGlobal = 1;
-function read() { try { return LateGlobal; } catch (error) { return error.name; } }
-for (let i = 0; i < 20; i++) read();
-delete globalThis.LateGlobal;
-console.log(String(read()));
-"#;
-
-/// A lane read of a global name whose site cached the binding must raise once the global
-/// object's property is deleted, as the binding's [[Get]] on an absent name does
-/// (7c042285b): Node's global object reaches the miss path the runtime CLI's does not.
-#[test]
-fn deleted_global_read_in_a_warmed_function_raises_reference_error() {
-    let node = observe_node_source(DELETED_GLOBAL_READ_SOURCE);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&node.stdout).trim(),
-        "ReferenceError"
-    );
-    let quench = observe_source(DELETED_GLOBAL_READ_SOURCE);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
-}
-
-const WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE: &str = r#"
-class A { #e; x = 1; constructor(a) { this.#e = a; } get e() { return this.#e; } }
-let sum = 0;
-for (let i = 0; i < 50; i++) sum += new A(i).e + new A(i).x;
-function call(f) { return f(1); }
-const errors = [];
-for (let i = 0; i < 50; i++) { try { call(A); errors.push('none'); } catch (error) { errors.push(error.name); } }
-class R { constructor(o) { if (o) return o; } }
-const marker = {};
-console.log(sum, errors[0], errors[49], new R(marker) === marker, new R(0) instanceof R);
-"#;
-
-/// A base class constructor runs frameless when constructed; its plain calls keep taking a
-/// frame, whose call raises the TypeError, however often the class was constructed first.
-#[test]
-fn warmed_class_constructor_still_rejects_calls_without_new() {
-    let node = observe_node_source(WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&node.stdout).trim(),
-        "1275 TypeError TypeError true true"
-    );
-    let quench = observe_source(WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
-}
-
-const STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE: &str = r#"
-function g(a, b, c, x) { return arguments.length + 90; }
-function p1(x) {
-  "use strict";
-  g(1, 2, 3, x);
-  return x;
-}
-console.log(p1(7));
-"#;
-
-#[test]
-fn strict_call_followed_by_return_of_another_register_matches_node() {
-    let node =
-        observe_node_source(STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench =
-        observe_source(STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE);
-    assert_eq!(
-        quench.outcome(),
-        Verdict::Pass,
-        "Quench failed: {:?}",
-        quench.worker
-    );
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
-    assert_eq!(node.stdout, b"7\n");
-}
+// A lane read of a global name whose site cached the binding must raise once the global
+// object's property is deleted, as the binding's [[Get]] on an absent name does
+// (7c042285b): Node's global object reaches the miss path the runtime CLI's does not.
+regression!(deleted_global_read_in_a_warmed_function_raises_reference_error);
+// A base class constructor runs frameless when constructed; its plain calls keep taking a
+// frame, whose call raises the TypeError, however often the class was constructed first.
+regression!(warmed_class_constructor_still_rejects_calls_without_new);
+regression!(strict_call_followed_by_return_of_another_register_matches_node);
 // `Array(...)` makes the closure-holding activation a frame between its `arguments`
 // reads, and `peek.caller` reads the frame stack from a frameless caller.
 regression!(warmed_frameless_calls_keep_arguments_and_legacy_caller_like_node);
