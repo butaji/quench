@@ -432,22 +432,13 @@ impl ConditionCompiler<Expr> for Compiler {
         let saved = self.fn_mut().next_reg;
         let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
-    }
-
-    fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
-        let Expr::Binary {
-            op, left, right, ..
-        } = value
-        else {
-            return None;
-        };
-        let operator = comparison_op_code(*op)?;
-        let saved = self.fn_mut().next_reg;
-        let left = self.compile_operand(left);
-        let right = self.compile_operand(right);
-        self.fn_mut().next_reg = saved;
-        Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
+        let code = &mut self.fn_mut().code;
+        // A computed value is a temporary this jump alone reads; a variable's register is not.
+        if matches!(peel_parens(value), Expr::Name(..)) {
+            code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+        } else {
+            code.jump_on_temp(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+        }
     }
 }
 
@@ -479,14 +470,6 @@ fn binary_op_code(op: BinOp) -> u32 {
         .find(|&&(k, _)| k == op)
         .expect("short-circuit handled before binary_op_code")
         .1
-}
-
-fn comparison_op_code(op: BinOp) -> Option<u32> {
-    matches!(
-        op,
-        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
-    )
-    .then(|| binary_op_code(op))
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32
