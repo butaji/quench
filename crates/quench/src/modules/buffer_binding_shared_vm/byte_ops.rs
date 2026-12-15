@@ -1,5 +1,6 @@
 //! The byte helpers and natives of `internalBinding('buffer')`: copies, comparisons, fill
 //! patterns, byte swaps and the ArrayBuffer helpers.
+use crate::modules::util_shared_vm::out_of_range;
 use super::text::writable_prefix;
 use super::*;
 use crate::modules::buffer_codec as codec;

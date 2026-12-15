@@ -13,7 +13,7 @@ pub(crate) fn create(
         usages_arg,
         extractable_arg,
     ]: [RootId; 5] = first_args(c, args);
-    let mode = job_mode(c, mode_arg)?;
+    job_mode(c, mode_arg)?;
     uint(c, bits_arg)?;
     let fields = [
         ("mode", mode_arg),

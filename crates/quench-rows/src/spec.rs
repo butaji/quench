@@ -190,15 +190,13 @@ where
 {
     for input in inputs {
         let alone = s.spec(input.clone());
-        let left = Then(Id, &mut *s)
-            .spec(input.clone())
+        let left = Spec::<C, F>::spec(&mut Then(Id, &mut *s), input.clone())
             .map_err(|refused| match refused {
                 Refused::First(never) => match never {},
                 Refused::Second(refusal) => refusal,
             });
         assert_eq!(left, alone, "Then(Id, s) = s");
-        let right = Then(&mut *s, Id)
-            .spec(input.clone())
+        let right = Spec::<C, F>::spec(&mut Then(&mut *s, Id), input.clone())
             .map_err(|refused| match refused {
                 Refused::First(refusal) => refusal,
                 Refused::Second(never) => match never {},
@@ -236,7 +234,7 @@ mod tests {
         type Refusal = core::convert::Infallible;
 
         fn learn(&mut self, _code: &(), facts: u32) -> Result<u32, Self::Refusal> {
-            Ok((facts + 1).min(self.0))
+            Ok(facts + u32::from(facts < self.0))
         }
     }
 
@@ -262,9 +260,36 @@ mod tests {
     #[test]
     fn arrows_keep_the_category_laws() {
         let inputs = [Staged::new((), 0), Staged::new((), 3), Staged::new((), 7)];
-        assert_arrow_laws(&mut Analysis(Count(5)), &inputs, |a, b| a.min(&5) <= b);
+        assert_arrow_laws(&mut Analysis(Count(5)), &inputs, |a, b| a <= b);
         let tagged = [Staged::new("f", 0), Staged::new("f", 2)];
         assert_arrow_laws(&mut Tag, &tagged, |a, b| a <= b);
+    }
+
+    #[test]
+    fn regrouping_steps_preserves_the_result_and_the_refusing_step() {
+        // The nesting of Refused follows the syntax tree. Compare by step.
+        use Refused::{First, Second};
+        struct Increment;
+        impl Learn<(), u32> for Increment {
+            type Facts = u32;
+            type Refusal = ();
+            fn learn(&mut self, _: &(), facts: u32) -> Result<u32, ()> {
+                facts.checked_add(1).ok_or(())
+            }
+        }
+        for facts in [0, u32::MAX - 3, u32::MAX - 2, u32::MAX - 1, u32::MAX] {
+            let input = Staged::new((), facts);
+            let step = || Analysis(Increment);
+            let left = Then(Then(step(), step()), step())
+                .spec(input.clone())
+                .map_err(|e| match e {
+                    First(First(e)) => First(e),
+                    First(Second(e)) => Second(First(e)),
+                    Second(e) => Second(Second(e)),
+                });
+            let right = Then(step(), Then(step(), step())).spec(input);
+            assert_eq!(left, right);
+        }
     }
 
     #[test]

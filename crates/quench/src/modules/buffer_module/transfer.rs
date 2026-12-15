@@ -29,7 +29,7 @@ pub(super) fn fill_buffer(
     if checked && stop > length {
         return Err(out_of_bounds(c, None)?);
     }
-    if let Some(number) = number_of(c, value) {
+    if let Some(number) = number_option(c, value) {
         return fill_number(c, buffer, number, start, stop, length);
     }
     fill_binding(c, buffer, value, start, stop, text_encoding)
@@ -154,7 +154,7 @@ fn fill_binding(
         missing,
         &[buffer, value, start_value, stop_value, encoding_value],
     )?;
-    match number_of(c, result) {
+    match number_option(c, result) {
         Some(FILL_INVALID_VALUE) => Err(crate::modules::util_shared_vm::argument_value_error(
             c,
             value,

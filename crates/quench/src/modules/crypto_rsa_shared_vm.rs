@@ -5,6 +5,8 @@ use super::{
     crypto_asymmetric_shared_vm::native_key_type,
     crypto_digest::Digest,
 };
+use crate::host::shared_vm::marked_operation;
+use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
 };

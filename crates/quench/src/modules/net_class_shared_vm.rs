@@ -10,7 +10,6 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
 };
-use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "net_class_shared_vm/connect.rs"]

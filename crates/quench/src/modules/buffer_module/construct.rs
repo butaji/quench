@@ -178,7 +178,7 @@ fn from_object(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, Roo
     if !is_undefined(c, length)
         || c.has_builtin_brand_rooted(backing, BuiltinBrand::AnyArrayBuffer)?
     {
-        if number_of(c, length).is_none() {
+        if number_option(c, length).is_none() {
             return zeroed(c, 0).map(Some);
         }
         return from_array_like(c, value).map(Some);
@@ -207,7 +207,7 @@ pub(super) fn alloc_filled(
     encoding: RootId,
 ) -> Result<RootId, RootedError> {
     let buffer = zeroed(c, size)?;
-    let zero = number_of(c, fill_value) == Some(0.0);
+    let zero = number_option(c, fill_value) == Some(0.0);
     if !is_undefined(c, fill_value) && !zero && size > 0 {
         let (start, end) = (c.number(0.0), c.number(size as f64));
         fill_buffer(c, buffer, fill_value, start, end, encoding, false)?;

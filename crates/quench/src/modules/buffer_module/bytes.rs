@@ -137,7 +137,7 @@ pub(super) fn copy_view_bytes(
         );
     }
     let elements = get(c, view, "length")?;
-    let elements = number_of(c, elements).unwrap_or_default() as usize;
+    let elements = number_option(c, elements).unwrap_or_default() as usize;
     let Some((start, count)) = element_range(c, (offset, length), elements)? else {
         return zeroed(c, 0);
     };
@@ -191,7 +191,7 @@ pub(crate) fn slice(
     let count = end.saturating_sub(start);
     let backing = get(c, this, "buffer")?;
     let base = get(c, this, "byteOffset")?;
-    let base = number_of(c, base).unwrap_or_default() as usize;
+    let base = number_option(c, base).unwrap_or_default() as usize;
     let offset = c.number((base + start) as f64);
     let count = c.number(count as f64);
     construct_view(c, &[backing, offset, count])
@@ -205,7 +205,7 @@ pub(crate) fn index_of(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
-    let mode = number_of(c, data).unwrap_or_default();
+    let mode = number_option(c, data).unwrap_or_default();
     let (forward, includes) = match mode as u8 {
         SEARCH_LAST => (false, false),
         SEARCH_INCLUDES => (true, true),
@@ -235,7 +235,7 @@ pub(super) fn search_operands(
     let direction = c.boolean(forward);
     let end = c.number(length_of(c, buffer) as f64);
     let operands = [buffer, value, offset, direction, end];
-    if let Some(number) = number_of(c, value) {
+    if let Some(number) = number_option(c, value) {
         return search_number(c, operands, number);
     }
     let name = encoding_of(c, encoding)?;
@@ -308,7 +308,7 @@ fn search_number(
     let missing = c.undefined();
     let byte = c.number(f64::from((number as i64 as u32) & u32::from(u8::MAX)));
     let result = binding::index_of_number(c, missing, &[buffer, byte, offset, direction, end])?;
-    Ok(number_of(c, result).unwrap_or(-1.0))
+    Ok(number_option(c, result).unwrap_or(-1.0))
 }
 
 /// `indexOf` of a string in `encoding`.
@@ -324,7 +324,7 @@ fn search_string(
         missing,
         &[buffer, value, offset, encoding, direction, end],
     )?;
-    Ok(number_of(c, result).unwrap_or(-1.0))
+    Ok(number_option(c, result).unwrap_or(-1.0))
 }
 
 /// `indexOf` of a Buffer or Uint8Array in `encoding`.
@@ -340,7 +340,7 @@ fn search_buffer(
         missing,
         &[buffer, value, offset, encoding, direction, end],
     )?;
-    Ok(number_of(c, result).unwrap_or(-1.0))
+    Ok(number_option(c, result).unwrap_or(-1.0))
 }
 
 /// The TypeError an `indexOf` needle of any other type throws.
@@ -356,7 +356,7 @@ fn search_value_error(c: &mut Context<'_>, value: RootId) -> Result<RootedError,
 /// `buf.swap16()`, `swap32()`, `swap64()`; the data is the unit width in bytes.
 pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
-    let width = number_of(c, data).unwrap_or(SWAP_UNIT_WIDTH) as usize;
+    let width = number_option(c, data).unwrap_or(SWAP_UNIT_WIDTH) as usize;
     let length = length_of(c, this);
     if !length.is_multiple_of(width) {
         let error = c.range_error_rooted(&format!(
