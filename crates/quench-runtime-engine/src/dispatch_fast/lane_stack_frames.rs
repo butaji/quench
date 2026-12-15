@@ -261,18 +261,10 @@ impl LaneStack {
         self.refused & Admission::CONDITIONS != 0
     }
 
-    /// Takes the proof (`Admission::UNPROVEN`) from every script call entry of `view`, whose
-    /// entry cell just published a body: a proved call of it would skip the body.
-    pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
-        for entry in self
-            .resolved
-            .script_targets
-            .entries
-            .iter_mut()
-            .filter(|entry| std::ptr::eq(entry.view, view))
-        {
-            entry.admission.0 |= Admission::UNPROVEN;
-        }
+    /// Retires every script call target and link: a view whose entry cell just published a body
+    /// makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call would skip the body.
+    pub(crate) fn retire_view_targets(&mut self) {
+        self.clear_script_targets();
     }
 
     /// Whether cached calls are refused (`set_refused`).

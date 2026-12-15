@@ -17,13 +17,6 @@ pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> boo
     )
 }
 
-/// Whether `target` takes `argc` arguments and the lane stack holds it: `staged::call::admit_room` run on words.
-#[inline(always)]
-pub(super) fn admits_window_in_lane(vm: &Vm, target: &ScriptCallTarget, argc: u16) -> bool {
-    quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc))
-        && activation_room_in_lane(vm, target)
-}
-
 /// The values a leaf call of `target` passed `argc` copies into its window, where the stack holds
 /// it: all of them where its parameters take them, else its parameters' worth where the values
 /// past them are unobservable. A leaf reads no `arguments` (`call_body_forms::keeps_frame_state`),

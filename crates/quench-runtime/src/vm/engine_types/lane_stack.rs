@@ -171,6 +171,8 @@ pub struct ResolvedCalls {
     /// The reads call sites answered (`ReadMemo`), each in the slot its record names
     /// (`CallOperand::memo`).
     pub read_memos: Vec<ReadMemo>,
+    /// The call records a link installed under its own row (`LinkedCall`), retired with the targets they name.
+    pub linked_calls: Vec<LinkedCall>,
     /// The callee each in-place native row admits in this generation (`NativeIdentities`).
     pub native_identities: NativeIdentities,
 }
@@ -181,6 +183,7 @@ impl Default for ResolvedCalls {
             script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             read_memos: Vec::new(),
+            linked_calls: Vec::new(),
             native_identities: NativeIdentities::new(),
         }
     }
@@ -266,12 +269,14 @@ pub const LANE_STACK_ACTIVATIONS: usize = 1 << 16;
 pub const LANE_STACK_VALUES: usize = 1 << 20;
 
 impl LaneStack {
-    /// Forget resolved call targets, as the general loop's call target cache is reset.
+    /// Forget resolved call targets, as the general loop's call target cache is reset. Every link names an
+    /// entry of this cache, so the event that empties it retires the links too (`retire_linked_calls`).
     #[inline]
     pub fn clear_script_targets(&mut self) {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
         self.retire_memos();
+        self.retire_linked_calls();
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation

@@ -66,6 +66,17 @@ pub struct ReadMemo {
     pub read: MemoRead,
 }
 
+/// A call record a link installed under a row of its own (`LaneStack::resolved.linked_calls`): the row answers
+/// the call from the link's facts until the link's event retires them (`clear_script_targets`), which requickens
+/// the record to `unlinked`, the row it had before the link.
+#[derive(Clone, Copy)]
+pub struct LinkedCall {
+    /// The first record of the view the record lies in, which a retirement requickens the record through.
+    pub view: Ip,
+    pub site: Ip,
+    pub unlinked: LaneRow,
+}
+
 /// The leaf read form classified for a `ScriptCallTarget`'s returning or forwarding records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -304,7 +315,7 @@ impl Admission {
     /// (`script_call_leaf_prove_miss`, leaf-keeping-c.md): its entry activates as its
     /// registers alone (`CallEntry::activates`), the leaf call form's entry checked too, and its
     /// cell body unpublished. Every entry is remembered with it (`ScriptTargets::remember`), and
-    /// publishing a body sets it again on every entry of the view (`Vm::unprove_view_entries`).
+    /// publishing a body sets it again on every entry of the view (`LaneStack::retire_view_targets`).
     /// The lane's admission never carries it, so the proved call's one admission compare
     /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).

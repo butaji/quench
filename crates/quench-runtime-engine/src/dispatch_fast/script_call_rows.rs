@@ -74,7 +74,7 @@ impl<const ARGC: u16> CallForm for DirectForm<ARGC> {
 
     #[inline(always)]
     fn admits(self, cx: *mut LaneContext, _r: Registers, _i: &LaneInstruction, target: &ScriptCallTarget, argc: u16) -> bool {
-        argc <= FIXED_ARGUMENT_COPIES && admits_window_in_lane(unsafe { vm(cx) }, target, argc)
+        argc <= FIXED_ARGUMENT_COPIES && activation_room_in_lane(unsafe { vm(cx) }, target)
     }
 }
 
