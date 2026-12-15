@@ -28,14 +28,9 @@ use crate::vm::operations::{
 };
 use crate::words::*;
 
-#[path = "numeric/arith.rs"]
-mod arith;
-#[path = "numeric/bitwise.rs"]
-mod bitwise;
-#[path = "numeric/guard.rs"]
-mod guard;
-#[path = "numeric/math.rs"]
-mod math;
+#[macro_use]
+#[path = "numeric_modules.rs"]
+mod numeric_modules;
 
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
@@ -160,36 +155,6 @@ fn not_row(mut frame: Places, truth: TruthRule) -> Out {
     finish(frame, matches!(negated, Step::Value(_)))
 }
 
-/// The jumps, the poll and the tests that branch: `control_row`'s jumps, then the bit test and the nullish and
-/// boolean identity tests of the arithmetic module.
-#[inline(always)]
-fn test_run<const K: u8>(frame: Places) -> Out {
-    dispatch_static! { K,
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K>(frame),
-        BIT_TEST => arith::bit_test_row(frame),
-        NULLISH_EQ => arith::nullish_row::<false>(frame),
-        NULLISH_NE => arith::nullish_row::<true>(frame),
-        BOOL_TRUE => arith::boolean_row::<true>(frame),
-        BOOL_FALSE => arith::boolean_row::<false>(frame),
-        _ => tag_init(frame.s),
-    }
-}
-
-/// The guard, unbox and truth rows, then the jumps and tests of `test_run`.
-#[inline(always)]
-fn control_run<const K: u8, const D: u8>(frame: Places) -> Out {
-    dispatch_static! { K,
-        GUARD => guard::guard_row::<D>(frame),
-        UNBOX => guard::unbox_row(frame),
-        UNBOX_INT => guard::unbox_int_row(frame),
-        JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
-        JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
-        JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
-        JUMP_FALSE_NF => truth_row::<false>(frame, TruthRule::NullishOrFalse),
-        _ => test_run::<K>(frame),
-    }
-}
-
 /// The tag of a fresh int slot: the upper half of its word. No staged operation writes a slot's
 /// tag half alone; the stencil's own representation write.
 #[inline(always)]
@@ -199,21 +164,31 @@ fn tag_init(s: S) -> Out {
     Out::Next(s)
 }
 
-/// Source positions are frame data. The destination selects the guard and
-/// unsigned shift fallback. Both are fixed before the operation is inlined.
-#[inline(always)]
-pub(crate) fn run<const K: u8, const D: u8, const DOUBLE: bool, const SPEC: bool>(
-    s: S,
-    a: u8,
-    b: u8,
-) -> Out {
-    let frame = Places::at(s, D, a, b);
-    dispatch_static! { K,
-        MOVE | COPY | SPILL => copy_row(frame),
-        ADD..=DIV => arith::arith_row::<K, DOUBLE, SPEC>(frame),
-        ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>(frame),
-        AND..=USHR => bitwise::bitwise_row::<K, D>(frame),
-        LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>(frame),
-        _ => math::math_run::<K, D, SPEC>(frame),
-    }
+macro_rules! dispatch {
+    ($($module:ident $label:literal $path:literal { $($kind:pat => $run:expr,)+ })+) => {
+        $(
+            #[cfg(stencil_family = $label)]
+            #[path = $path]
+            mod $module;
+        )+
+
+        #[inline(always)]
+        pub(crate) fn run<const K: u8, const D: u8, const DOUBLE: bool, const SPEC: bool>(
+            s: S, a: u8, b: u8,
+        ) -> Out {
+            let frame = Places::at(s, D, a, b);
+            dispatch_static! { K,
+                $($(#[cfg(stencil_family = $label)] $kind => $run(frame),)+)+
+                MOVE | COPY | SPILL => copy_row(frame),
+                JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K>(frame),
+                JUMP_TRUE => truth_row::<true>(frame, TruthRule::Coercive),
+                JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
+                JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
+                JUMP_FALSE_NF => truth_row::<false>(frame, TruthRule::NullishOrFalse),
+                TAG_INIT => tag_init(frame.s),
+                _ => unreachable!(),
+            }
+        }
+    };
 }
+numeric_modules!(dispatch);

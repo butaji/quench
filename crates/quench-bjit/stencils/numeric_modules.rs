@@ -1,0 +1,34 @@
+//! Project the same Number cases into shard dependencies and static dispatch.
+macro_rules! numeric_modules {
+    ($emit:ident) => {
+        $emit! {
+            arith "arith" "numeric/arith.rs" {
+                ADD..=DIV => arith::arith_row::<K, DOUBLE, SPEC>,
+                ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>,
+                LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>,
+                BIT_TEST => arith::bit_test_row,
+                NULLISH_EQ => arith::nullish_row::<false>,
+                NULLISH_NE => arith::nullish_row::<true>,
+                BOOL_TRUE => arith::boolean_row::<true>,
+                BOOL_FALSE => arith::boolean_row::<false>,
+            }
+            bitwise "bitwise" "numeric/bitwise.rs" {
+                AND..=USHR => bitwise::bitwise_row::<K, D>,
+            }
+            guard "guard" "numeric/guard.rs" {
+                GUARD => guard::guard_row::<D>,
+                UNBOX => guard::unbox_row,
+                UNBOX_INT => guard::unbox_int_row,
+            }
+            math "math" "numeric/math.rs" {
+                REM => math::remainder_row::<SPEC>,
+                MATH_FIRST..=MATH_LAST => math::math_row::<K>,
+                MIN | MAX => math::extreme_row::<K>,
+                IMUL => math::imul_row::<SPEC>,
+                CLZ32 => math::leading_zeros_row,
+                INT_CASE => math::int_case_row,
+                NOT | NOT_NF | NEG => math::unary_row::<K>,
+            }
+        }
+    };
+}

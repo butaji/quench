@@ -110,9 +110,9 @@ pub mod layout;
 /// Check exhaustiveness once, then give monomorphization a constant boolean per arm so
 /// an edit in one family only invalidates shards that actually use it.
 macro_rules! dispatch_static {
-    ($kind:expr, $($variant:pat => $row:expr,)+) => {{
-        const { match $kind { $($variant => (),)+ } }
-        $(if const { matches!($kind, $variant) } {
+    ($kind:expr, $($(#[$attr:meta])* $variant:pat => $row:expr,)+) => {{
+        const { match $kind { $($(#[$attr])* $variant => (),)+ } }
+        $( $(#[$attr])* if const { matches!($kind, $variant) } {
             return $row;
         })+
         unreachable!()
