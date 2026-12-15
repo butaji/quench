@@ -19,8 +19,7 @@ impl Vm {
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_segmenter_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::SegmenterPrototype, prototype);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_non_writable_property(constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -51,17 +50,19 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<Value, JsError> {
         let segments_prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm
-            .intrinsics
-            .intl_segments_prototypes
-            .insert(global, segments_prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::SegmentsPrototype,
+            segments_prototype,
+        );
         let iterator_prototype =
             self.realm.intrinsics.builtin_prototypes[&(global, Native::Iterator)];
         let iterator_prototype = self.allocate_object(Self::empty_object(iterator_prototype));
-        self.realm
-            .intrinsics
-            .intl_segment_iterator_prototypes
-            .insert(global, iterator_prototype);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::SegmentIteratorPrototype,
+            iterator_prototype,
+        );
         self.install_builtin_to_string_tag(iterator_prototype, "Segmenter String Iterator")?;
         let next = self.native_with_realm(Native::IntlSegmenterIteratorNext, global, global);
         self.set_builtin_function_name(next, "next")?;
@@ -180,7 +181,11 @@ impl Vm {
                 .collect();
             let boundaries = vm.new_array(boundaries);
             let input = vm.allocate_string(input);
-            let prototype = vm.realm.intrinsics.intl_segments_prototypes[&vm.realm.globals];
+            let prototype = vm.realm.intrinsics.intl_required(
+                vm.realm.globals,
+                IntlIntrinsic::SegmentsPrototype,
+                "Intl.Segments prototype",
+            )?;
             let object = vm.allocate_object(Self::empty_object(prototype));
             let data = vm.new_array(vec![segmenter, input, boundaries]);
             vm.set_hidden_value(object, SEGMENTS_DATA_SLOT, data)?;
@@ -200,8 +205,11 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))?;
         self.with_call_roots([this, data].into_iter().chain(args.iter().copied()), |vm| {
             if native == Native::IntlSegmenterSegmentsIterator {
-                let prototype =
-                    vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
+                let prototype = vm.realm.intrinsics.intl_required(
+                    vm.realm.globals,
+                    IntlIntrinsic::SegmentIteratorPrototype,
+                    "Intl.SegmentIterator prototype",
+                )?;
                 return Ok(vm.allocate_iterator(IteratorRecord::new(
                     Self::empty_object(prototype),
                     data,

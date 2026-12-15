@@ -11,9 +11,12 @@ use quench_runtime::staged::{
     Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved, Region as EffectRegion,
     ShapeFact, Shaped, Stage, StoreCell, Viewed, tag,
 };
+use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::{
     BindingTime, Division, Proof, Provenance, Representation, SiteProof, Type, VerifiedFact,
 };
+use quench_runtime::vm::{IntlIntrinsic, IntlRealmIntrinsics, RealmIntrinsics, Vm};
+use quench_runtime::Value;
 
 const SAMPLE_WORD: u64 = 42;
 const OTHER_WORD: u64 = 99;
@@ -22,6 +25,7 @@ const EXPECTED_FACT_SIZE: usize = 0;
 const LEGAL_PROVENANCE_COUNT: usize = 7;
 const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
 const ZERO_OFFSET: i32 = 0;
+const EXPECTED_INTL_SLOT_COUNT: usize = 20;
 
 fn _weaken_to_shaped<W: Copy, T: Implies<tag::Shaped>>(proved: Proved<W, T>) -> Shaped<W> {
     proved.weaken()
@@ -241,3 +245,53 @@ fn store_cells_match_per_width_stage_methods() {
         assert_eq!(by_cell, by_name);
     }
 }
+
+#[test]
+fn intl_realm_intrinsics_slots_are_isolated() {
+    assert_eq!(IntlIntrinsic::COUNT, EXPECTED_INTL_SLOT_COUNT);
+    let mut slot_table = IntlRealmIntrinsics::default();
+    assert_eq!(slot_table.get(IntlIntrinsic::CollatorPrototype), None);
+    let marker = Value::number(SAMPLE_WORD as f64);
+    slot_table.set(IntlIntrinsic::CollatorPrototype, marker);
+    assert_eq!(slot_table.get(IntlIntrinsic::CollatorPrototype), Some(marker));
+    assert_eq!(slot_table.get(IntlIntrinsic::CollatorConstructor), None);
+}
+
+#[test]
+fn realm_intrinsics_unifies_intl_lookup_and_prototype_slots() {
+    let marker = Value::number(SAMPLE_WORD as f64);
+    let neighbor = Value::number(OTHER_WORD as f64);
+    let mut intrinsics = RealmIntrinsics::default();
+    let realm_a = Value::direct_object(SAMPLE_WORD as u32);
+    let realm_b = Value::direct_object(OTHER_WORD as u32);
+    intrinsics.set_intl(realm_a, IntlIntrinsic::DateTimeFormatPrototype, marker);
+    intrinsics.set_intl(realm_b, IntlIntrinsic::LocalePrototype, neighbor);
+    assert_eq!(
+        intrinsics.intl(realm_a, IntlIntrinsic::DateTimeFormatPrototype),
+        Some(marker)
+    );
+    assert_eq!(intrinsics.intl(realm_a, IntlIntrinsic::LocalePrototype), None);
+    assert_eq!(
+        intrinsics.intl_realm_for(IntlIntrinsic::DateTimeFormatPrototype, marker),
+        Some(realm_a)
+    );
+    assert_eq!(
+        intrinsics.intl_realm_for(IntlIntrinsic::LocalePrototype, neighbor),
+        Some(realm_b)
+    );
+    assert!(
+        intrinsics
+            .intl_required(realm_a, IntlIntrinsic::LocalePrototype, "Intl.Locale")
+            .is_err()
+    );
+    assert_eq!(
+        Vm::intl_constructor_prototype(Native::IntlNumberFormat),
+        Some(IntlIntrinsic::NumberFormatPrototype)
+    );
+    assert_eq!(
+        Vm::intl_constructor_prototype(Native::IntlLocale),
+        Some(IntlIntrinsic::LocalePrototype)
+    );
+    assert_eq!(Vm::intl_constructor_prototype(Native::Object), None);
+}
+

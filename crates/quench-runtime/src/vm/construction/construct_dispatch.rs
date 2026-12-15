@@ -259,7 +259,7 @@ impl Vm {
         new_target: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let takes_new_target_prototype = self.intl_constructor_prototypes(native).is_none()
+        let takes_new_target_prototype = Self::intl_constructor_prototype(native).is_none()
             && !native.constructs_from_new_target()
             && native != Native::Proxy
             && !(native == Native::Object
