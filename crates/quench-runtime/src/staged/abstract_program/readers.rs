@@ -114,7 +114,7 @@ impl Abstract {
         }
         self.watch_field(site, atom);
         !self.escaped()
-            && self.runs_once(summary as u32)
+            && self.allocated_once(at.0, at.1)
             && !self.objects.released.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && !self

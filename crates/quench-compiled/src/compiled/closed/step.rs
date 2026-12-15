@@ -1,5 +1,6 @@
 //! The staged step of a closed instruction (`step`): which row families its plans admit, its decoded operation, and what
 //! its outcome defines in the caller's homes.
+use super::calls::Called;
 use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
@@ -37,8 +38,8 @@ pub fn step(
     let Some(operation) = decoded_operation(&plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
-    // A projected no-op has no residual access requiring a plan.
-    if !matches!(operation, staged::Operation::Nop) && !admitted(&plans, instruction.op().staged()) {
+    // A projected no-op has no residual access requiring a plan, and a Static result needs none to define nothing.
+    if !matches!(operation, staged::Operation::Nop) && !plans.static_result && !admitted(&plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
@@ -92,9 +93,10 @@ fn run_row(
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
     edges: Option<&dyn EdgeEmitter>,
-) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
+) -> Result<(staged::Step<ir::Value, Flow>, Option<Called>), Residue> {
     let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, edges);
-    if residue || has_predecessor(builder, miss) {
+    // A Static result reads its operands as the caller's values: a read with no word is no residue there.
+    if (residue && !plans.static_result) || has_predecessor(builder, miss) {
         return Err(Residue);
     }
     Ok((step, called))
@@ -112,13 +114,9 @@ fn execute(
     edges: Option<&dyn EdgeEmitter>,
 ) -> (
     staged::Step<ir::Value, Flow>,
-    Option<staged::Invocation>,
+    Option<Called>,
     bool,
 ) {
-    // A `super(...)` is the call of the frame's `this` the caller realizes (`Stepped::Call`), not a word here.
-    if let Some(site) = operation.super_invocation() {
-        return (staged::Step::Unresolved, Some(site), false);
-    }
     let mut stage = Emit {
         builder: &mut *builder,
         property_values: None,
@@ -126,6 +124,11 @@ fn execute(
         payload: None,
     };
     let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, edges };
+    // A `super(...)` is the call of the frame's `this` the caller realizes (`Stepped::Call`), not a word here; its edge
+    // test is emitted in the row, as a call's is (`guarded_call`).
+    if let Some(site) = operation.super_invocation() {
+        return (staged::Step::Unresolved, frame.guarded_call(&mut stage, &site), false);
+    }
     let registers = frame.homes.register_count();
     let mut guided = GuidedFrame::new(&mut frame, registers, |frame, register| {
         frame.homes.slot(register)
@@ -221,14 +224,17 @@ fn settle(
     plans: &ClosedPlans,
     instruction: WideInstruction,
     step: staged::Step<ir::Value, Flow>,
-    called: Option<staged::Invocation>,
+    called: Option<Called>,
 ) -> Result<Option<Stepped>, Residue> {
-    if let Some(site) = called {
-        return Ok(Some(Stepped::Call(site)));
+    match called {
+        Some(Called::Invoke(site)) => return Ok(Some(Stepped::Call(site))),
+        Some(Called::Raised) => return Ok(Some(Stepped::Realized)),
+        None => {}
     }
     match step {
         staged::Step::Value(word) => {
-            if let Some((word, rep)) = plans.defined(word) {
+            // A Static result defines no word: the caller holds its value whole.
+            if let Some((word, rep)) = plans.defined(word).filter(|_| !plans.static_result) {
                 let word = byte_of(builder, word, rep);
                 homes.write(builder, instruction.result_register(), word, rep)
             }

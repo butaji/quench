@@ -149,8 +149,8 @@ impl Unit<'_> {
     }
 
     /// The name of global atom `atom`, as the set names it (`ProgramSet::names`).
-    pub(super) fn atom_name(&self, atom: u32) -> &str {
-        self.set.names().get(atom as usize).map_or("?", |name| &**name)
+    pub(super) fn atom_name(&self, atom: quench_runtime::bytecode::Atom) -> &str {
+        self.set.names().get(atom.index()).map_or("?", |name| &**name)
     }
 
     /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and a root,

@@ -3,12 +3,12 @@
 //! its rows; the facts it assumes are the image contract (`contract`), from which the one abstract solver
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
-use quench_rows::region::Region;
-use quench_rows::snapshot::ProvenFact;
+use super::files::Closed;
 use super::refusal::{ProgramRefusal, Rule};
+use quench_rows::region::Region;
 use quench_rows::residual::{Either, JonesOptimal, Residual};
+use quench_rows::snapshot::ProvenFact;
 use quench_rows::{Combinator, Projection, Tier};
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
@@ -34,13 +34,10 @@ pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapsho
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let open_because = program.dynamic_code();
-    match quench_edge::prove_closed_world(open_because) {
-        Some(proven) => {
-            let proof = Proof::new(&proven, stamp);
-            Ok(Snapshot::single(proof))
-        }
-    }
+    let open_because = closed.files().iter().find_map(|file| file.program.dynamic_code());
+    let proven = quench_edge::prove_closed_world(open_because)
+        .ok_or_else(|| Rule::DynamicCode(open_because.unwrap_or_default().to_owned()))?;
+    Ok(Snapshot::single(Proof::new(&proven, stamp)))
 }
 
 /// A projection's plan: the relocatable object of a closed program, which nothing runs. Only the lifecycle's
@@ -57,7 +54,7 @@ impl AsRef<[u8]> for Object {
     }
 }
 
-/// The AOT projection of `program`, for `target`, its entry script named `path`.
+/// Project a closed program for this native target.
 pub(super) struct Aot<'a> {
     pub(super) target: &'a NativeTarget,
 }
@@ -88,7 +85,7 @@ impl Projection for Aot<'_> {
         if !facts.holds(ProvenFact::ClosedWorld) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        let object = super::module::object(closed, self.target)?;
         // An image keeps no exit edge: the closed solve refuses every open guard (`Missing::OpenGuard`), so no guard
         // leaves the code, and its support edges are calls that name no exit (`residual_report::census`).
         match Residual::classify(Object(object), Vec::new()) {

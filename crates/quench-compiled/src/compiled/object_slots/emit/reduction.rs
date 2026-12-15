@@ -59,56 +59,6 @@ fn provision(builder: &mut Builder<'_>, kernel: &Kernel<'_>) -> Option<()> {
     Some(())
 }
 
-use quench_runtime::ResidualProgram;
-use quench_runtime::staged::DecodeContext;
-use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_frame::AbstractFrame;
-use quench_runtime::staged::abstract_program;
-use quench_runtime::staged::abstract_stage::Abstract;
-use quench_runtime::vm::specializer::Specializer;
-
-/// Specialize from one entry's register facts. The caller chooses the
-/// scope of those facts and the storage policy for the result.
-struct Rows<'a, 'p> {
-    facts: &'a mut Abstract,
-    context: DecodeContext<'p>,
-    entry: (u32, AbstractFrame),
-}
-
-impl super::Emit<'_, '_> {
-    pub fn rows<'a, 'p>(
-        facts: &'a mut Abstract,
-        context: DecodeContext<'p>,
-        entry: (u32, AbstractFrame),
-    ) -> impl Specializer<Residual = Vec<Option<Solved>>> {
-        Rows {
-            facts,
-            context,
-            entry,
-        }
-    }
-}
-
-impl Specializer for Rows<'_, '_> {
-    type Residual = Vec<Option<Solved>>;
-
-    fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        let (index, frame) = self.entry;
-        let source = index as usize;
-        if source >= program.functions.len()
-            || frame.slots.len() != usize::from(program.lowered_function(source).registers)
-        {
-            return Err("entry facts do not match the function's register window".into());
-        }
-        Ok(abstract_program::project_with::<super::Emit<'_, '_>>(
-            self.facts,
-            program,
-            self.context,
-            (index, frame),
-        ))
-    }
-}
-
 impl super::Emit<'_, '_> {
     pub(crate) fn closed_rows(
         stage: quench_runtime::staged::closed_world::Stage,

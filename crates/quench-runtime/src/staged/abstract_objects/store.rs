@@ -127,6 +127,7 @@ impl Abstract {
             {
                 self.changed(Location::Object(site));
             }
+            self.observe_writer(site, atom);
             self.grow((site, atom), value);
             if self.objects.released.contains(site as usize) {
                 self.release([value]);

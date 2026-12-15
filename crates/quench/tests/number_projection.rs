@@ -314,31 +314,3 @@ fn scalar_loop(arg: &str) -> String {
         end
         local v = f({arg}) return v")
 }
-
-#[test]
-fn emit_specialization_accepts_only_the_entry_register_window() {
-    use quench_runtime::staged::abstract_frame::{AbstractFrame, Effect, Slot};
-    use quench_runtime::staged::abstract_stage::Abstract;
-    use quench_runtime::staged::{Constant, DecodeContext};
-    use quench_runtime::vm::specializer::Specializer;
-
-    let program = compiler::compile_chunk(scalar_loop("6").as_bytes(), "entry.lua").unwrap();
-    let constants = |i| Constant::from_pool(&program, i);
-    let context = DecodeContext {
-        constant_at: Some(&constants),
-        ..DecodeContext::of(&program)
-    };
-    let width = usize::from(program.lowered_function(0).registers);
-    let run = |index, size| {
-        let mut facts = Abstract::bare_host(&LuaHost::new("entry.lua", Vec::new()), "_G");
-        let mut frame = AbstractFrame::new(size, Slot::ANY);
-        frame.slots.fill(Slot::ANY);
-        object_slots::Emit::rows(&mut facts, context, (index, frame)).specialize(&program)
-    };
-    assert!(run(u32::MAX, width).is_err());
-    assert!(run(0, width + 1).is_err());
-    let solved = run(0, width).unwrap();
-    assert!(solved[0].as_ref().unwrap().before.iter().flatten().any(|row| {
-        matches!(row.effect, Some(Effect::Constant(value)) if value.as_int() == Some(15))
-    }));
-}

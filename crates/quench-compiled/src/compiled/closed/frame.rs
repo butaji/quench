@@ -1,7 +1,8 @@
 //! The register frame of a closed function (`ClosedFrame`): its homes, plans and residue, the operand and slot reads
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use super::*;
-use quench_runtime::staged::optic::{CellLens, Lens};
+use super::calls::Called;
+use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
@@ -29,8 +30,9 @@ pub(super) struct ClosedFrame<'h, 'p, H: Homes> {
     pub(super) residue: bool,
     /// The plans the running instruction reads, borrowed: a property query hands out `Copy` handles to them.
     pub(super) plans: &'p ClosedPlans,
-    /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
-    pub(super) called: Option<staged::Invocation>,
+    /// The call the row decoded, handed to the caller (`CallFrame::call_helper`): its call site, or the raise of its
+    /// edge test (`guarded_call`).
+    pub(super) called: Option<Called>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
     /// The caller's host edges (the image's support imports), which the host rows call by id (`EdgeEmitter`).
@@ -50,7 +52,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return None;
         };
         let address = staged::sealed::element(stage, array, index);
-        Some(place.element_lens().get(stage, address))
+        Some(ElementLens(place).get(stage, address))
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
@@ -127,7 +129,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let (cell, record, write) = self.slot_cell(at)?;
         let write = write?;
         let value = enter(stage, value, from, cell.place.held, write);
-        let proof = self.plans.proofs.mint(write.store);
+        let proof = self.plans.proofs.stored.mint(write.store);
         cell.put(stage, record, quench_facts::held::StoredValue::with(value, proof));
         Some(())
     }
@@ -157,7 +159,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
         let word = value.word();
-        place.element_lens().put(stage, address, value);
+        ElementLens(place).put(stage, address, value);
         Some(word)
     }
 
@@ -191,7 +193,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         destination: Register,
-        _atom: Atom,
+        _atom: u32,
     ) -> Option<()> {
         let error = self.plans.unbound?;
         self.homes
@@ -201,8 +203,8 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
 }
 impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
-    /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
-    /// closed function (or host edge) its facts name (`Stepped::Call`).
+    /// A closed call has no VM to run it: the row emits the solve's edge test of the call (`guarded_call`), and the
+    /// decoded site goes to the caller, which calls the closed function (or host edge) its facts name (`Stepped::Call`).
     fn call_helper(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -235,7 +237,7 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             self.homes.write(stage.builder, site.result, present, Rep::Byte);
             return Some(present);
         }
-        self.called = Some(*site);
+        self.called = Some(self.guarded_call(stage, site)?);
         Some(stage.constant(0))
     }
 }

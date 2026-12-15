@@ -1,16 +1,16 @@
-//! The field and object accesses of a function's rows: named reads and stores of records, the static folds that
-//! emit nothing, and a construction's record from the arena. Which access a row makes, its receiver's sites and
+//! The field and object accesses of a function's rows: named reads and stores of records, the Static reads a row
+//! defines without a word, and a construction's record from the arena. Which access a row makes, its receiver's sites and
 //! whether the receiver is a record are the solve's sealed answers (`Proofs::field_at`, `element_at`, `constructed_at`).
 use super::super::homes;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, source_of};
+use super::Definer;
 use quench_layers::engine::closed::{
     ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, held_rep, initial_word,
 };
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Register, WideInstruction};
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::lifetime::{Placed};
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
@@ -25,24 +25,21 @@ impl Definer<'_, '_, '_> {
     pub(super) fn field_plans(
         &mut self,
         pc: usize,
-        instruction: WideInstruction,
+        static_result: bool,
         tickets: &mut ClosedProofs,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
         let Some(field) = module.world.proven(|proofs| proofs.field_at(self.index, pc)) else {
             return Ok((None, None));
         };
-        let name = || self.module.program.atoms.get(atom.index()).unwrap_or("?");
+        let (atom, access) = (field.atom(), field.access());
         // The receiver must be a record even when its field has no residual word.
         let sites = field.record_sites().map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
         if let Some(plans) = self.register_read(pc, access, atom)? {
             return Ok(plans);
         }
-        let defined = match access {
-            Access::Read(destination, _) => self.defines_static(pc, instruction, destination)?,
-            _ => false,
-        };
-        if defined {
+        // A read whose result is Static is the caller's value, not a word of the record (`ClosedPlans::static_result`).
+        if static_result && matches!(access, Access::Read(..)) {
             return Ok((Some(FieldAt::Known(None)), None));
         }
         self.refuse_error_name(access, atom, sites)?;
@@ -53,11 +50,11 @@ impl Definer<'_, '_, '_> {
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => {
-                let proof = tickets.push(self.stored(pc, atom)?);
+                let proof = tickets.stored.push(self.stored(pc, atom)?);
                 Ok((None, Some(StoreAt::Sealed(place, proof))))
             }
             (Access::Store(value), None)
-                if homes::rep_of(&*self.module.stage(), before.slots[value.index()])? == Some(Rep::Static) =>
+                if homes::proven_rep(self.proven(|proofs| proofs.rep_at(self.index, pc, value)))? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
@@ -90,7 +87,7 @@ impl Definer<'_, '_, '_> {
         match (access, self.register_access(pc)) {
             (Access::Store(_), Some((site, _, _))) => {
                 let (variable, rep) = self.field_variable(site, atom)?;
-                let proof = tickets.push(self.stored(pc, atom)?);
+                let proof = tickets.stored.push(self.stored(pc, atom)?);
                 Ok(Some((None, Some(StoreAt::Variable { variable, rep, proof }))))
             }
             _ => Ok(None),
@@ -131,7 +128,7 @@ impl Definer<'_, '_, '_> {
             (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
             _ => return Err("an element stored a representation its place does not keep".into()),
         };
-        let store = tickets.push(
+        let store = tickets.stored.push(
             self.proven(|proofs| proofs.element_store_proof(self.index, pc))
                 .ok_or("an element stored where its array's home may not hold its value")?,
         );
@@ -155,54 +152,18 @@ impl Definer<'_, '_, '_> {
         homes.refused.map_or(Ok(()), Err)
     }
 
-    /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,
-    /// a constant) into a register or an environment slot, so it emits nothing. Every read of such a slot reads the
-    /// value whole too (its fact is the join of its stores), so no store needs to happen.
-    pub(super) fn static_fold(&self, pc: usize, instruction: WideInstruction) -> Result<bool, Missing> {
-        use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        if let Some(slot) = self.proven(|proofs| proofs.open_at(self.index, pc)) {
-            let (program, local) = self.module.set.function(source_of(self.module, self.index)?);
-            return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
-        }
-        // Calls can have observable effects even when their result is static.
-        let family = instruction.op().staged();
-        if instruction.op().makes_script_call() {
-            return Ok(false);
-        }
-        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
-        if !binding && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved)) {
-            return Ok(false);
-        }
-        if let Some(register) = instruction.defined_register() {
-            return self.defines_static(pc, instruction, register);
-        }
-        if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = before.slots[instruction.register_a().index()];
-            return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
-        }
-        Ok(false)
-    }
-
-    /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
-    /// where each successor starts.
-    pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, Missing> {
-        let defined = self.proven(|proofs| proofs.rep_normal(self.index, pc, instruction, register));
-        Ok(homes::proven_rep(defined)? == Some(Rep::Static))
-    }
-
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
-    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, Missing> {
-        let after = self.module.solved[self.index as usize]
-            .as_ref()
-            .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
-            .ok_or(Missing::Unread)?;
-        let value = after.slots[result.index()].value;
-        let site = match *self.module.stage().sites(value) {
-            [site] => site,
-            _ => return Err(Missing::NoLayout),
-        };
-        Ok(self.record(site))
+    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
+        let module = self.module;
+        let site = module
+            .world
+            .proven(|proofs| proofs.constructed_at(self.index, pc, result))
+            .map_err(|why| match why {
+                Constructed::Unread => Missing::Unread,
+                Constructed::Unnamed => Missing::NoLayout,
+            })?;
+        Ok(self.record(self.proof_of(site)))
     }
 
     /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
@@ -247,7 +208,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
-    /// its `StoredValue` carries, as a sealed store's does (`optic::PlaceLens::put`).
+    /// its `StoredValue` carries, as a sealed store's does (`optic::FieldLens::put`).
     fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
         self.builder.def_var(variable, value.word());
     }
