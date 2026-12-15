@@ -1,6 +1,6 @@
 use super::liveness::{RegisterSet, register_dead};
 use crate::bytecode::{
-    Body, Function, FunctionKind, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK,
+    Function, Instr, NumericLocalStoreTarget, Op, Operand, REGISTER_MASK,
     Traits, specialized_numeric_op, the_op,
 };
 
@@ -268,7 +268,7 @@ fn local_inc_store(code: &[Instr]) -> Option<NumericLocalStoreTarget> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::NUMERIC_LOCAL_TARGET;
+    use crate::bytecode::{Body, FunctionKind, NUMERIC_LOCAL_TARGET};
 
     #[test]
     fn local_update_fusion_is_a_data_rule() {

@@ -6,6 +6,7 @@
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::meaning_facts::reads_operator_operands;
 use crate::bitset::{BitSet, word_members};
+use crate::bytecode::Register;
 use crate::bytecode::WideInstruction;
 use crate::typed_ir::Type;
 

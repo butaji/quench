@@ -2,6 +2,7 @@
 
 use super::memory::{MemoryLoad, MemoryStorage, MemoryStore};
 use super::{WasmTrap, WasmType, WasmValue};
+use crate::bytecode::Register;
 use crate::shared_backing::memory_order;
 use crate::staged::wasm_emit;
 

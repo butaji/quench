@@ -150,7 +150,7 @@ fn store_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 
 /// `FieldGetHost`: the VM's read of an object no register names.
 #[inline(always)]
-fn host_get_step<S: NumericStage, F: NumericFrame<S>>(
+fn host_get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: FieldGetHostFields<S::Word>,
@@ -164,7 +164,7 @@ fn host_get_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// `FieldAdd`: the VM's adding store, which produces the stored value.
 #[inline(always)]
-fn add_step<S: NumericStage, F: NumericFrame<S>>(
+fn add_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: FieldAddFields<S::Word>,
@@ -183,7 +183,7 @@ fn add_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// `IndexGetHost`: the VM's keyed read where no dense element read answers it.
 #[inline(always)]
-fn index_step<S: NumericStage, F: NumericFrame<S>>(
+fn index_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: IndexGetHostFields<S::Word>,
@@ -195,5 +195,5 @@ fn index_step<S: NumericStage, F: NumericFrame<S>>(
     frame.index_get_host(stage, base, key, miss)
 }
 
-/// The kinds of the named property operations (`property_step_of`).
+// The kinds of the named property operations (`property_step_of`).
 kind_group!(PropertyKinds_ = op_kind::kind_types::GetField_, op_kind::kind_types::SetField_, op_kind::kind_types::StoreField_, op_kind::kind_types::FieldGetHost_, op_kind::kind_types::FieldAdd_, op_kind::kind_types::IndexGetHost_);

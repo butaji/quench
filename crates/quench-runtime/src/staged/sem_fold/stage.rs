@@ -6,7 +6,9 @@ use super::{Primitive, Summarized, Summary};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
 use crate::staged::region::{Access, Region};
-use crate::staged::{AllocKind, CallKind, Float64, Stage, StagedRecordSpace, Table};
+use crate::staged::stage::{LoadCell, StoreCell};
+use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, Resolve, Stage, StagedRecordSpace, Table};
+use quench_rows::ShapeId;
 
 impl<S: Summary> Stage for Summarized<S> {
     type Proof = ();
@@ -40,8 +42,14 @@ impl<S: Summary> Stage for Summarized<S> {
     fn imm_word(&mut self, imm: u64) -> AbstractValue {
         self.inner.imm_word(imm)
     }
-    fn table(&mut self, table: Table) -> AbstractValue {
-        self.inner.table(table)
+
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
+        self.note(Primitive::Load(at.region));
+        self.inner.load_cell(cell, at, base, offset)
+    }
+    fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
+        self.note(Primitive::Store(at.region));
+        self.inner.store_cell(cell, at, base, offset, value);
     }
 
     fn load_u32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
@@ -195,11 +203,11 @@ impl<S: Summary> Stage for Summarized<S> {
         self.note(Primitive::Alu);
         self.inner.number_truthy(bits)
     }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         self.note(Primitive::Alu);
         self.inner.shape_in(shape, shapes)
     }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         self.note(Primitive::Alu);
         self.inner.shape_in_site(shape, shapes)
     }
@@ -218,5 +226,11 @@ impl<S: Summary> Stage for Summarized<S> {
         body: impl FnMut(&mut Self, [AbstractValue; N]) -> (AbstractCond, [AbstractValue; N]),
     ) -> [AbstractValue; N] {
         self.loop_words_of(init, body)
+    }
+}
+
+impl<S: Summary> ArenaStage for Summarized<S> {
+    fn table(&mut self, table: Table, resolve: Resolve) -> AbstractValue {
+        self.inner.table(table, resolve)
     }
 }

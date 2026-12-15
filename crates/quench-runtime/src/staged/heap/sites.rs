@@ -3,7 +3,7 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
-use op_kind::{admitted, kind_types::*};
+use op_kind::admitted;
 
 /// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
 /// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
@@ -65,7 +65,7 @@ fn naming_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
 #[inline(always)]
-fn instance_of_step<S: NumericStage, F: NumericFrame<S>>(
+fn instance_of_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: InstanceOfFields,

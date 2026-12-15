@@ -4,7 +4,6 @@
 
 use crate::heap::Heap;
 use crate::value::Value;
-use crate::vm::index::mutable_array_elements;
 
 impl Heap {
     /// Stores `value` at element `index` of the array `array` when its backing is the array's
@@ -32,7 +31,7 @@ impl Heap {
         if elements.owner_count(arena) != 1 {
             return None;
         }
-        let elements = mutable_array_elements(elements, arena);
+        let elements = elements.make_mut(arena);
         Some((elements.as_mut_ptr(arena), elements.len(arena), elements.capacity(arena)))
     }
 
@@ -51,7 +50,7 @@ impl Heap {
             elements.reserve_double(arena, 1);
             elements.capacity(arena)
         } else {
-            let elements = mutable_array_elements(elements, arena);
+            let elements = elements.make_mut(arena);
             elements.reserve(arena, 1);
             elements.capacity(arena)
         };

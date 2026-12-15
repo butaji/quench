@@ -412,6 +412,21 @@ const NON_NUMBERS: [SlotType; 8] = [
 /// The codes `NON_NUMBERS` indexes: every union of null, undefined and direct objects.
 const NON_NUMBER_CLASS_COUNT: u8 = NON_NUMBERS.len() as u8;
 
+/// The null, undefined or direct-object class `value` holds, as its `CLASSES` bit; zero for any
+/// other value.
+#[inline]
+fn non_numbers_class(value: Value) -> u8 {
+    if value.is_null() {
+        NULL
+    } else if value.is_undefined() {
+        UNDEFINED
+    } else if value.direct_object_index().is_some() {
+        DIRECT_OBJECT
+    } else {
+        0
+    }
+}
+
 const _: () = assert!(std::mem::size_of::<SlotType>() == std::mem::size_of::<u8>());
 const _: () = assert!(CLASSES.len() == SlotType::ALL.len());
 

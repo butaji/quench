@@ -4,7 +4,7 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{CallKind, Shaped, Stage, entry, sealed, value};
+use super::super::{CallKind, Shaped, Stage, entry, value};
 use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
@@ -23,7 +23,6 @@ pub fn receiver<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<Reached<S::Word, S::Cond>> {
     stage.heap_read();
-    let records = frame.object_records(stage)?;
     let direct = value::is_kind(stage, object, value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(object, u64::from(u32::MAX));

@@ -285,12 +285,89 @@ pub(crate) mod space {
     pub(crate) const COLLECTION: Space = Space::COLLECTION;
     /// The field cache table's mapping (`retire_field_table`).
     pub(crate) const FIELD_TABLE: Space = Space::FIELD_TABLE;
+    /// A prototype's hint, by holder shape (`subscribe_prototype_hint`, `Dep::prototype`).
+    pub(crate) const PROTOTYPE: Space = Space::PROTOTYPE;
     /// A fuse's proof, by fuse (`retire_fuse`): the code that rests on it retires when the fuse changes.
     pub(crate) const FUSE: Space = Space::FUSE;
     /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
     pub(crate) const FOR_IN_GC: Space = Space::FOR_IN_GC;
     /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`).
     pub(crate) const CALL_ARGUMENTS: Space = Space::CALL_ARGUMENTS;
+}
+
+
+/// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
+/// the space rests on this number.
+const SOLE_OWNER: u32 = 0;
+
+/// A collection finished in this thread's VM: retires every cache subscribed to `space::COLLECTION`.
+pub(crate) fn retire_collection() {
+    retire(space::COLLECTION, SOLE_OWNER);
+}
+
+/// The field cache table moved: retires every cache subscribed to `space::FIELD_TABLE`.
+pub(crate) fn retire_field_table() {
+    retire(space::FIELD_TABLE, SOLE_OWNER);
+}
+
+/// A cache's validity flag: subscribed to one owner space when the cache fills, and retired by that space's next change
+/// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
+/// write, and nothing compares a counter.
+pub struct Validity {
+    retired: std::cell::Cell<bool>,
+}
+
+thread_local! {
+    /// This thread's collection watch: the one `Validity` subscribed to `space::COLLECTION`, kept until a collection
+    /// retires it (`until_collection`).
+    static COLLECTION_WATCH: std::cell::RefCell<Option<Rc<Validity>>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Validity {
+    /// Valid until the next finished collection. The thread subscribes one such fact per collection and hands out
+    /// its `Rc`: a hot path pays a clone and a flag read, and only the first call after a collection subscribes again.
+    pub fn until_collection() -> Rc<Self> {
+        COLLECTION_WATCH.with(|watch| {
+            let mut watch = watch.borrow_mut();
+            match watch.as_ref() {
+                Some(valid) if valid.is_valid() => Rc::clone(valid),
+                _ => {
+                    let valid = Self::until(space::COLLECTION, SOLE_OWNER);
+                    *watch = Some(Rc::clone(&valid));
+                    valid
+                }
+            }
+        })
+    }
+
+    /// Valid until the field cache table next moves.
+    pub fn until_field_table_moves() -> Rc<Self> {
+        Self::until(space::FIELD_TABLE, SOLE_OWNER)
+    }
+
+    fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
+        let validity = Rc::new(Self { retired: std::cell::Cell::new(false) });
+        let code: Rc<dyn DependentCode> = validity.clone();
+        // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
+        if !subscribe(space, owner, &code) {
+            validity.retired.set(true);
+        }
+        validity
+    }
+
+    #[inline(always)]
+    pub fn is_valid(&self) -> bool {
+        !self.retired.get()
+    }
+}
+
+impl DependentCode for Validity {
+    fn is_published(&self) -> bool {
+        !self.retired.get()
+    }
+    fn retire(&self) {
+        self.retired.set(true);
+    }
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.

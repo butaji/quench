@@ -1,7 +1,6 @@
 //! TypedArray element access: embedding buffers.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     pub(crate) fn embedding_array_buffer_aligned_offset(

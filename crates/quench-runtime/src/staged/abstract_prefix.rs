@@ -2,7 +2,6 @@
 //! construction's fresh record is reached by no other code until the constructor exposes or returns `this`, or
 //! runs anything that may reach it, so at that point every atom stored on all paths to it is its own. A path that
 //! raises makes no record and counts for nothing.
-use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
     Atom, Dataflow, FieldBase, Successors, FieldLookup, Op, ResidualProgram, WideInstruction, arrow_chain_reads_implicit_bindings, solve,
@@ -76,13 +75,12 @@ fn undecoded_effect(program: &ResidualProgram, instruction: WideInstruction) -> 
     }
 }
 
-/// The atoms function `index` stores on `this` on every path before `this` can be observed, as global atoms: its
-/// own file's rows decode it (`ProgramSet::context`, `ProgramSet::instructions`).
+/// The atoms function `index` stores on `this` on every path before `this` can be observed.
 #[cold]
 pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<Atom> {
     let function = program.function(index);
     // Exceptional edges can bypass stores along the ordinary successors.
-    if !set.record(index).handlers.is_empty() {
+    if !function.handlers.is_empty() {
         return Vec::new();
     }
     let code: Vec<WideInstruction> = function.instructions().collect();

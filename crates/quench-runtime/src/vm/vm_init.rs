@@ -73,6 +73,7 @@ impl Vm {
 
     fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
         let (shapes, shape_ids) = Shape::table_and_ids();
+        let profile = host.profile();
         Self {
             native: NativeState::new(),
             job: JobState::new(),

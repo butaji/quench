@@ -1,7 +1,6 @@
 //! TypedArray element access: kind and bounds.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn array_buffer_byte_length(&self, buffer: Value) -> usize {

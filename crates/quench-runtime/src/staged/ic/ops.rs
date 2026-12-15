@@ -166,7 +166,7 @@ fn run_load_op<S: ArenaStage>(
     at: &mut Reached<S::Word, S::Cond>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
-    let Some(receiver) = at.slot_receiver() else {
+    let Some(receiver) = slot_receiver(at) else {
         return core::ops::ControlFlow::Break(None);
     };
     let read = match *op {
@@ -195,10 +195,10 @@ fn run_held_op<S: ArenaStage>(
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
-        IcOp::Held { guard, value } => holder_read(stage, record, guard, value, miss),
-        IcOp::HeldString { value } => string_read(stage, record, value, miss),
-        IcOp::HeldNumber { value } => number_read(stage, record, value, miss),
-        IcOp::GetterOwn { guard, slot } => getter_own_read(stage, record, guard, slot, miss),
+        IcOp::Held { guard, value } => holder_read(stage, at, guard, value, miss),
+        IcOp::HeldString { value } => string_read(stage, at.record, value, miss),
+        IcOp::HeldNumber { value } => number_read(stage, at.record, value, miss),
+        IcOp::GetterOwn { guard, slot } => getter_own_read(stage, at, guard, slot, miss),
         other_kinds!(held) => unreachable!("`run_op` routes only held reads here"),
     };
     core::ops::ControlFlow::Break(read)

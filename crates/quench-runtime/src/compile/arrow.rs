@@ -1,6 +1,6 @@
 use super::*;
 use crate::bitset::BitSet;
-use crate::bytecode::{Body, Enclosure, FunctionKind, RETURN_OP};
+use crate::bytecode::{Body, FunctionKind, RETURN_OP};
 
 /// An arrow's locals and the scope facts its body compiles against (`Compiler::arrow_locals`).
 struct ArrowLocals {

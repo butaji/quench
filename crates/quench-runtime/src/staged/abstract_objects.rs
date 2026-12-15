@@ -6,6 +6,8 @@
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
 use crate::staged::abstract_half::AbstractHalf;
+use crate::staged::ArenaStage;
+use super::abstract_word::AbstractCond;
 use crate::bytecode::Atom;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
@@ -192,7 +194,13 @@ impl Abstract {
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads. A
     /// cell `stored` proves present is the whole read.
     #[cold]
-    pub(super) fn site_load(&mut self, site: Site, atom: Atom, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(
+        &mut self,
+        site: Site,
+        atom: Atom,
+        seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
+    ) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }
@@ -384,7 +392,7 @@ impl AbstractFrame {
 
 /// A row its plan leaves takes the abstract VM's read and store in place; an element access is
 /// the access of an array site's elements cell, a read past them `undefined`.
-impl<T: AbstractHalf> super::NumericFrame<T> for AbstractFrame {
+impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + ArenaStage> super::NumericFrame<T> for AbstractFrame {
     fn field_load(
         &mut self,
         stage: &mut T,
@@ -420,7 +428,7 @@ impl<T: AbstractHalf> super::NumericFrame<T> for AbstractFrame {
 
 /// An allocation is a record of its site (`Abstract::allocate`); a closure is a function, a
 /// concatenation a string, any other literal an object.
-impl<T: AbstractHalf> super::AllocationFrame<T> for AbstractFrame {
+impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> super::AllocationFrame<T> for AbstractFrame {
     fn allocate_value(
         &mut self,
         stage: &mut T,

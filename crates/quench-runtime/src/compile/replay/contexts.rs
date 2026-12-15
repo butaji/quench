@@ -1,5 +1,6 @@
 //! The contexts a function's compilation reads beyond its own syntax, and the call that replays each.
 use super::*;
+use crate::bytecode::Enclosure;
 
 /// Where a function declaration or expression is made: everything its compilation reads
 /// beyond its own syntax.

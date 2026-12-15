@@ -2,7 +2,6 @@
 //! bounds checks read nothing and raise nothing. Every other call is left to `data_view_native`.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     /// A DataView element get or set other than the BigInt ones, when it runs no guest code

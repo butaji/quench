@@ -5,7 +5,7 @@ use super::dispatch::step;
 use super::*;
 
 /// Runs `operation` on `stage` and `frame`: its word or where control goes.
-pub fn run_op<S: NumericStage, F: NumericFrame<S>>(
+pub fn run_op<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
     stage: &mut S,
     frame: &mut F,

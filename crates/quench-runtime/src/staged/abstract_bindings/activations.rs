@@ -131,7 +131,7 @@ impl Abstract {
         match bindings.bodies[index as usize].activation {
             Activation::Entry => true,
             Activation::Direct(_) => {
-                self.watch(Location::Activation(owner));
+                self.watch(Location::Activation(index));
                 true
             }
             Activation::Unseen | Activation::Repeated => false,

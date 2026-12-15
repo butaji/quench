@@ -3,8 +3,8 @@
 //! The child's shape supplies the parent and key. Snapshots keep the inline
 //! child with its parent and copy the branch slots as they are.
 
-use super::{NO_LAST_CHILD, ROOT_SHAPE, Shape, ShapeFacts, ShapeTransition, ShapeTransitionKey};
-use quench_edge::{ShapeId, ShapeMint};
+use super::{NO_LAST_CHILD, Shape, ShapeFacts, ShapeTransition, ShapeTransitionKey};
+use quench_edge::ShapeId;
 use std::hash::{Hash, Hasher};
 
 /// A slot no child holds: no child id is `u32::MAX` (`NO_LAST_CHILD`).

@@ -73,7 +73,7 @@ pub mod wasm_indirect;
 pub mod wasm_table;
 pub mod wasm_table_op;
 use crate::Value;
-use quench_edge::{LayoutId, ShapeId, ShapeMint};
+use quench_edge::ShapeMint;
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,

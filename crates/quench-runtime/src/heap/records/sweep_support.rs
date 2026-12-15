@@ -1,7 +1,6 @@
 //! What a sweep does beside freeing: checking its result, and which records its visit must show.
 
 use super::RecordSpace;
-use std::sync::atomic::Ordering;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// After a sweep every occupied record is marked or aged, never both: the invariant that

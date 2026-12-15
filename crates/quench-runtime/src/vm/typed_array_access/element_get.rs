@@ -1,7 +1,6 @@
 //! TypedArray element access: element get.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     #[quench_macros::test_visible]

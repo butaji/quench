@@ -127,7 +127,7 @@ pub(super) fn element_define_step<S: ArenaStage, F: AllocationFrame<S>>(
 
 /// A host helper callout (the element store's helper) over the frame's proof.
 #[inline(always)]
-fn helper_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn helper_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -143,7 +143,7 @@ fn helper_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// The element store's index-set helper: the stored value is the word it defines.
 #[inline(always)]
-fn index_set_helper_step<S: NumericStage, F: NumericFrame<S>>(
+fn index_set_helper_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: IndexSetHelperFields<S::Word, S::Proof>,
@@ -163,7 +163,7 @@ fn index_set_helper_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// A field store that missed its shape: the stored value is the word it defines.
 #[inline(always)]
-fn field_store_miss_step<S: NumericStage, F: NumericFrame<S>>(
+fn field_store_miss_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: FieldStoreMissFields<S::Word, S::Proof>,
@@ -184,7 +184,7 @@ fn field_store_miss_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// A dense element write over a frame's view proof.
 #[inline(always)]
-fn index_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn index_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

@@ -470,7 +470,6 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
 }
 
 mod rows;
-use rows::non_return_rows;
 
 
 /// Complete the activation with the value of `source`, where the frame can.

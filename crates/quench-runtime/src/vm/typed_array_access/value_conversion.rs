@@ -1,7 +1,6 @@
 //! TypedArray element access: value conversion.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     /// `typed_array_copy_elements` of `length` Number elements of another kind, made on the

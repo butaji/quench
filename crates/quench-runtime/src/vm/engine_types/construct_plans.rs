@@ -201,7 +201,7 @@ pub struct OwnConstant {
     pub value: Value,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct NativeFieldLoad {
     /// The receiver shape the site's cache proved, as the cache site's specialization (`SiteFact::Shape`), resting on
     /// that shape (`Dep::shape`).

@@ -2,7 +2,6 @@
 //! plan proves it, and the `this` the callee runs with (`callee_this`).
 
 use crate::staged::AllocKind;
-use crate::bytecode::Atom;
 use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};

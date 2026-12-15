@@ -16,7 +16,7 @@
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual, LoopResidual};
 use super::memo_entry::DepthState;
-use crate::trace::Channel;
+use crate::trace::Trace;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::{AnyDepth, Admits, CapFor, CapLevel, Capped, Full, Stencil};

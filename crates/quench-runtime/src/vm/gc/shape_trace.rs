@@ -62,8 +62,8 @@ impl ParallelShapeTrace<'_> {
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
-        let (index, verify, mask) = (
-            shape.index(),
+        let index = shape.index();
+        let (verify, mask) = (
             trace_kind == GcTraceKind::VerifyFull,
             1_u64 << (index % u64::BITS as usize),
         );

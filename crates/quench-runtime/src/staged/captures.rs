@@ -5,13 +5,13 @@
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
 use crate::staged::op_kind::{KindGroup, kind_group};
-use super::{NumericFrame, NumericStage, Operation, Register, Step};
+use super::{ArenaStage, NumericFrame, NumericStage, Operation, Register, Step};
+
+kind_group!(CaptureKinds_ = super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_);
 
 /// Run the capture row `operation`: its word, or `Unresolved` where the frame's access declines.
 #[inline(always)]
-kind_group!(CaptureKinds_ = super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_);
-
-pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -35,7 +35,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 /// The capture load of `slot`, `depth` scopes out, defining `destination`, where the frame's
 /// access takes it.
 #[inline(always)]
-fn load_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn load_capture_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -58,7 +58,7 @@ fn load_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// The capture store of `source` to `slot`, `depth` scopes out, where the frame's access takes it.
 #[inline(always)]
-fn store_capture_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn store_capture_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,

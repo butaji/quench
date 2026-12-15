@@ -4,7 +4,7 @@
 //! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use crate::staged::op_kind::{KindGroup, kind_group};
+use crate::staged::op_kind::KindGroup;
 use super::value::{Kind, is_kind};
 use super::*;
 use crate::Value;

@@ -10,22 +10,22 @@ use super::values::value_step_of;
 use super::*;
 use crate::staged::{Sloppy, Strict};
 
-/// The kinds of the keyed operations (`keyed_step_of`).
+// The kinds of the keyed operations (`keyed_step_of`).
 kind_group!(KeyedKinds_ = super::op_kind::kind_types::Delete_, super::op_kind::kind_types::ElementRead_, super::op_kind::kind_types::ElementReadOperand_, super::op_kind::kind_types::ElementWrite_);
 
-/// The kinds of the generic operations (`generic::step_of`).
+// The kinds of the generic operations (`generic::step_of`).
 kind_group!(GenericKinds_ = super::op_kind::kind_types::Void_, super::op_kind::kind_types::Unary_, super::op_kind::kind_types::PropertyKey_, super::op_kind::kind_types::Equality_, super::op_kind::kind_types::Binary_, super::op_kind::kind_types::CompareJump_);
 
-/// The kinds of the call and return operations (`call_step_of`).
+// The kinds of the call and return operations (`call_step_of`).
 kind_group!(CallKinds_ = super::op_kind::kind_types::Call_, super::op_kind::kind_types::Return_);
 
-/// The kinds of the name operations (`names::step_of`).
+// The kinds of the name operations (`names::step_of`).
 kind_group!(NamesKinds_ = super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::LoadName_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_, super::op_kind::kind_types::SpreadCall_, super::op_kind::kind_types::SuperCall_, super::op_kind::kind_types::LoadCapture_, super::op_kind::kind_types::StoreCapture_, super::op_kind::kind_types::CloneEnv_, super::op_kind::kind_types::IteratorCleanupPush_, super::op_kind::kind_types::IteratorCleanupPop_, super::op_kind::kind_types::SetFunctionName_);
 
-/// The kinds of the tier guards and the back edge (`guard_step_of`).
+// The kinds of the tier guards and the back edge (`guard_step_of`).
 kind_group!(GuardKinds_ = super::op_kind::kind_types::GuardIdentity_, super::op_kind::kind_types::GuardRealm_, super::op_kind::kind_types::GuardDeclared_, super::op_kind::kind_types::GuardPrototype_, super::op_kind::kind_types::GuardShape_, super::op_kind::kind_types::GuardStores_, super::op_kind::kind_types::BackEdge_);
 
-/// Every group of kinds `step_of` routes above its value tail: the value tail runs only the others.
+// Every group of kinds `step_of` routes above its value tail: the value tail runs only the others.
 kind_group!(RoutedGroups_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::CountedLoop_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Number_, super::op_kind::kind_types::IncDecLocal_, PropertyKinds_, KeyedKinds_, GenericKinds_, CallKinds_, RegisterKinds_, NamesKinds_, GuardKinds_);
 
 /// Run `operation` on `frame`; its word or where control goes.

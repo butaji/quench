@@ -3,7 +3,6 @@
 use quench_rows::SlotIndex;
 
 use super::*;
-use quench_edge::ShapeId;
 
 impl Vm {
     /// The part of `get_field_miss` that reads a data property of a shaped receiver or its

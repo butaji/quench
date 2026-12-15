@@ -3,6 +3,7 @@
 //! the global lexical assignments and declarations that retire the code holding one.
 use quench_rows::SlotIndex;
 
+use super::require::Expected;
 use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};

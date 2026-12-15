@@ -181,7 +181,7 @@ fn operation_member_stores(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
     op: Operation<(), ()>,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     match op {
@@ -197,14 +197,17 @@ fn operation_member_stores(
         Operation::IndexWrite { .. }
             | Operation::IndexSetHelper { .. }
             | Operation::Delete { .. } => events.wild_member = true,
-        _ if instruction.op().is_field_store()
-            && !matches!(op, Operation::SetField { .. }) =>
-        {
-            events
-                .writes
-                .push((Key::Member(instruction.atom_index()), AotSlot::UNKNOWN));
-        }
-        _ => {}
+        _ => unnamed_member_store(instruction, events),
+    }
+}
+
+/// The store a field-store instruction makes when it decodes to no operation that names its property:
+/// a write of the atom it holds (`Key::Member`).
+fn unnamed_member_store(instruction: WideInstruction, events: &mut Events) {
+    if instruction.op().is_field_store() {
+        events
+            .writes
+            .push((Key::Member(instruction.atom_index()), AotSlot::UNKNOWN));
     }
 }
 

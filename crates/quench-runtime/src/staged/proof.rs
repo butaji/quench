@@ -10,7 +10,6 @@
 //!   No test runs here, and none is needed: the held word is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
-use quench_rows::ShapeId;
 
 use super::machine::{Machine, Staged};
 use super::{NumericStage, Stage};
@@ -41,22 +40,17 @@ impl<W: Copy> Int32<W> {
     /// The int32 a held token proved: its word, no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::Int32, W>) -> Self {
-        Int32(fact.into_word())
+        Proved::new_proved(fact.into_word())
     }
     /// A word a staged row computed as an int32 (a ToInt32 by the stage's own conversion).
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Int32(word)
+        Proved::new_proved(word)
     }
     /// The same proof over the word `f` makes of this one: the fact still holds of the word it names.
     #[inline]
     pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Int32<U> {
-        Int32(f(self.0))
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Proved::new_proved(f(self.0))
     }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
     #[inline(always)]
@@ -91,22 +85,17 @@ impl<W: Copy> Float64<W> {
     /// The binary64 a held token proved: its word, no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::Number, W>) -> Self {
-        Float64(fact.into_word())
+        Proved::new_proved(fact.into_word())
     }
     /// A word a staged row computed as a binary64.
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Float64(word)
+        Proved::new_proved(word)
     }
     /// The same proof over the word `f` makes of this one (see `Int32::map`).
     #[inline]
     pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Float64<U> {
-        Float64(f(self.0))
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Proved::new_proved(f(self.0))
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
@@ -220,7 +209,7 @@ impl<A: Copy, B: Copy> Float64<(A, B)> {
     /// The binary64 proof of each half of a paired word: both halves keep the fact the pair held.
     #[inline]
     pub(super) fn split(self) -> (Float64<A>, Float64<B>) {
-        (Float64(self.0.0), Float64(self.0.1))
+        (Proved::new_proved(self.0.0), Proved::new_proved(self.0.1))
     }
 }
 
@@ -297,12 +286,12 @@ impl<W: Copy> Shaped<W> {
     /// The record a held token proved of its shape; no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::DirectObject, W>) -> Self {
-        Shaped(fact.into_word())
+        Proved::new_proved(fact.into_word())
     }
     /// The same proof over the record `f` makes of this one (see `Int32::map`).
     #[inline]
     pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Shaped<U> {
-        Shaped(f(self.0))
+        Proved::new_proved(f(self.0))
     }
     /// A record a staged guard in this module tree just tested.
     #[inline]

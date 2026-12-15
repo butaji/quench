@@ -29,7 +29,7 @@ pub(crate) fn holder_read<S: Stage>(
 ) -> Option<S::Word> {
     let words = stage.load_u32(
         Region::ShapeWord.mutable(),
-        record,
+        at.record,
         crate::heap::NATIVE_OBJECT_LAYOUT.layout_offset as i32,
     );
     let guard = stage.site(guard);
@@ -51,6 +51,7 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     slot: u16,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    let record = at.record;
     let words = stage.load_u32(
         Region::ShapeWord.mutable(),
         record,
@@ -59,15 +60,11 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     let guard = stage.site(guard);
     let same = stage.eq_imm(words, guard);
     stage.guard(same, miss)?;
-    let at = Reached {
-        shaped: Some(Shaped::of_guard(record)),
-        ..Reached::bare(record)
-    };
     load_slot(
         stage,
         SlotReceiver {
-            shaped,
-            inline: at.inline,
+            shaped: Shaped::of_guard(record),
+            inline: None,
             formed: None,
         },
         (slot, Rep::Tagged),
@@ -283,6 +280,25 @@ pub(super) fn form_of_bits(bits: u32) -> Form {
         bits if bits == OBJECT.inline_form => Form::Packed,
         _ => Form::Either,
     }
+}
+
+/// The reached record as a slot read sees it: its proven shape, and the inline storage and layout form the
+/// reach holds. A slot read exists only past a guard that proved the shape.
+#[derive(Clone, Copy)]
+pub(crate) struct SlotReceiver<W, C> {
+    pub(crate) shaped: super::Shaped<W>,
+    pub(crate) inline: Option<C>,
+    pub(crate) formed: Option<u32>,
+}
+
+/// The slot-read view of `at`, or `None` where no guard proved its shape.
+#[inline(always)]
+pub(crate) fn slot_receiver<W: Copy, C: Copy>(at: &Reached<W, C>) -> Option<SlotReceiver<W, C>> {
+    Some(SlotReceiver {
+        shaped: at.shaped?,
+        inline: at.inline,
+        formed: at.formed,
+    })
 }
 
 /// `IcOp::LoadSlot`: the value at `slot` of the reached record.

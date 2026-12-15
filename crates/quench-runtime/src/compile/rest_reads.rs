@@ -8,7 +8,8 @@
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    FieldLookup, FieldSite, Function, Instr, Op, Superinstruction, Traits, WideInstruction, the_op,
+    FieldLookup, FieldSite, Function, Instr, Op, Register, Superinstruction, Traits, WideInstruction,
+    the_op,
 };
 
 const REST_INDEX_READ_OP: Op = the_op(Traits::REST_INDEX_READ);

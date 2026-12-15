@@ -3,13 +3,13 @@
 
 use crate::staged::op_kind::KindGroup;
 use super::*;
-use op_kind::{admitted, kind_types::*};
+use op_kind::admitted;
 
 /// The array and typed-array operations over a frame's heap: each answer is the frame's
 /// (`Frame::direct_array`, `array_length`, `typed_length`, `array_append`), and the default leaves
 /// the row to the VM.
 #[inline(always)]
-pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -31,7 +31,7 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>
 
 /// The direct array check: the frame's answer is the constant zero word.
 #[inline(always)]
-fn direct_array_step<S: NumericStage, F: NumericFrame<S>>(
+fn direct_array_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: DirectArrayFields,
@@ -45,7 +45,7 @@ fn direct_array_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// An array length: the frame's length word is written to the destination.
 #[inline(always)]
-fn array_length_step<S: NumericStage, F: NumericFrame<S>>(
+fn array_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ArrayLengthFields,
@@ -66,7 +66,7 @@ fn array_length_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// A typed array's length: the frame's length word is written to the destination.
 #[inline(always)]
-fn typed_length_step<S: NumericStage, F: NumericFrame<S>>(
+fn typed_length_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: TypedLengthFields,
@@ -87,7 +87,7 @@ fn typed_length_step<S: NumericStage, F: NumericFrame<S>>(
 
 /// An array append: the appended word is the value the append defines.
 #[inline(always)]
-fn array_append_step<S: NumericStage, F: NumericFrame<S>>(
+fn array_append_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ArrayAppendFields,

@@ -9,6 +9,7 @@ use quench_edge::{Proven, SlotClass};
 use quench_edge::class_of;
 
 mod release;
+pub(crate) use release::release_extras_record;
 mod extras;
 mod inline;
 mod construct;

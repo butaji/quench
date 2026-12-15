@@ -251,7 +251,7 @@ impl Calls {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
-                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(set, callee));
+                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(program, callee as usize, context));
             if index == 0 {
                 common.clone_from(fields);
             } else {

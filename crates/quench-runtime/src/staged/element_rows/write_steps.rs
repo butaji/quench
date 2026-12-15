@@ -2,6 +2,7 @@
 //! element replaced in place, or an added element, else the VM's store.
 
 use super::*;
+use crate::staged::AllocKind;
 
 /// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
 /// to the element's kind. Any other value, key or index leaves at the frame's miss edge.

@@ -1,8 +1,6 @@
 //! The staged operation an instruction denotes: the `Operation` enum, its decode by the catalog
 //! decoder for the opcode (`Op::staged`), and its queries over instructions. `staged.rs` re-exports it.
 
-#[cfg(not(stencil_build))]
-use crate::bytecode::Atom;
 use super::wasm_jump::WasmJump;
 use super::*;
 

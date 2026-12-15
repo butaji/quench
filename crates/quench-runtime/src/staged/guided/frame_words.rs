@@ -14,7 +14,7 @@ use crate::staged::object::{Layout, Packed, Slots};
 use crate::staged::suspend::Suspending;
 use crate::staged::typed_elements::{TypedView, ViewKind};
 use crate::staged::{
-    DelegationStep, Float64, Int32, IntOf, NumberOf, Shaped, Stage, Step,
+    DelegationStep, IntOf, NumberOf, Shaped, Stage, Step,
 };
 
 /// An inner word, paired with TOP.

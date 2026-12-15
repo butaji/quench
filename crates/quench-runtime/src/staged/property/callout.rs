@@ -1,13 +1,13 @@
 //! The plans a frame answers by a callout of its VM: the frame's proved value, its host read, its
 //! geometry, length, entry lookup or private name, and a sealed record's place.
 
-use super::super::{CallKind, Stage, sealed};
+use super::super::{ArenaStage, CallKind, Stage, sealed};
 use super::{FieldPlan, Owner, PropertyFrame};
 
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
 /// a length, an entry lookup, a private name, a sealed record's place.
 #[inline(always)]
-pub(super) fn callout_read<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn callout_read<S: Stage + ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     owner: Owner,

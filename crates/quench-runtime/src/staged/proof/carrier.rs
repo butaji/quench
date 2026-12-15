@@ -51,7 +51,7 @@ pub struct Proved<W, T>(pub(super) W, PhantomData<T>);
 impl<W: Copy, T: ProofTag> Proved<W, T> {
     /// Wraps `word` using a previously established fact token; runs no check.
     #[inline]
-    pub fn by_fact(word: W, _fact: FactToken<T>) -> Self {
+    pub fn by_token(word: W, _fact: FactToken<T>) -> Self {
         Self(word, PhantomData)
     }
 
@@ -169,14 +169,14 @@ mod tests {
     fn held_stores_record_dependencies_and_mint_tokens() {
         let mut shapes = HeldShapes::default();
         let shape_fact = shapes.hold(SAMPLE_SHAPE);
-        let shaped = Shaped::by_fact(SAMPLE_WORD, shape_fact);
+        let shaped = Shaped::by_token(SAMPLE_WORD, shape_fact);
         assert_eq!(shaped.record(), SAMPLE_WORD);
         assert!(shapes.take().contains(SAMPLE_SHAPE as usize));
         assert!(shapes.take().is_empty());
 
         let mut names = Held::<std::collections::BTreeSet<&'static str>, tag::Shaped>::default();
         let token = names.record("global");
-        assert_eq!(Shaped::by_fact(SAMPLE_WORD, token).record(), SAMPLE_WORD);
+        assert_eq!(Shaped::by_token(SAMPLE_WORD, token).record(), SAMPLE_WORD);
         assert!(names.take().contains("global"));
         assert!(names.take().is_empty());
 

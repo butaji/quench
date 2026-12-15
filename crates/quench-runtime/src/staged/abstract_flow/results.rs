@@ -8,6 +8,7 @@ use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
 use crate::bytecode::Register;
+use quench_facts::ids::TextId;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::abstract_frame::NormalResults;
 
@@ -141,10 +142,10 @@ impl Flow<'_> {
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((program, ..)) = self.program.as_ref() else {
+        let Some((set, _, _)) = self.program.as_ref() else {
             return false;
         };
-        if !program.function(source as usize).handlers.is_empty()
+        if !set.record(source).handlers.is_empty()
             || self.code[pc].returns_from_frame()
         {
             return false;
@@ -232,7 +233,7 @@ impl Flow<'_> {
         let Some(body) = self.callee_body(pc) else {
             return true;
         };
-        let function = program.function(calls.source(body) as usize);
+        let function = set.record(calls.source(body));
         function.kind.is_async() || function.kind.is_generator() || calls.resume(body, frame)
     }
 

@@ -283,7 +283,7 @@ impl Abstract {
     }
 }
 
-impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
+impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> super::ArithFrame<T> for AbstractFrame {
     type Number = super::Proven<AbstractValue>;
     fn general_operators(&self) -> bool {
         true

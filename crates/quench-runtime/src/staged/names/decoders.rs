@@ -1,7 +1,6 @@
 //! Decoding of the name, environment and iteration opcodes into staged operations, and the global
 //! lexical access a record names. Each decoder is a route: an opcode it does not name goes to the next.
 use crate::staged::Operation;
-use crate::bytecode::Atom;
 use super::super::{
     protocol_classes, protocol_literals, protocol_owned, protocol_values, protocol_wasm, spread,
 };

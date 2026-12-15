@@ -1,5 +1,4 @@
 use super::agent::{AGENT_SLEEP_UNIT_MS, AGENT_SPIN_LIMIT, AGENT_YIELD_TIMEOUT_MS};
-use crate::heap::BufferState;
 use super::promise::PromiseState;
 use super::*;
 use crate::api::DescriptorFields;

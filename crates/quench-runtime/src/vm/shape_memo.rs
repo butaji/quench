@@ -197,7 +197,7 @@ pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(ShapeId, super::Value), Pl
 
 /// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
 /// the fact empties at the write, so a hit reads the entry and tests no fact.
-pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy> {
+pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
     entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
 }
 

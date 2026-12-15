@@ -14,7 +14,7 @@ use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
-use quench_rows::call_facts::ArgFactBits;
+use quench_edge::ArgFactBits;
 use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};

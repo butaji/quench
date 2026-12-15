@@ -5,6 +5,8 @@
 //! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
 use super::op_kind;
 use super::{NumericFrame, NumericStage, Register, Step};
+use crate::staged::ArenaStage;
+use crate::staged::op_kind::kind_group;
 
 #[cfg(not(stencil_build))]
 #[path = "names/decoders.rs"]
@@ -98,8 +100,8 @@ impl Protocol {
 /// (`dispatch_fast::specialize_environment_window`) carries its register count above them.
 pub(crate) const ENVIRONMENT_CLONE_PLAN_MASK: u32 = u16::MAX as u32;
 
-/// The kinds the routes of `step_of` run: every name, environment and iteration row but the
-/// delegated ones.
+// The kinds the routes of `step_of` run: every name, environment and iteration row but the
+// delegated ones.
 kind_group!(RoutedKinds_ = op_kind::kind_types::LoadEnvLocal_, op_kind::kind_types::StoreEnvLocal_, op_kind::kind_types::ArgumentsLength_, op_kind::kind_types::ArgumentGet_, op_kind::kind_types::GlobalTypeof_, op_kind::kind_types::SetFunctionName_, op_kind::kind_types::GlobalWrite_, op_kind::kind_types::GlobalLexicalLoad_, op_kind::kind_types::GlobalLexicalStore_, op_kind::kind_types::LoadName_, op_kind::kind_types::Protocol_, op_kind::kind_types::ForInNext_, op_kind::kind_types::EnumeratedGet_, op_kind::kind_types::CloneEnv_, op_kind::kind_types::IteratorCleanupPush_, op_kind::kind_types::IteratorCleanupPop_);
 
 /// The kinds of the spread and super calls, which `delegated_step_of` routes; the captures' are `captures::CaptureKinds_`.

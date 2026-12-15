@@ -8,6 +8,8 @@ use super::extras_arena::ExtrasRead;
 use super::small_strings::{SmallParts, is_small_string, small_string_local};
 use super::string_parts::{StringParts, for_each_held};
 use super::string_record::StringRecord;
+use super::box_slab::BoxSlab;
+use crate::vm::activation::GeneratorRecord;
 use super::*;
 use std::ops::Deref;
 

@@ -116,7 +116,6 @@ pub struct RecordHint {
     pc: u32,
     /// The row a retirement gives the record; `None` for a field record, whose hint resets to generic.
     retired: Option<LaneRow>,
-    reader: std::cell::Cell<u64>,
 }
 
 impl crate::code_dependencies::DependentCode for RecordHint {
@@ -137,16 +136,13 @@ impl crate::code_dependencies::DependentCode for RecordHint {
             },
         }
     }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.reader
-    }
 }
 
 impl LaneView {
     /// The dependent of the field record at `pc`, made at its first target hint and kept by the view.
     pub fn record_hint(&self, pc: u32) -> std::rc::Rc<RecordHint> {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
-            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: None, reader: Default::default() })
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: None })
         }).clone()
     }
 
@@ -155,7 +151,7 @@ impl LaneView {
     /// the row it had before the fact, such as its protocol row, its builtin call row or its full call row.
     pub fn retiring_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
-            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired) })
         }).clone()
     }
 

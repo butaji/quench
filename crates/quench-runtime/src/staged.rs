@@ -410,7 +410,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, ArenaStage, CallKind, Family, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, family_base,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, Stage, StoreCell, StagedRecordSpace, Table, family_base,
     fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
@@ -447,7 +447,6 @@ pub use fused_settings::*;
 
 #[path = "staged/row_consts.rs"]
 mod row_consts;
-pub use row_consts::*;
 
 #[path = "staged/row_predicates.rs"]
 mod row_predicates;

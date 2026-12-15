@@ -1,6 +1,5 @@
 //! The named property decodes of `Operation`: a named read and a named store or delete.
 
-use crate::bytecode::Atom;
 use super::*;
 
 impl<W, P> Operation<W, P> {

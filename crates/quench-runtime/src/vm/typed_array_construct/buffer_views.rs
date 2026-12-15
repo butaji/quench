@@ -1,5 +1,4 @@
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     /// The root of the `byteOffset` and of the `length` arguments of a typed array over a buffer.

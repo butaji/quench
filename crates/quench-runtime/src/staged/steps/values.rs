@@ -3,11 +3,11 @@
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 
-/// The kinds of the value names: the environment, global and protocol operations `names::step_of` owns
-/// among the values.
+// The kinds of the value names: the environment, global and protocol operations `names::step_of` owns
+// among the values.
 kind_group!(ValueNamesKinds_ = super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_);
 
-/// The kinds the heap owns: every value-level kind and the value names, where `KIND` is none of them.
+// The kinds the heap owns: every value-level kind and the value names, where `KIND` is none of them.
 kind_group!(HeapOutsideKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::StringCaseIndex_, super::op_kind::kind_types::RequireIteratorResult_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_, super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_);
 
 /// The value-level operations, then the heap's (`step`).

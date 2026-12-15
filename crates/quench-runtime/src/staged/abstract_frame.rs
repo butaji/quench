@@ -284,7 +284,7 @@ fn int_type(value: AbstractValue) -> Type {
     Type::int(super::abstract_stage::int_range(value))
 }
 
-impl<T: AbstractHalf> Frame<T> for AbstractFrame {
+impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Frame<T> for AbstractFrame {
     fn this_value(&mut self, _stage: &mut T) -> Option<(AbstractValue, Type)> {
         Some((self.this.value, self.this.ty))
     }

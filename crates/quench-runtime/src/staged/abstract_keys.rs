@@ -5,9 +5,11 @@
 //! realm holds there.
 
 use crate::staged::abstract_half::AbstractHalf;
+use crate::staged::ArenaStage;
+use super::abstract_word::AbstractCond;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, Position, records, undefined};
+use super::abstract_objects::{ELEMENTS, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -218,7 +220,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
+impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + ArenaStage> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }

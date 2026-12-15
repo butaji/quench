@@ -2,6 +2,7 @@
 //! promises, await states, vectors, environments, symbols, Wasm GC objects and legacy cells
 //! (`ParallelMarkView::mark_rare_value`).
 use super::visit::Visit;
+use crate::heap::small_strings;
 use super::*;
 use crate::heap::trace_walk::{self, TraceSpace, VisitParts};
 use crate::heap::ScopeView;

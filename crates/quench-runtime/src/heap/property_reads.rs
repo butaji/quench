@@ -1,7 +1,7 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{ShapeId, class_of};
 
 impl Heap {
     #[inline]

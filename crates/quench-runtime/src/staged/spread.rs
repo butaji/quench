@@ -187,7 +187,7 @@ fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
 #[inline(always)]
-pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

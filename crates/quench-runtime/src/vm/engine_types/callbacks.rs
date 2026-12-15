@@ -295,6 +295,10 @@ impl JsEntryFacts {
     }
 }
 
+/// The bits an `OperandKinds` byte holds: every class of a `SiteFact::Operands` fact that fits it. Form 8 (a constant
+/// on the left) names bit 8, which no byte holds (`of_specialization`).
+const KIND_BITS: u16 = u8::MAX as u16;
+
 impl OperandKinds {
     /// A site that never declined its int32 handler.
     pub const NONE: Self = Self(0);

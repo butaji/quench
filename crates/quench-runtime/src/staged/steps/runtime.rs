@@ -164,7 +164,7 @@ kind_group!(WasmJumps_ = super::op_kind::kind_types::WasmJump_, super::op_kind::
 
 /// `step` of a Wasm i32 jump row (`RowStep::WasmJump`).
 #[inline(always)]
-fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

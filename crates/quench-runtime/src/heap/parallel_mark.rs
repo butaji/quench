@@ -41,7 +41,7 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use super::extras_arena::{ExtrasRead, ExtrasReader};
+use super::extras_arena::ExtrasReader;
 use super::string_parts::StringParts;
 use super::trace_walk::VisitParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};

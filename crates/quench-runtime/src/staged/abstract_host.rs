@@ -161,10 +161,13 @@ impl Abstract {
         bare.installed.clear();
         let count = set.function_count() as u32;
         for body in bare.bodies {
-            let found = program.functions.iter().rposition(|slot| {
-                let header = slot.header();
+            let found = (0..count).rev().find(|&global| {
+                let file = set.file(global);
+                let header = set.header(global);
                 header.parent == Some(0)
-                    && header.name.and_then(|atom| program.atoms.get(atom.index())) == Some(body.name)
+                    && header.name.is_some_and(|atom| {
+                        &*set.names()[set.atom(file, atom.index() as u32) as usize] == body.name
+                    })
             });
             if let Some(index) = found {
                 bare.installed.insert(body.name, index);

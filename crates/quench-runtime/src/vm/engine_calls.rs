@@ -13,7 +13,6 @@ use super::*;
 #[path = "engine_calls/contract.rs"]
 #[macro_use]
 mod contract;
-pub(super) use contract::define_engine_contract;
 
 define_engine_contract! {
     extern_only {

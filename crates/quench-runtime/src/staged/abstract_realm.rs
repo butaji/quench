@@ -9,7 +9,7 @@ use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
 use super::abstract_word::AbstractWord;
-use super::abstract_errors::{error_native, native_error};
+use super::abstract_errors::error_native;
 use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
@@ -350,7 +350,7 @@ impl Abstract {
     }
 
     /// All field joins, including stores through unknown keys.
-    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (Atom, Slot)> + '_ {
         self.objects.cells_of(site)
     }
 

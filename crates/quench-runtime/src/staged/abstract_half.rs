@@ -3,10 +3,12 @@
 
 use super::Stage;
 use super::abstract_stage::Abstract;
+use super::abstract_stage::AbstractValue;
+use super::abstract_word::AbstractCond;
 use super::sem_fold::{Summarized, Summary};
 
 /// A stage with an abstract stage to run an abstract frame's operations on.
-pub trait AbstractHalf: Stage {
+pub trait AbstractHalf: Stage<Word = AbstractValue, Cond = AbstractCond, Miss = ()> {
     fn abstract_half(&mut self) -> &mut Abstract;
 }
 

@@ -7,18 +7,18 @@ use super::registers::register_step_of;
 use super::values::{load_callee, require_object_coercible};
 use super::*;
 
-/// The kinds of a flow row's register operations (`step_flow_of`).
+// The kinds of a flow row's register operations (`step_flow_of`).
 kind_group!(FlowRegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_);
 
-/// The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
+// The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
 kind_group!(ValueRowKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::RequireIteratorResult_);
 
-/// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
+// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
 kind_group!(FlowOutsideKinds_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Return_);
 
 /// `step` of a flow row (`RowStep::Flow`); any other operation is unresolved.
 #[inline(always)]
-pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -51,7 +51,7 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>
 
 /// The `Throw` and `Return` arms of `step_flow_of`, and its catch-all.
 #[inline(always)]
-fn step_flow_exit_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn step_flow_exit_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -73,7 +73,7 @@ fn step_flow_exit_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step` of a value row (`RowStep::Value`).
 #[inline(always)]
-pub(crate) fn step_value_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_value_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -95,7 +95,7 @@ pub(crate) fn step_value_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>
 
 /// The callee and iterator-result arms of `step_value_of`, and its catch-all.
 #[inline(always)]
-fn step_value_rest_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn step_value_rest_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -117,7 +117,7 @@ fn step_value_rest_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// `step` of a local row (`RowStep::Local`).
 #[inline(always)]
-pub(crate) fn step_local_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_local_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

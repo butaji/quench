@@ -16,9 +16,16 @@ use crate::typed_ir::Rep;
 /// The `Byte` representation's word of `true`; `false` is 0 (`Value::as_bool`'s `u64::from`).
 const BYTE_TRUE: u64 = 1;
 
-impl Rep {
+/// The words of the open representations (`Rep`, defined in quench-edge): an inherent impl cannot live here, so the
+/// runtime's words are this trait's methods.
+pub(crate) trait OpenRepWords: Copy {
+    fn encode(self, bits: u64) -> Option<u64>;
+    fn decode(self, word: u64) -> Option<u64>;
+}
+
+impl OpenRepWords for Rep {
     /// The word of the runtime value `bits` in this representation, `None` where the representation cannot hold it.
-    pub fn encode(self, bits: u64) -> Option<u64> {
+    fn encode(self, bits: u64) -> Option<u64> {
         let value = Value::from_bits(bits);
         match self {
             Self::Int32 => encode_int32(value),
@@ -29,7 +36,7 @@ impl Rep {
     }
 
     /// The runtime value's bits of the word `word` in this representation, `None` where no runtime value has it.
-    pub fn decode(self, word: u64) -> Option<u64> {
+    fn decode(self, word: u64) -> Option<u64> {
         match self {
             Self::Int32 => decode_int32(word as i64),
             Self::Int64 => decode_int64(word as i64),

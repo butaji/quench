@@ -1,7 +1,6 @@
 //! TypedArray builtins: accessors.
 
 use super::*;
-use crate::heap::BufferState;
 
 /// The accessor identities installed on %TypedArray%.prototype.
 pub(crate) const GEOMETRY_GETTERS: [(&str, Native); 4] = [
