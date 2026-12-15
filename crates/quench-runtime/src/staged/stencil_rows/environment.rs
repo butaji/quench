@@ -122,26 +122,3 @@ pub(crate) fn step_add_site_of<KIND: KindGroup, S: NumericStage + crate::staged:
         Step::Value(_)
     )
 }
-
-/// The naming of `name` to the function word `function` along `naming` (`NamingSite`), run as its step:
-/// whether the name was written.
-#[inline(always)]
-pub(crate) fn step_naming_site_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    function: S::Word,
-    naming: (Edge<S::Word>, S::Word),
-    form: Form,
-    name: S::Word,
-) -> bool {
-    let operation = Operation::NamingSite {
-        function,
-        naming,
-        form,
-        name,
-    };
-    matches!(
-        step_of::<KIND, _, _>(stage, frame, operation),
-        Step::Value(_)
-    )
-}

@@ -269,13 +269,6 @@ pub enum Heap {
     /// hole 1 yields its next key to the slot of hole 0 where its memo proves the snapshot current, else the row
     /// leaves into the helper step after it, which takes any other step and the exhausted one's jump.
     ForIn,
-    /// The fast arm of `SetFunctionName` (`staged::naming::site_name`): the function in the frame slot
-    /// whose offset hole 2 carries (`numeric::site_bits::NAME_FUNCTION_AT`) takes the name word of hole 1 in the slot
-    /// hole 2 names, moving between the shapes of hole 0 (`numeric::site_bits::ADD_AFTER_AT`), where it holds the empty
-    /// name in `form`'s storage. A hit continues at TAKEN; a miss leaves into the helper step after the row.
-    Name {
-        form: Form,
-    },
     /// A staged row of the `library::STAGED_FIRST..=STAGED_LAST` run (`staged_rows.rs`), by its code: a fast arm over the
     /// register operands the planner names (`steps::fast_arm`), its destination a frame slot, which a miss leaves for the
     /// helper step after the row. A hit continues at TAKEN.

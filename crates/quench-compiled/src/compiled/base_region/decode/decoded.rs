@@ -114,8 +114,6 @@ pub struct Decoded {
     /// The recorded transition an add row runs (`adds`), with the form its storage takes and whether
     /// the receiver is the activation's `this`.
     pub add: Option<adds::Add>,
-    /// The recorded naming a `SetFunctionName` row runs (`names`).
-    pub name: Option<names::Name>,
     /// A `ToNumeric` copy: its operand is no Number until the row proves it (a loop's entry guards
     /// prove the registers it names; a function's registers are not proved).
     pub checked: bool,
@@ -223,7 +221,6 @@ impl Decoded {
         global: None,
         lexical: None,
         add: None,
-        name: None,
         slot: None,
         ic: None,
         declined: None,

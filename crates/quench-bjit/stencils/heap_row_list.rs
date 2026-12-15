@@ -105,13 +105,6 @@ macro_rules! heap_rows {
     /// at TAKEN, past the helper step laid out after the row, which also takes the exhausted step's jump; a
     /// miss leaves through EXIT0 into it.
     FOR_IN_ROW: uses(Unread, Unread, Unread, Never) twin: kernel(v_for_in) = Heap::ForIn,
-    /// `SetFunctionName`'s fast arm (`staged::naming::site_name`): the function in the frame slot whose offset
-    /// hole 2 carries (above `NAME_FUNCTION_AT`) takes the name word of hole 1 in the slot hole 2 carries (low
-    /// `ADD_SLOT_BITS`), moving from the before-layout to the after-layout hole 0 carries as an add's does, where it
-    /// held the empty name. One row per storage form the slot admits. A hit continues at TAKEN, past the helper
-    /// step laid out after the row; a miss leaves through EXIT0 into it.
-    NAME_EITHER_ROW: uses(Unread, Unread, Unread, Never) twin: none("function naming; no kernel isolates it") = Heap::Name { form: Form::Packed | Form::Either },
-    NAME_ARENA_ROW: uses(Unread, Unread, Unread, Never) twin: none("function naming; no kernel isolates it") = Heap::Name { form: Form::Arena },
     /// The inline-cache rows (`ic_rows.rs`): a read of the receiver's own flat slot, a read of the slot its
     /// prototype holds, and a store of a Number into the receiver's own flat slot, whose slot type is `ANY` or
     /// `NUMBER` (`IC_SET_ROW`) or `INT32` (`IC_SET_INT_ROW`).

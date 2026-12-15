@@ -105,7 +105,7 @@ fn fast_arm(instruction: WideInstruction, denoted: &Denoted, known: Known) -> Op
         }
         Some(FastArm::Unary) => staged_unary_arm(instruction),
         Some(FastArm::TypeofWord) => typeof_arm(operation),
-        None => meaning_arm(instruction, denoted, known).or_else(|| empty_array_arm(denoted)),
+        None => staged_binary_arm(instruction, known).or_else(|| empty_array_arm(denoted)),
     }
 }
 
@@ -122,17 +122,6 @@ fn empty_array_arm(denoted: &Denoted) -> Option<Heap> {
         })
     )
     .then_some(Heap::EmptyArray)
-}
-
-/// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
-/// binary with a Number constant operand has no staged binary for (it takes registers only), so both ask the staged meaning.
-fn meaning_arm(instruction: WideInstruction, denoted: &Denoted, known: Known) -> Option<Heap> {
-    use quench_runtime::staged::meaning_facts::denotes_set_function_name;
-    if denotes_set_function_name(instruction) {
-        names::of(known, instruction, denoted.operation.as_ref()).map(names::Name::heap)
-    } else {
-        staged_binary_arm(instruction, known)
-    }
 }
 
 /// The word of a staged binary's constant right operand (`x !== null`, `i < 2`), which the row reads from its hole
@@ -178,7 +167,6 @@ fn staged_plain_arm(instruction: WideInstruction, code: u8) -> Option<Heap> {
 fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, Option<Register>) {
     match fast {
         Heap::Add { .. } => adds::operands(instruction),
-        Heap::Name { .. } => (Some(Source::Register(instruction.register_a())), None),
         Heap::Append => (
             instruction.optional_register_b().map(Source::Register),
             Some(instruction.register_a()),
@@ -347,7 +335,7 @@ fn lowering_step(
     }
 }
 
-/// Whether `step` is the fast arm `heap` of an add or name: a fast row or a guard over that heap row.
+/// Whether `step` is the fast arm `heap` of an add: a fast row or a guard over that heap row.
 fn own_arm(step: Step, heap: Heap) -> bool {
     matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == heap)
 }
@@ -393,7 +381,6 @@ fn lowered_row(
     };
     let operation = denoted.operation.as_ref();
     let add = adds::of(known, instruction, operation).filter(|add| own_arm(step, add.heap()));
-    let name = names::of(known, instruction, operation).filter(|name| own_arm(step, name.heap()));
     let result = written.next();
     let packed = packed_words(step, instruction, helpers);
     Decoded {
@@ -403,7 +390,6 @@ fn lowered_row(
         base,
         also: written.next(),
         add,
-        name,
         atom: add.map(|_| instruction.atom_index()),
         packed,
         ..Decoded::step(step, result)

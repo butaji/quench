@@ -201,15 +201,6 @@ impl Vm {
         unsafe { concrete_set_function_name(&mut self.heap, record_id, transition, empty, word) }
     }
 
-    /// The naming cache `site` recorded for `name` that compiled code may run (`staged::naming`): its edge
-    /// and the word of the name's string, which the interpreter's own run found (`atom_string`). `None`
-    /// where the site recorded none.
-    pub fn native_function_name(&self, site: u16, name: Atom) -> Option<(Transition, u64)> {
-        let word = self.heap.atom_string(name, true)?;
-        let edge = self.native_field_add(site, name, false)?;
-        Some((edge.transition, word.to_bits()))
-    }
-
     /// Records the naming of `function` to `name` as the edge of cache `site` from `before` (its shape
     /// then, with the `name` slot) to the shape it has now, where a row can repeat it: both shapes are
     /// plain layouts, and `before` already records an original name, so the naming moves no
