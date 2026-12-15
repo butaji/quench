@@ -112,6 +112,7 @@ pub(crate) mod barrier;
 // `Operation` (its decode is the runtime's: `cfg(not(stencil_build))`), the family steps and the
 // frame traits. A row builds its `Operation` from its holes and runs the family step over `Places`.
 #[path = "../../quench-runtime/src/staged/operation.rs"]
+#[macro_use]
 mod operation;
 pub(crate) use operation::Operation;
 pub(crate) use operation::kind as op_kind;
