@@ -41,7 +41,7 @@ impl From<Instr> for Site {
 ///
 /// ```compile_fail,E0451
 /// use quench_rows::specialization::{SiteFact, Specialization};
-/// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), stamp: todo!() };
+/// let _ = Specialization { site: todo!(), fact: SiteFact::Target(1), stamp: todo!() };
 /// ```
 ///
 /// ```compile_fail,E0599

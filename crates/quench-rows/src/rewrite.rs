@@ -77,7 +77,7 @@ impl Rewrite for ElideShapeCheck {
         _: Assumes<Self::Needs>,
         proofs: &[Proven<SiteFact>],
     ) -> Result<Term<E, S, S>, Guarded<E, S, S>> {
-        if proofs.iter().any(|proof| matches!(*proof.fact(), SiteFact::Shape(shape) if shape == input.fact())) {
+        if proofs.iter().any(|proof| matches!(*proof.fact(), SiteFact::Shape(shape) if shape.raw() == input.fact())) {
             Ok(input.into_body())
         } else {
             Err(input)
@@ -100,7 +100,8 @@ mod tests {
     }
 
     fn shape_proof() -> Proven<SiteFact> {
-        prove_site(SiteFact::Shape(7), Observed::Shape(7)).expect("the shape seen")
+        let shape = quench_edge::ShapeId::from_raw(7);
+        prove_site(SiteFact::Shape(shape), Observed::Shape(shape)).expect("the shape seen")
     }
 
     fn wrap() -> WrapInt32Add {

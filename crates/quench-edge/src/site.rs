@@ -1,6 +1,7 @@
 //! Site facts: what a site was seen to do, and what an edge observed there. The edge checks a `SiteFact` against an
 //! `Observed` (`prove_site`), so a specialization is always a checked fact.
 
+use crate::ShapeId;
 use crate::proof::{Fact, Holds, sealed::Sealed};
 
 /// The argument positions a call's observed kinds name: one bit per position, the first `ARG_SLOTS` of a call.
@@ -55,7 +56,7 @@ impl ArgFactBits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SiteFact {
     /// The receiver's shape (a layout id): its field offsets are constants under this fact.
-    Shape(u32),
+    Shape(ShapeId),
     /// The operands' kinds, one class bit each: a site that saw only these classes.
     Operands(u16),
     /// The one callee the site calls.
@@ -79,7 +80,7 @@ pub enum SiteFact {
 /// What an edge observed at a site, for a fact to be checked against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed {
-    Shape(u32),
+    Shape(ShapeId),
     Operands(u16),
     Target(u32),
     Int(i32),
@@ -97,20 +98,18 @@ impl Fact for SiteFact {
 
 impl Holds for SiteFact {
     fn holds(&self, seen: &Observed) -> bool {
-        match *self {
-            SiteFact::Decoded => matches!(*seen, Observed::Decoded),
-            SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
-            SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
-            SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
-            SiteFact::IntKinds(fact) => matches!(*seen, Observed::IntKinds(seen) if fact & seen == fact),
-            SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
-            SiteFact::Range { signed, bits } => {
-                matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
+        match (*self, *seen) {
+            (Self::Decoded, Observed::Decoded) => true,
+            (Self::Shape(fact), Observed::Shape(seen)) => fact == seen,
+            (Self::Target(fact), Observed::Target(seen)) => fact == seen,
+            (Self::Form(fact), Observed::Form(seen)) => fact == seen,
+            (Self::IntKinds(fact), Observed::IntKinds(seen)) => fact & seen == fact,
+            (Self::Operands(fact), Observed::Operands(seen)) => fact & seen == seen,
+            (Self::Range { signed, bits }, Observed::Int(seen)) => fits(i64::from(seen), signed, bits),
+            (Self::Args(fact), Observed::Args(seen)) => {
+                fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0
             }
-            SiteFact::Args(fact) => matches!(
-                *seen,
-                Observed::Args(seen) if fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0
-            ),
+            _ => false,
         }
     }
 }
@@ -138,11 +137,11 @@ const DECODED: u32 = 6;
 const ARGS: u32 = 7;
 
 impl SiteFact {
-    /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
+    /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top three bits, payload below.
     /// Exact: two facts share an id only if they are equal; a payload that does not fit has none.
     pub const fn id(self) -> Option<u32> {
         let (kind, payload) = match self {
-            SiteFact::Shape(shape) => (SHAPE, shape),
+            SiteFact::Shape(shape) => (SHAPE, shape.raw()),
             SiteFact::Operands(kinds) => (OPERANDS, kinds as u32),
             SiteFact::Target(target) => (TARGET, target),
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
@@ -159,7 +158,7 @@ impl SiteFact {
     pub fn from_id(id: u32) -> Option<Self> {
         let (kind, payload) = (id >> PAYLOAD, id & ((1 << PAYLOAD) - 1));
         Some(match kind {
-            SHAPE => SiteFact::Shape(payload),
+            SHAPE => SiteFact::Shape(ShapeId::from_raw(payload)),
             OPERANDS => SiteFact::Operands(u16::try_from(payload).ok()?),
             TARGET => SiteFact::Target(payload),
             RANGE if payload >> (u8::BITS + 1) == 0 => {

@@ -23,7 +23,7 @@ use quench_runtime::Value;
 
 const SAMPLE_WORD: u64 = 42;
 const OTHER_WORD: u64 = 99;
-const SAMPLE_SHAPE: u32 = 9;
+const SAMPLE_SHAPE: quench_edge::ShapeId = quench_edge::ShapeId::from_raw(9);
 const EXPECTED_FACT_SIZE: usize = 0;
 const LEGAL_PROVENANCE_COUNT: usize = 7;
 const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
@@ -88,7 +88,7 @@ fn held_dependency_stores_mint_facts_and_drain_cleanly() {
     ).expect("shape matches");
     let shaped = Shaped::by_fact(shapes.hold(&proof, SAMPLE_WORD).expect("shape"));
     assert_eq!(shaped.record(), SAMPLE_WORD);
-    assert!(shapes.take().contains(SAMPLE_SHAPE as usize));
+    assert!(shapes.take().contains(SAMPLE_SHAPE.index()));
     assert!(shapes.take().is_empty());
 
     let mut names = Held::<BTreeSet<&'static str>, tag::Shaped>::default();

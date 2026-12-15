@@ -33,8 +33,8 @@ fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Observation {
         registry,
         AT,
         dependency,
-        SiteFact::Shape(id),
-        &Observed::Shape(id),
+        SiteFact::Shape(ShapeId::from_raw(id)),
+        &Observed::Shape(ShapeId::from_raw(id)),
     )
     .expect("holds")
 }
@@ -50,8 +50,8 @@ fn an_edge_stamps_only_a_fact_that_holds() {
         &registry,
         AT,
         LAYOUT,
-        SiteFact::Shape(1),
-        &Observed::Shape(2),
+        SiteFact::Shape(ShapeId::from_raw(1)),
+        &Observed::Shape(ShapeId::from_raw(2)),
     );
     assert!(wrong.is_none());
     let byte = SiteFact::Range {
@@ -73,8 +73,8 @@ fn an_edge_stamps_only_a_fact_that_holds() {
             &registry,
             AT,
             LAYOUT,
-            SiteFact::Shape(1 << 30),
-            &Observed::Shape(1 << 30)
+            SiteFact::Shape(ShapeId::from_raw(1 << 30)),
+            &Observed::Shape(ShapeId::from_raw(1 << 30))
         )
         .is_none()
     );
@@ -250,7 +250,7 @@ fn projecting_a_site_keeps_its_original_generation_and_fact() {
     let snapshot = Snapshot::single(cached.into());
     let proof = &snapshot.proofs()[0];
     assert_eq!(cached.site(), AT.into());
-    assert_eq!(proof.fact(), crate::snapshot::ProvenFact::Site(SiteFact::Shape(2)));
+    assert_eq!(proof.fact(), crate::snapshot::ProvenFact::Site(SiteFact::Shape(ShapeId::from_raw(2))));
     assert_eq!(proof.stamp(), seen.stamp());
     assert_ne!(proof.stamp().generation, registry.generation(LAYOUT));
 }

@@ -6,7 +6,6 @@
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
 use quench_rows::binding::spaces;
-use quench_rows::ShapeId;
 
 use quench_rows::lifecycle::{Subject, specialize};
 use quench_rows::snapshot::Snapshot;

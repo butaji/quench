@@ -149,7 +149,7 @@ mod tests {
     use crate::staged::{HeldShapes, HeldViews, Linked, Shaped};
 
     const SAMPLE_WORD: u64 = 42;
-    const SAMPLE_SHAPE: u32 = 9;
+    const SAMPLE_SHAPE: quench_edge::ShapeId = quench_edge::ShapeId::from_raw(9);
 
     #[test]
     fn proof_mapping_preserves_identity_composition_and_weakening() {
@@ -178,7 +178,7 @@ mod tests {
         ).expect("matching shape");
         let shaped = Shaped::by_fact(shapes.hold(&proof, SAMPLE_WORD).expect("shape proof"));
         assert_eq!(shaped.record(), SAMPLE_WORD);
-        assert!(shapes.take().contains(SAMPLE_SHAPE as usize));
+        assert!(shapes.take().contains(SAMPLE_SHAPE.index()));
         assert!(shapes.take().is_empty());
 
         let mut names = Held::<std::collections::BTreeSet<&'static str>, tag::Shaped>::default();

@@ -251,7 +251,7 @@ impl HeldShapes {
         let edge::SiteFact::Shape(shape) = *proof.fact() else {
             return None;
         };
-        self.record(shape);
+        self.record(shape.raw());
         Some(edge::Held::from_dependency(record, proof))
     }
 }
