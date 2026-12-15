@@ -121,7 +121,7 @@ pub(crate) fn reference_handle(
     let reference = context.truthy_rooted(reference)?;
     set_ref(context, reference, |s| {
         s.child_processes
-            .get_mut(&id)
+            .get_mut(id)
             .filter(|process| !is_closed(process))
             .map(|process| &mut process.referenced)
     });
@@ -136,7 +136,7 @@ pub(crate) fn handle_has_ref(
     let (id, _) = handle_owner(context, receiver)?;
     let reference = has_ref(context, |s| {
         s.child_processes
-            .get(&id)
+            .get(id)
             .filter(|process| !is_closed(process))
             .map(|process| &process.referenced)
     });

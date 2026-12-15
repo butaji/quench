@@ -22,7 +22,7 @@ pub(crate) use iterator::{
 
 /// The fields of a pending `once`.
 mod field {
-    pub(super) use crate::modules::pull_queue::field::EMITTER;
+    pub(super) use crate::modules::keys::EMITTER;
     pub(crate) use crate::modules::keys::NAME;
     pub(crate) use crate::modules::keys::PROMISE;
     pub(crate) use crate::modules::keys::SIGNAL;

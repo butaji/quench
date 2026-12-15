@@ -29,7 +29,6 @@ pub(crate) fn poll(
         .borrow()
         .child_processes
         .keys()
-        .copied()
         .collect::<Vec<_>>();
     let mut progressed = false;
     for id in ids {
@@ -87,7 +86,7 @@ fn deliver_close(
     let Some((code, signal)) = close else {
         return Ok(false);
     };
-    if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(id) {
         process.close = CloseEvent::Dispatched;
     }
     dispatch_exit(runtime, program, child, "close", code, signal.as_deref())?;
@@ -99,7 +98,7 @@ fn raw_ipc_closed(state: &std::cell::RefCell<crate::host::SharedNodeState>, id: 
     let state = state.borrow();
     state
         .child_processes
-        .get(&id)
+        .get(id)
         .and_then(|p| p.ipc_pipe)
         .is_none_or(|pipe| crate::modules::pipe_binding::is_closed(&state, pipe))
 }
@@ -113,7 +112,7 @@ fn drain_child(
     raw_ipc_closed: bool,
 ) -> Option<ChildDrain> {
     let mut state = state.borrow_mut();
-    let process = state.child_processes.get_mut(&id)?;
+    let process = state.child_processes.get_mut(id)?;
     settle_handle_phase(process);
     let input = poll_inputs(process);
     let observed = take_observed(process);
@@ -331,7 +330,7 @@ fn deliver_exit(
     child: RootId,
     exit: Option<&ExitFact>,
 ) -> Result<(), String> {
-    if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(id) {
         process.reap = None;
     }
     if let Some((code, signal)) = exit {
@@ -350,7 +349,7 @@ fn retire_finished(
     let finished = state
         .borrow()
         .child_processes
-        .get(&id)
+        .get(id)
         .is_some_and(|process| {
             process.close == CloseEvent::Dispatched
                 && matches!(process.handle_phase, ChildHandlePhase::Closed(_))
@@ -358,7 +357,7 @@ fn retire_finished(
     if !finished {
         return false;
     }
-    let process = state.borrow_mut().child_processes.remove(&id);
+    let process = state.borrow_mut().child_processes.remove(id);
     if let Some(mut process) = process {
         drop(process.ipc.take());
         for root in [

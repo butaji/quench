@@ -133,7 +133,17 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Allo
         _proof: <T as crate::staged::Stage>::Proof,
     ) -> Option<AbstractValue> {
         let stage = stage.abstract_half();
-        let value = stage.allocate(self.at, allocation);
+        // A literal belongs to the summary that constructs it. Sharing
+        // the lexical position across versions would rejoin their cells.
+        // Closure sites still identify the lexical environment.
+        let mut at = self.at;
+        if stage.typed_keys()
+            && matches!(allocation, Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. })
+            && let Some(body) = stage.readers.summary()
+        {
+            at.0 = body;
+        }
+        let value = stage.allocate(at, allocation);
         let ty = self.allocated_type(stage, value, allocation);
         let empty = self.fill(stage, Slot { value, ty }, allocation);
         self.note_allocation(stage, value, allocation, empty);

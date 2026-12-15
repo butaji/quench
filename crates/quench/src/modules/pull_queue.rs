@@ -12,7 +12,7 @@ use quench_runtime::{RootId, RootedError};
 
 /// The fields of a queue's state object.
 pub(crate) mod field {
-    pub(crate) const EMITTER: &str = "emitter";
+    pub(crate) use crate::modules::keys::EMITTER;
     pub(crate) const EVENTS: &str = "events";
     pub(crate) use crate::modules::keys::ERROR;
     pub(crate) use crate::modules::keys::WAITERS;

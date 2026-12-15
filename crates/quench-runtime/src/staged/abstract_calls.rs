@@ -62,7 +62,9 @@ pub(super) fn realize(
         .flatten();
     let (effect, result) = parsed.unwrap_or_else(|| {
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
-        let args = positional.then_some(passed.listed.as_slice());
+        let args = positional.then_some(super::abstract_program::CallEdge {
+            at: call.at, arguments: &passed.listed,
+        });
         let effect = calls
             .resolve(stage, &mut call.known, call.callee, args)
             .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));

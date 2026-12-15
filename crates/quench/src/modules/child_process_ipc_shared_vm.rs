@@ -112,7 +112,7 @@ fn channel(state: &mut SharedNodeState, owner: u64) -> Option<&mut IpcChannel> {
     if owner == PROCESS_OWNER {
         state.process.ipc.channel.as_mut()
     } else {
-        state.child_processes.get_mut(&owner)?.ipc.as_mut()
+        state.child_processes.get_mut(owner)?.ipc.as_mut()
     }
 }
 

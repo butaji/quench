@@ -1,8 +1,6 @@
-//! A summary instance of `Stage`: a row run over `Summarized<S>` runs every operation on the abstract stage
-//! (`inner`, so the row's words and conditions are the analysis's) and adds each primitive it runs to the summary `S`,
-//! what `S` says of that primitive. Each run projects one summary from the same primitives, either effects
-//! (`sem_effects`) or cost (`sem_cost`). A condition joins its arms with `Summary::either`.
-//! Statements compose in order with `Summary::then`.
+//! Run a staged row over an abstract frame and summarize its primitives.
+//! A caller may project effects, cost or their product. A branch joins
+//! its arms with `Summary::either` and a sequence uses `Summary::then`.
 
 mod numeric;
 mod stage;
@@ -48,6 +46,26 @@ pub trait Summary: Copy + Default {
     fn either(self, other: Self) -> Self;
     /// The summary of a row nothing is known about: the top of the summary's order, which admits every row.
     fn unknown() -> Self;
+}
+
+/// The product projects one traversal onto both summaries. Each component
+/// keeps its own laws for sequencing, branching and unknown operations.
+impl<A: Summary, B: Summary> Summary for (A, B) {
+    fn of(primitive: Primitive) -> Self {
+        (A::of(primitive), B::of(primitive))
+    }
+
+    fn then(self, next: Self) -> Self {
+        (self.0.then(next.0), self.1.then(next.1))
+    }
+
+    fn either(self, other: Self) -> Self {
+        (self.0.either(other.0), self.1.either(other.1))
+    }
+
+    fn unknown() -> Self {
+        (A::unknown(), B::unknown())
+    }
 }
 
 /// The stage that sums a summary over a row: the abstract stage every operation runs on, and the summary of the

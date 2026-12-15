@@ -10,12 +10,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]
 use std::io::Read;
 use std::time::Duration;
-use std::{
-    process::Command,
-    sync::{atomic::AtomicU64, mpsc},
-};
-
-static NEXT_CHILD_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
+use std::{process::Command, sync::mpsc};
 
 #[path = "child_process_shared_vm/cancel.rs"]
 mod cancel;

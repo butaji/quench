@@ -21,7 +21,7 @@ members!(
     Route,
     {
         Getter(Getter) [Type, Url, Redirected, Status, Ok, StatusText, Headers, Body, BodyUsed],
-        Read(Read) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
+        Read(use Consume) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
         Call(Call) [Construct, Clone, Inspect, Error, StaticJson, StaticRedirect],
     }
 );
@@ -403,7 +403,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = slots(c, this)?;
             getter(c, state, member)
         }
-        Route::Read(read) => body::consume_slot(c, this, Slot::Response, super::request::READ_KINDS[read as usize]),
+        Route::Read(consume) => body::consume_slot(c, this, Slot::Response, consume),
         Route::Call(call) => call_member(c, this, args, call),
     }
 }

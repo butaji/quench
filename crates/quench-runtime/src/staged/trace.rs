@@ -235,14 +235,7 @@ mod tests {
         by_name.store_u64(access, base, offset, val);
         by_name.store_f32(access, base, offset, val);
         by_name.store_f64(access, base, offset, val);
-        for cell in [
-            StoreCell::U8,
-            StoreCell::U16,
-            StoreCell::U32,
-            StoreCell::U64,
-            StoreCell::F32,
-            StoreCell::F64,
-        ] {
+        for cell in StoreCell::ALL {
             by_cell.store_cell(cell, access, base, offset, val);
         }
         assert_eq!(by_cell.ops, by_name.ops);

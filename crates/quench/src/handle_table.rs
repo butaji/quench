@@ -244,6 +244,10 @@ impl<T> HandleTable<T> {
         })
     }
 
+    pub(crate) fn keys(&self) -> impl Iterator<Item = u64> + '_ {
+        self.iter().map(|(handle, _)| handle)
+    }
+
     pub(crate) fn values(&self) -> impl Iterator<Item = &T> + '_ {
         self.slots.iter().filter_map(|slot| slot.state.occupied())
     }

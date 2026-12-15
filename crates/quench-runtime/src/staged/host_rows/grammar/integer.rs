@@ -9,8 +9,8 @@ use crate::staged::{NumericStage, Row};
 // Magnitude, sign and the sticky floating-conversion flag.
 const DIGIT_WORDS: usize = 3;
 const NUMBER_WORDS: usize = super::SCAN_WORDS + DIGIT_WORDS;
-pub(super) const DECIMAL_RADIX: u64 = quench_temporal::units::DECIMAL_RADIX as u64;
-pub(super) const HEX_RADIX: u64 = 16;
+pub(super) const DECIMAL_RADIX: u64 = crate::units::DECIMAL_RADIX as u64;
+pub(super) const HEX_RADIX: u64 = crate::units::HEXADECIMAL_RADIX as u64;
 
 #[derive(Debug)]
 pub struct NumberGrammar {

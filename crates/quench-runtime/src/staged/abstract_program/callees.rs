@@ -76,10 +76,17 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .then_some(first)
 }
 
+/// A direct call edge, independent of the number of arguments it carries.
+pub(in crate::staged) struct CallEdge<'a> {
+    pub at: (u32, u32),
+    pub arguments: &'a [Slot],
+}
+
 /// One static argument partitions a function's incoming frames. Choosing
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Argument {
+    Origin { caller: u32, pc: u32 },
     Boolean {
         position: usize,
     },
@@ -95,7 +102,13 @@ pub(super) enum Argument {
 
 impl Argument {
     #[cold]
-    pub(super) fn of(stage: &Abstract, args: &[Slot]) -> Option<Self> {
+    pub(super) fn of(stage: &Abstract, edge: CallEdge<'_>) -> Option<Self> {
+        let CallEdge { at, arguments: args } = edge;
+        // A factory with no arguments has no value to partition on.
+        // Its lexical call edge is finite even through recursion.
+        if args.is_empty() && stage.typed_keys() {
+            return Some(Self::Origin { caller: at.0, pc: at.1 });
+        }
         let string = Type::language(crate::ValueType::String);
         let object = Type::language(crate::ValueType::Object);
         let mut view = None;

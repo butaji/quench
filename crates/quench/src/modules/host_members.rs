@@ -17,10 +17,25 @@ pub(crate) trait Members: Copy + 'static {
 
 /// Declare a `Members` family: the enum, its operation name and its members in order.
 ///
-/// The grouped form also declares a sub-enum per group, a `From` conversion back to the family
-/// member, and a route enum (named by the third argument) with one variant per group;
-/// `Member::route` classifies each member into it.
+/// The grouped form also declares a sub-enum per group with a `From` conversion back to the
+/// family member, and a route enum (named by the third argument) with one variant per group;
+/// `Member::route` classifies each member into it. A group written `Group(use EnumPath)` projects
+/// its members into an existing enum without declaring a sub-enum or `From` conversion.
 macro_rules! members {
+    (@def $name:ident; (use $($sub:ident)::+) [$($(#[$meta:meta])* $member:ident),* $(,)?]) => {};
+    (@def $name:ident; ($sub:ident) [$($(#[$meta:meta])* $member:ident),* $(,)?]) => {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum $sub { $($(#[$meta])* $member),* }
+        impl From<$sub> for $name {
+            fn from(member: $sub) -> Self {
+                match member { $($sub::$member => Self::$member,)* }
+            }
+        }
+    };
+    (@ty (use $($sub:ident)::+)) => { $($sub)::+ };
+    (@ty ($sub:ident)) => { $sub };
+    (@val (use $($sub:ident)::+), $member:ident) => { $($sub)::+::$member };
+    (@val ($sub:ident), $member:ident) => { $sub::$member };
     ($name:ident, $operation:literal, [$($(#[$meta:meta])* $member:ident),* $(,)?]) => {
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(crate) enum $name { $($(#[$meta])* $member),* }
@@ -31,24 +46,18 @@ macro_rules! members {
         }
     };
     ($name:ident, $operation:literal, $route:ident, {
-        $($group:ident($sub:ident) [$($(#[$meta:meta])* $member:ident),* $(,)?]),* $(,)?
+        $($group:ident $sub:tt [$($(#[$meta:meta])* $member:ident),* $(,)?]),* $(,)?
     }) => {
         $crate::modules::host_members::members!($name, $operation, [$($($(#[$meta])* $member),*),*]);
         $(
-            #[derive(Clone, Copy, PartialEq, Eq)]
-            pub(crate) enum $sub { $($(#[$meta])* $member),* }
-            impl From<$sub> for $name {
-                fn from(member: $sub) -> Self {
-                    match member { $($sub::$member => Self::$member,)* }
-                }
-            }
+            $crate::modules::host_members::members!(@def $name; $sub [$($(#[$meta])* $member),*]);
         )*
-        pub(crate) enum $route { $($group($sub)),* }
+        pub(crate) enum $route { $($group($crate::modules::host_members::members!(@ty $sub))),* }
         impl $name {
             /// The group this member belongs to, as that group's member.
             pub(crate) fn route(self) -> $route {
                 match self {
-                    $($(Self::$member => $route::$group($sub::$member),)*)*
+                    $($(Self::$member => $route::$group($crate::modules::host_members::members!(@val $sub, $member)),)*)*
                 }
             }
         }

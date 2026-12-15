@@ -146,15 +146,6 @@ impl Vm {
         Ok(())
     }
 
-    /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    pub fn link_constructor(
-        &mut self,
-        constructor: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        self.link_frozen_constructor(constructor, prototype)
-    }
-
     pub fn set_builtin_value_named(
         &mut self,
         object: Value,

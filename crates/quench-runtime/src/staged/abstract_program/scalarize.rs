@@ -137,7 +137,7 @@ pub(super) fn unobserved(
 #[cold]
 fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
     use crate::staged::abstract_objects::Position;
-    let mut unused = vec![Vec::new(); solution.bodies.len()];
+    let mut unused = vec![Vec::new(); solution.solved.len()];
     let live = |body: usize| solution.solved[body].is_some();
     for (index, &(position, _)) in stage.sites.iter().enumerate() {
         let Position::Allocation(owner, pc) = position else {
@@ -152,8 +152,9 @@ fn unread_literals(stage: &Abstract, solution: &mut super::Solution) {
             unused[owner as usize].push((pc as usize, id));
         }
     }
-    for body in solution.solved.iter_mut().flatten() {
-        for &(pc, id) in &unused[body.source as usize] {
+    for (body, literals) in solution.solved.iter_mut().zip(unused) {
+        let Some(body) = body else { continue };
+        for (pc, id) in literals {
             if let Some(row) = &mut body.before[pc] {
                 row.effect.get_or_insert(Effect::EmptyRecord(id));
             }

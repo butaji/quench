@@ -167,14 +167,7 @@ fn load_cells_match_per_width_stage_methods() {
 fn store_cells_match_per_width_stage_methods() {
     let access = Region::Elements.mutable();
     let mut stage = Concrete::new();
-    for cell in [
-        StoreCell::U8,
-        StoreCell::U16,
-        StoreCell::U32,
-        StoreCell::U64,
-        StoreCell::F32,
-        StoreCell::F64,
-    ] {
+    for cell in StoreCell::ALL {
         let mut by_cell = [0_u64; 2];
         stage.store_cell(cell, access, by_cell.as_mut_ptr() as u64, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN);
         let mut by_name = [0_u64; 2];

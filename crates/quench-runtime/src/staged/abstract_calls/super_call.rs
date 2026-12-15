@@ -54,7 +54,9 @@ fn closure_parent(
         stage,
         &mut call.known,
         call.callee,
-        Some(passed.listed.as_slice()),
+        Some(crate::staged::abstract_program::CallEdge {
+            at: call.at, arguments: &passed.listed,
+        }),
     );
     let effect = match resolved {
         Some(Effect::Direct(body)) => Effect::Super(body),

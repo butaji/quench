@@ -37,7 +37,7 @@ members!(
             BodyUsed,
             Duplex,
         ],
-        Read(Read) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
+        Read(use Consume) [Blob, ArrayBuffer, Text, Json, FormData, Bytes],
         Call(Call) [Construct, Clone, Inspect, FollowAbort],
     }
 );
@@ -330,7 +330,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = slots(c, this)?;
             getter(c, state, getter_member)
         }
-        Route::Read(read) => body::consume_slot(c, this, Slot::Request, READ_KINDS[read as usize]),
+        Route::Read(consume) => body::consume_slot(c, this, Slot::Request, consume),
         Route::Call(call) => match call {
             Call::Construct => construct_member(c, this, args),
             Call::Clone => clone(c, this),

@@ -102,7 +102,7 @@ impl Vm {
             .object_mutation(constructor)
             .expect("realm dynamic function")
             .set_prototype(function);
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         Ok(constructor)
     }
 

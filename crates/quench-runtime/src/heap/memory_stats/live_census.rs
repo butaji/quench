@@ -74,7 +74,7 @@ impl HeapMemoryComposition {
 pub(super) struct LiveCensus {
     composition: HeapMemoryComposition,
     cell_variant_counts: BTreeMap<&'static str, usize>,
-    array_identities: HashSet<u32>,
+    array_identities: crate::bitset::BitSet,
     string_identities: HashSet<*const ()>,
     buffer_identities: HashSet<*const ()>,
 }
@@ -85,7 +85,7 @@ impl LiveCensus {
         Self {
             composition: HeapMemoryComposition::EMPTY,
             cell_variant_counts: BTreeMap::new(),
-            array_identities: HashSet::new(),
+            array_identities: crate::bitset::BitSet::default(),
             string_identities: HashSet::new(),
             buffer_identities: HashSet::new(),
         }
@@ -208,7 +208,7 @@ impl LiveCensus {
         let element_bytes = heap.element_arena().value_bytes(elements.run()).len();
         self.composition.other_cell_payload_bytes += payload.saturating_sub(element_bytes);
         let allocated_bytes = elements.allocated_bytes(heap.element_arena());
-        if allocated_bytes != 0 && self.array_identities.insert(elements.run().raw()) {
+        if allocated_bytes != 0 && self.array_identities.insert_growing(elements.run().raw() as usize) {
             let composition = &mut self.composition;
             composition.dense_array_elements_bytes += element_bytes;
             composition.dense_array_headers_bytes += allocated_bytes - element_bytes;

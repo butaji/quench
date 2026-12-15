@@ -287,3 +287,51 @@ fn boolean_markers_and_object_payloads_stay_distinct_across_forwarding() {
         }
     }
 }
+
+#[test]
+fn constructor_versions_keep_independent_initializer_readers() {
+    for order in [
+        "local a=make(true) local b=make(7)",
+        "local b=make(7) local a=make(true)",
+    ] {
+        let bodies = project(&format!(
+            "local function make(v) return {{value=v}} end
+             {order}
+             if a.value then print(b.value) end"
+        ));
+        let root = bodies[0].as_ref().unwrap();
+        assert!(super::effects(root).any(|row| {
+            matches!(row, Effect::Constant(n) if n == Value::number(7.0))
+        }));
+        let constructors = bodies.iter().flatten().filter(|body| body.source == 1);
+        for body in constructors {
+            let param = body.entries[0].as_ref().unwrap().slots[0];
+            let discarded = super::effects(body).any(|row| matches!(row, Effect::EmptyRecord(_)));
+            assert_eq!(discarded, param.ty.is_int32(), "{order}");
+        }
+    }
+}
+
+#[test]
+fn distinct_factory_calls_keep_their_record_sites_through_updates() {
+    let bodies = project(
+        "local function new() return {root=nil} end
+         local function node(value) return {value=value} end
+         local function put(t,v)
+             local x=t.root
+             if x then x.value=v else t.root=node(v) end
+         end
+         local marks=new()
+         local points=new()
+         put(marks,true)
+         put(points,{x=1})",
+    );
+    for source in [1, 2] {
+        let records: Vec<_> = bodies.iter().flatten()
+            .filter(|body| body.source == source)
+            .map(|body| body.returned.value.points)
+            .collect();
+        assert_eq!(records.len(), 2);
+        assert_ne!(records[0], records[1]);
+    }
+}

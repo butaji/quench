@@ -17,7 +17,7 @@ fn owner_targets(state: &SharedNodeState) -> Vec<(u64, RootId)> {
                 .ipc
                 .as_ref()
                 .and(child.child)
-                .map(|target| (*id, target))
+                .map(|target| (id, target))
         })
         .collect::<Vec<_>>();
     if state.process.ipc.channel.is_some() {
