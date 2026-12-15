@@ -82,15 +82,16 @@ impl LaneDependencies {
             && self.visit_stable(stable, &mut |body| body.record_rest(facts, stamps))
     }
 
+    /// Records the body's own field caches and departures, which `Dep`s name, and its slot observations, which
+    /// resolve their owner when recorded (`FactWatch::record_slot_observation`).
     fn record_own(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
         self.field_caches
             .iter()
-            .for_each(|site| stamps.push(code_dependencies::field_cache_stamp(*site)));
+            .for_each(|cache| stamps.push(code_dependencies::current_stamp(*cache)));
         self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))
-            && self
-                .departure_shapes
-                .iter()
-                .all(|shape| stamps.admit(facts.record_shape(*shape)))
+            && self.departure_shapes.iter().all(|shape| {
+                stamps.admit(facts.record_shape(quench_edge::ShapeId::from_raw(shape.index())))
+            })
     }
 
     /// Programs whose root constants were folded, in first-use order.

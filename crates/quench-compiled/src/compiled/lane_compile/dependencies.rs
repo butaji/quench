@@ -1,7 +1,8 @@
-//! Collect the input slots and departing shapes of a body and its direct callees.
+//! Collect the input slots, departing shapes, field caches and callees of a body and its direct callees.
 
 use super::*;
 use quench_edge::ShapeId;
+use quench_rows::{Dep, binding::spaces};
 
 pub use quench_runtime::vm::engine_types::LaneDependencies;
 
@@ -26,8 +27,9 @@ impl LaneDependencies {
         let field_caches = field_cache_owners(loads.clone(), direct);
         // A slot typed as one exact object shape (`Type::direct_object`) holds that shape only while the object in
         // it keeps its shape, so the loaded object's shape departs with the code too.
-        let mut departure_shapes: Vec<_> = loads
+        let mut departure_shapes: Vec<Dep> = loads
             .flat_map(|load| load.holder.map(ShapeId::from_raw).into_iter().chain(load.ty.object_shape()))
+            .map(Dep::shape)
             .chain(
                 direct
                     .iter()
@@ -51,13 +53,13 @@ impl LaneDependencies {
 }
 
 /// The field cache sites the loads and the direct callees' bodies read, each once: a step of any of their shape sets
-/// retires the body (`LaneDependencies::subscribe`).
+/// retires the body (`LaneDependencies::record`).
 fn field_cache_owners(
     loads: impl Iterator<Item = std::rc::Rc<NativeFieldLoad>>,
     direct: &[DirectCallee],
-) -> Vec<u32> {
-    let mut owners: Vec<u32> = loads
-        .map(|load| load.cache)
+) -> Vec<Dep> {
+    let mut owners: Vec<Dep> = loads
+        .map(|load| Dep::owner(spaces::FIELD_CACHE, load.cache))
         .chain(
             direct
                 .iter()
