@@ -6,7 +6,7 @@ use crate::staged::ArenaStage;
 use super::object::{Layout, Slots, arena_run, read_slot};
 use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 /// The own field of the object record at `record` whose exact shape and flat form the entry proved: the arena run's slot
 /// (`slot`, its byte offset in a stencil's hole), with no compare (the flat arm of `ic::own_field` alone).
@@ -28,5 +28,5 @@ pub(crate) fn own_field_flat<S: ArenaStage>(
         slots: Slots::Flat(run),
         storage_len: usize::from(slot) + 1,
     };
-    read_slot(stage, layout, slot, Representation::Tagged)
+    read_slot(stage, layout, slot, Rep::Tagged)
 }

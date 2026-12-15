@@ -59,9 +59,9 @@ pub use step::{Stepped, step};
 /// a word, a boolean as a byte; a value the build knows, or one no single word holds, is no register word at all
 /// (`Static`).
 ///
-/// The one enum is the solver's (`RepProof`): the closed layer names it, and its words (`RepProof::encode`,
-/// `RepProof::decode`) are defined beside the runtime `Value`.
-pub use quench_runtime::staged::proofs::RepProof as Rep;
+/// The one enum is the solver's (`Rep`): the closed layer names it, and its words (`Rep::encode`,
+/// `Rep::decode`) are defined beside the runtime `Value`.
+pub use quench_runtime::typed_ir::Rep;
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
@@ -266,7 +266,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
         (number, Rep::Float64 | Rep::MaybeNumber) => Some(quench_runtime::staged::number_machine::number_truthy(
             stage, number,
         )),
-        (_, Rep::Static) => None,
+        (_, Rep::Static | Rep::Int64 | Rep::Tagged) => None,
     }
 }
 

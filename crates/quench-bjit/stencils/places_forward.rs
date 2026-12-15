@@ -6,11 +6,11 @@
 /// the write, this, constant, branch and jump steps.
 macro_rules! forward_places {
     () => {
-        type Fact = Representation;
+        type Fact = Rep;
         type Control = ();
 
         #[inline(always)]
-        fn fact(&self, register: Register) -> Representation {
+        fn fact(&self, register: Register) -> Rep {
             self.places.fact(register)
         }
 
@@ -20,7 +20,7 @@ macro_rules! forward_places {
             stage: &mut Concrete,
             register: Register,
             value: u64,
-            fact: Representation,
+            fact: Rep,
         ) {
             self.places.write(stage, register, value, fact)
         }
@@ -36,7 +36,7 @@ macro_rules! forward_places {
         }
 
         #[inline(always)]
-        fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
+        fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Rep) {
             self.places.constant(stage, constant)
         }
 
@@ -56,7 +56,7 @@ macro_rules! forward_places {
         }
 
         #[inline(always)]
-        fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) {
+        fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Rep) {
             self.places.boolean(stage, condition)
         }
     };
@@ -72,7 +72,7 @@ macro_rules! forward_places_locals {
             stage: &mut Concrete,
             slot: u16,
             miss: Option<()>,
-        ) -> Option<(u64, Representation)> {
+        ) -> Option<(u64, Rep)> {
             self.places.load_local(stage, slot, miss)
         }
 
@@ -127,12 +127,12 @@ macro_rules! forward_arith_places {
         fn miss(&self) {}
 
         #[inline(always)]
-        fn int_fact(&self) -> Representation {
+        fn int_fact(&self) -> Rep {
             self.places.int_fact()
         }
 
         #[inline(always)]
-        fn number_fact(&self) -> Representation {
+        fn number_fact(&self) -> Rep {
             self.places.number_fact()
         }
     };

@@ -139,7 +139,7 @@ impl Absent {
 /// enters it, and the proof its value may live in the cell's home (`EnvironmentCell::store`).
 #[derive(Debug, Clone, Copy)]
 pub struct CellWrite {
-    pub rep: Option<staged::proofs::RepProof>,
+    pub rep: Option<staged::proofs::Rep>,
     pub store: StoredTicket,
 }
 

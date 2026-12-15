@@ -6,7 +6,7 @@ use crate::compiled::base_region::*;
 use crate::compiled::lane_interface::OperandKinds;
 use quench_rows::Lattice;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use crate::compiled::LaneHelpers;
 use crate::compiled::base_rows::{self, Heap, HeapRow};
 use crate::compiled::lane_unit::{InlinedCall, Origin};

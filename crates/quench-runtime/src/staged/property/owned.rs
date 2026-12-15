@@ -7,7 +7,7 @@ use super::super::ic::{self, IcOp, Reached};
 use super::super::object::Form;
 use super::slots::{self, formed_slot, kept_slot, word_formed_slot};
 use super::{Owner, PropertyFrame};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::staged::ArenaStage;
 
 /// Continues where `owner`'s object has exact shape `shape`: a proof the frame holds emits
@@ -48,7 +48,7 @@ pub(super) fn own_slot<S: ArenaStage, F: PropertyFrame<S>>(
         owned,
         at,
         (layout, form),
-        (slot, Representation::Tagged, usize::from(slot) + 1),
+        (slot, Rep::Tagged, usize::from(slot) + 1),
         miss,
     )
 }
@@ -79,7 +79,7 @@ pub(super) fn run_owned<S: ArenaStage, F: PropertyFrame<S>>(
 
 /// The parts of an own slot load: its slot, its storage form, its length and its representation.
 #[inline(always)]
-fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Representation)> {
+fn load_parts(op: &IcOp<'_>) -> Option<(u16, Form, usize, Rep)> {
     match op {
         IcOp::LoadSlot {
             slot,
@@ -138,7 +138,7 @@ fn formable_arena_slot<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     (owner, direct, shape): (Owner, bool, u32),
     rest: &[IcOp<'_>],
-) -> Option<(u16, Representation, usize)> {
+) -> Option<(u16, Rep, usize)> {
     let [
         IcOp::LoadSlot {
             slot,

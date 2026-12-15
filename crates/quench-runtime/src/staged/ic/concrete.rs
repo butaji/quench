@@ -59,7 +59,7 @@ pub unsafe fn concrete_global_field_hit(
         &mut stage,
         layout,
         slot,
-        Representation::Tagged,
+        Rep::Tagged,
     )))
 }
 
@@ -111,7 +111,7 @@ fn hinted_slot_word<S: ArenaStage>(
         usize::from(slot) + 1,
         miss,
     )?;
-    Some(read_slot(stage, layout, slot, Representation::Tagged))
+    Some(read_slot(stage, layout, slot, Rep::Tagged))
 }
 
 /// `concrete_own_field_hit` through a lane record's own-field hint, whose `hint` is a layout

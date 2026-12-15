@@ -12,7 +12,7 @@ use super::region::Region;
 
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
@@ -72,7 +72,7 @@ pub enum IcOp<'a> {
         slot: u16,
         form: Form,
         storage_len: usize,
-        rep: Representation,
+        rep: Rep,
     },
     /// The value at `slot` of a prototype record, which keeps its values in the arena past its
     /// extras (`Object::extras_storage_start`), else the read misses; it ends the read.
@@ -235,7 +235,7 @@ pub(crate) fn own_field<S: ArenaStage>(
                 slots: super::object::Slots::Flat(run),
                 storage_len: usize::from(slot) + 1,
             };
-            Some(read_slot(stage, layout, slot, Representation::Tagged))
+            Some(read_slot(stage, layout, slot, Rep::Tagged))
         },
         #[inline(always)]
         |stage| own_field_miss(stage, record, word, expected, slot, miss),
@@ -265,7 +265,7 @@ fn own_field_miss<S: ArenaStage>(
         PackedAccess::Reload,
         miss,
     )?;
-    Some(read_slot(stage, layout, slot, Representation::Tagged))
+    Some(read_slot(stage, layout, slot, Rep::Tagged))
 }
 
 /// `concrete_hinted_own_field_hit`'s form: the one the hint's bits name at run time.

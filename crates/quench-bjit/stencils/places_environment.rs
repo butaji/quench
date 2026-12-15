@@ -14,7 +14,7 @@ use crate::staged::object::{self, Layout, Slots};
 use crate::staged::property::ReadPlan;
 use crate::staged::region::Region;
 use crate::staged::{EnvironmentFrame, Frame, GlobalFrame, Stage, environment};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::typed_ir::Type;
 use crate::words::{HOLE_A, context_word, hole, payload, word_at};
 
@@ -47,7 +47,7 @@ impl Places {
         depth: u16,
         slot: u16,
         root: bool,
-    ) -> Option<(u64, Representation)> {
+    ) -> Option<(u64, Rep)> {
         if depth != 0 || root {
             return None;
         }
@@ -59,7 +59,7 @@ impl Places {
             slot,
             (),
         )
-        .map(|word| (word, Representation::Tagged))
+        .map(|word| (word, Rep::Tagged))
     }
 
     /// `Frame::store_capture`: the direct store into the depth-0 dense run's slot, where the run's
@@ -89,10 +89,10 @@ impl EnvironmentFrame<Concrete> for Places {
     /// The environment window's storage word the payload holds, whose slots are read as tagged
     /// words.
     #[inline(always)]
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Representation)> {
+    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Rep)> {
         Some((
             word_at(payload(&self.s), JS_STEP_ENV_STORAGE),
-            Representation::Tagged,
+            Rep::Tagged,
         ))
     }
 
@@ -136,8 +136,8 @@ impl GlobalFrame<Concrete> for Places {
         _proof: (),
     ) -> Option<()> {
         let layout = global_layout(stage, payload(&self.s), hole::<HOLE_A>() as u64)?;
-        let word = object::read_slot(stage, layout, 0, Representation::Tagged);
-        Frame::write(self, stage, destination, word, Representation::Tagged);
+        let word = object::read_slot(stage, layout, 0, Rep::Tagged);
+        Frame::write(self, stage, destination, word, Rep::Tagged);
         Some(())
     }
 

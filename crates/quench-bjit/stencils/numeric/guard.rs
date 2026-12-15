@@ -12,16 +12,16 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
     let proved = match D {
         PIN..=LAST_INT_PIN => frame
             .int_operand(&mut stage, operand, ())
-            .map(|word| (word.word(), Representation::Int32)),
+            .map(|word| (word.word(), Rep::Int32)),
         MEMINT => frame
             .int_operand(&mut stage, operand, ())
-            .map(|_| (0, Representation::Tagged)),
+            .map(|_| (0, Rep::Tagged)),
         PINF.. => frame
             .number_operand(&mut stage, operand, ())
-            .map(|bits| (bits.word(), Representation::Float64)),
+            .map(|bits| (bits.word(), Rep::Float64)),
         _ => frame
             .prove_number(&mut stage, LEFT, ())
-            .map(|()| (0, Representation::Tagged)),
+            .map(|()| (0, Rep::Tagged)),
     };
     let Some((value, rep)) = proved else {
         return Out::Taken(frame.s);
@@ -43,7 +43,7 @@ pub(super) fn unbox_row(mut frame: Places) -> Out {
         &mut bound_stage(&frame.s, 0),
         DEST,
         value,
-        Representation::Float64,
+        Rep::Float64,
     );
     Out::Next(frame.s)
 }
@@ -57,7 +57,7 @@ pub(super) fn unbox_int_row(mut frame: Places) -> Out {
         &mut bound_stage(&frame.s, 0),
         DEST,
         word as u32 as u64,
-        Representation::Int32,
+        Rep::Int32,
     );
     Out::Next(frame.s)
 }

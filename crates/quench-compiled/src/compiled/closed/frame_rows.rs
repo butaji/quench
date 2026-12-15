@@ -18,7 +18,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
             Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
             Rep::Word | Rep::Static | Rep::Optional | Rep::MaybeNumber => self.homes.proven_type(register),
-            Rep::Byte => None,
+            Rep::Byte | Rep::Int64 | Rep::Tagged => None,
         }
     }
     fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {

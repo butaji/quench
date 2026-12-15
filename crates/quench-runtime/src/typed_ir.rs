@@ -17,7 +17,7 @@ pub use reals::Reals;
 mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use quench_edge::Lattice;
-pub use representation::Representation;
+pub use representation::{Rep, RepRefusal, at_least, widest};
 mod layout_set;
 mod slot_type;
 pub use exact_ranges::ExactRanges;
@@ -84,7 +84,7 @@ pub enum Projection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fact {
     pub ty: Type,
-    pub representation: Representation,
+    pub representation: Rep,
     pub binding: BindingTime,
     pub proof: Proof,
     pub projection: Projection,
@@ -119,30 +119,30 @@ impl VerifiedFact {
         Self::canonical(BindingTime::Site)
     }
 
-    pub fn static_fact(ty: Type, representation: Representation) -> Option<Self> {
+    pub fn static_fact(ty: Type, representation: Rep) -> Option<Self> {
         Self::with_provenance(ty, representation, Provenance::Static)
     }
 
-    pub fn stable(ty: Type, representation: Representation) -> Option<Self> {
+    pub fn stable(ty: Type, representation: Rep) -> Option<Self> {
         Self::with_provenance(ty, representation, Provenance::Stable)
     }
 
-    pub fn dynamic(ty: Type, representation: Representation) -> Option<Self> {
+    pub fn dynamic(ty: Type, representation: Rep) -> Option<Self> {
         Self::with_provenance(ty, representation, Provenance::Dynamic)
     }
 
-    pub fn guarded_location(ty: Type, representation: Representation) -> Option<Self> {
+    pub fn guarded_location(ty: Type, representation: Rep) -> Option<Self> {
         Self::with_provenance(ty, representation, Provenance::Location(SiteProof::EntryGuard))
     }
 
-    pub fn guarded_site(ty: Type, representation: Representation) -> Option<Self> {
+    pub fn guarded_site(ty: Type, representation: Rep) -> Option<Self> {
         Self::with_provenance(ty, representation, Provenance::Site(SiteProof::EntryGuard))
     }
 
     const fn canonical(binding: BindingTime) -> Self {
         Self(Fact {
             ty: Type::ANY,
-            representation: Representation::Tagged,
+            representation: Rep::Tagged,
             binding,
             proof: Proof::CanonicalValue,
             projection: Projection::Exact,
@@ -151,7 +151,7 @@ impl VerifiedFact {
 
     fn with_provenance(
         ty: Type,
-        representation: Representation,
+        representation: Rep,
         provenance: Provenance,
     ) -> Option<Self> {
         Fact {
@@ -180,7 +180,7 @@ impl Fact {
             Projection::CheckedDefinitions => {
                 self.binding == BindingTime::Dynamic
                     && self.proof == Proof::Definition
-                    && self.representation == Representation::Int32
+                    && self.representation == Rep::Int32
                     && self.ty.is_subtype(Type::NUMBER)
                     && self.ty != Type::NEVER
             }
@@ -211,17 +211,17 @@ impl Fact {
     }
 
     fn is_canonical_tagged(self) -> bool {
-        self.ty == Type::ANY && self.representation == Representation::Tagged
+        self.ty == Type::ANY && self.representation == Rep::Tagged
     }
 
     #[cfg(test)]
     pub(crate) fn number(
-        representation: Representation,
+        representation: Rep,
         binding: BindingTime,
         proof: Proof,
     ) -> Self {
         Self {
-            ty: if representation == Representation::Int32 && proof == Proof::EntryGuard {
+            ty: if representation == Rep::Int32 && proof == Proof::EntryGuard {
                 Type::INT32
             } else {
                 Type::NUMBER
@@ -229,7 +229,7 @@ impl Fact {
             representation,
             binding,
             proof,
-            projection: if representation == Representation::Int32 && proof != Proof::EntryGuard {
+            projection: if representation == Rep::Int32 && proof != Proof::EntryGuard {
                 Projection::CheckedDefinitions
             } else {
                 Projection::Exact
@@ -240,7 +240,7 @@ impl Fact {
     pub fn tagged(binding: BindingTime, proof: Proof) -> Self {
         Self {
             ty: Type::ANY,
-            representation: Representation::Tagged,
+            representation: Rep::Tagged,
             binding,
             proof,
             projection: Projection::Exact,

@@ -22,7 +22,7 @@ use crate::staged::{
     ArithFrame, ArithmeticMode, Comparison, Concrete, Domain, Frame, Int32, NegativeZero,
     NumberOperation, Overflow, Step, TruthRule, numeric, op_kind,
 };
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::vm::operations::{
     I32BitwiseStage, NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary,
     number_bitwise_f64_result,

@@ -129,7 +129,7 @@ mod tests {
         let callee = Type::function(Value::direct_function(7)).unwrap();
         let fact = Fact {
             ty: callee,
-            representation: Representation::Tagged,
+            representation: Rep::Tagged,
             binding: BindingTime::Stable,
             proof: Proof::Dependency,
             projection: Projection::Exact,
@@ -138,8 +138,8 @@ mod tests {
             fact.verify(),
             "a callee's identity is stable under its dependency"
         );
-        assert!(VerifiedFact::static_fact(callee, Representation::Tagged).is_none());
-        let verified = VerifiedFact::stable(callee, Representation::Tagged).unwrap();
+        assert!(VerifiedFact::static_fact(callee, Rep::Tagged).is_none());
+        let verified = VerifiedFact::stable(callee, Rep::Tagged).unwrap();
         assert_eq!(verified.provenance(), Provenance::Stable);
         for proof in [
             Proof::Static,

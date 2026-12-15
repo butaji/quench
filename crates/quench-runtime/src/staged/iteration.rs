@@ -242,7 +242,7 @@ fn for_in_own_read<S: ArenaStage>(
         stage,
         layout,
         slot,
-        crate::typed_ir::Representation::Tagged,
+        crate::typed_ir::Rep::Tagged,
     ))
 }
 

@@ -16,7 +16,7 @@ use quench_runtime::staged::{
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::{
-    BindingTime, Division, Proof, Provenance, Representation, SiteProof, Type, VerifiedFact,
+    BindingTime, Division, Proof, Provenance, Rep, SiteProof, Type, VerifiedFact,
 };
 use quench_runtime::vm::{IntlIntrinsic, IntlRealmIntrinsics, RealmIntrinsics, Vm};
 use quench_runtime::Value;
@@ -68,16 +68,16 @@ fn fact_tokens_mint_and_wrap_words_by_fact() {
 
     let int_ty = IntFact::of_type(Type::INT32).expect("INT32 yields IntFact");
     assert!(IntFact::of_type(Type::NUMBER).is_none());
-    assert!(IntFact::of_representation(Representation::Int32).is_some());
-    assert!(IntFact::of_representation(Representation::Float64).is_none());
+    assert!(IntFact::of_representation(Rep::Int32).is_some());
+    assert!(IntFact::of_representation(Rep::Float64).is_none());
     assert_eq!(Int32::by_fact(OTHER_WORD, int_ty).word(), OTHER_WORD);
 
     let float_home = Float64::by_fact(OTHER_WORD, NumberFact::float64_home());
     assert_eq!(float_home.word(), OTHER_WORD);
     assert!(NumberFact::of_type(Type::NUMBER).is_some());
     assert!(NumberFact::of_type(Type::NULLISH).is_none());
-    assert!(NumberFact::of_representation(Representation::Float64).is_some());
-    assert!(NumberFact::of_representation(Representation::Int32).is_none());
+    assert!(NumberFact::of_representation(Rep::Float64).is_some());
+    assert!(NumberFact::of_representation(Rep::Int32).is_none());
 }
 
 #[test]
@@ -187,16 +187,16 @@ fn verified_fact_smart_constructors_enforce_invariants() {
         VerifiedFact::canonical_site().provenance(),
         Provenance::Site(SiteProof::CanonicalValue)
     );
-    assert!(VerifiedFact::static_fact(Type::INT32, Representation::Int32).is_some());
-    assert!(VerifiedFact::guarded_location(Type::NUMBER, Representation::Float64).is_some());
-    assert!(VerifiedFact::guarded_site(Type::INT32, Representation::Int32).is_some());
-    assert!(VerifiedFact::dynamic(Type::ANY, Representation::Tagged).is_some());
+    assert!(VerifiedFact::static_fact(Type::INT32, Rep::Int32).is_some());
+    assert!(VerifiedFact::guarded_location(Type::NUMBER, Rep::Float64).is_some());
+    assert!(VerifiedFact::guarded_site(Type::INT32, Rep::Int32).is_some());
+    assert!(VerifiedFact::dynamic(Type::ANY, Rep::Tagged).is_some());
 
     let shaped = Type::direct_object(SAMPLE_SHAPE);
-    assert!(VerifiedFact::static_fact(shaped, Representation::Tagged).is_none());
-    let guarded = VerifiedFact::guarded_site(shaped, Representation::Tagged).unwrap();
+    assert!(VerifiedFact::static_fact(shaped, Rep::Tagged).is_none());
+    let guarded = VerifiedFact::guarded_site(shaped, Rep::Tagged).unwrap();
     assert_eq!(guarded.provenance(), Provenance::Site(SiteProof::EntryGuard));
-    let stable = VerifiedFact::stable(Type::INT32, Representation::Int32).unwrap();
+    let stable = VerifiedFact::stable(Type::INT32, Rep::Int32).unwrap();
     assert_eq!(stable.provenance(), Provenance::Stable);
 }
 
