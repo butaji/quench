@@ -71,9 +71,6 @@ impl Definer<'_, '_, '_> {
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let exit = self.lowerable_exit(callee)?;
-        if matches!(exit, Exit::Throws(Thrown::Number)) && self.in_try(pc) {
-            return Err(Missing::NumberInTry);
-        }
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
@@ -210,7 +207,8 @@ impl Definer<'_, '_, '_> {
     /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
     fn lowerable_exit(&self, callee: u32) -> Result<Exit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
-            Exit::Throws(thrown @ Thrown::Other) => Err(Missing::ThrowOf(thrown)),
+            // A mixed exit (a Number with another kind) is refused as before: its catches need the kind at run time.
+            Exit::Throws(thrown @ (Thrown::Other | Thrown::Mixed)) => Err(Missing::ThrowOf(thrown)),
             exit => Ok(exit),
         }
     }

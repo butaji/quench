@@ -148,6 +148,12 @@ pub fn number_bits<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     m.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number)
 }
 
+/// The binary64 whose IEEE bits are `bits`: `number_bits`'s inverse, which a catch reads a thrown Number's payload
+/// through.
+pub fn number_from_bits<M: MachineScalar>(m: &mut M, bits: M::Word) -> M::Word {
+    m.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::F64), bits)
+}
+
 /// Whether the Number-or-absent binary64 `number` is `null` (`ValueLayout::NULL_NUMBER`).
 pub fn null_number<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     let bits = number_bits(m, number);
