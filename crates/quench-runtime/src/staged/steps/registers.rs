@@ -9,7 +9,7 @@ kind_group!(RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::
 
 /// The operations that only move values between registers, locals and the stage.
 #[inline(always)]
-pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -39,7 +39,7 @@ pub(super) fn register_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame
 
 /// The local-slot arm of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn register_local_step_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -60,7 +60,7 @@ fn register_local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `!`, `Nop` and safepoint arms of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_effect_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn register_effect_step_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -84,7 +84,7 @@ fn register_effect_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>
 
 /// The safepoint arm of `register_step_of`, and its catch-all.
 #[inline(always)]
-fn register_safepoint_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn register_safepoint_step_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

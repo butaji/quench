@@ -7,7 +7,7 @@ use crate::staged::{
     NumericFrame,
 };
 
-impl ArithFrame<Concrete> for InterpreterFrame<'_> {
+impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     type Number = quench_edge::Value<quench_edge::Number>;
 
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
@@ -95,7 +95,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn prove_number(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         register: Register,
         _miss: (),
     ) -> Option<quench_edge::Value<quench_edge::Number>> {

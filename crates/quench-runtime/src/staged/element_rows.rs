@@ -251,7 +251,7 @@ fn read_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
 /// `ElementReadOperand`: the VM's indexed read of an operand base.
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn load_operand_step<S: NumericStage, F: ElementFrame<S>>(
+fn load_operand_step<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: ElementReadOperandFields,

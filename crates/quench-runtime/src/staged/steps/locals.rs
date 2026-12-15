@@ -9,7 +9,7 @@ kind_group!(LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op
 
 /// The operations that read or write a local through the frame.
 #[inline(always)]
-pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -35,7 +35,7 @@ pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>
 
 /// The checked slot reads and writes and the initialization of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_checked_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn local_checked_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -66,7 +66,7 @@ fn local_checked_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
 
 /// The initialization arm of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_initialize_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn local_initialize_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

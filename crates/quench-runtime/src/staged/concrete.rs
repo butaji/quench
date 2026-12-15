@@ -29,17 +29,6 @@ const SHORT_FILL_MAX: u64 = 16;
 const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
-const ARENA_PROPERTY_VALUES: usize = 0;
-const ARENA_OBJECT_RECORDS: usize = 1;
-const ARENA_ARRAY_RECORDS: usize = 2;
-const ARENA_EXTRAS_RECORDS: usize = 3;
-const ARENA_ELEMENT_RUNS: usize = 4;
-const ARENA_ENVIRONMENT_RUNS: usize = 5;
-const ARENA_FUNCTION_RECORDS: usize = 6;
-const ARENA_STRING_RECORDS: usize = 7;
-const ARENA_ITERATOR_RECORDS: usize = 8;
-const ARENA_COLLECTION_RECORDS: usize = 9;
-const ARENA_COUNT: usize = 10;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
 /// object records, array records, extras records, element runs, environment runs, function records,
@@ -380,25 +369,6 @@ impl<A: Copy> Stage for Concrete<A> {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
-        match table {
-            Table::PropertyValues => self.tables[0],
-            Table::ExtrasRecords => self.tables[1],
-            // A static's address: no field to load.
-            Table::Layouts => crate::heap::layouts::table_base() as u64,
-        }
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]

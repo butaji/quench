@@ -96,17 +96,17 @@ impl<R: HostRegisters> Slots for HostFrame<'_, R> {
     }
 }
 
-impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
     type Fact = ();
     type Control = HostControl;
 
     fn fact(&self, _register: Register) {}
 
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         slot_read(self, register)
     }
 
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: ()) {
+    fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, fact: ()) {
         slot_write(self, register, value, fact);
     }
 
@@ -134,7 +134,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
         ))
     }
 
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+    fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         slot_define_this(self, destination, this);
     }
 
@@ -367,7 +367,7 @@ impl<R: HostRegisters> crate::staged::ElementFrame<Concrete<Arenas>> for HostFra
 /// row takes the VM's general operator in place, whose result is a tagged value (`Fact` is `()`).
 impl<R: HostRegisters> crate::staged::AllocationFrame<Concrete<Arenas>> for HostFrame<'_, R> {}
 
-impl<R: HostRegisters> ArithFrame<Concrete> for HostFrame<'_, R> {
+impl<R: HostRegisters> ArithFrame<Concrete<Arenas>> for HostFrame<'_, R> {
     type Number = quench_edge::Value<quench_edge::Number>;
 
     fn int_operand(

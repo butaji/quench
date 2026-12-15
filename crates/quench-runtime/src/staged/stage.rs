@@ -492,23 +492,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     {
         super::spans::case_first_change_by_rows(self, source, length, upper)
     }
-
-    /// Whether the encoded prototype link `target` lies on the chain of object record `object`, as
-    /// `(decided, holds)`, at most `max_depth` links past the first, in the record table `records`.
-    /// A link naming no object record, or a longer chain, is undecided (the caller's residual).
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: Self::Word,
-        object: Self::Word,
-        target: Self::Word,
-        max_depth: u32,
-    ) -> (Self::Cond, Self::Cond)
-    where
-        Self: Sized,
-    {
-        super::object::walk_prototypes(self, records, object, target, max_depth)
-    }
 }
 
 /// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per

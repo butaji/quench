@@ -6,7 +6,13 @@ use super::{Primitive, Summarized, Summary};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
 use crate::staged::region::{Access, Region};
-use crate::staged::{AllocKind, CallKind, Float64, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, LoadCell, Resolve, Stage, StagedRecordSpace, StoreCell, Table};
+
+impl<S: Summary> ArenaStage for Summarized<S> {
+    fn table(&mut self, table: Table, resolve: Resolve) -> AbstractValue {
+        self.inner.table(table, resolve)
+    }
+}
 
 impl<S: Summary> Stage for Summarized<S> {
     type Proof = ();
@@ -40,45 +46,10 @@ impl<S: Summary> Stage for Summarized<S> {
     fn imm_word(&mut self, imm: u64) -> AbstractValue {
         self.inner.imm_word(imm)
     }
-    fn table(&mut self, table: Table) -> AbstractValue {
-        self.inner.table(table)
-    }
 
-    fn load_u32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
         self.note(Primitive::Load(at.region));
-        self.inner.load_u32(at, base, offset)
-    }
-    fn load_u64(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_u64(at, base, offset)
-    }
-    fn load_u8(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_u8(at, base, offset)
-    }
-    fn load_u16(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_u16(at, base, offset)
-    }
-    fn load_i8(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_i8(at, base, offset)
-    }
-    fn load_i16(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_i16(at, base, offset)
-    }
-    fn load_i32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_i32(at, base, offset)
-    }
-    fn load_f32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_f32(at, base, offset)
-    }
-    fn load_f64(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_f64(at, base, offset)
+        self.inner.load_cell(cell, at, base, offset)
     }
     fn load_site(&mut self, at: Access, base: AbstractValue, offset: u64) -> AbstractValue {
         self.note(Primitive::Load(at.region));
@@ -89,29 +60,9 @@ impl<S: Summary> Stage for Summarized<S> {
         self.inner.load_table(at, address)
     }
 
-    fn store_u32(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
+    fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
         self.note(Primitive::Store(at.region));
-        self.inner.store_u32(at, base, offset, value);
-    }
-    fn store_u64(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_u64(at, base, offset, value);
-    }
-    fn store_u8(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_u8(at, base, offset, value);
-    }
-    fn store_u16(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_u16(at, base, offset, value);
-    }
-    fn store_f32(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_f32(at, base, offset, value);
-    }
-    fn store_f64(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_f64(at, base, offset, value);
+        self.inner.store_cell(cell, at, base, offset, value);
     }
     fn store_gate(
         &mut self,

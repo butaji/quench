@@ -33,7 +33,7 @@ pub(super) fn call_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
 
 /// The suspension arm of `call_step_of`, and its catch-all.
 #[inline(always)]
-fn suspend_step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
+fn suspend_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

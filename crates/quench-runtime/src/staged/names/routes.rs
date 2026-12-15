@@ -123,7 +123,7 @@ fn route<W, P>(operation: &Operation<W, P>) -> Route {
 /// Run a name, environment or iteration `operation` on `frame`; `Unresolved` where the frame has neither the
 /// row's own reading nor a host for its callout.
 #[inline(always)]
-pub(in crate::staged) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(in crate::staged) fn step_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -143,7 +143,7 @@ pub(in crate::staged) fn step_of<const KIND: u16, S: NumericStage, F: NumericFra
 
 /// The environment-local reads and writes and the arguments reads.
 #[inline(always)]
-fn environment_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn environment_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -172,7 +172,7 @@ fn environment_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The global-name writes and reads of `typeof`, and of the function naming.
 #[inline(always)]
-fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn global_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -197,7 +197,7 @@ fn global_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The script-top-level lexical accesses and the global-name read.
 #[inline(always)]
-fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn lexical_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -222,7 +222,7 @@ fn lexical_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The protocol steps and the callouts that name no register of their own.
 #[inline(always)]
-fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn protocol_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -260,7 +260,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The for-in and enumeration steps.
 #[inline(always)]
-fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn iteration_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -281,7 +281,7 @@ fn iteration_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The iterator cleanup stack.
 #[inline(always)]
-fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn cleanup_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -303,7 +303,7 @@ fn cleanup_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The spread and super calls, which have a module of their own. Only a dispatcher that admits them, and
 /// that no name route claims, reaches it.
 #[inline(always)]
-fn spread_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn spread_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -318,7 +318,7 @@ fn spread_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// The captures, which have a module of their own. Only a dispatcher that admits them, and that no name route
 /// claims, reaches it.
 #[inline(always)]
-fn capture_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn capture_step<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -333,7 +333,7 @@ fn capture_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// An operation no name route claims: unresolved, for a dispatcher that admits none of the routed or delegated
 /// kinds.
 #[inline(always)]
-fn unrouted<const KIND: u16, S: NumericStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control> {
+fn unrouted<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>() -> Step<S::Word, F::Control> {
     if const {
         op_kind::outside(KIND, ROUTED_KINDS)
             && op_kind::outside(KIND, SPREAD_KINDS)

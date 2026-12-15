@@ -103,7 +103,7 @@ fn naming_site_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
 /// `instanceof` over the frame's constructor check: the boolean it decides is written to the
 /// destination, and a frame that cannot decide leaves the row.
 #[inline(always)]
-fn instance_of_step<S: NumericStage, F: NumericFrame<S>>(
+fn instance_of_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     fields: InstanceOfFields,
