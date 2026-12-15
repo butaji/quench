@@ -21,6 +21,8 @@ use std::{
 mod build_mode;
 #[path = "../dep_info.rs"]
 mod dep_info;
+#[path = "../cli_layout.rs"]
+mod cli_layout;
 #[path = "../link_layout.rs"]
 mod link_layout;
 use link_layout::on_path;
@@ -40,12 +42,6 @@ const OPENSSL_VERSION_RADIX: u32 = 16;
 /// The first OpenSSL version number with the provider interface (OpenSSL 3.0.0).
 const OPENSSL_PROVIDER_VERSION_NUMBER: u64 = 0x3000_0000;
 
-/// Set to `off` to link without the trained symbol order: a build whose code layout owes
-/// nothing to a recorded profile (no PGO, BOLT or ordering), for measurements of source
-/// changes alone.
-const LINK_ORDER_ENV: &str = "QUENCH_LINK_ORDER";
-const LINK_ORDER_OFF: &str = "off";
-
 fn main() {
     configure_openssl_version();
     configure_icu();
@@ -56,8 +52,6 @@ fn main() {
     }
     discover_strict_link();
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../link_layout.rs");
-    println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
     configure_openssl_engine();
     link_binaries_for_target();
 }
@@ -129,19 +123,9 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime, &mut inputs);
     }
-    let layout = link_layout::link_binaries(
-        env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
-    );
-    if let Some(driver) = layout.driver() {
-        inputs.track(driver);
+    let layout = cli_layout::link("quench", |name| inputs.track(name));
+    if layout.driver().is_some() {
         align_code_to_huge_pages();
-        // Training (tools/link-data.sh) orders only the dynamic CLI's
-        // constants. Native images have their own layout and link arguments.
-        if !static_runtime && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-            let data = inputs.track("link/x86_64-linux.ld");
-            println!("cargo::rerun-if-changed={}", data.display());
-            println!("cargo::rustc-link-arg-bin=quench=-Wl,-T,{}", data.display());
-        }
     }
     inputs.emit();
     export_link_arguments(layout);

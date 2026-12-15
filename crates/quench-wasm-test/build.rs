@@ -7,7 +7,7 @@ mod link_layout;
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=../link_layout.rs");
-    if let Some(driver) = link_layout::link_binaries(true).driver() {
+    if let Some(driver) = link_layout::link_binaries(Some("link")).driver() {
         println!("cargo::rerun-if-changed={driver}");
     }
 }
