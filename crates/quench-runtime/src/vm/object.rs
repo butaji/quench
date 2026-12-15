@@ -1,3 +1,4 @@
+use quench_edge::Lattice;
 use super::dispatch_frame::this_is_fixed;
 pub use super::field_cache::FieldCacheProbe;
 use super::property_key::PropertyKey;

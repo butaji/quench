@@ -2,6 +2,7 @@
 //! subtype of `NUMBER`, and `INT32` is the range of the whole int32 span. The join of two ranges
 //! is their hull; widening (`Type::widen`) is the join that settles a growing range at int32's.
 
+use quench_edge::Lattice;
 use crate::typed_ir::{IntRange, Type, TypeKind};
 
 impl Type {

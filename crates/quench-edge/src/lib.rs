@@ -15,6 +15,7 @@ mod proof;
 mod prove;
 mod read;
 mod site;
+mod slot;
 mod value;
 mod world;
 
@@ -33,6 +34,7 @@ pub use lattice::Lattice;
 pub use proof::{Fact, Proven};
 pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};
-pub use site::{Observed, SiteFact};
+pub use site::{ARG_SLOTS, ArgFactBits, Observed, SiteFact};
+pub use slot::{SlotClass, class as slot_class, class_of, prove_slot_class};
 pub use value::{Narrowed, Value, narrow};
 pub use world::ClosedWorld;

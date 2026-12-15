@@ -2,6 +2,7 @@
 //! may be, or only its type. These are how a tier that keeps its own facts per register hands them
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
+use quench_edge::Lattice;
 use super::super::abstract_stage::{AbstractValue, int_value};
 use super::{Constant, Constants, Slot};
 use crate::bytecode::{Operand, WideInstruction};

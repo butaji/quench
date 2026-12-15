@@ -3,6 +3,7 @@
 //! itself: it asks a decision-shaped question (`target_at`, `field_at`, `exit_of`, ...) and gets a typed answer.
 //! Every answer is a value only this module builds from the solve, and no answer carries a fact the solve did not
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
+use quench_edge::Lattice;
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Snapshot};
 use super::abstract_program::callees_of;

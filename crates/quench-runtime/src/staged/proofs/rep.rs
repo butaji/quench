@@ -1,5 +1,6 @@
 //! The representation a solved slot takes, decided on the solver's side. The lowering names each class by a total
 //! match (`closed::Rep`), and asks the solve for it only through `Proofs`, so the decision sits with the facts it reads.
+use quench_edge::Lattice;
 use crate::staged::abstract_frame::{Slot, text_word};
 use crate::staged::abstract_program::closure;
 use crate::staged::abstract_stage::Abstract;

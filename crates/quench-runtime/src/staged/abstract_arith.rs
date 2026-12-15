@@ -3,6 +3,7 @@
 //! answers, and the release of an object operand, whose conversion to a primitive may run code
 //! the solve does not see (`valueOf`, `toString`).
 
+use quench_edge::Lattice;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;

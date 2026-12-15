@@ -1,5 +1,6 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
+use quench_edge::Lattice;
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
 use crate::staged::program_set::TextId;

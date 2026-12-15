@@ -5,6 +5,7 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};

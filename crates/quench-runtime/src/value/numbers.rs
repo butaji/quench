@@ -76,19 +76,6 @@ impl Value {
         (!value.is_tagged()).then_some(value)
     }
 
-    /// The value's encoding, which a snapshot writes as is: it restores every heap index the
-    /// value names at the same index (`crate::snapshot`).
-    #[inline]
-    pub const fn to_bits(self) -> u64 {
-        self.0
-    }
-
-    /// A value `to_bits` gave, read back from a snapshot of the same heap layout.
-    #[inline]
-    pub fn from_bits(bits: u64) -> Self {
-        Self(bits)
-    }
-
     /// This word as the edge's value: `Any`, which holds of every word. Narrowing it is `quench_edge::narrow`.
     #[inline(always)]
     pub fn edge(self) -> quench_edge::Value {

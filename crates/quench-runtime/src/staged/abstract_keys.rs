@@ -4,6 +4,7 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
+use quench_edge::Lattice;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
 use super::abstract_objects::{ELEMENTS, Position, records, undefined};
