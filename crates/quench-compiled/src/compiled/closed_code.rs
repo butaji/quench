@@ -1,10 +1,10 @@
 //! What a closed projection's driver (`quench::aot`: the residual image, the strict replay) may emit besides
 //! the staged rows (`closed::step`): its functions' structure (blocks, variables, calls, returns), the words
 //! the build holds (constants, data addresses), a representation's widening to another its fact names, and
-//! the dispatch over a sealed class set. The driver names entities (`ir`, `frontend`) but no instruction
+//! the dispatch over a sealed class set. The driver names entities (`ir`, `Builder`) but no instruction
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
 
-pub mod frontend;
+pub use quench_emit::{Builder, FunctionBuilderContext, Variable};
 pub mod ir;
 pub mod trivial_params;
 pub use trivial_params::remove_trivial_params;

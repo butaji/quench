@@ -34,8 +34,5 @@ fn rest_lists_that_escape_or_are_written_stay_arrays() {
                   print(shadow(1, 2));\n\
                   print(late(1, 2));\n\
                   print(escape.length + ',' + write.length);";
-    assert_eq!(
-        printed(source, "rest-alias.js"),
-        ["true,2", "11", "3", "4", "4", "0,0"]
-    );
+    assert_eq!(printed(source, "rest-alias.js"), ["true,2", "11", "3", "4", "4", "0,0"]);
 }

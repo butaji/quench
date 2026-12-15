@@ -1,4 +1,4 @@
-use crate::{Engine, ExecutionMode, Runtime, test_host::TestHost};
+use crate::{Engine, Runtime, test_host::TestHost};
 
 mod language_sets;
 
@@ -17,17 +17,12 @@ fn typescript_annotations_and_assertions_do_not_override_runtime_values() {
             console.log(identity<string>('typed'));
             console.log((5 satisfies number) + 1);
         "#;
-    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
+    let lines = super::lines_in_both_modes(|| {
         let program = Engine::specialize_typescript(source, "typed.cts").unwrap();
         let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
-        let program = crate::ResidualProgram::decode_trusted(bytes).unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(mode);
-        runtime.execute(&program).unwrap();
-        assert_eq!(&*view.lines(), &["changed1", "text1", "typed", "6"]);
-    }
+        crate::ResidualProgram::decode_trusted(bytes).unwrap()
+    });
+    assert_eq!(lines, ["changed1", "text1", "typed", "6"]);
 }
 
 #[test]
@@ -43,18 +38,10 @@ fn type_only_wrappers_keep_references_and_names() {
             const g = (function () {}) satisfies Function;
             console.log(f.name, g.name);
         "#;
-    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-        let program = Engine::specialize_typescript(source, "wrappers.cts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(mode);
-        runtime.execute(&program).unwrap();
-        assert_eq!(
-            &*view.lines(),
-            &["7 7 7 7 7", "undefined undefined undefined", "f g"]
-        );
-    }
+    assert_eq!(
+        super::lines_in_both_modes(|| Engine::specialize_typescript(source, "wrappers.cts").unwrap()),
+        ["7 7 7 7 7", "undefined undefined undefined", "f g"]
+    );
 }
 
 #[test]
@@ -72,21 +59,13 @@ fn enums_run_as_typescript_defines_them() {
             console.log(JSON.stringify(Color), JSON.stringify(S), JSON.stringify(Bits));
             console.log(JSON.stringify(Dyn), K.Two, f(), typeof Gone);
         "#;
-    for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-        let program = Engine::specialize_typescript(source, "enums.cts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.set_execution_mode(mode);
-        runtime.execute(&program).unwrap();
-        assert_eq!(
-            &*view.lines(),
-            &[
-                r#"{"0":"Red","5":"Green","6":"Blue","100":"Black","Red":0,"Green":5,"Blue":6,"Black":100} {"A":"a","C":"a"} {"1":"R","2":"W","3":"RW","R":1,"W":2,"RW":3,"Not":-3,"-3":"Not"}"#,
-                r#"{"20":"X","21":"Y","X":20,"Y":21} 2 1P undefined"#,
-            ]
-        );
-    }
+    assert_eq!(
+        super::lines_in_both_modes(|| Engine::specialize_typescript(source, "enums.cts").unwrap()),
+        [
+            r#"{"0":"Red","5":"Green","6":"Blue","100":"Black","Red":0,"Green":5,"Blue":6,"Black":100} {"A":"a","C":"a"} {"1":"R","2":"W","3":"RW","R":1,"W":2,"RW":3,"Not":-3,"-3":"Not"}"#,
+            r#"{"20":"X","21":"Y","X":20,"Y":21} 2 1P undefined"#,
+        ]
+    );
 }
 
 #[test]
