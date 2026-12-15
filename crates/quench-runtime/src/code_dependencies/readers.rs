@@ -128,7 +128,7 @@ fn report_retire(affected: &AffectedFrames) {
     let dep = affected.dependency;
     eprintln!(
         "QUENCH_RETIRE dep={}:{} generation={}",
-        dep.space().0,
+        dep.space().raw(),
         dep.index(),
         affected.generation.0
     );
