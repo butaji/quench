@@ -117,78 +117,58 @@ const SOCKET_ARGUMENT: usize = 2;
 members!(
     Member,
     "http2Session",
-    [
-        Construct,
-        ServerConstruct,
-        ClientConstruct,
-        Encrypted,
-        AlpnProtocol,
-        OriginSet,
-        Connecting,
-        Closed,
-        Destroyed,
-        Socket,
-        Type,
-        GoawayCode,
-        GoawayLastStreamId,
-        PendingSettingsAck,
-        State,
-        LocalSettings,
-        RemoteSettings,
-        Server,
-        SetNextStreamId,
-        SetLocalWindowSize,
-        Ping,
-        Settings,
-        Goaway,
-        Destroy,
-        Close,
-        Ref,
-        Unref,
-        SetTimeout,
-        OnTimeout,
-        CaptureRejection,
-        Altsvc,
-        Origin,
-        Request,
-        /// `socketOnError` and `socketOnClose`, on the bound socket.
-        SocketError,
-        SocketClose,
-        /// The socket's data, read into the connection.
-        SocketData,
-        /// `setupHandle`, once the socket connects.
-        Setup,
-        /// `submitSettings` and `submitGoaway`, deferred until the session connects.
-        SubmitSettings,
-        SubmitGoaway,
-        /// `requestOnConnect`, and the pending requests' shared `connect` listener.
-        RequestOnConnect,
-        RunPendingRequests,
-        /// `requestOnError(error)`: the stream of a request its session refused.
-        RequestFailed,
-        /// `emitClose(session, error)`.
-        EmitClose,
-        /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
-        SocketEnded,
-        DestroySocket,
-        /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
-        PingCancelled,
-        /// The scheduled write of the session's queued frames.
-        FlushWrites,
-        /// The tick delivering the session's next event.
-        ContinueDelivery,
-        /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
-        MaybeDestroy,
-        /// The timer of `setTimeout`, calling the target's `_onTimeout`.
-        TimerFired,
-        /// A request's abort signal listener.
-        RequestAborted,
-        Inspect,
-        /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
-        ProxyGet,
-        ProxySet,
-        ProxyPrototype,
-    ]
+    SessionRoute,
+    {
+        Construction(ConstructionMember) [Construct, ServerConstruct, ClientConstruct, Inspect, Socket],
+        Readers(ReaderMember) [Encrypted, AlpnProtocol, OriginSet, Connecting, Closed, Destroyed, Type, Server, PendingSettingsAck],
+        StateReaders(StateReaderMember) [GoawayCode, GoawayLastStreamId, State, LocalSettings, RemoteSettings],
+        ProxyMembers(ProxyMember) [
+            /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
+            ProxyGet,
+            ProxySet,
+            ProxyPrototype,
+        ],
+        Commands(CommandMember) [SetNextStreamId, SetLocalWindowSize, Ping, Settings, Goaway, Destroy, Close, Ref, Unref],
+        ProtocolCommands(ProtocolCommandMember) [SetTimeout, OnTimeout, CaptureRejection, Altsvc, Origin, Request],
+        SocketCallbacks(SocketCallbackMember) [
+            /// `socketOnError` and `socketOnClose`, on the bound socket.
+            SocketError,
+            SocketClose,
+            /// The socket's data, read into the connection.
+            SocketData,
+            /// `setupHandle`, once the socket connects.
+            Setup,
+            /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
+            SocketEnded,
+            DestroySocket,
+        ],
+        StreamCallbacks(StreamCallbackMember) [
+            /// `submitSettings` and `submitGoaway`, deferred until the session connects.
+            SubmitSettings,
+            SubmitGoaway,
+            /// `requestOnConnect`, and the pending requests' shared `connect` listener.
+            RequestOnConnect,
+            /// `requestOnError(error)`: the stream of a request its session refused.
+            RequestFailed,
+            RunPendingRequests,
+            /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
+            PingCancelled,
+        ],
+        SessionCallbacks(SessionCallbackMember) [
+            /// `emitClose(session, error)`.
+            EmitClose,
+            /// The tick delivering the session's next event.
+            ContinueDelivery,
+            /// The scheduled write of the session's queued frames.
+            FlushWrites,
+            /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
+            MaybeDestroy,
+            /// The timer of `setTimeout`, calling the target's `_onTimeout`.
+            TimerFired,
+            /// A request's abort signal listener.
+            RequestAborted,
+        ],
+    }
 );
 
 /// The socket members `session.socket` answers with the session's own.

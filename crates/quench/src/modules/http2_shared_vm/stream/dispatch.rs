@@ -1,4 +1,4 @@
-//! Member dispatch for `http2Stream` and its server and client subclasses: `StreamGroup::of`
+//! Member dispatch for `http2Stream` and its server and client subclasses: `Member::route`
 //! classifies each member into the group that implements it, and `member` routes the call there.
 
 use super::close::{destroy_stream, finish_close, maybe_destroy, submit_rst, user_close};
@@ -12,25 +12,6 @@ use super::state::{
 use super::trailers::{finish_send_trailers, send_trailers};
 use super::write::{chunk_pairs, finalize, write};
 use super::*;
-use crate::modules::host_member_groups::member_groups;
-
-member_groups! {
-    enum StreamGroup for Member {
-        Construct(ConstructMember) => [Construct, ServerConstruct, ClientConstruct],
-        Read(ReadMember) => [
-            BufferSize, EndAfterHeaders, SentHeaders, SentTrailers, SentInfoHeaders, Pending, Id,
-            Session,
-        ],
-        State(StateMember) => [HeadersSent, Aborted, HeadRequest, RstCode, State, Closed, PushAllowed],
-        Io(IoMember) => [Write, Writev, Final, Read, SendTrailers],
-        Lifecycle(LifecycleMember) => [Close, Destroy, Priority, SetTimeout, OnTimeout],
-        Respond(RespondMember) => [PushStream, Respond, RespondWithFd, RespondWithFile, AdditionalHeaders],
-        Deferred(DeferredMember) => [
-            WriteWhenReady, FinalWhenReady, MaybeDestroy, FinishSendTrailers, FinishClose, SubmitRst,
-        ],
-        Callback(CallbackMember) => [HeadersContinue, CallStreamClose, FileOpened, FileStat, Inspect],
-    }
-}
 
 /// The `http2Stream` member `member` of `this`, with its call's `args`.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -39,15 +20,15 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         values: args,
         undefined,
     };
-    match StreamGroup::of(current::<Member>(c)?) {
-        StreamGroup::Construct(member) => construct_member(c, this, at, member),
-        StreamGroup::Read(member) => read_member(c, this, member),
-        StreamGroup::State(member) => state_member(c, this, member),
-        StreamGroup::Io(member) => io_member(c, this, at, member),
-        StreamGroup::Lifecycle(member) => lifecycle_member(c, this, at, member),
-        StreamGroup::Respond(member) => respond_member(c, this, at, member),
-        StreamGroup::Deferred(member) => deferred_member(c, this, at, member),
-        StreamGroup::Callback(member) => callback_member(c, this, at, member),
+    match current::<Member>(c)?.route() {
+        StreamRoute::Construct(member) => construct_member(c, this, at, member),
+        StreamRoute::Read(member) => read_member(c, this, member),
+        StreamRoute::State(member) => state_member(c, this, member),
+        StreamRoute::Io(member) => io_member(c, this, at, member),
+        StreamRoute::Lifecycle(member) => lifecycle_member(c, this, at, member),
+        StreamRoute::Respond(member) => respond_member(c, this, at, member),
+        StreamRoute::Deferred(member) => deferred_member(c, this, at, member),
+        StreamRoute::Callback(member) => callback_member(c, this, at, member),
     }
 }
 

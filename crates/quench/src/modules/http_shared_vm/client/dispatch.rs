@@ -12,25 +12,14 @@ use super::timers::{
     listen_on_socket, request_timeout, response_timeout, set_timeout, socket_set_timeout_nt,
 };
 use super::*;
-use crate::modules::host_member_groups::member_groups;
-
-/// `ClientRequest`'s member, handled by the group that owns it.
-member_groups! {
-    enum RequestGroup for Member {
-        Request(RequestMember) => [Construct, Finish, ImplicitHeader, Abort, Destroy, OnSocket],
-        Option(OptionMember) => [DeferToConnect, SetTimeout, SetNoDelay, SetSocketKeepAlive, ClearTimeout],
-        Socket(SocketMember) => [SocketClose, SocketError, SocketEnd, SocketData, SocketDrain, ResponseTimeout, RequestTimeout, ResponseEnd, RequestFinish],
-        Tick(TickMember) => [EmitAbort, OnSocketTick, SocketDestroyed, EmitFree, ListenSocketTimeout, SocketSetTimeout, DeferredOnSocket, DeferredCall, ConnectionCreated],
-    }
-}
 
 /// `ClientRequest`'s member, handled by the group that owns it.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match RequestGroup::of(current::<Member>(c)?) {
-        RequestGroup::Request(which) => request_member(c, this, args, which),
-        RequestGroup::Option(which) => option_member(c, this, args, which),
-        RequestGroup::Socket(which) => socket_member(c, this, args, which),
-        RequestGroup::Tick(which) => tick_member(c, args, which),
+    match current::<Member>(c)?.route() {
+        RequestRoute::Request(which) => request_member(c, this, args, which),
+        RequestRoute::Option(which) => option_member(c, this, args, which),
+        RequestRoute::Socket(which) => socket_member(c, this, args, which),
+        RequestRoute::Tick(which) => tick_member(c, args, which),
     }
 }
 

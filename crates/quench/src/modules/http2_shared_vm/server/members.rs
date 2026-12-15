@@ -1,28 +1,15 @@
 //! The HTTP/2 server members: dispatch from `Member` to each member's body.
 use super::*;
-use crate::modules::host_member_groups::member_groups;
-
-member_groups! {
-    enum ServerGroup for Member {
-        Construct(ConstructMember) => [Construct, SecureConstruct],
-        Control(ControlMember) => [SetTimeout, UpdateSettings, SecureClose],
-        Close(CloseMember) => [Close, CloseIdleConnections, AsyncDispose],
-        Dispose(DisposeMember) => [Disposed, CaptureRejection, Connection, SetupCompat],
-        Event(EventMember) => [ServerStream, ShouldUpgrade],
-        SessionEvent(SessionEventMember) => [SessionStream, SessionError],
-        Socket(SocketMember) => [SessionTimeout, TlsClientError, UnknownProtocolTimeout, ClearUnknownProtocolTimeout],
-    }
-}
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match ServerGroup::of(current::<Member>(c)?) {
-        ServerGroup::Construct(member) => construct_member(c, this, args, member),
-        ServerGroup::Control(member) => control_member(c, this, args, member),
-        ServerGroup::Close(member) => close_member(c, this, args, member),
-        ServerGroup::Dispose(member) => dispose_member(c, this, args, member),
-        ServerGroup::Event(member) => event_member(c, this, args, member),
-        ServerGroup::SessionEvent(member) => session_event_member(c, this, args, member),
-        ServerGroup::Socket(member) => socket_member(c, this, args, member),
+    match current::<Member>(c)?.route() {
+        ServerRoute::Construct(member) => construct_member(c, this, args, member),
+        ServerRoute::Control(member) => control_member(c, this, args, member),
+        ServerRoute::Close(member) => close_member(c, this, args, member),
+        ServerRoute::Dispose(member) => dispose_member(c, this, args, member),
+        ServerRoute::Event(member) => event_member(c, this, args, member),
+        ServerRoute::SessionEvent(member) => session_event_member(c, this, args, member),
+        ServerRoute::Socket(member) => socket_member(c, this, args, member),
     }
 }
 

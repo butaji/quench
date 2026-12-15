@@ -188,12 +188,17 @@ mod constants_tests {
 
     #[test]
     fn the_create_and_write_flag_set_is_usable() {
+        for name in ["O_WRONLY", "O_CREAT", "O_TRUNC"] {
+            assert!(
+                names.contains(&name),
+                "fs.constants does not expose {name}"
+            );
+        }
         let value = |name: &str| {
             FS_CONSTANT_VALUES
                 .iter()
                 .find(|(candidate, _)| *candidate == name)
-                .map(|(_, value)| *value)
-                .unwrap_or_else(|| panic!("fs.constants does not expose {name}"))
+                .map_or(0, |(_, value)| *value)
         };
         let flags = value("O_WRONLY") | value("O_CREAT") | value("O_TRUNC");
         assert_ne!(

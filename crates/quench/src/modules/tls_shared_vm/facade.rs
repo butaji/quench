@@ -210,35 +210,31 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let receiver = args.first().copied().unwrap_or_else(|| context.undefined());
     let existing = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let values = (THIRD_ARGUMENT..SEVENTH_ARGUMENT)
-        .map(|index| {
-            args.get(index)
-                .copied()
-                .unwrap_or_else(|| context.undefined())
-        })
-        .collect::<Vec<_>>();
+    let values: [RootId; SEVENTH_ARGUMENT - THIRD_ARGUMENT] = std::array::from_fn(|offset| {
+        args.get(THIRD_ARGUMENT + offset)
+            .copied()
+            .unwrap_or_else(|| context.undefined())
+    });
     let api = install(context)?;
     if !context.truthy_rooted(existing)? {
         let constructor = get(context, api, "SecureContext")?;
         return context.construct_rooted(constructor, constructor, &values);
     }
-    let [protocol, options, minimum, maximum] = values.as_slice() else {
-        unreachable!()
-    };
-    check_protocol_conflicts(context, *protocol, *minimum, *maximum)?;
-    let minimum = version(context, api, *minimum, true)?;
-    let maximum = version(context, api, *maximum, false)?;
+    let [protocol, options, minimum, maximum] = values;
+    check_protocol_conflicts(context, protocol, minimum, maximum)?;
+    let minimum = version(context, api, minimum, true)?;
+    let maximum = version(context, api, maximum, false)?;
     let constructor = get(context, api, "contextConstructor")?;
     let inner = context.construct_rooted(constructor, constructor, &[])?;
     set(context, receiver, "context", inner)?;
     let inner = get(context, receiver, "context")?;
     let init = get(context, inner, "init")?;
-    context.call_rooted(init, inner, &[*protocol, minimum, maximum])?;
-    if context.truthy_rooted(*options)? {
-        validate_options(context, *options)?;
+    context.call_rooted(init, inner, &[protocol, minimum, maximum])?;
+    if context.truthy_rooted(options)? {
+        validate_options(context, options)?;
         let inner = get(context, receiver, "context")?;
         let setter = get(context, inner, "setOptions")?;
-        context.call_rooted(setter, inner, &[*options])?;
+        context.call_rooted(setter, inner, &[options])?;
     }
     Ok(context.undefined())
 }

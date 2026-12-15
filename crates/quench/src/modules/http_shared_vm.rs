@@ -16,7 +16,6 @@ mod parsing;
 pub(crate) mod server;
 mod state;
 
-use crate::modules::host_member_groups::member_groups;
 pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
@@ -124,45 +123,21 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 members!(
     Module,
     "httpModule",
-    [
-        ConnectionListener,
-        CreateServer,
-        ValidateHeaderName,
-        ValidateHeaderValue,
-        Get,
-        Request,
-        SetMaxIdleParsers,
-        MaxHeaderSize,
-        GlobalAgent,
-        SetGlobalAgent,
-        ReadStart,
-        ReadStop,
-        PreClose,
-        CheckInvalidHeaderChar,
-        CheckIsHttpToken,
-        FreeParser,
-        IsLenient,
-        PrepareError,
-    ]
+    ModuleRoute,
+    {
+        Entry(EntryMember) [ConnectionListener, CreateServer, Get, Request, ReadStart, ReadStop, PreClose],
+        Header(HeaderMember) [ValidateHeaderName, ValidateHeaderValue, CheckInvalidHeaderChar, CheckIsHttpToken],
+        Parser(ParserMember) [FreeParser, IsLenient, PrepareError],
+        Setting(SettingMember) [SetMaxIdleParsers, MaxHeaderSize, GlobalAgent, SetGlobalAgent],
+    }
 );
 
-member_groups! {
-    enum ModuleGroup for Module {
-        Entry(EntryMember) => [
-            ConnectionListener, CreateServer, Get, Request, ReadStart, ReadStop, PreClose,
-        ],
-        Header(HeaderMember) => [ValidateHeaderName, ValidateHeaderValue, CheckInvalidHeaderChar, CheckIsHttpToken],
-        Parser(ParserMember) => [FreeParser, IsLenient, PrepareError],
-        Setting(SettingMember) => [SetMaxIdleParsers, MaxHeaderSize, GlobalAgent, SetGlobalAgent],
-    }
-}
-
 pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match ModuleGroup::of(current::<Module>(c)?) {
-        ModuleGroup::Entry(member) => entry_member(c, member, this, args),
-        ModuleGroup::Header(member) => header_member(c, member, args),
-        ModuleGroup::Parser(member) => parser_member(c, member, args),
-        ModuleGroup::Setting(member) => setting_member(c, member, args),
+    match current::<Module>(c)?.route() {
+        ModuleRoute::Entry(member) => entry_member(c, member, this, args),
+        ModuleRoute::Header(member) => header_member(c, member, args),
+        ModuleRoute::Parser(member) => parser_member(c, member, args),
+        ModuleRoute::Setting(member) => setting_member(c, member, args),
     }
 }
 

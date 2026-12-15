@@ -9,7 +9,6 @@ mod pools;
 #[path = "agent/sockets.rs"]
 mod sockets;
 
-use crate::modules::host_member_groups::member_groups;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{arguments, current, function, Class};
@@ -21,34 +20,33 @@ use quench_runtime::RootId;
 crate::modules::host_members::members!(
     Member,
     "httpAgent",
-    [
-        Construct,
-        GetName,
-        AddRequest,
-        CreateSocket,
-        RemoveSocket,
-        KeepSocketAlive,
-        ReuseSocket,
-        Destroy,
-        /// The agent's own `free` listener.
-        OnFree,
-        /// `freeSocketErrorListener`, on an idle socket.
-        FreeSocketError,
-        /// `createSocket`'s `oncreate`, called at most once.
-        SocketCreated,
-        /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
-        AssignCreated,
-        FreeCreated,
-        /// The socket listeners `installListeners` adds.
-        SocketFree,
-        SocketClose,
-        SocketTimeout,
-        SocketRemove,
-        /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
-        /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
-        MaybeEnableKeylog,
-        OnKeylog,
-    ]
+    AgentRoute,
+    {
+        Own(OwnMember) [Construct, GetName],
+        Method(MethodMember) [AddRequest, CreateSocket, RemoveSocket, KeepSocketAlive, ReuseSocket, Destroy],
+        Listener(ListenerMember) [
+            /// The agent's own `free` listener.
+            OnFree,
+            /// `freeSocketErrorListener`, on an idle socket.
+            FreeSocketError,
+            /// `createSocket`'s `oncreate`, called at most once.
+            SocketCreated,
+            /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
+            AssignCreated,
+            FreeCreated,
+        ],
+        Socket(SocketMember) [
+            /// The socket listeners `installListeners` adds.
+            SocketFree,
+            SocketClose,
+            SocketTimeout,
+            SocketRemove,
+            /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
+            /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
+            MaybeEnableKeylog,
+            OnKeylog,
+        ],
+    }
 );
 
 /// Node's `Agent` option defaults.
@@ -98,21 +96,12 @@ pub(crate) fn global(c: &mut Context<'_>, agent: RootId) -> Outcome {
     c.construct_rooted(agent, agent, &[options])
 }
 
-member_groups! {
-    enum AgentGroup for Member {
-        Own(OwnMember) => [Construct, GetName],
-        Method(MethodMember) => [AddRequest, CreateSocket, RemoveSocket, KeepSocketAlive, ReuseSocket, Destroy],
-        Listener(ListenerMember) => [OnFree, FreeSocketError, SocketCreated, AssignCreated, FreeCreated],
-        Socket(SocketMember) => [SocketFree, SocketClose, SocketTimeout, SocketRemove, MaybeEnableKeylog, OnKeylog],
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match AgentGroup::of(current::<Member>(c)?) {
-        AgentGroup::Own(member) => own_member(c, this, args, member),
-        AgentGroup::Method(member) => method_member(c, member, this, args),
-        AgentGroup::Listener(member) => listener_member(c, member, this, args),
-        AgentGroup::Socket(member) => socket_member(c, member, this, args),
+    match current::<Member>(c)?.route() {
+        AgentRoute::Own(member) => own_member(c, this, args, member),
+        AgentRoute::Method(member) => method_member(c, member, this, args),
+        AgentRoute::Listener(member) => listener_member(c, member, this, args),
+        AgentRoute::Socket(member) => socket_member(c, member, this, args),
     }
 }
 

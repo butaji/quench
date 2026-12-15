@@ -9,7 +9,6 @@ pub(crate) use self::fields::add_header_lines;
 use self::fields::{add_header_line, add_header_line_distinct, folded, set_folded, Fold};
 
 use super::{captured, current, function, get_slot, put_slot, Slot};
-use crate::modules::host_member_groups::member_groups;
 use crate::modules::host_members::leading;
 use crate::modules::js::{
     arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
@@ -25,30 +24,20 @@ const HEADER_LINE_ARGUMENTS: usize = 3;
 crate::modules::host_members::members!(
     Member,
     "httpIncoming",
-    [
-        Construct,
-        Connection,
-        SetConnection,
-        Headers,
-        SetHeaders,
-        HeadersDistinct,
-        SetHeadersDistinct,
-        Trailers,
-        SetTrailers,
-        TrailersDistinct,
-        SetTrailersDistinct,
-        SetTimeout,
-        Read,
-        Destroy,
-        AddHeaderLines,
-        AddHeaderLine,
-        AddHeaderLineDistinct,
-        Dump,
-        /// `_destroy`'s wait for the socket it destroyed to finish.
-        SocketFinished,
-        /// `onError(self, error, cb)` on the next tick.
-        DestroyDone,
-    ]
+    IncomingRoute,
+    {
+        Head(HeadMember) [Construct, Connection, SetConnection, SetTimeout, Read, Dump, Destroy],
+        Field(FieldMember) [Headers, HeadersDistinct, Trailers, TrailersDistinct, SetHeaders, SetHeadersDistinct, SetTrailers, SetTrailersDistinct],
+        Header(HeaderMember) [
+            AddHeaderLines,
+            AddHeaderLine,
+            AddHeaderLineDistinct,
+            /// `_destroy`'s wait for the socket it destroyed to finish.
+            SocketFinished,
+            /// `onError(self, error, cb)` on the next tick.
+            DestroyDone,
+        ],
+    }
 );
 
 pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
@@ -101,19 +90,11 @@ fn define_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), Rooted
     )
 }
 
-member_groups! {
-    enum IncomingGroup for Member {
-        Head(HeadMember) => [Construct, Connection, SetConnection, SetTimeout, Read, Dump, Destroy],
-        Field(FieldMember) => [Headers, HeadersDistinct, Trailers, TrailersDistinct, SetHeaders, SetHeadersDistinct, SetTrailers, SetTrailersDistinct],
-        Header(HeaderMember) => [AddHeaderLines, AddHeaderLine, AddHeaderLineDistinct, SocketFinished, DestroyDone],
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match IncomingGroup::of(current::<Member>(c)?) {
-        IncomingGroup::Head(which) => head_member(c, this, args, which),
-        IncomingGroup::Field(which) => field_member(c, this, args, which),
-        IncomingGroup::Header(which) => header_member(c, this, args, which),
+    match current::<Member>(c)?.route() {
+        IncomingRoute::Head(which) => head_member(c, this, args, which),
+        IncomingRoute::Field(which) => field_member(c, this, args, which),
+        IncomingRoute::Header(which) => header_member(c, this, args, which),
     }
 }
 

@@ -2,35 +2,20 @@
 //! classified once, and its family answers it.
 
 use super::*;
-use crate::modules::host_member_groups::member_groups;
-
-/// Each session member's family: the family answering the member, classified once.
-member_groups! {
-    enum SessionGroup for Member {
-        Construction(ConstructionMember) => [Construct, ServerConstruct, ClientConstruct, Inspect, Socket],
-        Readers(ReaderMember) => [Encrypted, AlpnProtocol, OriginSet, Connecting, Closed, Destroyed, Type, Server, PendingSettingsAck],
-        StateReaders(StateReaderMember) => [GoawayCode, GoawayLastStreamId, State, LocalSettings, RemoteSettings],
-        ProxyMembers(ProxyMember) => [ProxyGet, ProxySet, ProxyPrototype],
-        Commands(CommandMember) => [SetNextStreamId, SetLocalWindowSize, Ping, Settings, Goaway, Destroy, Close, Ref, Unref],
-        ProtocolCommands(ProtocolCommandMember) => [SetTimeout, OnTimeout, CaptureRejection, Altsvc, Origin, Request],
-        SocketCallbacks(SocketCallbackMember) => [SocketError, SocketClose, SocketData, Setup, SocketEnded, DestroySocket],
-        StreamCallbacks(StreamCallbackMember) => [SubmitSettings, SubmitGoaway, RequestOnConnect, RequestFailed, RunPendingRequests, PingCancelled],
-        SessionCallbacks(SessionCallbackMember) => [EmitClose, ContinueDelivery, FlushWrites, MaybeDestroy, TimerFired, RequestAborted],
-    }
-}
+use crate::modules::handle_state::RefState;
 
 /// Route a session member to its family.
 pub(super) fn route(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Member) -> Outcome {
-    match SessionGroup::of(member) {
-        SessionGroup::Construction(member) => construction(c, this, args, member),
-        SessionGroup::Readers(member) => readers(c, this, args, member),
-        SessionGroup::StateReaders(member) => state_readers(c, this, args, member),
-        SessionGroup::ProxyMembers(member) => proxy_members(c, this, args, member),
-        SessionGroup::Commands(member) => commands(c, this, args, member),
-        SessionGroup::ProtocolCommands(member) => protocol_commands(c, this, args, member),
-        SessionGroup::SocketCallbacks(member) => socket_callbacks(c, this, args, member),
-        SessionGroup::StreamCallbacks(member) => stream_callbacks(c, args, member),
-        SessionGroup::SessionCallbacks(member) => session_callbacks(c, args, member),
+    match member.route() {
+        SessionRoute::Construction(member) => construction(c, this, args, member),
+        SessionRoute::Readers(member) => readers(c, this, args, member),
+        SessionRoute::StateReaders(member) => state_readers(c, this, args, member),
+        SessionRoute::ProxyMembers(member) => proxy_members(c, this, args, member),
+        SessionRoute::Commands(member) => commands(c, this, args, member),
+        SessionRoute::ProtocolCommands(member) => protocol_commands(c, this, args, member),
+        SessionRoute::SocketCallbacks(member) => socket_callbacks(c, this, args, member),
+        SessionRoute::StreamCallbacks(member) => stream_callbacks(c, args, member),
+        SessionRoute::SessionCallbacks(member) => session_callbacks(c, args, member),
     }
 }
 
@@ -116,8 +101,8 @@ fn commands(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Comm
         CommandMember::Goaway => control::goaway(c, this, args.values).map(|()| args.undefined),
         CommandMember::Destroy => teardown::destroy(c, this, args.values).map(|()| args.undefined),
         CommandMember::Close => teardown::close(c, this, args.at(0)).map(|()| args.undefined),
-        CommandMember::Ref => socket::ref_socket(c, this, true),
-        CommandMember::Unref => socket::ref_socket(c, this, false),
+        CommandMember::Ref => socket::ref_socket(c, this, RefState::Referenced),
+        CommandMember::Unref => socket::ref_socket(c, this, RefState::Unreferenced),
     }
 }
 

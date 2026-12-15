@@ -2,7 +2,6 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
-use crate::modules::host_member_groups::member_groups;
 use crate::modules::host_members::{accessors, constructor, current, function, members};
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_nullish, node_state,
@@ -29,50 +28,40 @@ use exports::{
 members!(
     Surface,
     "tlsSurface",
-    [
-        NativeSecureContext,
-        NativeExternal,
-        SecureContext,
-        CreateSecureContext,
-        TlsSocket,
-        Server,
-        CreateServer,
-        Connect,
-        GetCiphers,
-        ConvertAlpnProtocols,
-        GetCaCertificates,
-        SetDefaultCaCertificates,
-        CheckServerIdentity,
-        GetProtocol,
-        GetPeerCertificate,
-        GetCertificate,
-        GetPeerX509Certificate,
-        GetX509Certificate,
-        GetCipher,
-        GetSession,
-        GetTlsTicket,
-        IsSessionReused,
-        DestroySoon,
-        Start,
-        TlsError,
-        /// `_emitTLSError(err)`: the error `_tlsError` releases, as an `error` event.
-        EmitTlsError,
-        /// `_handleTimeout()`: the handshake deadline passed.
-        HandleTimeout,
-        /// `keylogNewListener(event)`: the first `keylog` listener turns on the session's key
-        /// log; `onSocketKeylog(line)` forwards a server socket's lines to its server.
-        KeylogNewListener,
-        ServerSocketKeylog,
-        ReleaseControl,
-        ServerRejection,
-        SetSecureContext,
-        SetTicketKeys,
-        GetTicketKeys,
-        AddContext,
-        /// `tls.connect`'s `onConnectEnd` and its reset-error projection, on the socket.
-        ConnectEnd,
-        ConnectError,
-    ]
+    SurfaceRoute,
+    {
+        Context(ContextMember) [NativeSecureContext, NativeExternal, SecureContext, CreateSecureContext, CreateServer, Server],
+        Server(ServerMember) [
+            SetSecureContext,
+            ServerRejection,
+            ServerSocketKeylog,
+            /// `keylogNewListener(event)`: the first `keylog` listener turns on the session's key
+            /// log; `onSocketKeylog(line)` forwards a server socket's lines to its server.
+            KeylogNewListener,
+            SetTicketKeys,
+            GetTicketKeys,
+            AddContext,
+            /// `_handleTimeout()`: the handshake deadline passed.
+            HandleTimeout,
+        ],
+        Module(ModuleMember) [GetCiphers, ConvertAlpnProtocols, GetCaCertificates, SetDefaultCaCertificates, CheckServerIdentity, GetPeerX509Certificate, GetX509Certificate],
+        Info(InfoMember) [GetProtocol, GetPeerCertificate, GetCertificate, GetCipher, GetSession, GetTlsTicket, IsSessionReused],
+        Socket(SocketMember) [
+            TlsSocket,
+            Connect,
+            Start,
+            TlsError,
+            /// `_emitTLSError(err)`: the error `_tlsError` releases, as an `error` event.
+            EmitTlsError,
+            ReleaseControl,
+        ],
+        Connection(ConnectionMember) [
+            DestroySoon,
+            /// `tls.connect`'s `onConnectEnd` and its reset-error projection, on the socket.
+            ConnectEnd,
+            ConnectError,
+        ],
+    }
 );
 
 /// Node's renegotiation limits (`CLIENT_RENEG_LIMIT`, `CLIENT_RENEG_WINDOW` seconds).
@@ -135,36 +124,14 @@ fn inherit(c: &mut Context<'_>, class: RootId, net: RootId, base: &str) -> Resul
     crate::modules::stream_shared_vm::inherit(c, class, base).map(drop)
 }
 
-member_groups! {
-    enum SurfaceGroup for Surface {
-        Context(ContextMember) => [
-            NativeSecureContext, NativeExternal, SecureContext, CreateSecureContext, CreateServer, Server,
-        ],
-        Server(ServerMember) => [
-            SetSecureContext, ServerRejection, ServerSocketKeylog, KeylogNewListener, SetTicketKeys,
-            GetTicketKeys, AddContext, HandleTimeout,
-        ],
-        Module(ModuleMember) => [
-            GetCiphers, ConvertAlpnProtocols, GetCaCertificates, SetDefaultCaCertificates,
-            CheckServerIdentity, GetPeerX509Certificate, GetX509Certificate,
-        ],
-        Info(InfoMember) => [
-            GetProtocol, GetPeerCertificate, GetCertificate, GetCipher, GetSession, GetTlsTicket,
-            IsSessionReused,
-        ],
-        Socket(SocketMember) => [TlsSocket, Connect, Start, TlsError, EmitTlsError, ReleaseControl],
-        Connection(ConnectionMember) => [DestroySoon, ConnectEnd, ConnectError],
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match SurfaceGroup::of(current::<Surface>(c)?) {
-        SurfaceGroup::Context(surface) => context_member(c, this, args, surface),
-        SurfaceGroup::Server(surface) => server_member(c, this, args, surface),
-        SurfaceGroup::Module(surface) => module_member(c, this, args, surface),
-        SurfaceGroup::Info(surface) => info_member(c, this, args, surface),
-        SurfaceGroup::Socket(surface) => socket_member(c, this, args, surface),
-        SurfaceGroup::Connection(surface) => connection_member(c, this, args, surface),
+    match current::<Surface>(c)?.route() {
+        SurfaceRoute::Context(surface) => context_member(c, this, args, surface),
+        SurfaceRoute::Server(surface) => server_member(c, this, args, surface),
+        SurfaceRoute::Module(surface) => module_member(c, this, args, surface),
+        SurfaceRoute::Info(surface) => info_member(c, this, args, surface),
+        SurfaceRoute::Socket(surface) => socket_member(c, this, args, surface),
+        SurfaceRoute::Connection(surface) => connection_member(c, this, args, surface),
     }
 }
 

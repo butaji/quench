@@ -226,7 +226,7 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
         Attrs::ENUMERABLE,
         &[cpus],
     )?;
-    if !flag(context, EXCLUDE_NETWORK) {
+    if !flag(context, Flag::ExcludeNetwork) {
         let interfaces = network_interfaces(context)?;
         install_members(
             context,

@@ -114,7 +114,7 @@ pub(super) fn document(
             &[empty],
         )?;
     }
-    if !flag(context, EXCLUDE_ENV) {
+    if !flag(context, Flag::ExcludeEnv) {
         let environment = environment(context)?;
         install_members(
             context,

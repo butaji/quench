@@ -1,22 +1,13 @@
 //! The `https` members: dispatch from `Https` to the server, session and request bodies.
 use super::*;
-use crate::modules::host_member_groups::member_groups;
 
 const CONNECTION_OPTIONS_ARGUMENT: usize = 2;
 
-member_groups! {
-    enum HttpsGroup for Https {
-        Server(ServerMember) => [Server, CreateServer, TlsClientError, Close, Agent, CreateConnection, GetName],
-        Session(SessionMember) => [GetSession, KeepSocketAlive, CacheSession, EvictSession],
-        Request(RequestMember) => [Request, Get, SessionArrived, SessionClosed],
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match HttpsGroup::of(current::<Https>(c)?) {
-        HttpsGroup::Server(member) => server_member(c, this, args, member),
-        HttpsGroup::Session(member) => session_member(c, this, args, member),
-        HttpsGroup::Request(member) => request_member(c, args, member),
+    match current::<Https>(c)?.route() {
+        HttpsRoute::Server(member) => server_member(c, this, args, member),
+        HttpsRoute::Session(member) => session_member(c, this, args, member),
+        HttpsRoute::Request(member) => request_member(c, args, member),
     }
 }
 

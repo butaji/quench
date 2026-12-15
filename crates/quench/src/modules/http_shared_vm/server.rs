@@ -47,7 +47,6 @@ use super::{
     captured, class, coded, connection_reset, constructor, current, format, function, get_slot,
     methods, put_slot, throw_coded, Class, ErrorClass, Module, Slot, MAX_SAFE_INTEGER,
 };
-use crate::modules::host_member_groups::member_groups;
 use crate::modules::js::{
     arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
@@ -61,48 +60,47 @@ use quench_runtime::{RootId, RootedError};
 crate::modules::host_members::members!(
     Member,
     "httpServer",
-    [
-        ResponseConstruct,
-        ResponseFinish,
-        AssignSocket,
-        DetachSocket,
-        WriteContinue,
-        WriteProcessing,
-        WriteEarlyHints,
-        ImplicitHeader,
-        WriteHead,
-        ServerConstruct,
-        Close,
-        CloseAllConnections,
-        CloseIdleConnections,
-        SetTimeout,
-        /// `[Symbol.asyncDispose]()`: the promise of `close`.
-        AsyncDispose,
-        /// `onServerResponseClose`, on the socket.
-        OnResponseClose,
-        /// `emitCloseNT(res)`.
-        EmitClose,
-        /// `socketOnData`, `socketOnEnd`, `socketOnClose`, `socketOnDrain`, `socketOnError` and
-        /// `socketOnTimeout`, each over its connection's server, socket and state.
-        SocketData,
-        SocketEnd,
-        SocketClose,
-        SocketDrain,
-        SocketError,
-        SocketTimeout,
-        /// `updateOutgoingData(socket, state, delta)`.
-        PendingData,
-        /// `resOnFinish(req, res, socket, state, server)`.
-        ResponseFinished,
-        /// `clearIncoming(req)`, on the request's `end`.
-        ClearIncoming,
-        /// `setupConnectionsTracking`, on `listening`.
-        TrackConnections,
-        /// `checkConnections`, on the tracking interval.
-        CheckConnections,
-        /// The default `shouldUpgradeCallback`: whether the server listens for `upgrade`.
-        ShouldUpgrade,
-    ]
+    ServerRoute,
+    {
+        Response(ResponseMember) [ResponseConstruct, ResponseFinish, AssignSocket, DetachSocket, WriteContinue, WriteProcessing, WriteEarlyHints, ImplicitHeader, WriteHead],
+        Server(ServerMember) [
+            ServerConstruct,
+            Close,
+            CloseAllConnections,
+            CloseIdleConnections,
+            SetTimeout,
+            /// `[Symbol.asyncDispose]()`: the promise of `close`.
+            AsyncDispose,
+            /// `setupConnectionsTracking`, on `listening`.
+            TrackConnections,
+            /// `checkConnections`, on the tracking interval.
+            CheckConnections,
+            /// The default `shouldUpgradeCallback`: whether the server listens for `upgrade`.
+            ShouldUpgrade,
+        ],
+        Socket(SocketMember) [
+            /// `onServerResponseClose`, on the socket.
+            OnResponseClose,
+            /// `emitCloseNT(res)`.
+            EmitClose,
+            /// `socketOnData`, `socketOnEnd`, `socketOnClose`, `socketOnDrain`, `socketOnError` and
+            /// `socketOnTimeout`, each over its connection's server, socket and state.
+            SocketData,
+            SocketEnd,
+            SocketClose,
+            SocketDrain,
+            SocketError,
+            SocketTimeout,
+            /// `updateOutgoingData(socket, state, delta)`.
+            PendingData,
+        ],
+        Unit(UnitMember) [
+            /// `resOnFinish(req, res, socket, state, server)`.
+            ResponseFinished,
+            /// `clearIncoming(req)`, on the request's `end`.
+            ClearIncoming,
+        ],
+    }
 );
 
 /// The connection's bookkeeping fields (`connectionListenerInternal`'s `state`).
@@ -192,32 +190,13 @@ fn unit(
     Ok(c.undefined())
 }
 
-/// The member the running function is, routed to its family.
-member_groups! {
-    enum ServerGroup for Member {
-        Response(ResponseMember) => [
-            ResponseConstruct, ResponseFinish, AssignSocket, DetachSocket, WriteContinue,
-            WriteProcessing, WriteEarlyHints, ImplicitHeader, WriteHead,
-        ],
-        Server(ServerMember) => [
-            ServerConstruct, Close, CloseAllConnections, CloseIdleConnections, SetTimeout,
-            AsyncDispose, TrackConnections, CheckConnections, ShouldUpgrade,
-        ],
-        Socket(SocketMember) => [
-            OnResponseClose, EmitClose, SocketData, SocketEnd, SocketClose, SocketDrain, SocketError,
-            SocketTimeout, PendingData,
-        ],
-        Unit(UnitMember) => [ResponseFinished, ClearIncoming],
-    }
-}
-
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match ServerGroup::of(current::<Member>(c)?) {
-        ServerGroup::Response(member) => response_member(c, this, args, member),
-        ServerGroup::Server(member) => server_member(c, this, args, member),
-        ServerGroup::Socket(member) => socket_member(c, this, args, member),
-        ServerGroup::Unit(UnitMember::ResponseFinished) => unit(c, finished_captured),
-        ServerGroup::Unit(UnitMember::ClearIncoming) => unit(c, |c| clear_incoming(c, this)),
+    match current::<Member>(c)?.route() {
+        ServerRoute::Response(member) => response_member(c, this, args, member),
+        ServerRoute::Server(member) => server_member(c, this, args, member),
+        ServerRoute::Socket(member) => socket_member(c, this, args, member),
+        ServerRoute::Unit(UnitMember::ResponseFinished) => unit(c, finished_captured),
+        ServerRoute::Unit(UnitMember::ClearIncoming) => unit(c, |c| clear_incoming(c, this)),
     }
 }
 
