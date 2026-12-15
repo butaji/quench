@@ -141,3 +141,33 @@ fn later_reads_see_each_destination_and_its_overwrites() {
     assert_eq!(frame.slot(Register::from_raw(1)), number_slot(2.0));
     assert_eq!(frame.slot(Register::from_raw(2)), number_slot(0.0));
 }
+
+#[test]
+fn lazy_numeric_inputs_can_read_the_same_facts_as_the_conversion() {
+    use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::ArithFrame;
+
+    // Like AOT homes, the input function queries the facts that the guided row updates.
+    thread_local! {
+        static FACTS: Facts = Facts::unsolved(Default::default());
+    }
+    let mut inner = AbstractFrame::new(2, Slot::ANY);
+    inner.slots[0] = number_slot(2.0);
+    inner.slots[1] = number_slot(2.5);
+    let mut frame = GuidedFrame::new(&mut inner, 2, |inner, register| {
+        let slot = inner.slots[register.index()];
+        FACTS.with(|facts| {
+            Guided::run(&mut concrete(), facts, |stage| {
+                stage.constant(0);
+            });
+        });
+        slot
+    });
+    FACTS.with(|facts| {
+        Guided::run(&mut Abstract::default(), facts, |stage| {
+            let input = |raw| Operand::register(Register::from_raw(raw));
+            assert!(frame.number_operand(stage, input(0), ()).is_some());
+            assert!(frame.int32_operand(stage, input(1), ()).is_some());
+        });
+    });
+}

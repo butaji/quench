@@ -14,15 +14,27 @@ use crate::staged::{
 };
 use crate::typed_ir::Type;
 
+/// A numeric input carries its entry proof before the abstract stage is borrowed for conversion.
+enum NumericInput {
+    Int32(AbstractValue),
+    Number(AbstractValue),
+}
+
 impl<F> GuidedFrame<'_, F> {
-    /// The type the inner frame holds the register `operand` reads, if it is a register it types.
-    fn operand_type<S: Stage>(&self, operand: Operand) -> Option<Type>
+    fn numeric_input<S: Stage>(&self, operand: Operand) -> Option<NumericInput>
     where
         F: Frame<S>,
     {
-        operand
-            .register_index()
-            .and_then(|register| self.inner.register_type(register))
+        let register = operand.register_index()?;
+        let ty = self.inner.register_type(register)?;
+        // The lazy AOT slot provider can query the same facts cell as Guided::abstract_op.
+        if ty.is_int32() {
+            Some(NumericInput::Int32(self.slot_value(register)))
+        } else if ty.is_subtype(Type::NUMBER) {
+            Some(NumericInput::Number(self.slot_value(register)))
+        } else {
+            None
+        }
     }
 }
 
@@ -54,12 +66,10 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         miss: S::Miss,
     ) -> Option<NumberOf<Guided<S>>> {
         let number = self.inner.number_operand(stage.inner(), operand, miss)?;
-        let value = match (operand.register_index(), self.operand_type::<S>(operand)) {
-            (Some(register), Some(ty)) if ty.is_int32() => {
-                stage.abstract_op(|f| f.i32_to_f64(self.slot_value(register)))
-            }
-            (Some(register), Some(ty)) if ty.is_subtype(Type::NUMBER) => self.slot_value(register),
-            _ => AbstractValue::TOP,
+        let value = match self.numeric_input::<S>(operand) {
+            Some(NumericInput::Int32(value)) => stage.abstract_op(|f| f.i32_to_f64(value)),
+            Some(NumericInput::Number(value)) => value,
+            None => AbstractValue::TOP,
         };
         Some(number_pair::<S>(number, value))
     }
@@ -101,12 +111,12 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         miss: S::Miss,
     ) -> Option<IntOf<Guided<S>>> {
         let int = self.inner.int32_operand(stage.inner(), operand, miss)?;
-        let value = match (operand.register_index(), self.operand_type::<S>(operand)) {
-            (Some(register), Some(ty)) if ty.is_int32() => self.slot_value(register),
-            (Some(register), Some(ty)) if ty.is_subtype(Type::NUMBER) => stage
-                .abstract_op(|f| f.to_int32(self.slot_value(register), ()))
+        let value = match self.numeric_input::<S>(operand) {
+            Some(NumericInput::Int32(value)) => value,
+            Some(NumericInput::Number(value)) => stage
+                .abstract_op(|f| f.to_int32(value, ()))
                 .unwrap_or(AbstractValue::TOP),
-            _ => AbstractValue::TOP,
+            None => AbstractValue::TOP,
         };
         Some(int_pair::<S>(int, value))
     }
