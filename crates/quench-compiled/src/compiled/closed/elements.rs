@@ -235,6 +235,23 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
+    /// A register-kept field's store (`StorePlan::Variable`): its variable takes the register's word converted to the
+    /// representation the field keeps, held only under the proof its lifetime gave the store (`StoredValue::with`).
+    fn variable_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        proof: staged::lifetime::StoredProof,
+    ) -> Option<()> {
+        let Some(StoreAt::Variable { variable, rep, .. }) = self.plans.store else {
+            return None;
+        };
+        let (word, held) = self.operand(stage, Operand::register(register))?;
+        let converted = convert(stage.builder, word, held, rep).ok()?;
+        let value = staged::lifetime::StoredValue::with(converted, proof);
+        stage.builder.def_var(variable, value.word());
+        Some(())
+    }
     fn stored_optional(
         &mut self,
         stage: &mut Emit<'_, '_>,
