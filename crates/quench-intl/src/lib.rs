@@ -18,8 +18,8 @@ pub use calendar::{
     calendar_year_month_reference_date,
 };
 pub use collator::{
-    CollatorOptions, ResolvedCollator, canonical_locale_identifier, compare_collator,
-    resolve_collator,
+    CollatorCaseFirst, CollatorOptions, CollatorSensitivity, CollatorUsage, LocaleMatcher,
+    ResolvedCollator, canonical_locale_identifier, compare_collator, resolve_collator,
 };
 pub use digits::localize_digits;
 pub use locale_canonicalization::{

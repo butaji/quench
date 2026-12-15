@@ -132,7 +132,7 @@ impl Vm {
         p: &ResidualProgram,
         fields: &[f64; TEMPORAL_DURATION_FIELDS],
         unit: usize,
-        start: quench_temporal::IsoDate,
+        start: crate::temporal_date::IsoDate,
     ) -> Result<Value, JsError> {
         let fields = std::array::from_fn(|index| fields[index] as i128);
         let total = quench_temporal::total_duration(start, fields, TemporalUnit::VARIANTS[unit])

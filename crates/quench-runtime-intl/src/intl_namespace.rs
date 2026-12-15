@@ -1,4 +1,6 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
 
 mod likely;
 #[quench_macros::test_visible]
@@ -344,13 +346,8 @@ impl Vm {
                 }
                 let options = vm.box_object(options)?;
                 vm.with_call_roots([options], |vm| {
-                    vm.string_option(
-                        p,
-                        options,
-                        "localeMatcher",
-                        "best fit",
-                        &["lookup", "best fit"],
-                    )
+                    get_option::<LocaleMatcher>(vm, p, options, "localeMatcher")?;
+                    Ok(())
                 })?;
             }
             locales.retain(|locale| locale_supported(locale));

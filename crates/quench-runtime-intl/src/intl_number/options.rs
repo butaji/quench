@@ -3,6 +3,7 @@ use super::*;
 mod fields;
 mod rules;
 
+use crate::option_read::parse_option_value;
 use fields::enum_option_field;
 use rules::IntlNumberOptionsRulesVm;
 
@@ -37,20 +38,6 @@ const ENUM_OPTION_VALUES: &[(&str, &[&str])] = &[
     (
         "signDisplay",
         &["auto", "never", "always", "exceptZero", "negative"],
-    ),
-    (
-        "roundingMode",
-        &[
-            "ceil",
-            "floor",
-            "expand",
-            "trunc",
-            "halfCeil",
-            "halfFloor",
-            "halfExpand",
-            "halfTrunc",
-            "halfEven",
-        ],
     ),
     (
         "roundingPriority",
@@ -116,9 +103,9 @@ impl Vm {
             | "compactDisplay"
             | "unitDisplay"
             | "signDisplay"
-            | "roundingMode"
             | "roundingPriority"
             | "trailingZeroDisplay" => self.read_enum_option(p, key, value, draft),
+            "roundingMode" => self.read_rounding_mode_option(p, value, draft),
             "currency" | "numberingSystem" | "unit" => self.read_code_option(p, key, value, draft),
             "useGrouping" => self.read_grouping_option(p, value, draft),
             _ => self.read_digit_option(p, key, value, draft),
@@ -142,6 +129,16 @@ impl Vm {
         if let Some(field) = enum_option_field(&mut draft.options, key) {
             *field = text;
         }
+        Ok(())
+    }
+
+    fn read_rounding_mode_option(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        draft: &mut NumberOptionsDraft,
+    ) -> Result<(), JsError> {
+        draft.options.rounding_mode = parse_option_value(self, p, value, "roundingMode")?;
         Ok(())
     }
 

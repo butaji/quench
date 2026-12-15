@@ -9,13 +9,49 @@ use icu_provider::{
 };
 
 use crate::locale_data::UNICODE_EXTENSION_KEY_LENGTH;
+use quench_temporal::option_enum;
 
-pub struct CollatorOptions<'a> {
+option_enum! {
+    /// The purpose a collator orders strings for.
+    pub enum CollatorUsage {
+        Sort = ["sort"],
+        Search = ["search"],
+    }
+}
+
+option_enum! {
+    /// How much of a difference between two strings counts.
+    pub enum CollatorSensitivity {
+        Base = ["base"],
+        Accent = ["accent"],
+        Case = ["case"],
+        Variant = ["variant"],
+    }
+}
+
+option_enum! {
+    /// Which case sorts first when two strings differ only in case.
+    pub enum CollatorCaseFirst {
+        Upper = ["upper"],
+        Lower = ["lower"],
+        False = ["false"],
+    }
+}
+
+option_enum! {
+    /// The locale matching algorithm named by `localeMatcher`.
+    pub enum LocaleMatcher {
+        Lookup = ["lookup"],
+        BestFit = ["best fit"],
+    }
+}
+
+pub struct CollatorOptions {
     pub ignore_punctuation: bool,
-    pub sensitivity: &'a str,
-    pub usage: &'a str,
+    pub sensitivity: CollatorSensitivity,
+    pub usage: CollatorUsage,
     pub numeric: bool,
-    pub case_first: &'a str,
+    pub case_first: CollatorCaseFirst,
 }
 
 pub fn canonical_locale_identifier(locale: &str) -> Option<String> {
@@ -28,7 +64,7 @@ pub fn compare_collator(
     left: &str,
     right: &str,
     locale: &str,
-    options: &CollatorOptions<'_>,
+    options: &CollatorOptions,
 ) -> f64 {
     resolve_collator(locale, options).compare(left, right)
 }
@@ -38,15 +74,15 @@ pub fn compare_collator(
 pub struct ResolvedCollator {
     collator: Option<std::rc::Rc<RecentCollator>>,
     ignore_punctuation: bool,
-    sensitivity: String,
+    sensitivity: CollatorSensitivity,
 }
 
 /// The collator `compare_collator` compares by under `locale` and `options`.
-pub fn resolve_collator(locale: &str, options: &CollatorOptions<'_>) -> ResolvedCollator {
+pub fn resolve_collator(locale: &str, options: &CollatorOptions) -> ResolvedCollator {
     ResolvedCollator {
         collator: recent_collator(locale, options),
         ignore_punctuation: options.ignore_punctuation,
-        sensitivity: options.sensitivity.to_owned(),
+        sensitivity: options.sensitivity,
     }
 }
 
@@ -54,7 +90,7 @@ impl ResolvedCollator {
     /// The order of `left` and `right`: ICU's, or the lexical order where it gives none.
     pub fn compare(&self, left: &str, right: &str) -> f64 {
         self.icu_ordering(left, right).unwrap_or_else(|| {
-            lexical_compare(left, right, self.ignore_punctuation, &self.sensitivity)
+            lexical_compare(left, right, self.ignore_punctuation, self.sensitivity)
         })
     }
 
@@ -105,20 +141,20 @@ struct AsciiWeights {
 impl AsciiWeights {
     /// Whether the weights decide comparisons under `locale` and `options`: English or root
     /// with no extension, and default options.
-    fn covers(locale: &str, options: &CollatorOptions<'_>) -> bool {
+    fn covers(locale: &str, options: &CollatorOptions) -> bool {
         let language = locale.split('-').next().unwrap_or_default();
         let default = !options.ignore_punctuation
-            && options.sensitivity == "variant"
-            && options.usage == "sort"
+            && options.sensitivity == CollatorSensitivity::Variant
+            && options.usage == CollatorUsage::Sort
             && !options.numeric
-            && options.case_first == "false";
+            && options.case_first == CollatorCaseFirst::False;
         default && matches!(language, "en" | "und") && !locale.contains("-u-")
     }
 
     fn of(
         icu: &CollatorBorrowed<'static>,
         locale: &str,
-        options: &CollatorOptions<'_>,
+        options: &CollatorOptions,
     ) -> Option<Self> {
         if !Self::covers(locale, options) {
             return None;
@@ -169,9 +205,9 @@ impl AsciiWeights {
 
 fn build_collator(
     locale: &str,
-    options: &CollatorOptions<'_>,
+    options: &CollatorOptions,
 ) -> Option<CollatorBorrowed<'static>> {
-    if options.usage == "search" && !provider_has_collation(locale, "search") {
+    if options.usage == CollatorUsage::Search && !provider_has_collation(locale, "search") {
         return None;
     }
     let locale = icu_locale_core::Locale::try_from_str(locale).ok()?;
@@ -183,11 +219,11 @@ fn build_collator(
         CollationNumericOrdering::False
     });
     preferences.case_first = Some(match options.case_first {
-        "upper" => CollationCaseFirst::Upper,
-        "lower" => CollationCaseFirst::Lower,
-        _ => CollationCaseFirst::False,
+        CollatorCaseFirst::Upper => CollationCaseFirst::Upper,
+        CollatorCaseFirst::Lower => CollationCaseFirst::Lower,
+        CollatorCaseFirst::False => CollationCaseFirst::False,
     });
-    if options.usage == "search" {
+    if options.usage == CollatorUsage::Search {
         preferences.collation_type = Some(CollationType::Search);
     } else if let Some(collation) = locale_collation(&locale.to_string()) {
         if let Ok(value) = collation.parse::<icu_locale_core::extensions::unicode::Value>() {
@@ -208,14 +244,14 @@ const RECENT_COLLATORS: usize = 8;
 struct CollatorKey {
     locale: String,
     ignore_punctuation: bool,
-    sensitivity: String,
-    usage: String,
+    sensitivity: CollatorSensitivity,
+    usage: CollatorUsage,
     numeric: bool,
-    case_first: String,
+    case_first: CollatorCaseFirst,
 }
 
 impl CollatorKey {
-    fn matches(&self, locale: &str, options: &CollatorOptions<'_>) -> bool {
+    fn matches(&self, locale: &str, options: &CollatorOptions) -> bool {
         self.locale == locale
             && self.ignore_punctuation == options.ignore_punctuation
             && self.sensitivity == options.sensitivity
@@ -233,7 +269,7 @@ thread_local! {
 /// `icu_ordering`'s collator for `locale` and `options`, `None` when ICU has none for them.
 fn recent_collator(
     locale: &str,
-    options: &CollatorOptions<'_>,
+    options: &CollatorOptions,
 ) -> Option<std::rc::Rc<RecentCollator>> {
     COLLATORS.with(|recent| {
         let mut recent = recent.borrow_mut();
@@ -255,10 +291,10 @@ fn recent_collator(
         let key = CollatorKey {
             locale: locale.to_owned(),
             ignore_punctuation: options.ignore_punctuation,
-            sensitivity: options.sensitivity.to_owned(),
-            usage: options.usage.to_owned(),
+            sensitivity: options.sensitivity,
+            usage: options.usage,
             numeric: options.numeric,
-            case_first: options.case_first.to_owned(),
+            case_first: options.case_first,
         };
         recent.truncate(RECENT_COLLATORS - 1);
         recent.insert(0, (key, collator.clone()));
@@ -310,27 +346,32 @@ fn locale_collation(locale: &str) -> Option<String> {
         .map(|value| (*value).to_owned())
 }
 
-fn icu_options(options: &CollatorOptions<'_>) -> IcuOptions {
+fn icu_options(options: &CollatorOptions) -> IcuOptions {
     let mut icu = IcuOptions::default();
     icu.strength = Some(match options.sensitivity {
-        "base" | "case" => Strength::Primary,
-        "accent" => Strength::Secondary,
-        _ => Strength::Tertiary,
+        CollatorSensitivity::Base | CollatorSensitivity::Case => Strength::Primary,
+        CollatorSensitivity::Accent => Strength::Secondary,
+        CollatorSensitivity::Variant => Strength::Tertiary,
     });
-    icu.case_level = (options.sensitivity == "case").then_some(CaseLevel::On);
+    icu.case_level = (options.sensitivity == CollatorSensitivity::Case).then_some(CaseLevel::On);
     icu.alternate_handling = options
         .ignore_punctuation
         .then_some(AlternateHandling::Shifted);
     icu
 }
 
-fn lexical_compare(left: &str, right: &str, ignore_punctuation: bool, sensitivity: &str) -> f64 {
+fn lexical_compare(
+    left: &str,
+    right: &str,
+    ignore_punctuation: bool,
+    sensitivity: CollatorSensitivity,
+) -> f64 {
     let left = sensitivity_text(left, ignore_punctuation, sensitivity);
     let right = sensitivity_text(right, ignore_punctuation, sensitivity);
     ordering_number(left.cmp(&right))
 }
 
-fn sensitivity_text(value: &str, ignore_punctuation: bool, sensitivity: &str) -> String {
+fn sensitivity_text(value: &str, ignore_punctuation: bool, sensitivity: CollatorSensitivity) -> String {
     let comparable = if ignore_punctuation {
         value
             .chars()
@@ -341,10 +382,11 @@ fn sensitivity_text(value: &str, ignore_punctuation: bool, sensitivity: &str) ->
     };
     let normalized = unicode_normalization::UnicodeNormalization::nfd(comparable.chars())
         .filter(|character| {
-            !matches!(sensitivity, "base" | "case") || !is_combining_mark(*character)
+            !matches!(sensitivity, CollatorSensitivity::Base | CollatorSensitivity::Case)
+                || !is_combining_mark(*character)
         })
         .collect::<String>();
-    if matches!(sensitivity, "base" | "accent") {
+    if matches!(sensitivity, CollatorSensitivity::Base | CollatorSensitivity::Accent) {
         normalized.to_lowercase()
     } else {
         normalized
@@ -376,10 +418,10 @@ mod tests {
     fn ascii_weights_agree_with_the_collator() {
         let options = CollatorOptions {
             ignore_punctuation: false,
-            sensitivity: "variant",
-            usage: "sort",
+            sensitivity: CollatorSensitivity::Variant,
+            usage: CollatorUsage::Sort,
             numeric: false,
-            case_first: "false",
+            case_first: CollatorCaseFirst::False,
         };
         for locale in ["en-US", "en", "und"] {
             let icu = build_collator(locale, &options).unwrap();

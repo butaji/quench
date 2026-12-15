@@ -2,10 +2,7 @@ use super::*;
 use crate::temporal_date_arithmetic::{
     DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES,
 };
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values,
-    strip_unit_plural,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 
 #[quench_macros::ext(TemporalPlainTimeDifferenceVm)]
 impl Vm {

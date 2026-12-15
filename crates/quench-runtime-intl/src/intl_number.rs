@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use quench_temporal::{OptionEnum, RoundingMode};
 
 mod affixes;
 mod digits;
@@ -69,7 +70,7 @@ struct NumberFormatOptions {
     currency_sign: String,
     notation: String,
     compact_display: String,
-    rounding_mode: String,
+    rounding_mode: RoundingMode,
     rounding_increment: usize,
     rounding_priority: String,
     trailing_zero_display: String,
@@ -168,7 +169,7 @@ impl Vm {
         self.set_hidden_string(
             formatter,
             NUMBER_FORMAT_ROUNDING_MODE_SLOT,
-            &options.rounding_mode,
+            options.rounding_mode.name(),
         )?;
         self.store_option_name_slots(formatter, options)
     }

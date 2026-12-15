@@ -3,7 +3,7 @@ use crate::intl_prelude::*;
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use crate::temporal_difference_options::{get_option, read_option, read_string_option};
+use crate::option_read::{get_option, read_option, read_string_option};
 use quench_temporal::{RoundingMode, StringUnit};
 use quench_runtime::units::NANOSECONDS_PER_DAY;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
