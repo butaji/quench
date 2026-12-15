@@ -382,3 +382,15 @@ fn storage_factories_keep_the_owning_callers_apart() {
     assert_eq!(records.len(), 2);
     assert_ne!(records[0], records[1]);
 }
+
+#[test]
+fn local_record_reads_one_field_from_the_original_register() {
+    let bodies = project(
+        "local function make(x) local t={value=x} return t end
+         local v=make(1) return v.value",
+    );
+    let body = bodies[1].as_ref().unwrap();
+    let writes = super::effects(body).filter(|effect| matches!(effect, Effect::Field { .. })).count();
+    assert_eq!(writes, 1);
+    assert!(super::effects(body).any(|effect| matches!(effect, Effect::EmptyRecord(_))));
+}
