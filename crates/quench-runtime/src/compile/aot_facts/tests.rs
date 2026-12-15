@@ -1,10 +1,9 @@
-//! Closed-world facts of small scripts: call targets, numbers, and the gate.
+//! Closed-world facts of small scripts: call targets, field types, and the gate.
 
 use quench_rows::Lattice;
 use super::analyze;
 use crate::Engine;
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::Rep;
 
 fn program(source: &str) -> ResidualProgram {
     Engine::specialize(source, "aot-facts.js").unwrap()
@@ -59,15 +58,6 @@ fn a_new_of_a_global_constructor_is_its_construct_target() {
         !facts.call_targets.values().any(|&target| target == p),
         "a construction is no plain call target"
     );
-}
-
-#[test]
-fn an_int32_register_is_proven_int32() {
-    let program = program("function n(a) { var i = 0; i = i | 3; return i; }");
-    let facts = analyze(&program);
-    let id = program.function_named("n").unwrap();
-    let numbers = facts.function_facts(id as u32).numbers();
-    assert!(numbers.is_some_and(|numbers| numbers.contains(&Some(Rep::Int32))));
 }
 
 #[test]

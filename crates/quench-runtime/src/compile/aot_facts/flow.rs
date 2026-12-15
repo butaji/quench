@@ -6,10 +6,9 @@ use crate::bytecode::Atom;
 use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{AotSlot, Key, PrototypeBase};
-use crate::bitset::BitSet;
-use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
+use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction};
 use crate::dataflow::{Dataflow, solve};
-use crate::typed_ir::{Rep, Type};
+use crate::typed_ir::Type;
 
 /// What a call names as its callee (`staged::Callee`): a register, whose fact the census resolves; a
 /// function of the program the record names; or a method of its receiver, by name.
@@ -45,8 +44,6 @@ pub(super) struct FunctionFlow {
     pub(super) global_wild: bool,
     /// Whether a store through a key the analysis cannot name may write a named property.
     pub(super) member_wild: bool,
-    /// Per register, the Number representation it holds at every read and write.
-    pub(super) numbers: Box<[Option<Rep>]>,
     /// The named properties stored into a function's `prototype`, in code order.
     pub(super) prototype_writes: Vec<(PrototypeBase, Atom)>,
     /// Per named field read or store, by PC, the class of the object it reads or stores (`effects::field_owner`).
@@ -94,7 +91,7 @@ pub(super) fn analyze_function(
         blocks: &blocks,
     };
     let inputs = solve(&mut solver);
-    let mut record = Record::new(ctx.registers);
+    let mut record = Record::new();
     for (block, input) in inputs.into_iter().enumerate() {
         if let Some(state) = input {
             solver.replay(block, state, &mut record);
@@ -177,7 +174,7 @@ impl Solver<'_> {
             let instruction = self.function.instruction_at(pc);
             record.observe(self.ctx, instruction, pc, &state);
             let events = step(self.ctx, pc, instruction, &mut state);
-            record.commit(instruction, &state, events);
+            record.commit(events);
         }
     }
 }
@@ -190,15 +187,11 @@ struct Record {
     wild_global: bool,
     wild_member: bool,
     prototype_writes: Vec<(PrototypeBase, Atom)>,
-    /// Per register, the join of the facts it is defined with.
-    defs: Vec<Option<AotSlot>>,
-    /// The registers a read saw a value that is not a Number of.
-    unsafe_reads: BitSet,
     field_owners: crate::dense_map::DenseMap<super::value::Class>,
 }
 
 impl Record {
-    fn new(registers: usize) -> Self {
+    fn new() -> Self {
         Self {
             calls: Vec::new(),
             writes: Vec::new(),
@@ -206,19 +199,12 @@ impl Record {
             wild_global: false,
             wild_member: false,
             prototype_writes: Vec::new(),
-            defs: vec![None; registers],
-            unsafe_reads: BitSet::new(registers),
             field_owners: crate::dense_map::DenseMap::default(),
         }
     }
 
     /// Notes the reads and the calls `instruction` makes, from the facts before it.
     fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[AotSlot]) {
-        for register in used_registers(instruction) {
-            if !state[register.index()].is_number() {
-                self.unsafe_reads.insert(register.index());
-            }
-        }
         self.note_field_owner(ctx, instruction, pc, state);
         // Every call form the staged decoder reads (`staged::Invocation`): a register call, a known
         // function's, a method site's, a construction; not an eval, `super(...)` or an array of arguments.
@@ -270,40 +256,22 @@ impl Record {
         });
     }
 
-    /// Notes the writes `instruction` made and the facts it defined, from the facts after it.
-    fn commit(&mut self, instruction: WideInstruction, state: &[AotSlot], events: Events) {
+    /// Notes the writes and the prototype writes one step made.
+    fn commit(&mut self, events: Events) {
         self.wild_owner |= events.wild_owner;
         self.wild_global |= events.wild_global;
         self.wild_member |= events.wild_member;
         self.writes.extend(events.writes);
         self.prototype_writes.extend(events.prototype_write);
-        for register in instruction.written_registers() {
-            let index = register.index();
-            self.defs[index] =
-                Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
-        }
     }
 
     fn finish(self, arity: Option<u16>) -> FunctionFlow {
-        let numbers: Box<[Option<Rep>]> = self
-            .defs
-            .iter()
-            .enumerate()
-            .map(|(index, def)| {
-                if self.unsafe_reads.contains(index) {
-                    None
-                } else {
-                    def.and_then(AotSlot::representation)
-                }
-            })
-            .collect();
         FunctionFlow {
             calls: self.calls,
             writes: self.writes,
             wild_owner: self.wild_owner,
             global_wild: self.wild_global,
             member_wild: self.wild_member,
-            numbers,
             prototype_writes: self.prototype_writes,
             field_owners: self.field_owners,
             arity,

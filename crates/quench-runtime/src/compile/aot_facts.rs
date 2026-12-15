@@ -5,8 +5,6 @@
 //!
 //! - Call targets: a call whose callee register holds a closure, or a binding written exactly
 //!   once with one (`census`), names that function (direct call, inlinable).
-//! - Number representations: registers that hold only Numbers at every read and write, as
-//!   `Int32` or `Float64` (`flow`), so lane bodies keep them unboxed.
 //!
 //! The analyses run over the bytecode (`flow`, `effects`) and reuse its dataflow driver
 //! (`dataflow.rs`), its successor table and its register uses. Owner: AOT facts.
@@ -32,7 +30,6 @@ use std::collections::BTreeMap;
 use crate::dense_map::DenseMap;
 
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::Rep;
 use census::Census;
 use flow::FunctionFlow;
 pub use gate::World;
@@ -54,8 +51,6 @@ pub struct AotFacts {
     pub(crate) call_candidates: BTreeMap<(u32, u32), Box<[u32]>>,
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
     pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
-    /// Function id → register → the Number representation it always holds.
-    pub(crate) numbers: DenseMap<Box<[Option<Rep>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
     pub(crate) prototype_fields: DenseMap<Vec<Atom>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
@@ -83,7 +78,6 @@ impl AotFacts {
         self.call_targets.is_empty()
             && self.call_candidates.is_empty()
             && self.construct_targets.is_empty()
-            && self.numbers.is_empty()
     }
 
     /// The type of the values every store of field `atom` writes (`types`): a guess of what its
@@ -149,14 +143,6 @@ impl<'a> FunctionFacts<'a> {
             .construct_targets
             .get(&(self.function, pc))
             .copied()
-    }
-
-    /// Per register, the Number representation it always holds.
-    pub fn numbers(&self) -> Option<&'a [Option<Rep>]> {
-        self.facts
-            .numbers
-            .get(&self.function)
-            .map(|numbers| &**numbers)
     }
 }
 
@@ -267,17 +253,14 @@ fn analyze_typed(
         .collect()
 }
 
-/// The facts the flows prove before any type is solved: the call and construction targets, the prototype
-/// fields and the Number registers of each function.
+/// The facts the flows prove before any type is solved: the call and construction targets and the prototype
+/// fields of each function.
 fn structural_facts(flows: &[FunctionFlow], census: &Census) -> AotFacts {
     let mut facts = AotFacts::default();
     for (id, flow) in flows.iter().enumerate() {
         let id = id as u32;
         record_calls(&mut facts, id, flow, census);
         record_prototype_fields(&mut facts, flow, census);
-        if flow.numbers.iter().any(Option::is_some) {
-            facts.numbers.insert(id, flow.numbers.clone());
-        }
     }
     facts
 }
