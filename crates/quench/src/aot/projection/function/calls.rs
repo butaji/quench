@@ -2,7 +2,7 @@
 //! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`).
 use super::super::module::Edge;
 use super::super::refusal::Missing;
-use super::Definer;
+use super::{Definer, solved};
 use super::Signature;
 use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
@@ -59,11 +59,22 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         let exit = self.lowerable_exit(callee)?;
+        self.edge_tests(pc)?;
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
         let declared = Declared { number, signature, exit };
         self.invoke(pc, site, declared, arguments, before)
+    }
+
+    /// Refuses a call at `pc` the closed solve tests (`EdgeCheck`). The test raises a TypeError on mismatch,
+    /// which no lowered row does, so no test is emitted: the function keeps the interpreter's checks.
+    fn edge_tests(&self, pc: usize) -> Result<(), Missing> {
+        let solved = solved(self.module, self.index)?;
+        match solved.edge_checks.iter().find(|check| check.pc() as usize == pc) {
+            Some(check) => Err(Missing::EdgeTest { argument: check.argument() }),
+            None => Ok(()),
+        }
     }
 
     /// The call of a declared function, passed by its signature, whose result the call's site takes.
