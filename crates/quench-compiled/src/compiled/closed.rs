@@ -35,7 +35,7 @@ pub use locals::Locals;
 mod numeric;
 mod plans;
 mod representation;
-pub use representation::{closure, convert, join, optional};
+pub use representation::{closure, convert, join, optional, payload};
 mod storage;
 pub use storage::{Storage, initial_word};
 mod sealed;

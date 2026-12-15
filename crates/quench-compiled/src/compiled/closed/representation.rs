@@ -1,8 +1,11 @@
 //! Rep decisions shared by registers, fields and captured cells. The solver decides a slot's representation
 //! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
 use super::{Builder, Rep, closed_code as code, ir};
+use crate::compiled::base_region::throws::Bound;
+use quench_facts::thrown::Thrown;
 use quench_runtime::typed_ir::Lattice;
 use quench_runtime::staged::proofs::join_reps;
+use quench_runtime::staged::value;
 use quench_runtime::ValueType;
 use quench_runtime::typed_ir::Type;
 
@@ -51,4 +54,37 @@ pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep)
         }
         (_, home) => return Err(home),
     })
+}
+
+/// The value and representation a handler's register takes for the thrown `word` of kind `kind`, as `bound` names it:
+/// the word as it is, the Number's binary64 (`number_from_bits`), or the mixed word (`mixed_word`). The caller writes it
+/// through the register's home (`homes::define`), which converts the binary64 to an int32 home where that is the home.
+/// `None` for a binding no representation takes.
+pub fn payload(builder: &mut Builder<'_>, word: ir::Value, kind: ir::Value, bound: Bound) -> Option<(ir::Value, Rep)> {
+    match bound {
+        Bound::Rep(Rep::Word) => Some((word, Rep::Word)),
+        Bound::Rep(Rep::Int32 | Rep::Float64) => Some((code::number_from_bits(builder, word), Rep::Float64)),
+        Bound::Mixed => Some((mixed_word(builder, word, kind)?, Rep::Word)),
+        Bound::Rep(_) => None,
+    }
+}
+
+/// The word of a thrown value whose kinds mix a Number with another kind: where the payload's kind is the Number's, the
+/// Number's bits boxed as a word home holds them (`value::number_word`); else the word as it is. The two arms join on it.
+fn mixed_word(builder: &mut Builder<'_>, word: ir::Value, kind: ir::Value) -> Option<ir::Value> {
+    let number_kind = Thrown::Number.kind()?;
+    let number = builder.create_block();
+    let other = builder.create_block();
+    let join = builder.create_block();
+    let result = builder.append_block_param(join, ir::types::I64);
+    let is_number = code::word_is(builder, kind, i64::from(number_kind));
+    code::branch(builder, is_number, number, other);
+    builder.switch_to_block(number);
+    let binary64 = code::number_from_bits(builder, word);
+    let boxed = value::number_word(code::scalar_machine(builder), binary64);
+    code::jump(builder, join, &[boxed]);
+    builder.switch_to_block(other);
+    code::jump(builder, join, &[word]);
+    builder.switch_to_block(join);
+    Some(result)
 }
