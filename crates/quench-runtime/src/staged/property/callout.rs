@@ -1,7 +1,7 @@
 //! The plans a frame answers by a callout of its VM: the frame's proved value, its host read, its
 //! geometry, length, entry lookup or private name, and a sealed record's place.
 
-use super::super::{ArenaStage, CallKind, sealed};
+use super::super::{ArenaStage, CallKind, optic::Lens};
 use super::{FieldPlan, Owner, PropertyFrame};
 
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
@@ -39,7 +39,7 @@ pub(super) fn callout_read<S: ArenaStage, F: PropertyFrame<S>>(
             stage.heap_read();
             frame.private_field(stage, object, atom, miss)
         }
-        FieldPlan::Sealed(place) => Some(sealed::read(stage, object, place)),
+        FieldPlan::Sealed(place) => Some(place.field_lens().get(stage, object)),
         _ => unreachable!(),
     }
 }

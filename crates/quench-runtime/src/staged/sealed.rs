@@ -5,14 +5,12 @@
 //! table lookup). An element of a fixed array literal is a word at its index; a record whose class
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
 //! field. Every tier that keeps an object in this layout reads and writes it through the lenses of
-//! `staged::optic` (`FieldLens`, `ElementLens`), which hold the one load and the one store of each.
+//! `staged::optic` (`PlaceLens`), which hold the one load and the one store of each.
 
 use crate::staged::machine::Staged;
 use crate::bytecode::Atom;
 use super::Stage;
-use quench_facts::held::StoredValue;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
-use super::region::Region;
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
 pub const FIELD_BYTES: usize = 8;

@@ -3,7 +3,7 @@ use quench_edge::Held;
 use super::frame::ClosedFrame;
 use super::sealed::VariableLens;
 use super::*;
-use quench_runtime::staged::optic::{ElementLens, Lens};
+use quench_runtime::staged::optic::Lens;
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
@@ -17,14 +17,14 @@ fn optional_element(
 ) -> ir::Value {
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
-        let word = ElementLens(element).get(stage, address);
+        let word = element.element_lens().get(stage, address);
         let word = held_as_absent(stage, word, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        let word = ElementLens(element).get(stage, address);
+        let word = element.element_lens().get(stage, address);
         held_as_absent(stage, word, absent)
     })
 }
@@ -174,7 +174,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         place: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let array = self.word(stage, base);
-        Some(ElementLens(place).get(stage, array))
+        Some(place.element_lens().get(stage, array))
     }
     /// The element of the literal at `base` at the key `key` reads (`ElementAt::Indexed`).
     fn indexed_read(
@@ -212,7 +212,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         element: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
-        Some(ElementLens(element).get(stage, address))
+        Some(element.element_lens().get(stage, address))
     }
 }
 

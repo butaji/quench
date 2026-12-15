@@ -247,7 +247,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
-    /// its `StoredValue` carries, as a sealed store's does (`optic::FieldLens::put`).
+    /// its `StoredValue` carries, as a sealed store's does (`optic::PlaceLens::put`).
     fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
         self.builder.def_var(variable, value.word());
     }

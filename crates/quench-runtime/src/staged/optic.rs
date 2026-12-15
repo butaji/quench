@@ -1,5 +1,5 @@
 //! The optics of state: a `Lens` reads and writes one part of a whole word. Every access kind a lowering makes to state is one
-//! instance: a record's field (`FieldLens`), an array's element (`ElementLens`), an environment cell reached through its parent
+//! instance: a field or addressed array element (`PlaceLens`), an environment cell reached through its parent
 //! links (`CellLens`), and a register-kept field (`VariableLens`, in the compiled backend, whose machine holds the variable).
 //! Each instance keeps one implementation of its access, here, so a lowering reaches memory through a lens alone.
 //!
@@ -28,43 +28,37 @@ pub trait Lens<S: Stage> {
     fn put(&self, stage: &mut S, whole: Self::Whole, part: StoredValue<Self::Part>) -> Self::Whole;
 }
 
-/// The field at `place` of a record (region `Fields`): the record's word is the whole, the field's word the part.
+/// An already addressed place. The type fixes its alias region. Only a
+/// field can use its record's region, since an index may select any slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FieldLens(pub Place);
+pub struct PlaceLens<const ELEMENT: bool>(Place);
 
-impl<S: Stage> Lens<S> for FieldLens {
-    type Whole = S::Word;
-    type Part = S::Word;
-
-    #[inline(always)]
-    fn get(&self, stage: &mut S, whole: S::Word) -> S::Word {
-        load(stage, Region::Fields, whole, self.0)
+impl Place {
+    pub const fn field_lens(self) -> PlaceLens<false> {
+        PlaceLens(self)
     }
 
-    #[inline(always)]
-    fn put(&self, stage: &mut S, whole: S::Word, part: StoredValue<S::Word>) -> S::Word {
-        store(stage, Region::Fields, whole, self.0, part.word());
-        whole
+    pub const fn element_lens(self) -> PlaceLens<true> {
+        PlaceLens(self)
     }
 }
 
-/// The element at `place` past an element's address (region `ObjectSlots`, since an index can reach any element). An
-/// indexed element is addressed first (`sealed::element`): the array's word and the int32 index are the whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ElementLens(pub Place);
+impl<const ELEMENT: bool> PlaceLens<ELEMENT> {
+    const REGION: Region = if ELEMENT { Region::ObjectSlots } else { Region::Fields };
+}
 
-impl<S: Stage> Lens<S> for ElementLens {
+impl<S: Stage, const ELEMENT: bool> Lens<S> for PlaceLens<ELEMENT> {
     type Whole = S::Word;
     type Part = S::Word;
 
     #[inline(always)]
     fn get(&self, stage: &mut S, whole: S::Word) -> S::Word {
-        load(stage, Region::ObjectSlots, whole, self.0)
+        load(stage, Self::REGION, whole, self.0)
     }
 
     #[inline(always)]
     fn put(&self, stage: &mut S, whole: S::Word, part: StoredValue<S::Word>) -> S::Word {
-        store(stage, Region::ObjectSlots, whole, self.0, part.word());
+        store(stage, Self::REGION, whole, self.0, part.word());
         whole
     }
 }
@@ -80,7 +74,7 @@ pub struct CellLens {
 impl CellLens {
     /// The record the cell lives in: `links` parent links out from `whole`.
     fn record<S: Stage>(&self, stage: &mut S, whole: S::Word) -> S::Word {
-        let parent = FieldLens(Place::word(0, Held::Word));
+        let parent = Place::word(0, Held::Word).field_lens();
         let mut record = whole;
         for _ in 0..self.links {
             record = parent.get(stage, record);
@@ -96,13 +90,13 @@ impl<S: Stage> Lens<S> for CellLens {
     #[inline(always)]
     fn get(&self, stage: &mut S, whole: S::Word) -> S::Word {
         let record = self.record(stage, whole);
-        FieldLens(self.place).get(stage, record)
+        self.place.field_lens().get(stage, record)
     }
 
     #[inline(always)]
     fn put(&self, stage: &mut S, whole: S::Word, part: StoredValue<S::Word>) -> S::Word {
         let record = self.record(stage, whole);
-        FieldLens(self.place).put(stage, record, part);
+        self.place.field_lens().put(stage, record, part);
         whole
     }
 }

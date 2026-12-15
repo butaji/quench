@@ -127,7 +127,7 @@ impl<W: Copy> StoredValue<W> {
         }
     }
 
-    /// The word the value stores. A read: the store that takes the value spends its proof (`optic::FieldLens::put`).
+    /// The word the value stores. A read: the store that takes the value spends its proof (`optic::PlaceLens::put`).
     pub fn word(&self) -> W {
         match self {
             Self::Scalar(word) | Self::Record(word, _) => *word,

@@ -218,7 +218,7 @@ pub struct MessageWrite {
 
 impl MessageWrite {
     /// Writes `word`, the message's word (its `source`'s), into `record`, the Error record a construction made: the one
-    /// store the plan names (`optic::FieldLens::put`).
+    /// store the plan names (`optic::PlaceLens::put`).
     pub fn write(self, builder: &mut Builder<'_>, record: ir::Value, word: ir::Value) {
         field_write(builder, record, self.place, StoredValue::with(word, self.proof));
     }

@@ -3,7 +3,7 @@
 use super::frame::ClosedFrame;
 use quench_runtime::typed_ir::Lattice;
 use super::*;
-use quench_runtime::staged::optic::{ElementLens, Lens};
+use quench_runtime::staged::optic::Lens;
 
 impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     type Fact = Rep;
@@ -345,7 +345,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         let proof = self.plans.proofs.stored.mint(write.store);
         let stored = quench_facts::held::StoredValue::with(value, proof);
         let word = stored.word();
-        ElementLens(write.place).put(stage, array, stored);
+        write.place.element_lens().put(stage, array, stored);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, word)
         }

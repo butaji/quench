@@ -2,7 +2,7 @@
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use quench_edge::Held;
 use super::*;
-use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
+use quench_runtime::staged::optic::{CellLens, Lens};
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
@@ -51,7 +51,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return None;
         };
         let address = staged::sealed::element(stage, array, index);
-        Some(ElementLens(place).get(stage, address))
+        Some(place.element_lens().get(stage, address))
     }
 
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
@@ -158,7 +158,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
         let word = value.word();
-        ElementLens(place).put(stage, address, value);
+        place.element_lens().put(stage, address, value);
         Some(word)
     }
 
