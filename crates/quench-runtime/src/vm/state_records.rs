@@ -285,12 +285,15 @@ impl FieldSites {
     }
 }
 
-/// Method call sites' entries.
+/// Method call sites' entries. The tables are shared with the owners whose values their entries rest on
+/// (`method_dependents`), which empty the entries when those values change.
 #[quench_macros::test_visible]
 #[derive(Default)]
 pub struct MethodSites {
-    pub(super) caches: method_cache::MethodCacheTable,
-    pub(super) megamorphic: Vec<MethodCacheSet>,
+    pub(super) caches: Rc<std::cell::RefCell<method_cache::MethodCacheTable>>,
+    pub(super) megamorphic: Rc<std::cell::RefCell<Vec<MethodCacheSet>>>,
+    /// The live owner of each holder shape's values, by shape (`MethodSites::owner_of`).
+    pub(super) owners: std::cell::RefCell<FxHashMap<u32, Rc<method_dependents::MethodOwner>>>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.
