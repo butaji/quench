@@ -355,8 +355,7 @@ fn imul_pair<S: NumericStage>(
         #[inline(always)]
         |stage| {
             let (x, y) = (stage.narrow(left), stage.narrow(right));
-            let product = stage.int_multiply(x, y);
-            Some(int_value(stage, product))
+            math_value(stage, MathCall::Imul, &[x, y])
         },
         #[inline(always)]
         |stage| {
