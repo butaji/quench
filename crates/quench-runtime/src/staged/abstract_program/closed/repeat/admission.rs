@@ -83,7 +83,7 @@ impl Repeat {
                 let row = Row::decode_projected(ins, execution.context, (|| (), ()), true)?;
                 Self::setup(row, site.callee, &body.code[pc + 1..call])?;
             }
-            let invariant = |r| r != visible && !self.window.contains(r);
+            let invariant = |r| r != visible && !self.window.registers().contains(&r);
             if !crate::bytecode::unfold::read_registers(ins)
                 .ok()?
                 .into_iter()

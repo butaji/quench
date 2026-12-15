@@ -152,7 +152,7 @@ impl Sequence<'_> {
         let Some(source) = &self.sources[body.source as usize] else {
             return;
         };
-        let mut changed = edge.window.registers().chain([register]);
+        let mut changed = edge.window.registers().into_iter().chain([register]);
         if changed.all(|r| source.dead_at(program, body.source, self.fill.end, r)) {
             uses.edits.push((self.creator, pc, Effect::Virtual));
         }

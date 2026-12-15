@@ -366,7 +366,8 @@ pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
 #[cfg(not(stencil_build))]
 pub mod affine_store;
-pub use counted_loop::{CountedLoop, LoopPhase, LoopWindow};
+pub use counted_loop::{CountedLoop, LoopPhase};
+pub use crate::bytecode::LoopWindow;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;

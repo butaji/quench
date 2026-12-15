@@ -118,7 +118,7 @@ impl Proof<'_> {
     /// Only the copied concatenation escapes, never its borrowed input.
     #[cold]
     fn output(&self, body: &Solved, p: &Plan) -> Option<(usize, Effect)> {
-        if p.window.contains(p.result) {
+        if p.window.registers().contains(&p.result) {
             return None;
         }
         for pc in p.copy + 1..self.source.code.len() {
@@ -244,14 +244,14 @@ impl Proof<'_> {
         let head = p.head();
         let visible = self.source.code[p.step].register_a();
         let dead = |pc, r| self.source.dead_at(self.program, body.source, pc, r);
-        if p.window.contains(visible) || !dead(head, visible) {
+        if p.window.registers().contains(&visible) || !dead(head, visible) {
             return false;
         }
 
         for pc in head..p.step {
             let (read, written) = self.access(pc);
             if p.window
-                .registers()
+                .registers().into_iter()
                 .any(|r| (read | written).contains((r).index()))
             {
                 return false;
@@ -279,7 +279,7 @@ impl Proof<'_> {
                     return false;
                 }
                 if !(p.prep + 1..=p.step).contains(&pc)
-                    && p.window.registers().chain([visible]).any(|r| !dead(pc, r))
+                    && p.window.registers().into_iter().chain([visible]).any(|r| !dead(pc, r))
                 {
                     return false;
                 }

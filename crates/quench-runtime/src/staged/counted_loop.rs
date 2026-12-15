@@ -15,7 +15,7 @@ use super::math::FloatUnary;
 use super::register_frame::Row;
 use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Step};
-pub use crate::bytecode::LoopWindow;
+pub(crate) use crate::bytecode::LoopWindow;
 #[cfg(not(stencil_build))]
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
@@ -407,7 +407,7 @@ pub use trips::Trips;
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
     let count = if matches!(edge.phase, LoopPhase::Prep { .. }) { 3 } else { 5 };
-    Some(edge.window.registers().take(count))
+    Some(edge.window.registers().into_iter().take(count))
 }
 
 #[cfg_attr(stencil_build, inline(always))]
