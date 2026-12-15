@@ -171,7 +171,7 @@ fn neg_row(mut frame: Places) -> Out {
 /// The unary rows: logical and Number negation.
 #[inline(always)]
 fn unary_row<const K: u8>(frame: Places) -> Out {
-    match K {
+    dispatch_static! { K,
         NOT => not_row(frame, TruthRule::Coercive),
         NOT_NF => not_row(frame, TruthRule::NullishOrFalse),
         _ => neg_row(frame),
@@ -180,10 +180,8 @@ fn unary_row<const K: u8>(frame: Places) -> Out {
 
 /// The Math, remainder, extreme, integer and unary rows; the rest of the Number kinds fall to `control_run`.
 #[inline(always)]
-pub(super) fn math_run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
-    frame: Places,
-) -> Out {
-    match K {
+pub(super) fn math_run<const K: u8, const D: u8, const SPEC: bool>(frame: Places) -> Out {
+    dispatch_static! { K,
         REM => remainder_row::<SPEC>(frame),
         MATH_FIRST..=MATH_LAST => math_row::<K>(frame),
         MIN | MAX => extreme_row::<K>(frame),
@@ -191,6 +189,6 @@ pub(super) fn math_run<const K: u8, const D: u8, const A: u8, const B: u8, const
         CLZ32 => leading_zeros_row(frame),
         INT_CASE => int_case_row(frame),
         NOT | NOT_NF | NEG => unary_row::<K>(frame),
-        _ => control_run::<K, D, A, B>(frame),
+        _ => control_run::<K, D>(frame),
     }
 }

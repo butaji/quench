@@ -75,7 +75,7 @@ fn stencil(nodes: &[supernode_rules::Node]) -> Instance {
         .expect("a stencil contains at least one step");
     let steps = nodes.iter().map(constituent).collect::<Vec<_>>().join(", ");
     (
-        format!("stencil_row!({}, {steps});\n", name(nodes)),
+        format!("stencil_row!({}, s, {steps});\n", name(nodes)),
         (weight, units),
         family,
     )

@@ -12,7 +12,7 @@
 
 use crate::bytecode::Operand;
 use crate::codes::*;
-use crate::places::{DEST, Kind, LEFT, Places, RIGHT, any_double, finish, number_step, read_place, widen};
+use crate::places::{DEST, Kind, LEFT, Places, RIGHT, finish, number_step, read_place, widen};
 use crate::staged::stencil_rows::{
     step_back_edge_of, step_compare_jump_of, step_jump_if_of, step_jump_of, step_logical_not_of,
     step_move_of, step_safepoint_of,
@@ -36,11 +36,6 @@ mod bitwise;
 mod guard;
 #[path = "numeric/math.rs"]
 mod math;
-
-/// A row over a pinned double, other than a bitwise row (which reads a double as its ToInt32).
-const fn is_double_row<const K: u8, const D: u8, const A: u8, const B: u8>() -> bool {
-    any_double(D, A, B) && K <= NE && !is_bitwise(K)
-}
 
 /// The outcome of a staged step that decides a branch: the taken successor where the frame took
 /// the branch, the next row where it did not, and an exit where the step left.
@@ -129,8 +124,8 @@ fn poll_row(mut frame: Places) -> Out {
 /// The control rows: a jump (polling the interrupt flag, watching the loop's budget, or neither)
 /// and the poll alone.
 #[inline(always)]
-fn control_row<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
+fn control_row<const K: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
         JUMP => jump_row::<false, false>(frame),
         JUMP_POLL => jump_row::<true, true>(frame),
         JUMP_WATCH => jump_row::<true, false>(frame),
@@ -168,9 +163,9 @@ fn not_row(mut frame: Places, truth: TruthRule) -> Out {
 /// The jumps, the poll and the tests that branch: `control_row`'s jumps, then the bit test and the nullish and
 /// boolean identity tests of the arithmetic module.
 #[inline(always)]
-fn test_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
-        JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K, D, A, B>(frame),
+fn test_run<const K: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
+        JUMP | JUMP_POLL | JUMP_WATCH | POLL => control_row::<K>(frame),
         BIT_TEST => arith::bit_test_row(frame),
         NULLISH_EQ => arith::nullish_row::<false>(frame),
         NULLISH_NE => arith::nullish_row::<true>(frame),
@@ -182,8 +177,8 @@ fn test_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -
 
 /// The guard, unbox and truth rows, then the jumps and tests of `test_run`.
 #[inline(always)]
-fn control_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places) -> Out {
-    match K {
+fn control_run<const K: u8, const D: u8>(frame: Places) -> Out {
+    dispatch_static! { K,
         GUARD => guard::guard_row::<D>(frame),
         UNBOX => guard::unbox_row(frame),
         UNBOX_INT => guard::unbox_int_row(frame),
@@ -191,7 +186,7 @@ fn control_run<const K: u8, const D: u8, const A: u8, const B: u8>(frame: Places
         JUMP_FALSE => truth_row::<false>(frame, TruthRule::Coercive),
         JUMP_TRUE_NF => truth_row::<true>(frame, TruthRule::NullishOrFalse),
         JUMP_FALSE_NF => truth_row::<false>(frame, TruthRule::NullishOrFalse),
-        _ => test_run::<K, D, A, B>(frame),
+        _ => test_run::<K>(frame),
     }
 }
 
@@ -204,14 +199,21 @@ fn tag_init(s: S) -> Out {
     Out::Next(s)
 }
 
-/// One row, by kind and places. `SPEC` rows take int32 operands only.
+/// Source positions are frame data. The destination selects the guard and
+/// unsigned shift fallback. Both are fixed before the operation is inlined.
 #[inline(always)]
-pub(crate) fn run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
+pub(crate) fn run<const K: u8, const D: u8, const DOUBLE: bool, const SPEC: bool>(
     s: S,
+    a: u8,
+    b: u8,
 ) -> Out {
-    let frame = Places::new::<D, A, B>(s);
-    match K {
+    let frame = Places::at(s, D, a, b);
+    dispatch_static! { K,
         MOVE | COPY | SPILL => copy_row(frame),
-        _ => arith::value_run::<K, D, A, B, SPEC>(frame),
+        ADD..=DIV => arith::arith_row::<K, DOUBLE, SPEC>(frame),
+        ADD_NO_OVERFLOW | SUB_NO_OVERFLOW => arith::exact_arith_row::<K>(frame),
+        AND..=USHR => bitwise::bitwise_row::<K, D>(frame),
+        LT..=NE => arith::compare_row::<K, DOUBLE, SPEC>(frame),
+        _ => math::math_run::<K, D, SPEC>(frame),
     }
 }
