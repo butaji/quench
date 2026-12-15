@@ -1,7 +1,8 @@
 //! Operation families shared by runtime rows and stencils. The const kind selects the reachable arms.
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::calls::return_step;
-use super::dispatch::{control_then, keyed_step_of};
+use super::dispatch::{control_step, keyed_step_of};
+use core::ops::ControlFlow;
 use super::locals::local_step_of;
 use super::registers::register_step_of;
 use super::values::{load_callee, require_object_coercible};
@@ -20,7 +21,11 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    control_then::<KIND, _, _>(stage, frame, operation, |stage, frame, operation| match operation {
+    let operation = match control_step::<KIND, _, _>(stage, frame, operation) {
+        ControlFlow::Break(step) => return step,
+        ControlFlow::Continue(rest) => rest,
+    };
+    match operation {
         flow @ (Operation::Move { .. } | Operation::LoadConst { .. } | Operation::Nop) => {
             admitted_arm!(
                 KIND,
@@ -34,7 +39,7 @@ pub(crate) fn step_flow_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
             return_step(stage, frame, source)
         ),
         _ => Step::Unresolved,
-    })
+    }
 }
 
 /// `step` of a value row (`RowStep::Value`).

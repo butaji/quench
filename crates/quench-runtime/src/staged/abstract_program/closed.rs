@@ -154,7 +154,8 @@ impl Run {
                 numeric(self.frame.operand_slot(*right)?)?;
                 Some(())
             }
-            (_, None) => store.prepare(&mut self.stage, &self.frame, row),
+            (Row::ElementRead { .. } | Row::ElementWrite { .. }, Some(Effect::Element { .. }))
+            | (_, None) => store.prepare(&mut self.stage, &self.frame, row),
             _ => None,
         }
     }
@@ -183,7 +184,7 @@ impl Run {
             || self.stage.escaped()
             || !matches!(
                 frame.effect,
-                None | Some(Effect::Branch(_) | Effect::Field { .. } | Effect::EmptyRecord(_))
+                None | Some(Effect::Branch(_) | Effect::Field { .. } | Effect::Element { .. } | Effect::EmptyRecord(_))
             )
         {
             return None;
