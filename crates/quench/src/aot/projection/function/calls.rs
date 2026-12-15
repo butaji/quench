@@ -28,8 +28,8 @@ struct Declared {
 }
 
 /// An argument register with the proof its value may be passed to the callee, and the representation the solve proves
-/// it takes before the call (`RegisterFacts::rep`), which the callee's edge test reads.
-#[derive(Clone, Copy)]
+/// it takes before the call (`RegisterFacts::rep`), which the callee's edge test reads. Linear: its `passable` is spent
+/// by the one word the call passes.
 struct Passed {
     register: Register,
     passable: Passable,
@@ -107,7 +107,7 @@ impl Definer<'_, '_, '_> {
         if !self.edge_tests(pc, &arguments, before)? {
             return Ok(false);
         }
-        self.invoke(pc, site, declared, &arguments, before)
+        self.invoke(pc, site, declared, arguments, before)
     }
 
     /// Emits the one test the closed solve proves of the call at `pc` (`EdgeCheck`): the tested argument must hold its
@@ -118,7 +118,7 @@ impl Definer<'_, '_, '_> {
             return Ok(true);
         };
         let argument = check.argument();
-        let edge = *passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
+        let edge = passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
         let register = edge.register;
         let rep = edge
             .rep
@@ -204,7 +204,7 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         site: Invocation,
         declared: Declared,
-        arguments: &[Passed],
+        arguments: Vec<Passed>,
         before: &RowFacts,
     ) -> Result<bool, Missing> {
         let Declared { number, signature, exit } = declared;
@@ -212,7 +212,8 @@ impl Definer<'_, '_, '_> {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
         };
-        let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::record)), arguments, before)?;
+        let record = constructed.as_ref().map(Emitted::record);
+        let passed = self.pass(&signature, (site.receiver, record), arguments, before)?;
         let words: Vec<ir::Value> = passed.into_iter().map(Passing::into_word).collect();
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
@@ -267,7 +268,7 @@ impl Definer<'_, '_, '_> {
         let message = arguments.next().filter(|&register| !self.undefined_message(register));
         if let Some(register) = message {
             // The message is held by the record, so it must outlive the activation the record is built in.
-            self.returnable_at(register)?;
+            self.returnable_at(register)?.spend();
         }
         let place = self
             .module
@@ -288,7 +289,7 @@ impl Definer<'_, '_, '_> {
             // A throw of a value no edge prints refuses. Any other kind set lowers: each throw passes its own kind, and a
             // catch that binds a mixed set reads it at run time (`catch::bound`).
             Exit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
-            exit => Ok(exit),
+            exit @ (Exit::Returns | Exit::NoReturn | Exit::Throws(_)) => Ok(exit),
         }
     }
 
@@ -338,7 +339,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         signature: &Signature,
         (receiver, constructed): (Receiver, Option<AllocatedRecord>),
-        arguments: &[Passed],
+        arguments: Vec<Passed>,
         before: &RowFacts,
     ) -> Result<Vec<Passing>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
@@ -360,11 +361,13 @@ impl Definer<'_, '_, '_> {
             passed.push(this);
         }
         let params = &signature.params[usize::from(signature.this)..];
+        let mut slots: Vec<Option<Passed>> = arguments.into_iter().map(Some).collect();
         for ((&(parameter, _), &rep), &ty) in
             signature.homes.iter().zip(&signature.passed).zip(params)
         {
-            let &Passed { register: argument, passable, .. } = arguments
-                .get(usize::from(parameter))
+            let Passed { register: argument, passable, .. } = slots
+                .get_mut(usize::from(parameter))
+                .and_then(|slot| slot.take())
                 .ok_or(Missing::UnpassedParameter)?;
             let word = self.operand(Operand::register(argument), rep, before)?;
             debug_assert_eq!(self.builder.func().dfg.value_type(word), ty);

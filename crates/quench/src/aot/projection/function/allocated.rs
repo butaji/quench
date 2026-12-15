@@ -23,13 +23,13 @@ use quench_runtime::staged::sealed::Place;
 use std::marker::PhantomData;
 
 /// The record a handle is as the closed rows and the calls take it: its word with the lifetime its proof gave it.
-fn record_of<L: Lifetime>(handle: Alloc<L, ir::Value>) -> AllocatedRecord {
+fn record_of<L: Lifetime>(handle: &Alloc<L, ir::Value>) -> AllocatedRecord {
     AllocatedRecord::new(handle.word(), handle.held())
 }
 
 /// The record a `Placed` proof emitted: one typed handle per lifetime. `Register` makes no allocation, so its word is a
 /// constant no row reads.
-#[derive(Clone, Copy)]
+#[must_use]
 pub(super) enum Emitted {
     Static(Alloc<Static, ir::Value>),
     Region(Alloc<Region, ir::Value>),
@@ -39,7 +39,7 @@ pub(super) enum Emitted {
 
 impl Emitted {
     /// The record as the closed rows and the calls take it: its word with the lifetime its proof gave it.
-    pub(super) fn record(self) -> AllocatedRecord {
+    pub(super) fn record(&self) -> AllocatedRecord {
         match self {
             Self::Static(handle) => record_of(handle),
             Self::Region(handle) => record_of(handle),
@@ -75,7 +75,7 @@ impl Definer<'_, '_, '_> {
                 return Emitted::Register(proof.alloc(self.declare_fields(site)));
             }
             Placed::Static(proof) => {
-                let data = self.module.static_record(proof, bytes);
+                let data = self.module.static_record(&proof, bytes);
                 Emitted::Static(proof.alloc(data_address(self.builder, data)))
             }
             Placed::Region(proof) => {
@@ -107,7 +107,7 @@ impl Definer<'_, '_, '_> {
         let message = arguments.next().filter(|&register| !self.undefined_message(register));
         if let Some(register) = message {
             // The message is held by the record, so it must outlive the activation the record is built in.
-            self.returnable_at(register)?;
+            self.returnable_at(register)?.spend();
         }
         let no_place = || Missing::Storage("an Error record with no message place".into());
         let place: Place = self.module.storage.error_message(site).ok_or_else(no_place)?;

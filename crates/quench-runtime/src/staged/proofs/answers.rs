@@ -22,7 +22,7 @@ impl<'a> Proofs<'a> {
 
     /// The placement proof of `site`: the lifetime its records may hold (`lifetime::plans`).
     pub fn placed(&self, site: Site) -> Placed {
-        self.plans[site as usize]
+        self.plans.placed(site)
     }
 
     /// The pcs of body `function` that begin a block (`Solved::leaders`), or `None` where the solve does not reach it.

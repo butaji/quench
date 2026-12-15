@@ -90,8 +90,10 @@ impl Holds<Region> for Region {}
 impl Holds<Register> for Region {}
 
 /// The proof of one site's records at lifetime `L`: the site, and the instruction that makes its record (`None` for a
-/// construction's receiver or a host's object). Its fields are private and `plans` is the only maker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// construction's receiver or a host's object). Its fields are private and `plans` is the only maker. Linear: it is
+/// moved where it is spent (`alloc`), and the table `Plans` mints a fresh one per query.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Proof<L: Lifetime> {
     site: Site,
     origin: Option<(u32, u32)>,
@@ -123,16 +125,23 @@ impl<L: Lifetime> Proof<L> {
     }
 
     /// The handle of a record this proof places, holding its `word`. Only a proof makes a handle, so a handle's
-    /// lifetime is the one the solve proved for its site.
-    pub fn alloc<W>(&self, word: W) -> Alloc<L, W> {
-        Alloc { word, proof: *self }
+    /// lifetime is the one the solve proved for its site. The proof is spent here.
+    pub fn alloc<W>(self, word: W) -> Alloc<L, W> {
+        Alloc { word, proof: self }
+    }
+
+    /// A fresh proof of the same site, minted by the table on each query (`Plans::placed`).
+    fn mint(&self) -> Self {
+        Self::new(self.site, self.origin)
     }
 }
 
 /// A record's word at lifetime `L`: the one typed handle a backend holds for an allocated site. The fields are private
 /// and the only maker is `Proof::<L>::alloc`, so a handle exists only where its proof was made by `plans`. Its `held` is
-/// the marker's `HELD`, so a handle's lifetime is the one its proof carries and no second copy of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// the marker's `HELD`, so a handle's lifetime is the one its proof carries and no second copy of it. Linear, like its
+/// proof: a handle is read by reference (`word`) and moved where its record is stored.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Alloc<L: Lifetime, W> {
     word: W,
     proof: Proof<L>,
@@ -140,7 +149,10 @@ pub struct Alloc<L: Lifetime, W> {
 
 impl<L: Lifetime, W> Alloc<L, W> {
     /// The word the record is addressed by.
-    pub fn word(self) -> W {
+    pub fn word(&self) -> W
+    where
+        W: Copy,
+    {
         self.word
     }
 
@@ -156,8 +168,9 @@ impl<L: Lifetime, W> Alloc<L, W> {
 }
 
 /// A site's placement, proven by `plans`: one variant per lifetime, each carrying that lifetime's proof. A backend
-/// allocates a site only through this value, and its lowering's allocated value is typed by the variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// allocates a site only through this value, and its lowering's allocated value is typed by the variant. Linear.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Placed {
     Static(StaticProof),
     Region(RegionProof),
@@ -185,11 +198,22 @@ impl Placed {
             Self::Heap(proof) => proof.origin(),
         }
     }
+
+    /// A fresh placement of the same site, minted from the table's entry (`Plans::placed`).
+    fn mint(&self) -> Self {
+        match self {
+            Self::Static(proof) => Self::Static(proof.mint()),
+            Self::Region(proof) => Self::Region(proof.mint()),
+            Self::Register(proof) => Self::Register(proof.mint()),
+            Self::Heap(proof) => Self::Heap(proof.mint()),
+        }
+    }
 }
 
 /// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
-/// proves of the closed program (`confined`, empty for an open solve).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// proves of the closed program (`confined`, empty for an open solve). The table keeps its proofs; a query hands out a
+/// fresh one (`placed`), so the tokens themselves are never copied.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Plans {
     placed: Vec<Placed>,
     confined: Confined,
@@ -199,6 +223,11 @@ impl Plans {
     /// The confinement facts `plans` proved.
     pub fn confined(&self) -> &Confined {
         &self.confined
+    }
+
+    /// A fresh placement proof of `site`, minted from the table's entry. Panics where the solve names no such site.
+    pub fn placed(&self, site: Site) -> Placed {
+        self.placed[site as usize].mint()
     }
 }
 
@@ -297,9 +326,21 @@ fn makes_record(allocation: Allocation) -> bool {
 
 /// Each function's allocation sites with a proof other than `Heap`, by pc ascending: the solve's placements as the
 /// interpreter reads them (`Vm::placements`). Its entries are `Placed` values, so it is built only from `plans`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct PlacementColumns {
     functions: Vec<Vec<(u32, Placed)>>,
+}
+
+impl Clone for PlacementColumns {
+    /// A copy whose entries are fresh proofs minted from these (`Placed::mint`): a proof itself is never copied.
+    fn clone(&self) -> Self {
+        let functions = self
+            .functions
+            .iter()
+            .map(|entries| entries.iter().map(|(pc, placed)| (*pc, placed.mint())).collect())
+            .collect();
+        Self { functions }
+    }
 }
 
 impl PlacementColumns {
@@ -318,7 +359,7 @@ impl PlacementColumns {
             if functions.len() <= owner {
                 functions.resize_with(owner + 1, Vec::new);
             }
-            functions[owner].push((pc, *plan));
+            functions[owner].push((pc, plan.mint()));
         }
         for entries in &mut functions {
             *entries = unambiguous_by_pc(std::mem::take(entries));
@@ -340,9 +381,16 @@ impl PlacementColumns {
 /// `entries` sorted by pc, keeping one entry per pc, and only where the pc's entries agree.
 fn unambiguous_by_pc(mut entries: Vec<(u32, Placed)>) -> Vec<(u32, Placed)> {
     entries.sort_by_key(|entry| entry.0);
-    entries
+    let agreeing: std::collections::BTreeSet<u32> = entries
         .chunk_by(|a, b| a.0 == b.0)
         .filter(|run| run.iter().all(|entry| entry.1 == run[0].1))
-        .map(|run| run[0])
-        .collect()
+        .map(|run| run[0].0)
+        .collect();
+    let mut kept: Vec<(u32, Placed)> = Vec::with_capacity(agreeing.len());
+    for (pc, placed) in entries {
+        if agreeing.contains(&pc) && kept.last().is_none_or(|last| last.0 != pc) {
+            kept.push((pc, placed));
+        }
+    }
+    kept
 }

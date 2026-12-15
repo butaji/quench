@@ -41,8 +41,10 @@ pub struct Proofs<'a> {
 }
 
 
-/// How a closed body leaves: where it returns, or where it throws out of itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a closed body leaves: where it returns, or where it throws out of itself. Linear: an answer the lowering reads
+/// once, by reference or by move; the solve hands out a fresh one per query.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     /// It returns normally on some path.
     Returns,
@@ -86,14 +88,16 @@ pub enum Constructed {
     Unnamed,
 }
 
-/// Proof that the solve stored to an import binding. A program with one refuses the projection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Proof that the solve stored to an import binding. A program with one refuses the projection. Linear.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct StoredImport {
     _sealed: (),
 }
 
-/// A field access the solve proves, with its receiver's sites.
-#[derive(Clone, Debug)]
+/// A field access the solve proves, with its receiver's sites. Linear: a fresh answer per query.
+#[must_use]
+#[derive(Debug)]
 pub struct Field {
     atom: u32,
     access: Access,
@@ -129,8 +133,9 @@ impl Field {
     }
 }
 
-/// An indexed access the solve bounds within its records' fixed elements.
-#[derive(Clone, Debug)]
+/// An indexed access the solve bounds within its records' fixed elements. Linear: a fresh answer per query.
+#[must_use]
+#[derive(Debug)]
 pub struct Element {
     sites: Vec<Site>,
     write: Option<RepResult>,
@@ -288,9 +293,9 @@ impl<'a> Proofs<'a> {
         self.before(function, pc).map(RowFacts::of)
     }
 
-    /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`).
+    /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`), minted fresh.
     pub fn edge_check_at(&self, function: u32, pc: usize) -> Option<EdgeCheck> {
-        self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).copied()
+        self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).map(EdgeCheck::mint)
     }
 
     /// The global function whose rows `function` is defined by (`Solved::source`).

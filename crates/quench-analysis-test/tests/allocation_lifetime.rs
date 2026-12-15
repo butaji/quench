@@ -41,7 +41,6 @@ fn placements_in(source: &str, owner: Option<&str>) -> Vec<(Allocation, Placed)>
     let (plans, stage, index) = plans_of(source, owner, &placed);
     plans
         .iter()
-        .copied()
         .enumerate()
         .filter(|(_, plan)| owner_of(plan) == Some(index))
         .map(|(site, plan)| (stage.allocation(site as u32), plan))
@@ -54,7 +53,6 @@ fn placements_placed(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u3
     let (plans, _, index) = plans_of(source, owner, placed);
     plans
         .iter()
-        .copied()
         .filter(|plan| owner_of(plan) == Some(index))
         .collect()
 }

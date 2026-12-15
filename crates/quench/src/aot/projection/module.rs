@@ -203,7 +203,7 @@ impl Unit<'_> {
 
     /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and a root,
     /// so the collector scans its words as the image's writable records.
-    pub(super) fn static_record(&self, proof: StaticProof, bytes: usize) -> u32 {
+    pub(super) fn static_record(&self, proof: &StaticProof, bytes: usize) -> u32 {
         let site = proof.site();
         if let Some(&known) = self.statics.borrow().get(&site) {
             return known;

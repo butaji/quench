@@ -20,8 +20,9 @@ pub enum Fit {
     Wrapped,
 }
 
-/// The decided facts of one row (`Proofs::row`). Sealed: the fields are private and only `Proofs` builds one.
-#[derive(Clone, Debug)]
+/// The decided facts of one row (`Proofs::row`). Sealed: the fields are private and only `Proofs` builds one. Linear.
+#[must_use]
+#[derive(Debug)]
 pub struct RowFacts {
     row: Snapshot,
 }
@@ -29,7 +30,8 @@ pub struct RowFacts {
 /// An environment cell a row reads or writes, with the representation the solve proves its value takes
 /// (`Effect::Environment`), and for a write the proof its value may live in the cell's home (`store`). Built only by
 /// `Proofs::environment_at`.
-#[derive(Clone, Copy, Debug)]
+#[must_use]
+#[derive(Debug)]
 pub struct EnvironmentCell {
     slot: u16,
     rep: RepResult,
@@ -43,8 +45,9 @@ impl EnvironmentCell {
         Self { slot, rep, write, store }
     }
 
-    /// The proof a write's value may be held in the cell's home (`None` for a read, or a write the rule refuses).
-    pub fn store(&self) -> Option<StoredProof> {
+    /// The proof a write's value may be held in the cell's home (`None` for a read, or a write the rule refuses). Spends
+    /// the cell's proof.
+    pub fn store(self) -> Option<StoredProof> {
         self.store
     }
 

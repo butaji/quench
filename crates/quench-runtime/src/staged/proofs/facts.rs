@@ -6,7 +6,8 @@ use crate::bytecode::Register;
 use crate::staged::closed_numbers::Absent;
 
 /// The facts a register holds before one row. Sealed: only `Proofs::register_facts` builds one.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use]
+#[derive(Debug, PartialEq)]
 pub struct RegisterFacts {
     class: Option<HeldClass>,
     unproven: bool,
