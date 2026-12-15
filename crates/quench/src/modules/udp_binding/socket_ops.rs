@@ -243,7 +243,7 @@ fn open_endpoint(
 ) -> std::io::Result<()> {
     let mut duplicate = None;
     let mut active = false;
-    for (owner_id, socket) in &state.modules.udp.endpoints {
+    for (owner_id, socket) in state.modules.udp.endpoints.iter() {
         if *owner_id != id && socket.io.fd() == fd {
             if socket.io.receiving || !socket.io.pending.is_empty() {
                 active = true;

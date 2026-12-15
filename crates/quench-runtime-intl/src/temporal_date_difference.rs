@@ -50,7 +50,7 @@ fn plain_date_difference_uses_calendar(
     calendar: CalendarId,
     settings: &DateDifferenceOptions,
 ) -> bool {
-    !matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
+    !calendar.is_gregorian()
         && settings.largest.counts_months()
         && matches!(settings.smallest, DateUnit::Auto | DateUnit::Day)
         && settings.increment == 1.0
@@ -69,7 +69,7 @@ impl Vm {
         options: Value,
     ) -> Result<Value, JsError> {
         let settings = self.year_month_difference_options(p, options)?;
-        if !matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
+        if !calendar.is_gregorian()
             && settings.largest.counts_months()
             && settings.smallest == DateUnit::Month
             && settings.increment == 1.0

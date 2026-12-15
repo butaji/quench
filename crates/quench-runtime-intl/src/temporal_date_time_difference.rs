@@ -47,7 +47,7 @@ impl Vm {
         let (left, right, calendar) = self.plain_date_time_pair(p, this, args)?;
         let options =
             self.difference_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        if !matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
+        if !calendar.is_gregorian()
             && matches!(options.largest, "year" | "month")
             && left.1 == right.1
             && options.smallest == "nanosecond"

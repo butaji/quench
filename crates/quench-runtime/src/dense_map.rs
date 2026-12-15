@@ -6,7 +6,7 @@ mod flat;
 
 use std::marker::PhantomData;
 
-pub use flat::FlatMap;
+pub use flat::{FlatMap, FlatSet};
 pub use quench_edge::DenseKey;
 
 /// Values by dense typed id (`K`); an id with no entry holds `None`.

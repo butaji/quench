@@ -21,3 +21,24 @@ crate::option_enum! {
         Roc = ["roc"],
     }
 }
+
+impl CalendarId {
+    /// Whether this calendar uses ISO/proleptic-Gregorian calendar arithmetic (`iso8601` or `gregory`).
+    pub const fn is_gregorian(self) -> bool {
+        matches!(self, Self::Iso8601 | Self::Gregory)
+    }
+
+    /// Whether this calendar is a Chinese-derived East Asian lunisolar calendar (`chinese` or `dangi`).
+    pub const fn is_chinese_lunisolar(self) -> bool {
+        matches!(self, Self::Chinese | Self::Dangi)
+    }
+
+    /// Whether this calendar has twelve 30-day months followed by an epagomenal 13th month.
+    pub const fn has_epagomenal_month(self) -> bool {
+        matches!(
+            self,
+            Self::Coptic | Self::Ethiopic | Self::EthiopicAmeteAlem
+        )
+    }
+}
+

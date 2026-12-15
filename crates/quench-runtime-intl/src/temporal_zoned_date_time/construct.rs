@@ -31,7 +31,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalZonedDateTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "ZonedDateTime")?;
         let prototype = self.object();
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalZonedDateTimeFrom)?;
         self.set_builtin_named(
             p,

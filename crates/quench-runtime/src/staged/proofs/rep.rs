@@ -33,6 +33,17 @@ pub enum ClosedRep {
 }
 
 impl ClosedRep {
+    /// The representation a host-edge wire value holds in a closed home.
+    pub const fn from_wire(wire: quench_facts::host_edges::Wire) -> Self {
+        use quench_facts::host_edges::Wire;
+        match wire {
+            Wire::I8 => Self::Byte,
+            Wire::I32 => Self::Int32,
+            Wire::I64 => Self::Word,
+            Wire::F64 => Self::Float64,
+        }
+    }
+
     /// The open representation this one is, where the open depths hold the same word: `Int32` and `Float64`. The
     /// closed-only words have none.
     pub fn open(self) -> Option<Rep> {

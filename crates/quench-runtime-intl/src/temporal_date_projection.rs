@@ -131,7 +131,7 @@ impl Vm {
             } else {
                 self.proto.temporal_plain_year_month = prototype;
             }
-            self.link_constructor(constructor, prototype)?;
+            self.link_frozen_constructor(constructor, prototype)?;
             self.set_builtin_named(p, constructor, "from", from)?;
             self.set_builtin_named(p, constructor, "compare", compare)?;
             self.install_projection_getters(prototype, getters)?;

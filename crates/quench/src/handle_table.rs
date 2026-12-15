@@ -195,6 +195,12 @@ impl<T> HandleTable<T> {
         self.slots.iter().filter_map(|slot| slot.state.occupied())
     }
 
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> + '_ {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.state.occupied_mut())
+    }
+
     pub(crate) fn into_values(self) -> impl Iterator<Item = T> {
         self.slots
             .into_iter()

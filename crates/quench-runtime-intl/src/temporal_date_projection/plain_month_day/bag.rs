@@ -72,8 +72,7 @@ impl Vm {
         p: &ResidualProgram,
         fields: &mut MonthDayBag,
     ) -> Result<MonthDaySource, JsError> {
-        let non_iso_calendar =
-            !matches!(fields.calendar, CalendarId::Iso8601 | CalendarId::Gregory);
+        let non_iso_calendar = !fields.calendar.is_gregorian();
         if fields.calendar != CalendarId::Iso8601 && !fields.year_supplied && fields.month.is_some()
         {
             return Err(self.type_error(p, "Missing year".into()));
@@ -254,7 +253,7 @@ impl Vm {
             })
             .or_else(|| {
                 (overflow == Overflow::Constrain
-                    && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+                    && calendar.is_chinese_lunisolar()
                     && code.ends_with('L'))
                 .then(|| {
                     code.strip_prefix('M')?

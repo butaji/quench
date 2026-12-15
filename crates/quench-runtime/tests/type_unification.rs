@@ -8,7 +8,7 @@ use quench_edge::Kind as EdgeKind;
 use quench_rows::Effects as RowEffects;
 use quench_runtime::bitset::{BitSet, TypedBitSet};
 use quench_runtime::bytecode::{Atom, Register};
-use quench_runtime::dense_map::{DenseMap, FlatMap};
+use quench_runtime::dense_map::{DenseMap, FlatMap, FlatSet};
 use quench_runtime::staged::region::Region;
 use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, StringText};
 use quench_runtime::staged::value_encoding::Kind as StagedKind;
@@ -396,6 +396,7 @@ fn flat_map_values_and_get_or_default() {
     for value in map.values_mut() {
         *value += 1;
     }
+    assert_eq!(map.keys().copied().collect::<Vec<_>>(), vec![KEY_A, KEY_B]);
     assert_eq!(
         map.into_values().collect::<Vec<_>>(),
         vec![2, INITIAL_B + 2],
@@ -432,3 +433,19 @@ fn flat_map_snap_round_trip() {
     assert_eq!(restored, map);
 }
 
+#[test]
+fn flat_set_operations_and_sorted_order() {
+    let mut set = FlatSet::from([5_u32, 1, 5, 3]);
+    assert_eq!(set.len(), 3);
+    assert!(set.contains(&3));
+    assert!(!set.insert(3));
+    assert!(set.insert(2));
+    assert!(set.remove(&1));
+    assert!(!set.remove(&9));
+    set.extend([4, 0, 2]);
+    assert_eq!(set.pop_first(), Some(0));
+    assert_eq!(set.pop_last(), Some(5));
+    assert_eq!(set.iter().copied().collect::<Vec<_>>(), vec![2, 3, 4]);
+    let collected: FlatSet<u32> = [4, 2].into_iter().collect();
+    assert_eq!(collected.into_iter().collect::<Vec<_>>(), vec![2, 4]);
+}

@@ -44,7 +44,7 @@ struct Job {
     case: Case,
 }
 
-type GuardGroups = BTreeMap<String, BTreeMap<usize, PathBuf>>;
+type GuardGroups = BTreeMap<String, Vec<(usize, PathBuf)>>;
 
 fn hash(path: &Path) -> Result<String, String> {
     let output = Command::new("sha256sum")
@@ -80,22 +80,20 @@ fn collect_guard_inputs(input: &Path) -> Result<GuardGroups, String> {
         let Some((fixture, count)) = guard_input_key(&path) else {
             continue;
         };
-        if groups
-            .entry(fixture)
-            .or_default()
-            .insert(count, path)
-            .is_some()
-        {
+        let runs = groups.entry(fixture).or_default();
+        if runs.iter().any(|(existing, _)| *existing == count) {
             return Err("duplicate guard input".into());
         }
+        runs.push((count, path));
     }
     Ok(groups)
 }
 
 fn guard_cases(groups: GuardGroups) -> Result<Vec<Case>, String> {
     let mut cases = Vec::new();
-    for (fixture, runs) in groups {
-        if runs.len() != GUARD_RUN_COUNTS || !runs.contains_key(&0) {
+    for (fixture, mut runs) in groups {
+        runs.sort_by_key(|(count, _)| *count);
+        if runs.len() != GUARD_RUN_COUNTS || runs[0].0 != 0 {
             return Err(format!("{fixture} needs N=0 and one positive run count"));
         }
         for (runs, path) in runs {

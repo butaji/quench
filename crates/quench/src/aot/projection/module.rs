@@ -21,11 +21,10 @@ use quench_runtime::staged::closed_world::ClosedWorld;
 use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::program_set::{ProgramSet};
 use quench_facts::ids::{TextId};
-use quench_runtime::staged::proofs::Site;
+use quench_runtime::staged::proofs::{ClosedRep, Site};
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 
-const WORD: ir::Type = types::I64;
 /// The file whose symbols are the single-file image's own names: its root is `main`, and it registers the roots.
 pub(super) const FIRST_FILE: u32 = 0;
 /// The status a `main` of several files returns when every file's body returns zero.
@@ -35,14 +34,10 @@ const STATUS_OK: i64 = 0;
 // plain, or under its handler where it may throw (`Image::call_edge_at`), with its throws the solve's exits.
 pub(super) use quench_facts::host_edges::HostEdge as Edge;
 
-/// The Cranelift type of an edge's wire.
+/// The Cranelift type of an edge's wire, composed through its closed representation.
 fn wire_type(wire: Wire) -> ir::Type {
-    match wire {
-        Wire::I8 => types::I8,
-        Wire::I32 => types::I32,
-        Wire::I64 => WORD,
-        Wire::F64 => types::F64,
-    }
+    super::homes::machine(ClosedRep::from_wire(wire))
+        .expect("every host-edge wire has a machine word type")
 }
 
 /// The address of the image's data symbol.
