@@ -24,7 +24,6 @@ use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
-use super::abstract_objects::records;
 use super::abstract_stage::Abstract;
 use super::edge_checks::EdgeCheck;
 use super::exits::Exits;
@@ -32,7 +31,6 @@ use super::program_set::ProgramSet;
 use crate::bitset::BitSet;
 use crate::bytecode::Atom;
 use crate::bytecode::ResidualProgram;
-use quench_facts::ids::TextId;
 use quench_facts::thrown::Caught;
 
 pub use callees::closure;

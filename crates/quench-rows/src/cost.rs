@@ -215,54 +215,5 @@ impl Gate {
     }
 }
 
-/// One bench's measured cost per tier, in the order the tiers are written: a lower tier costs more.
-#[derive(Clone, Copy, Debug)]
-pub struct Measured {
-    pub bench: &'static str,
-    pub interp: Ir,
-    pub bjit: Ir,
-    pub ujit: Ir,
-    pub aot: Option<Ir>,
-    pub default: Ir,
-}
-
-/// The links of the tier order, in the order `broken_links` reports them.
-const TIER_LINKS: usize = 4;
-
-/// The tier order's links that `m` breaks, each named as the order writes it, `None` where the link holds: b-jit
-/// no costlier than no-jit, u-jit than b-jit, aot than u-jit, and default than the cheapest of the four tiers.
-pub const fn broken_links(m: &Measured) -> [Option<&'static str>; TIER_LINKS] {
-    let (interp, bjit, ujit, default) = (m.interp.0, m.bjit.0, m.ujit.0, m.default.0);
-    let aot_breaks = match m.aot {
-        Some(aot) => aot.0 > ujit,
-        None => false,
-    };
-    let default_breaks = default > interp || default > bjit || default > ujit;
-    [
-        broken(bjit > interp, "b-jit > no-jit"),
-        broken(ujit > bjit, "u-jit > b-jit"),
-        broken(aot_breaks, "aot > u-jit"),
-        broken(default_breaks, "default > min(no-jit, b-jit, u-jit)"),
-    ]
-}
-
-/// The link's name when `breaks`, `None` when it holds.
-const fn broken(breaks: bool, link: &'static str) -> Option<&'static str> {
-    if breaks { Some(link) } else { None }
-}
-
-/// The tier order holds for one bench: no link of `broken_links` breaks.
-pub const fn order_holds(m: &Measured) -> bool {
-    let links = broken_links(m);
-    let mut at = 0;
-    while at < TIER_LINKS {
-        if links[at].is_some() {
-            return false;
-        }
-        at += 1;
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests;

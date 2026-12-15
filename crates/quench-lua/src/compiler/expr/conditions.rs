@@ -72,7 +72,7 @@ impl ConditionCompiler<Expr> for Compiler {
     }
 }
 
-const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
+pub(super) const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
     (BinOp::Add, BINARY_OP_EXACT_ADD),
     (BinOp::Sub, BINARY_OP_EXACT_SUB),
     (BinOp::Mul, BINARY_OP_EXACT_MUL),

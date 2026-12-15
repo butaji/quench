@@ -66,7 +66,7 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
 }
 
 /// The name of a Mach-O symbol, without its leading underscore.
-fn macho_name<'data>(symbols: &SymbolTable<'data, MachHeader64<LE>>, symbol: &Nlist64<LE>) -> Cow<'data, str> {
+fn macho_name<'data>(symbols: &SymbolTable<'data, MachHeader64<LE>>, symbol: &'data Nlist64<LE>) -> Cow<'data, str> {
     let bytes = symbols.symbol_name(LE, symbol).expect("Mach-O symbol name");
     String::from_utf8_lossy(bytes.strip_prefix(b"_").unwrap_or(bytes))
 }

@@ -137,7 +137,7 @@ impl Vm {
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
         lane_compile::LaneMethodFacts {
-            addresses_locals: function_addresses_locals(program, function),
+            addresses_locals: Self::function_addresses_locals(program, function),
             stable: region_facts::StableFacts {
                 roots,
                 slots,

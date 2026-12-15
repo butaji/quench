@@ -19,12 +19,6 @@ pub const CORE: Suite = Suite {
     target: &["--lib"],
     prefix: "core_tests::",
 };
-/// The engine's own library tests.
-pub const ENGINE: Suite = Suite {
-    package: "quench-runtime-engine",
-    target: &["--lib"],
-    prefix: "",
-};
 
 const TEST_PREFIX: &str = "test ";
 const RESULT_SEPARATOR: &str = " ... ";
@@ -37,8 +31,6 @@ const SUMMARY: &str = "test result: ";
 pub struct Tally {
     pub passed: Vec<String>,
     pub failed: Vec<String>,
-    /// The end of the run's output, for a report.
-    pub excerpt: String,
 }
 
 /// The tests of `suite` the cargo test output reports under `outcome`, by their names past the
@@ -105,9 +97,5 @@ pub fn tally(
     if passed.is_empty() && failed.is_empty() {
         return Err(format!("no {} test matched {filters:?}", suite.package));
     }
-    Ok(Tally {
-        passed,
-        failed,
-        excerpt: finished.excerpt(),
-    })
+    Ok(Tally { passed, failed })
 }

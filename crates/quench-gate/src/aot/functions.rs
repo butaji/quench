@@ -13,7 +13,7 @@ use super::{fresh, ratios::PRECISION, row::Measured, row::Run};
 use crate::{
     config::Config,
     ir::Ir,
-    ir_budget::callgrind::{Dump, dumps},
+    callgrind::{Dump, dumps},
     process,
 };
 

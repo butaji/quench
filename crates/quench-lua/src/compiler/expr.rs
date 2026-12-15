@@ -385,7 +385,7 @@ impl Compiler {
 
 
 fn binary_op_code(op: BinOp) -> u32 {
-    BINARY_OP_LAYOUTS
+    conditions::BINARY_OP_LAYOUTS
         .iter()
         .find(|&&(k, _)| k == op)
         .expect("short-circuit handled before binary_op_code")

@@ -5,11 +5,12 @@ impl Cell {
     pub(crate) fn object(&self) -> Option<&Object> {
         match self {
             Self::Promise(promise) => Some(&promise.object),
-            Self::WasmGlobal { header, .. } | Self::WasmMemory { header, .. } => Some(&header.object),
+            Self::WasmGlobal { header, .. } => Some(&header.object),
+            Self::WasmMemory { header, .. } => Some(&header.object),
             Self::TypedArray { object, .. } | Self::DataView { object, .. } => Some(&object.object),
+            Self::RegExp { object, .. } => Some(object),
             // The rest box their object so the cell stays small.
-            Self::RegExp { object, .. }
-            | Self::ArrayBuffer { object, .. }
+            Self::ArrayBuffer { object, .. }
             | Self::ShadowRealm { object, .. }
             | Self::WeakMap { object, .. }
             | Self::WeakSet { object, .. }
@@ -26,7 +27,7 @@ impl Cell {
             | Self::TemporalInstant { object, .. }
             | Self::WasmObject { object, .. }
             | Self::WasmTag { object, .. }
-            | Self::WasmTable { object, .. } => Some(object),
+            | Self::WasmTable { object, .. } => Some(&**object),
             _ => None,
         }
     }
@@ -35,11 +36,12 @@ impl Cell {
     pub(crate) fn object_mut(&mut self) -> Option<&mut Object> {
         match self {
             Self::Promise(promise) => Some(&mut promise.object),
-            Self::WasmGlobal { header, .. } | Self::WasmMemory { header, .. } => Some(&mut header.object),
+            Self::WasmGlobal { header, .. } => Some(&mut header.object),
+            Self::WasmMemory { header, .. } => Some(&mut header.object),
             Self::TypedArray { object, .. } | Self::DataView { object, .. } => Some(&mut object.object),
+            Self::RegExp { object, .. } => Some(object),
             // The rest box their object so the cell stays small.
-            Self::RegExp { object, .. }
-            | Self::ArrayBuffer { object, .. }
+            Self::ArrayBuffer { object, .. }
             | Self::ShadowRealm { object, .. }
             | Self::WeakMap { object, .. }
             | Self::WeakSet { object, .. }
@@ -56,7 +58,7 @@ impl Cell {
             | Self::TemporalInstant { object, .. }
             | Self::WasmObject { object, .. }
             | Self::WasmTag { object, .. }
-            | Self::WasmTable { object, .. } => Some(object),
+            | Self::WasmTable { object, .. } => Some(&mut **object),
             _ => None,
         }
     }

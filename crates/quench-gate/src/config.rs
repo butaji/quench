@@ -32,11 +32,11 @@ const ROOT_DEPTH: usize = 2;
 pub struct Config {
     /// Parallel jobs for cargo and for the conformance runs.
     pub jobs: usize,
-    /// Only the lint and C-parity steps.
+    /// Only the quick steps: link-order, lint and known-lists.
     pub quick: bool,
     /// What the ratchets may write: `--record` writes the entries that have no value yet.
     pub ledger: LedgerMode,
-    /// Run only the named step (`--only ir-budget`, or a bare name such as `aot`), on the binaries already built.
+    /// Run only the named step (`--only lint`, or a bare name such as `aot`), on the binaries already built.
     pub only: Option<String>,
     /// Hold the AOT step to its absolute targets, not only to its ratchets (`--strict`).
     pub strict: bool,

@@ -158,7 +158,7 @@ impl Vm {
             PlainDateTimeMoreNative::TemporalPlainDateTimeEquals => {
                 self.temporal_plain_date_time_equals(p, this, args)
             }
-            _ => self.temporal_plain_date_time_more_route_getters(p, call, this, args),
+            _ => self.temporal_plain_date_time_more_route_getters(p, call, this),
         }
     }
 
@@ -167,7 +167,6 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainDateTimeMoreNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => {
@@ -194,7 +193,7 @@ impl Vm {
             PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => {
                 self.temporal_plain_date_time_second_getter(p, this)
             }
-            _ => self.temporal_plain_date_time_more_route_getters_2(p, call, this, args),
+            _ => self.temporal_plain_date_time_more_route_getters_2(p, call, this),
         }
     }
 
@@ -203,7 +202,6 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainDateTimeMoreNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => {
