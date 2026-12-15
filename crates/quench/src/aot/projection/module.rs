@@ -15,10 +15,11 @@ use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
-use quench_runtime::staged::host_edges::Wire;
+use quench_facts::host_edges::Wire;
 use quench_runtime::staged::closed_world::{self, ClosedWorld};
 use quench_runtime::staged::lifetime::StaticProof;
-use quench_runtime::staged::program_set::{ProgramSet, TextId};
+use quench_runtime::staged::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 use quench_runtime::staged::proofs::Site;
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
@@ -31,7 +32,7 @@ const STATUS_OK: i64 = 0;
 
 // The support imports are the shared table's rows (`host_edges::HostEdge`), in its declaration order: each is called
 // plain, or under its handler where it may throw (`Image::call_edge_at`), with its throws the solve's exits.
-pub(super) use quench_runtime::staged::host_edges::HostEdge as Edge;
+pub(super) use quench_facts::host_edges::HostEdge as Edge;
 
 /// The Cranelift type of an edge's wire.
 fn wire_type(wire: Wire) -> ir::Type {

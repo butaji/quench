@@ -76,7 +76,7 @@ pub trait Homes {
     fn string_address(
         &self,
         _builder: &mut Builder<'_>,
-        _text: quench_runtime::staged::program_set::TextId,
+        _text: quench_facts::ids::TextId,
     ) -> Option<ir::Value> {
         None
     }

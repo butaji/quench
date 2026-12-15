@@ -3,7 +3,7 @@
 use quench_edge::Lattice;
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 use crate::staged::{Constant, Invocation, call_native};
 use crate::{ResidualProgram, Value};
 

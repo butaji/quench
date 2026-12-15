@@ -6,7 +6,7 @@
 
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 use crate::typed_ir::{IntRange, Reals};
 use std::sync::Arc;
 

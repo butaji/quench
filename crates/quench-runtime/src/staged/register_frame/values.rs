@@ -1,8 +1,7 @@
 //! The values a register frame trades in: an instruction's constant, a Wasm scalar's
 //! representation, a staged instruction's outcome and a vector's width.
 
-#[cfg(not(stencil_build))]
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 use crate::typed_ir::Type;
 
 /// A constant an instruction materializes: its value and the semantic type a stage that
@@ -13,7 +12,6 @@ pub struct Constant {
     pub ty: Type,
     /// A literal whose address is assigned only when materializing the program: the set's text id of its text.
     /// The stencil build has no string constants.
-    #[cfg(not(stencil_build))]
     pub string_index: Option<TextId>,
 }
 
@@ -59,7 +57,6 @@ impl Constant {
         Self {
             value,
             ty: Type::ANY,
-            #[cfg(not(stencil_build))]
             string_index: None,
         }
     }

@@ -9,6 +9,7 @@
 //! list. So a memo of an earlier owner never equals the word of a reused slot, and a state that names a retired or
 //! reused slot reads "invalid". The table never reallocates, so its address is fixed for the thread.
 
+use quench_facts::for_in::{GENERATION_SHIFT, OFFSET_MASK, OFFSET_SHIFT};
 use super::cache_dependents::ClearOnRetire;
 use crate::code_dependencies::{retire, space};
 use std::cell::RefCell;
@@ -16,10 +17,6 @@ use std::rc::Rc;
 
 /// The slots the table holds, slot 0 included; slot 0 is never opened, it is the memo of a state with none.
 const SLOTS: usize = 1 << 12;
-/// The low bits of a memo that hold its slot's byte offset (`SLOTS` words of 8 bytes, below `1 << 16`).
-pub(crate) const OFFSET_MASK: u64 = 0xFFFF;
-const GENERATION_SHIFT: u32 = 16;
-const OFFSET_SHIFT: u32 = 3;
 
 /// The word of slot `index` at `generation`: the memo of an owner that opened the slot then.
 const fn token(index: usize, generation: u64) -> u64 {

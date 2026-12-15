@@ -7,7 +7,7 @@ use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use super::lifetime::{StoredProof, StoredValue};
+use quench_facts::held::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
 use crate::bytecode::{FieldBase, Register};
 use crate::typed_ir::Type;

@@ -47,7 +47,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _register: Register,
-        _proof: crate::staged::lifetime::StoredProof,
+        _proof: quench_facts::held::StoredProof,
     ) -> Option<()> {
         None
     }

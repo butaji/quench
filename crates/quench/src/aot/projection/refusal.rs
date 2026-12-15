@@ -3,8 +3,8 @@
 //! the projection lacks, and its `Display` is the text the `.refused` file and the Jones verdict carry.
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
-use quench_runtime::staged::lifetime::HeldLifetime;
-use quench_runtime::staged::thrown::Thrown;
+use quench_facts::held::HeldLifetime;
+use quench_facts::thrown::Thrown;
 use std::fmt;
 
 /// Why a function's rows refuse it: the fact a row lacks, or the one a whole function lacks.

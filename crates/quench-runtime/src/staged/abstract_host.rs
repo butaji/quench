@@ -11,7 +11,8 @@ use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_stage::Abstract;
 use super::abstract_word::AbstractWord;
 use super::host_rows::HostRow;
-use super::program_set::{ProgramSet, TextId};
+use super::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 

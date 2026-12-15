@@ -1,7 +1,8 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes its readers.
 use super::*;
-use crate::staged::program_set::{ProgramSet, TextId};
+use crate::staged::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.

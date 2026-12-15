@@ -3,8 +3,7 @@
 //! throws for the host rows it proves (`Flow::escape_callee`, `throws`); the AOT projection imports every row by its
 //! symbol (`projection::module`), and the closed frames call an edge by its `HostEdge` id through their `EdgeEmitter`
 //! (`compiled::closed::edges`). So an edge's signature and throws are written once, here, and nothing else assumes them.
-use super::abstract_frame::Effect;
-use super::thrown::{Caught, Thrown};
+use crate::thrown::{Caught, Thrown};
 
 /// A host edge that throws nothing: its operation completes on every input the closed rows pass it.
 pub const NONE: Caught = Caught::NONE;
@@ -84,16 +83,4 @@ host_edges! {
     Throw => ("quench_throw", &[Wire::I64, Wire::I32], &[], THROW),
     // Raises the TypeError of a call edge's failed test (`EdgeTest::WordIn`, `EdgeTest::Never`): it never returns.
     TypeError => ("quench_type_error", &[], &[], TYPE_ERROR),
-}
-
-/// The throws of the host edge family `effect` is realized by, `None` where `effect` is no host edge. A host row throws
-/// what its family declares here, and nothing else.
-pub fn throws(effect: Effect) -> Option<Caught> {
-    match effect {
-        Effect::Line => Some(LINE),
-        Effect::Input(_) => Some(INPUT),
-        Effect::Clock | Effect::TimeValue => Some(CLOCK),
-        Effect::TextNumber(_) | Effect::Concatenate(_) => Some(TEXT),
-        _ => None,
-    }
 }

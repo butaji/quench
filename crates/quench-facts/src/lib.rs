@@ -8,4 +8,11 @@
 extern crate std;
 
 pub mod call_facts;
+pub mod for_in;
+pub mod held;
+pub mod host_edges;
+pub mod thrown;
+pub mod thrown_kind;
+pub mod ids;
+pub mod regions;
 pub mod fact_edge;

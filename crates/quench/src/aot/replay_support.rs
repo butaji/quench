@@ -75,7 +75,7 @@ mod number_text;
 #[path = "../../../quench-runtime/src/vm/native_code/site_layout.rs"]
 mod site_layout;
 /// The kinds a thrown value takes, the throw edge's kind argument (one definition with the driver's `Thrown`).
-#[path = "../../../quench-runtime/src/staged/thrown_kind.rs"]
+#[path = "../../../quench-facts/src/thrown_kind.rs"]
 #[allow(dead_code)]
 mod thrown_kind;
 /// Where a throw resumes (one definition with the process's own residual run).

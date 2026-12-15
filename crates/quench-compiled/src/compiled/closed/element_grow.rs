@@ -25,7 +25,7 @@ pub(super) fn write_element(
     elements: ir::Value,
     index: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     let address = staged::sealed::element(stage, elements, index);
     staged::sealed::write_element(stage, address, place, value);
@@ -42,7 +42,7 @@ pub(super) fn store_past_length<H: Homes>(
     homes: &mut H,
     grow: ElementGrow,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     let word = value.word();
     let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);

@@ -16,12 +16,13 @@ use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
 use super::exits::Exits;
-use super::thrown::Caught;
+use quench_facts::thrown::Caught;
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_objects::records;
 use super::abstract_stage::Abstract;
 use super::edge_checks::EdgeCheck;
-use super::program_set::{ProgramSet, TextId};
+use super::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
 

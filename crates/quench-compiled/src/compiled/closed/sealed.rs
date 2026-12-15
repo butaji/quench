@@ -46,7 +46,7 @@ pub fn field_write(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     staged::sealed::write(&mut stage(builder), record, place, value)
 }
@@ -106,7 +106,7 @@ pub fn element_write(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
-    value: staged::lifetime::StoredValue<ir::Value>,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     staged::sealed::write_element(&mut stage(builder), address, place, value)
 }

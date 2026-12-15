@@ -11,7 +11,8 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
-use quench_runtime::staged::lifetime::{ConstantKind, Placed, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{Placed};
+use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;

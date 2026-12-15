@@ -21,7 +21,7 @@ impl EdgeEmitter for RowEdges<'_> {
     fn emit_edge(
         &self,
         builder: &mut Builder<'_>,
-        edge: quench_runtime::staged::host_edges::HostEdge,
+        edge: quench_facts::host_edges::HostEdge,
         arguments: &[ir::Value],
     ) -> Vec<ir::Value> {
         self.image.call_edge_at(builder, edge, arguments, self.catching)

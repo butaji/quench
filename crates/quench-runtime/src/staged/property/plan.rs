@@ -288,7 +288,7 @@ pub trait PlanSource {
     /// The proof a sealed store at cache site `site` carries (`StoredProof`): a plan that names a sealed place gives
     /// it, so the store writes its word only with that proof. `None` where the plan names no sealed place.
     #[inline]
-    fn stored_proof(&self, _site: u16) -> Option<crate::staged::lifetime::StoredProof> {
+    fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
         None
     }
     /// The two own hops `(guard, slot, form)` of a nested read `a.b.c` the source holds as data (a
@@ -315,7 +315,7 @@ impl<P: PlanSource> PlanSource for &P {
         (**self).store_plan(site)
     }
     #[inline(always)]
-    fn stored_proof(&self, site: u16) -> Option<crate::staged::lifetime::StoredProof> {
+    fn stored_proof(&self, site: u16) -> Option<quench_facts::held::StoredProof> {
         (**self).stored_proof(site)
     }
     #[inline(always)]

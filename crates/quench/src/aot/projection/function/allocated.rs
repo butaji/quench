@@ -15,9 +15,8 @@ use super::Definer;
 use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::lifetime::{
-    self, Alloc, Heap, Holds, Lifetime, Placed, Region, Static, StoredProof, StoredValue,
-};
+use quench_runtime::staged::lifetime::{self, Alloc, Heap, Holds, Lifetime, Placed, Region, Static};
+use quench_facts::held::{StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{RowFacts, Site};
 use quench_runtime::staged::sealed::Place;
 use std::marker::PhantomData;
@@ -127,7 +126,7 @@ impl Definer<'_, '_, '_> {
     /// string, a static word no allocation backs, where the construction gave none.
     pub(super) fn message_proof(&self, message: Option<Register>, site: Site) -> Result<StoredProof, Missing> {
         let Some(register) = message else {
-            return Ok(StoredProof::of_constant(lifetime::ConstantKind::Text));
+            return Ok(StoredProof::of_constant(quench_facts::held::ConstantKind::Text));
         };
         self.proven(|proofs| proofs.store_into(self.index, self.row, register, &[site]))
             .ok_or_else(|| Missing::StoreHome { name: "message".to_owned() })

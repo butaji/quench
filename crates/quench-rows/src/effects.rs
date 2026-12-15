@@ -7,11 +7,10 @@ use core::marker::PhantomData;
 use core::ops::BitOr;
 
 use crate::lattice::Lattice;
+use quench_facts::regions::REGION_SLOTS;
 
 /// The bits of the generic flags, below the region bits.
 const FLAG_BITS: u32 = 8;
-/// The most memory regions an effect names: one read bit and one write bit each.
-pub const REGION_SLOTS: u32 = 16;
 /// The first read-region bit; write-region bits follow the read ones.
 const READ_REGION_BASE: u32 = FLAG_BITS;
 const WRITE_REGION_BASE: u32 = READ_REGION_BASE + REGION_SLOTS;
