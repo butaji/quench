@@ -48,6 +48,7 @@ mod read {
 pub(crate) enum Consume {
     ArrayBuffer,
     Blob,
+    Buffer,
     Bytes,
     FormData,
     Json,
@@ -55,9 +56,10 @@ pub(crate) enum Consume {
 }
 
 impl Consume {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::ArrayBuffer,
         Self::Blob,
+        Self::Buffer,
         Self::Bytes,
         Self::FormData,
         Self::Json,
@@ -332,13 +334,21 @@ fn decode_utf8(bytes: &[u8]) -> String {
     text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned()
 }
 
-fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: &str) -> Outcome {
+/// The consumption's value over the collected `bytes`, as `kind` reads them.
+pub(crate) fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: &str) -> Outcome {
     match kind {
         Consume::ArrayBuffer => {
             let view = c.uint8_array_from_rooted(bytes)?;
             get(c, view, "buffer")
         }
         Consume::Bytes => c.uint8_array_from_rooted(bytes),
+        Consume::Buffer => {
+            let view = c.uint8_array_from_rooted(bytes)?;
+            let fast = crate::modules::buffer_shared_vm::fast_buffer(c)?;
+            let prototype = get(c, fast, "prototype")?;
+            c.set_prototype_rooted(view, prototype)?;
+            Ok(view)
+        }
         Consume::Blob => blob_shared_vm::from_bytes(c, bytes, &blob_type(mime)),
         Consume::Text => Ok(c.string_rooted(&decode_utf8(&bytes))),
         Consume::Json => c.parse_json_rooted(&decode_utf8(&bytes)),

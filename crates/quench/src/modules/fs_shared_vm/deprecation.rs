@@ -1,6 +1,7 @@
 //! `fs` deprecation warnings: each code is emitted once, unless `--no-deprecation` silences it.
 
 use super::*;
+use crate::modules::warnings;
 
 /// `process.emitWarning(message, 'DeprecationWarning', code, deprecated)` the first time
 /// `code` is deprecated, unless `--no-deprecation` silences it.
@@ -37,20 +38,17 @@ fn emit_warning(
     code: &str,
     deprecated: RootId,
 ) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let process = get(c, global, "process")?;
+    let process = warnings::global_process(c)?;
     let silenced = get(c, process, "noDeprecation")?;
     if c.truthy_rooted(silenced)? {
         return Ok(());
     }
-    let message = c.string_rooted(message);
-    let kind = c.string_rooted("DeprecationWarning");
-    let code = c.string_rooted(code);
-    crate::modules::js::call_method(
+    warnings::emit_kind(
         c,
         process,
-        "emitWarning",
-        &[message, kind, code, deprecated],
+        message,
+        Some("DeprecationWarning"),
+        Some(code),
+        Some(deprecated),
     )
-    .map(drop)
 }

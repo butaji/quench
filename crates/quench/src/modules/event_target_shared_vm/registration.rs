@@ -1,8 +1,7 @@
 //! `addEventListener` and `removeEventListener`, and the removal an AbortSignal performs when
 //! a listener registered with `options.signal` aborts.
 use super::registry::{
-    add_listener, emit_warning, listener_options, listener_registers, remove_listener, warning,
-    ListenerOptions,
+    add_listener, listener_options, listener_registers, remove_listener, ListenerOptions,
 };
 use super::target::target_table;
 use super::*;
@@ -44,13 +43,13 @@ fn warn_ignored_listener(
 ) -> Result<RootId, RootedError> {
     let text = c.to_string(listener)?;
     let message = format!("addEventListener called with {text} which has no effect.");
-    let warning = warning(
+    let warning = crate::modules::warnings::make(
         c,
         "AddEventListenerArgumentTypeWarning",
         &message,
         &[("target", target), ("type", kind)],
     )?;
-    emit_warning(c, warning)?;
+    crate::modules::warnings::emit(c, warning)?;
     Ok(c.undefined())
 }
 

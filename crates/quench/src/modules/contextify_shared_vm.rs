@@ -24,6 +24,7 @@ struct Script {
     compiled: CompiledScript,
     source_hash: u64,
 }
+crate::modules::weak_entries::identified_by_field!(Script);
 
 /// Each live script by the id its private slot holds.
 #[derive(Default)]
@@ -183,21 +184,10 @@ pub(crate) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead: Vec<u64> = shared
-        .borrow()
-        .modules
-        .vm_scripts
-        .scripts
-        .iter()
-        .filter(|(_, script)| !runtime.host_weak_root_is_live(script.identity))
-        .map(|(id, _)| *id)
-        .collect();
-    for id in dead {
-        let removed = shared.borrow_mut().modules.vm_scripts.scripts.remove(&id);
-        if let Some(script) = removed {
-            runtime.release_host_weak_root(script.identity);
-        }
-    }
+    crate::modules::weak_entries::prune_map(
+        &mut shared.borrow_mut().modules.vm_scripts.scripts,
+        runtime,
+    );
 }
 
 impl State {

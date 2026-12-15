@@ -1,5 +1,6 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::modules::js::{remove_dead, weak_position};
+use crate::modules::js::weak_position;
+use crate::modules::weak_entries;
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
@@ -15,6 +16,7 @@ pub(crate) struct Session {
     pub(crate) pending: Option<Pending>,
     pub(crate) purpose: Purpose,
 }
+weak_entries::identified_by_field!(Session);
 pub(crate) struct Pending {
     pub(crate) ssl: Ssl,
     pub(crate) role: super::super::net_shared_vm::encrypted::Role,
@@ -91,18 +93,9 @@ pub(crate) fn set_purpose(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.tls_contexts.sessions.entries,
-        |entry| runtime.host_weak_root_is_live(entry.identity),
-    );
-    for entry in dead {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries);
-    for entry in entries {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::drain(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
 }

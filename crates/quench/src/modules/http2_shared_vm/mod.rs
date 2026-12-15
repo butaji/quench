@@ -474,11 +474,6 @@ fn throw(c: &mut Context<'_>, fault: Fault, values: &[&str]) -> RootedError {
 
 /// `process.emitWarning(message[, kind])`.
 fn emit_warning(c: &mut Context<'_>, message: &str, kind: Option<&str>) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let process = get(c, global, "process")?;
-    let mut values = vec![c.string_rooted(message)];
-    if let Some(kind) = kind {
-        values.push(c.string_rooted(kind));
-    }
-    call_method(c, process, "emitWarning", &values).map(drop)
+    let process = crate::modules::warnings::global_process(c)?;
+    crate::modules::warnings::emit_kind(c, process, message, kind, None, None)
 }

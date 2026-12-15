@@ -358,17 +358,9 @@ fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
-    let mut live = Vec::with_capacity(entries.len());
+    let mut live = std::mem::take(&mut shared.borrow_mut().net.handle_identities);
     let mut dead = Vec::new();
-    for (identity, id) in entries {
-        if runtime.host_weak_root_is_live(identity) {
-            live.push((identity, id));
-        } else {
-            runtime.release_host_weak_root(identity);
-            dead.push(id);
-        }
-    }
+    crate::modules::weak_entries::prune_with(&mut live, runtime, |_, (_, id)| dead.push(id));
     for id in dead {
         if !live.iter().any(|(_, existing)| *existing == id) {
             super::net_shared_vm::native_tcp_close(&mut shared.borrow_mut().tcp, id);

@@ -45,6 +45,11 @@ struct RequestBrand {
     kind: RequestKind,
     lease: RequestLease,
 }
+impl crate::modules::weak_entries::HasIdentity for RequestBrand {
+    fn identity(&self) -> HostWeakRoot {
+        self.weak
+    }
+}
 pub(crate) struct PendingRequest {
     pub(crate) kind: RequestKind,
     pub(crate) socket: u64,
@@ -142,16 +147,9 @@ fn register_request(
     kind: RequestKind,
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    let entries = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
-    let mut live = Vec::with_capacity(entries.len() + 1);
-    for brand in entries {
-        if c.resolve_host_weak_root(brand.weak).is_some() {
-            live.push(brand);
-        } else {
-            c.release_host_weak_root(brand.weak);
-        }
-    }
-    shared.borrow_mut().native.stream.identities = live;
+    let mut identities = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
+    crate::modules::weak_entries::prune(&mut identities, c);
+    shared.borrow_mut().native.stream.identities = identities;
     let identity = c.host_weak_root(receiver)?;
     node_state(c)
         .borrow_mut()
@@ -423,7 +421,7 @@ pub(crate) fn detach_resource(
 /// Environment cancellation releases request/read roots without guest callbacks.
 pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let (brands, requests, readers) = {
+    let (mut brands, requests, readers) = {
         let mut state = shared.borrow_mut();
         (
             std::mem::take(&mut state.native.stream.identities),
@@ -431,12 +429,11 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
             std::mem::take(&mut state.native.stream.readers),
         )
     };
-    for brand in brands {
-        runtime.release_host_weak_root(brand.weak);
+    crate::modules::weak_entries::drain_with(&mut brands, runtime, |runtime, brand| {
         if let Some(resource) = brand.lease.0.take() {
             super::async_hooks_shared_vm::clear_context(runtime, &shared, resource.id);
         }
-    }
+    });
     for (request, pending) in requests {
         runtime.release_root(request);
         runtime.release_root(pending.handle);

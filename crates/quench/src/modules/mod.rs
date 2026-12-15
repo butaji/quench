@@ -187,6 +187,8 @@ pub(crate) mod util_style_shared_vm;
 pub(crate) mod util_system_error_shared_vm;
 pub(crate) mod v8_shared_vm;
 pub(crate) mod vm_shared_vm;
+pub(crate) mod warnings;
+pub(crate) mod weak_entries;
 pub(crate) mod web_stream_consumers_shared_vm;
 pub(crate) mod webidl_shared_vm;
 pub(crate) mod websocket_shared_vm;

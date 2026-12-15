@@ -407,7 +407,7 @@ fn label(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedError> {
 
 fn warn_process(c: &mut Context<'_>, message: &str) -> Result<(), RootedError> {
     let warning = c.string_rooted(message);
-    crate::modules::event_target_shared_vm::emit_warning(c, warning)
+    crate::modules::warnings::emit(c, warning)
 }
 
 fn now(c: &mut Context<'_>) -> Result<f64, RootedError> {

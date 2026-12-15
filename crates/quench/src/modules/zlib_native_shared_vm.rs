@@ -15,7 +15,8 @@ use super::zlib_constants::{Mode, ZlibMode};
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, get, memo, node_state, remove_dead, type_error};
+use crate::modules::js::{Context, get, memo, node_state, type_error};
+use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -29,6 +30,7 @@ struct Entry {
     phase: Phase,
     closing: Closing,
 }
+weak_entries::identified_by_field!(Entry);
 
 /// Whether a close arrived while the handle was busy; it then runs once the handle is ready.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -271,19 +273,11 @@ pub(crate) fn crc32(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = remove_dead(&mut shared.borrow_mut().native.zlib.entries, |e| {
-        runtime.host_weak_root_is_live(e.identity)
-    });
-    for entry in dead {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().native.zlib.entries, runtime);
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().native.zlib.entries);
-    for entry in entries {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::drain(&mut shared.borrow_mut().native.zlib.entries, runtime);
 }
 
 crate::host::startup_snapshot::snap_empty!(State { entries } "a zlib stream");
