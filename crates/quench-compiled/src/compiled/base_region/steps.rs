@@ -392,8 +392,9 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
 }
 
 /// A catch at `pc`: the move of the thrown value to the handler's register, then the jump to the
-/// handler's block. The value binds as the shared rule says (`throws::bound`); a binding the rule
-/// refuses raises instead, so the interpreter binds the value at the record.
+/// handler's block. The value binds as the shared rule says (`throws::bound`): a binding the rule
+/// refuses is a layout that holds the handler's register apart from what reaches it, so the region
+/// refuses it.
 fn plan_catch(
     decoded: &Decoded,
     layout: &Layout,
@@ -403,7 +404,7 @@ fn plan_catch(
     let handler = decoded.target.ok_or(Refusal::Control)?;
     let slot = decoded.dst.ok_or(Refusal::Control)?;
     if !throws::binds_as_held(&layout.homes, decoded.a, slot) {
-        return plan_throw(layout, pc, helpers);
+        return Err(Refusal::Control);
     }
     let moved = Decoded::number(Kind::Move, decoded.dst, decoded.a, None, None);
     let mut row = plan(&moved, layout, pc, (true, Variant::Generic), helpers)?;

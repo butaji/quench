@@ -62,7 +62,7 @@ pub fn bound<R: BindRep>(caught: Caught, held: Option<R>) -> Result<Bound<R>, Bi
     match (binding, held) {
         (Binding::Word, _) => Ok(Bound::Rep(R::WORD)),
         (Binding::Number, Some(rep)) if rep.unboxed_number() => Ok(Bound::Rep(rep)),
-        (Binding::Mixed, Some(rep)) if rep == R::WORD => Ok(Bound::Mixed),
+        (Binding::Number | Binding::Mixed, Some(rep)) if rep == R::WORD => Ok(Bound::Mixed),
         _ => Err(binding),
     }
 }
