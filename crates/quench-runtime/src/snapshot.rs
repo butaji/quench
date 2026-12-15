@@ -64,21 +64,31 @@ pub struct Writer<'h> {
 impl<'h> Writer<'h> {
     /// A writer for a snapshot with no roots.
     pub fn new() -> Self {
-        Self::start(None)
+        Self::start(None, MAGIC, crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT)
     }
 
     /// A writer for a snapshot whose roots `heap` holds.
     pub fn with_heap(heap: &'h crate::heap::Heap) -> Self {
-        Self::start(Some(heap))
+        Self::start(
+            Some(heap),
+            MAGIC,
+            crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT,
+        )
     }
 
-    fn start(heap: Option<&'h crate::heap::Heap>) -> Self {
+    /// A writer for another file format that uses this encoding: its bytes open with `magic` and
+    /// the build `id`, which `Reader::with_header` checks.
+    pub fn with_header(magic: &[u8; 8], id: u64) -> Self {
+        Self::start(None, magic, id)
+    }
+
+    fn start(heap: Option<&'h crate::heap::Heap>, magic: &[u8; 8], id: u64) -> Self {
         let mut writer = Self {
             bytes: Vec::with_capacity(WRITER_RESERVED_BYTES),
             heap,
         };
-        writer.bytes.extend_from_slice(MAGIC);
-        writer.u64(crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
+        writer.bytes.extend_from_slice(magic);
+        writer.u64(id);
         writer
     }
 
@@ -201,6 +211,22 @@ impl<'a> Reader<'a> {
     /// A reader past the header, when the header is this build's, giving the bytes it has
     /// read to `release` as it goes.
     pub fn new(bytes: &'a [u8], release: Option<fn(&[u8])>) -> SnapshotResult<Self> {
+        Self::with_header(
+            bytes,
+            release,
+            MAGIC,
+            crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT,
+        )
+    }
+
+    /// A reader past a header of `magic` and build `id` (`Writer::with_header`), giving the bytes
+    /// it has read to `release` as it goes.
+    pub fn with_header(
+        bytes: &'a [u8],
+        release: Option<fn(&[u8])>,
+        magic: &[u8; 8],
+        id: u64,
+    ) -> SnapshotResult<Self> {
         let mut reader = Self {
             bytes,
             cursor: 0,
@@ -208,11 +234,11 @@ impl<'a> Reader<'a> {
             released: 0,
             heap: None,
         };
-        if reader.take(MAGIC.len())? != MAGIC {
-            return Err(SnapshotError("not a Quench snapshot".into()));
+        if reader.take(magic.len())? != magic {
+            return Err(SnapshotError("unrecognized file header".into()));
         }
-        if reader.u64()? != crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT {
-            return Err(SnapshotError("snapshot of another runtime build".into()));
+        if reader.u64()? != id {
+            return Err(SnapshotError("file of another build".into()));
         }
         Ok(reader)
     }
@@ -412,6 +438,9 @@ pub(crate) use arena_sections::ArenaSection;
 
 #[path = "snapshot/host.rs"]
 mod host;
+
+#[path = "snapshot/aot_image.rs"]
+mod aot_image;
 
 #[cfg(test)]
 mod tests;
