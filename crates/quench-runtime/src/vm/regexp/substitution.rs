@@ -155,8 +155,11 @@ impl Vm {
         // does: building it runs no guest code, so its length past the limit raising is the
         // one outcome left to decide.
         if build != ReplaceResult::Value
-            && let Some(length) =
-                result_length(input.units().len(), &ranges, template.units().len())
+            && let Some(length) = string_replace::replaced_length(
+                input.units().len(),
+                ranges.iter().cloned(),
+                template.units().len(),
+            )
         {
             return Ok(build.value(length));
         }

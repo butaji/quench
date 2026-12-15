@@ -6,6 +6,7 @@
 //! same matches: a template with no `$` is written in one fill (`replaced_ascii`).
 
 use std::convert::Infallible;
+use std::iter::repeat_n;
 use std::mem::MaybeUninit;
 use std::ops::Range;
 
@@ -95,30 +96,39 @@ pub(crate) fn ascii_plan(
     // With fixed output size, feed the fill directly. An empty needle has
     // one match per boundary, including the end of the input.
     if !replace_all || needle.len() == with.len() || needle.is_empty() {
-        let count = if replace_all && needle.is_empty() { text.len() + 1 } else { 1 };
-        let length = replaced_len(text.len(), needle.len(), with.len(), count)?;
+        let count = if replace_all && needle.is_empty() {
+            text.len() + 1
+        } else {
+            1
+        };
+        let length = replaced_length(text.len(), repeat_n(0..needle.len(), count), with.len())?;
         let ranges = starts.map(|index| index..index + needle.len());
-        return Some(ReplacePlan::Derived(replaced_ascii(text, with, ranges, length)));
+        return Some(ReplacePlan::Derived(replaced_ascii(
+            text, with, ranges, length,
+        )));
     }
     let offsets: MatchOffsets = starts.collect();
-    let length = replaced_len(text.len(), needle.len(), with.len(), offsets.len())?;
     let ranges = offsets.iter().map(|&index| index..index + needle.len());
+    let length = replaced_length(text.len(), ranges.clone(), with.len())?;
     Some(ReplacePlan::Derived(replaced_ascii(
         text, with, ranges, length,
     )))
 }
 
-/// The length of a replace's result: `text_len` less `count` matches of `needle_len` bytes, plus
-/// `count` replacements of `with_len`; `None` past the longest string.
-fn replaced_len(
-    text_len: usize,
-    needle_len: usize,
-    with_len: usize,
-    count: usize,
+/// The length of the string a replace makes of an input of `input` units, where each of `ranges`
+/// (the matches, in order) is replaced by `with` units; `None` past the longest string, where the
+/// build raises. The one length of every replace, flat or built.
+pub(crate) fn replaced_length(
+    input: usize,
+    ranges: impl IntoIterator<Item = Range<usize>>,
+    with: usize,
 ) -> Option<usize> {
-    let kept = text_len.checked_sub(count.checked_mul(needle_len)?)?;
-    let length = kept.checked_add(count.checked_mul(with_len)?)?;
-    (length <= MAX_STRING_UNITS).then_some(length)
+    ranges
+        .into_iter()
+        .try_fold(input, |length, range| {
+            (length - range.len()).checked_add(with)
+        })
+        .filter(|length| *length <= MAX_STRING_UNITS)
 }
 
 /// `text` with each of `ranges` (in order, as `walk_matches` takes them) replaced by `with`,

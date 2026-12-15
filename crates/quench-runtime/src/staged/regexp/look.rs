@@ -1,6 +1,7 @@
-//! Lookaheads in native code, as `Concrete::nested_look` runs them: the body runs above a mark on
-//! the stack; reaching `LookSucceed` decides it (`end_look`), and a backtrack down to the mark
-//! fails it (`missed_look`). The decisions are the matcher's; this file is the stack's moves.
+//! Lookaheads in native code: the body runs above a mark on the stack (`begin_look`); reaching
+//! `LookSucceed` decides it (`end_look`), and a backtrack down to the mark fails it (`missed_look`).
+//! The decisions are the matcher's, shared with the stencil; this file is the stack's moves.
+//! The interpreter runs a lookahead as a nested run instead (`Concrete::nested_look`).
 use crate::staged::machine::Staged;
 use super::{Emit, FIRST_OPERAND, FRAME_BYTES, RESTORE, RegexpMachine, Resume, SECOND_OPERAND};
 use crate::staged::machine::{Binary, Lane, Relation};
