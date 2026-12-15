@@ -4,10 +4,12 @@
 //! an edge event may open it.
 
 #![no_std]
+extern crate self as quench_facts;
 #[cfg(test)]
 extern crate std;
 
 pub mod call_facts;
+pub mod call_record;
 pub mod collection;
 pub mod for_in;
 pub mod held;

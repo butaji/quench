@@ -35,8 +35,7 @@ pub mod abstraction;
 pub mod admission;
 pub mod algebra;
 pub mod binding;
-#[path = "../../quench-bjit/src/call_record.rs"]
-pub mod call_record;
+pub use quench_facts::call_record;
 pub use quench_facts::call_facts;
 pub mod combinator;
 pub mod cost;

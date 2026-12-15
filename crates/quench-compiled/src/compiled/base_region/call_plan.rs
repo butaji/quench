@@ -58,7 +58,7 @@ use direct_rows::direct_part;
 use parts::{helper_part, part};
 pub use parts::{reload_part, spill_part};
 use quench_bjit::call::{self, CallRow, ThisRow};
-use quench_bjit::call_record::{CallRecord, DirectHole, HelperHole, PLACED_ARGUMENTS};
+use quench_facts::call_record::{CallRecord, DirectHole, HelperHole, PLACED_ARGUMENTS};
 use quench_facts::call_facts::MAX_DIRECT_ARGC;
 use quench_bjit::numeric::{self, Kind, Place};
 use quench_bjit::{HOLES, Stencil, padded_holes};

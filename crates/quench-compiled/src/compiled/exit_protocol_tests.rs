@@ -4,7 +4,7 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::entry_protocol::entry_call;
 use crate::compiled::{LaneExit, LoopRegion};
-use quench_bjit::call_record::{CallOutcome, Word};
+use quench_facts::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::ExitKind;
 use quench_runtime::vm::engine_types::ExitSite;
@@ -13,7 +13,7 @@ use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 use std::collections::HashMap;
 
 use crate::compiled::exit_protocol::*;
-use quench_bjit::call_record::{LaneStatus, return_status, return_status_pc};
+use quench_facts::call_record::{LaneStatus, return_status, return_status_pc};
 
 const EXITS: [LaneExit; 7] = [
     LaneExit::At(0),

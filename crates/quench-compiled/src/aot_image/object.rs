@@ -29,7 +29,7 @@ use quench_emit::codegen::{
     ir,
     isa::{CallConv, TargetIsa},
 };
-use quench_bjit::call_record::CallRecord;
+use quench_facts::call_record::CallRecord;
 use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::collections::BTreeMap;
 

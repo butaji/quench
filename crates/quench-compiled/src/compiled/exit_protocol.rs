@@ -33,7 +33,7 @@ impl ExitKind {
 }
 
 // The b-jit's callee leave word is this protocol's: one encoding, two crates.
-const _: () = assert!(ExitKind::Callee.word(0) == quench_bjit::call_record::CALLEE_EXIT);
+const _: () = assert!(ExitKind::Callee.word(0) == quench_facts::call_record::CALLEE_EXIT);
 
 #[quench_macros::ext(LaneExitOps2)]
 impl LaneExit {

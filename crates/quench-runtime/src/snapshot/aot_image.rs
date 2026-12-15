@@ -158,7 +158,7 @@ impl Snap for CallSite {
             function,
             pc,
             callee,
-            record: quench_bjit::call_record::CallRecord {
+            record: quench_facts::call_record::CallRecord {
                 // Bound to no closure: the deleted marker, which no callee register holds at a call.
                 callee: crate::value::Value::DELETED.to_bits(),
                 packed,

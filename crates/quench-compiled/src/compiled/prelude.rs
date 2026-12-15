@@ -72,7 +72,7 @@ pub(crate) use crate::compiled::wasm_threading::*;
 pub(crate) use crate::compiled::wasm_views::*;
 pub(crate) use crate::compiled_ext_traits::*;
 pub(crate) use crate::compiled_prelude::*;
-pub(crate) use quench_bjit::call_record::NATIVE_JS_STOPPED;
+pub(crate) use quench_facts::call_record::NATIVE_JS_STOPPED;
 pub(crate) use quench_emit::jit_backend::NativeCompileRejection;
 pub(crate) use quench_emit::{Builder, FunctionBuilderContext, Variable};
 pub(crate) use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction};

@@ -7,7 +7,7 @@ const SHIFT_FIRST: u32 = 30;
 const SHIFT_SECOND: u32 = 27;
 const SHIFT_LAST: u32 = 31;
 
-/// The seeded stream the corpus and `quench-fuzz` both draw from.
+/// The seeded stream the corpus draws from.
 pub struct Rng(u64);
 
 /// One SplitMix64 finalizer round over `state`.

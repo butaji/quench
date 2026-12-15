@@ -170,7 +170,7 @@ pub struct CallSite {
     pub function: u32,
     pub pc: u32,
     pub callee: u32,
-    pub record: quench_bjit::call_record::CallRecord,
+    pub record: quench_facts::call_record::CallRecord,
 }
 
 /// A base body: code, relocations, and where each record starts.
