@@ -15,7 +15,6 @@ pub use metadata::TestMetadata;
 pub use runner::Test262Runner;
 mod harness_cache;
 pub mod ratchet;
-pub mod bounded_run;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
@@ -237,32 +236,28 @@ impl StageReport {
 }
 
 /// Discover JavaScript test files recursively in deterministic path order.
+/// `*_FIXTURE.js` files are harness fixtures, not runnable tests, so they are skipped.
 pub fn discover_js_files<P: AsRef<Path>>(root: P) -> Result<Vec<std::path::PathBuf>, String> {
-    let mut files = Vec::new();
-    collect_js_files(root.as_ref(), &mut files)?;
-    files.sort();
-    Ok(files)
+    quench_harness::walk::files(root.as_ref(), &["js"], Some("_FIXTURE.js"), true)
+        .map_err(|error| format!("test262 directory read failed: {error}"))
 }
 
-fn collect_js_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
-    for entry in std::fs::read_dir(directory)
-        .map_err(|error| format!("test262 directory read failed: {error}"))?
-    {
-        let path = entry
-            .map_err(|error| format!("test262 directory entry failed: {error}"))?
-            .path();
-        if path.is_dir() {
-            collect_js_files(&path, files)?;
-        } else if path.extension().is_some_and(|extension| extension == "js")
-            && !path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().ends_with("_FIXTURE.js"))
-        {
-            // `*_FIXTURE.js` files are harness fixtures, not runnable tests.
-            files.push(path);
-        }
+/// Runs one test process under `timeout`: `Ok` when it exits successfully, otherwise its failure
+/// report, where a process the deadline stopped is reported as timed out.
+pub fn run_test_process(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    let outcome = quench_harness::process::run_bounded(command, timeout)
+        .map_err(|error| format!("test process failed: {error}"))?;
+    if outcome.timed_out {
+        Err(format!("test timed out after {}ms", timeout.as_millis()))
+    } else if outcome.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        Err(reporting::process_failure(outcome.status, stderr))
     }
-    Ok(())
 }
 
 /// Project variant outcomes to the file outcome. Identical failures retain
