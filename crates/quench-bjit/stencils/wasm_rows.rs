@@ -291,7 +291,7 @@ unsafe fn memory_load<const OP: u32>(s: S) -> Out {
             access,
             read::<HOLE_A>(&s),
             hole::<HOLE_B>() as u32,
-            false,
+            None,
         ) {
             Ok(word) => {
                 write::<0>(&s, word);
@@ -314,7 +314,7 @@ unsafe fn memory_store<const OP: u32>(s: S) -> Out {
             read::<HOLE_A>(&s),
             hole::<HOLE_B>() as u32,
             read::<0>(&s),
-            false,
+            None,
         ) {
             Ok(()) => Out::Next(s),
             Err(error) => trap(s, error),

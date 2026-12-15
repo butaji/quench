@@ -1,7 +1,7 @@
 //! The inline-cache reads through `Concrete` (the interpreter's `GetField` and call-site hits, and the
 //! heap's stores): the entry points the VM and the heap call, each the proved read a stencil runs too.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};

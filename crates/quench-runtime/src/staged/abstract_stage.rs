@@ -15,7 +15,7 @@ use crate::staged::StoreCell;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{AllocKind, CallKind, Stage, Table};

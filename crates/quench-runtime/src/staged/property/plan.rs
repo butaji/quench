@@ -2,7 +2,7 @@
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
 use crate::bytecode::Atom;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use quench_edge::types::StoreAdmission;
 
 use super::super::ic::IcOp;

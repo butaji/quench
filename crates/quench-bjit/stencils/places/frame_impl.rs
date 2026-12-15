@@ -4,7 +4,7 @@ use super::*;
 use crate::layout::JS_STEP_FOR_IN_FLAGS;
 
 impl<V: View> Frame<Concrete> for Places<V> {
-    type Fact = Representation;
+    type Fact = Rep;
     type Control = ();
 
     #[inline(always)]

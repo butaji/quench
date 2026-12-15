@@ -4,7 +4,7 @@
 
 use crate::staged::ArenaStage;
 use crate::bytecode::Atom;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic::Reached;
 use super::super::object::Layout;

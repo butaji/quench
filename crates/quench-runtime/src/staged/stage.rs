@@ -2,7 +2,7 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 #[path = "stage/arena.rs"]
 mod arena;

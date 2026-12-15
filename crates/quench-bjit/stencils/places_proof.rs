@@ -5,7 +5,7 @@
 use crate::codes::*;
 use crate::places::{read_place, rep_of, stage, widen};
 use crate::staged::{EdgeEvent, FactEdge, Float64, Held, Int32, Pinned, Tested};
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::*;
 
 /// The int32 an operand holds, proved here: an int place by its representation, a tagged word by
@@ -18,7 +18,7 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
     let edge = FactEdge::at(EdgeEvent::Miss);
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => {
+        Rep::Int32 | Rep::Int64 => {
             Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
         }
         Rep::Tagged => match ints {
@@ -27,7 +27,7 @@ pub(crate) fn int_place<const P: u8, const H: u8>(
             }
             _ => Int32::guard(&mut stage(), word, (), &edge),
         },
-        Representation::Float64 => Int32::exact_by(
+        Rep::Float64 => Int32::exact_by(
             Float64::by_fact(Held::pinned(word, Pinned::float64())),
             truncate32,
             &edge,
@@ -42,8 +42,8 @@ pub(crate) fn number_place<const P: u8, const H: u8>(s: &S) -> Option<Float64<u6
     let word = read_place::<P, H>(s);
     match rep_of(P) {
         _ if P == CONST => Tested::of_raw(word).and_then(|test| Held::from_test(word, test)).map(Float64::by_fact),
-        Representation::Float64 => Some(Float64::by_fact(Held::pinned(word, Pinned::float64()))),
-        Representation::Int32 | Representation::Int64 => Some(Float64::of_int(
+        Rep::Float64 => Some(Float64::by_fact(Held::pinned(word, Pinned::float64()))),
+        Rep::Int32 | Rep::Int64 => Some(Float64::of_int(
             &mut stage(),
             Int32::by_fact(Held::pinned(word, Pinned::int32())),
         )),
@@ -60,10 +60,10 @@ pub(crate) fn bitwise_place<const P: u8, const H: u8>(s: &S, numbers: bool) -> O
     let edge = FactEdge::at(EdgeEvent::Miss);
     let word = read_place::<P, H>(s);
     match rep_of(P) {
-        Representation::Int32 | Representation::Int64 => {
+        Rep::Int32 | Rep::Int64 => {
             Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
         }
-        Representation::Float64 => {
+        Rep::Float64 => {
             Int32::exact_truncation(Float64::by_fact(Held::pinned(word, Pinned::float64())), &edge)
         }
         // A `match`, not `or_else`: a closure can't be marked always-inline, and a call is no stencil's.

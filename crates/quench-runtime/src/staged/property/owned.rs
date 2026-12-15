@@ -2,7 +2,7 @@
 //! own slot reads through the layout the frame kept or proves and keeps it, and a direct
 //! receiver's arena slot forms through its own word.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::Shaped;
 use super::super::ic::{self, IcOp, Reached};

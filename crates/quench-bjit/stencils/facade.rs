@@ -31,49 +31,10 @@ impl Value {
 }
 
 
-// The edge's value-type vocabulary (`quench-edge/src/types.rs`: the `Type` lattice, `IntRange`, `Representation` and
-// `ValueType`), included unchanged. Its `crate::` paths resolve to the items here: the lattice trait, the ids and the
-// value encoding. `binding.rs` stays the runtime's, mounted beside it.
+// Use the same linked edge as quench-facts. Each shard sees the same ids and proofs.
 #[path = "../../quench-runtime/src/typed_ir/binding.rs"]
 mod binding;
-#[path = "../../quench-edge/src/lattice.rs"]
-pub(crate) mod lattice;
-// The edge's dense ids (`ShapeId`), included unchanged for the lattice's direct-object shape.
-#[path = "../../quench-edge/src/id.rs"]
-#[allow(dead_code)]
-pub(crate) mod id;
-#[path = "../../quench-edge/src/types.rs"]
-pub(crate) mod types;
-// The edge's held words and the proofs they name (`quench-edge/src/{held,fact,kind,predicate,proof,site}.rs`), the
-// files the runtime's staged rows reach through `quench_edge`. Their `crate::` paths resolve at the stencil root
-// (`rows.rs`), which re-exports these modules by name.
-#[path = "../../quench-edge/src/fact.rs"]
-#[allow(dead_code)]
-pub(crate) mod fact;
-#[path = "../../quench-edge/src/held.rs"]
-#[allow(dead_code)]
-pub(crate) mod held;
-#[path = "../../quench-edge/src/kind.rs"]
-#[allow(dead_code)]
-pub(crate) mod kind;
-#[path = "../../quench-edge/src/predicate.rs"]
-#[allow(dead_code)]
-pub(crate) mod predicate;
-#[path = "../../quench-edge/src/proof.rs"]
-#[allow(dead_code)]
-pub(crate) mod proof;
-#[path = "../../quench-edge/src/site.rs"]
-#[allow(dead_code)]
-pub(crate) mod site;
-/// The `quench_edge` names the runtime's staged proof rows name (`staged/proof.rs`).
-pub(crate) mod edge {
-    pub(crate) use super::fact::{DirectObject, Int32, Number, TypedView};
-    pub(crate) use super::held::{Held, Pinned, Tested};
-    pub(crate) use super::proof::Proven;
-    pub(crate) use super::site::SiteFact;
-}
-pub(crate) use crate::layout::value_encoding as encoding;
-pub(crate) use types::ValueType;
+pub(crate) use quench_edge::types::ValueType;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 pub(crate) use quench_layout::float_layout;
 
@@ -81,9 +42,8 @@ pub(crate) use quench_layout::float_layout;
 /// `Rep` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division};
-    pub(crate) use super::id::ShapeId;
-    pub(crate) use super::lattice::Lattice;
-    pub(crate) use super::types::{IntRange, Representation, Type, TypeKind, language_bit};
+    pub(crate) use quench_edge::{ShapeId, Lattice};
+    pub(crate) use quench_edge::types::{IntRange, Rep, Type, TypeKind, language_bit};
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.
@@ -92,6 +52,7 @@ pub(crate) mod typed_ir {
 mod number_conversion;
 
 pub(crate) mod value {
+    pub(crate) use quench_edge::Kind;
     pub(crate) use super::number_conversion::{
         EXACT_I64_TRUNCATION_LIMIT, exact_uint32, number_to_u32,
     };

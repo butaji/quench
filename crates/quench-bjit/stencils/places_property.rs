@@ -22,7 +22,7 @@ use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
 use crate::staged::{ArenaStage, Concrete, PropertyFrame, Stage, entry};
 use quench_edge::id::ShapeId;
-use crate::typed_ir::Representation;
+use crate::typed_ir::Rep;
 use crate::words::{
     HOLE_A, HOLE_B, S, context_word, hole64, is_double_bits, is_int_bits, payload, word_at,
 };

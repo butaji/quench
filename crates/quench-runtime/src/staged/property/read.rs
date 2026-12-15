@@ -14,7 +14,7 @@ use super::{
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 /// The record of the direct object `object`; anything else leaves at `miss`.
 #[inline(always)]
@@ -509,7 +509,7 @@ fn direct_arms_share_the_shape_load_with_the_slot_form() {
         rep: Rep::Tagged,
     }];
     let plans = [Arm {
-        shapes: &[quench_rows::ShapeId::from_raw(1), quench_rows::ShapeId::from_raw(2)],
+        shapes: &[quench_edge::ShapeId::from_raw(1), quench_edge::ShapeId::from_raw(2)],
         ops: &ops,
         holds: None,
     }];

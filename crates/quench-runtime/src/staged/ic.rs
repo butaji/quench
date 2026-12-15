@@ -3,7 +3,7 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::ArenaStage;
 use super::object::{

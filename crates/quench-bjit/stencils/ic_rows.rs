@@ -33,7 +33,7 @@
 //! covers every id a patch names. The entry's holes would move from `Planned::holes` into a
 //! per-row record of field offsets for this, which the stitcher keeps beside the code.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 use crate::bytecode::FieldBase;
 use crate::codes::{
     IC_GET_HOLDER_ROW, IC_GET_ROW, IC_KNOWN_GET_FLAT_ROW, IC_KNOWN_GET_ROW,
@@ -65,9 +65,9 @@ const ENTRY_HOLES: u8 = 2;
 #[inline(always)]
 fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::Prototype,
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::LoadPrototypeSlot(0),
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
@@ -85,7 +85,7 @@ fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step
 #[inline(always)]
 fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::LoadSlot {
             slot: 0,
             form: Form::Either,

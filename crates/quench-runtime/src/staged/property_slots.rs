@@ -2,7 +2,7 @@
 //! the one a read proves and keeps, one compare of the record's auxiliary word where the form is
 //! a plain arena run.
 
-use quench_rows::ShapeId;
+use quench_edge::ShapeId;
 
 use super::super::ic::{self, Reached};
 use super::super::object::{Form, Layout, read_slot_value};

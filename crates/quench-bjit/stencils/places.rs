@@ -21,7 +21,7 @@ use crate::staged::{
 use crate::staged::op_kind::KindGroup;
 use crate::staged::{NumberOperation, numeric};
 use std::marker::PhantomData;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::{Rep, Type};
 use crate::words::*;
 
 pub(crate) const DEST: Register = Register::from_raw(0);

@@ -21,12 +21,6 @@
 #![feature(rustc_attrs)]
 #![allow(incomplete_features, non_upper_case_globals, unused_imports)]
 extern crate core as std;
-// `quench_edge` names this root, so the runtime's `use quench_edge as edge` (`staged/proof.rs`) resolves in the
-// stencil crate as it does in the runtime. The edge's names and the modules its mounted files reach by `crate::`.
-extern crate self as quench_edge;
-pub(crate) use facade::edge::*;
-pub(crate) use facade::{encoding, fact, held, id, kind, lattice, predicate, proof, site, types};
-
 /// The row's staged work's word, or the row leaves through exit 0 with nothing written.
 macro_rules! need {
     ($s:expr, $e:expr) => {
