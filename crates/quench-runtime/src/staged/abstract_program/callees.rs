@@ -80,6 +80,9 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Argument {
+    Boolean {
+        position: usize,
+    },
     Text {
         position: usize,
         literal: TextId,
@@ -96,11 +99,17 @@ impl Argument {
         let string = Type::language(crate::ValueType::String);
         let object = Type::language(crate::ValueType::Object);
         let mut view = None;
+        let mut boolean = None;
         for (position, slot) in args.iter().enumerate() {
             if slot.ty == string
                 && let Some(&[literal]) = stage.string_indices(&slot.value)
             {
                 return Some(Self::Text { position, literal });
+            }
+            // Marker arguments and reference payloads cannot share a
+            // storage class. Both truth values enter one summary.
+            if boolean.is_none() && slot.ty == Type::language(crate::ValueType::Boolean) {
+                boolean = Some(Self::Boolean { position });
             }
             // Preserve the correlation between a view and its other arguments.
             // Key by allocation site, never by a runtime object or index.
@@ -113,6 +122,6 @@ impl Argument {
                 view = Some(Self::View { position, site });
             }
         }
-        view
+        view.or(boolean)
     }
 }
