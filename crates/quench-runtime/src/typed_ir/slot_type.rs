@@ -2,6 +2,7 @@
 use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
 use quench_rows::Lattice;
+use quench_edge::{SlotClass, class_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

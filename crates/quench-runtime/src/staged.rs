@@ -347,7 +347,7 @@ pub use steps::{
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
-pub(crate) mod operation_effects;
+pub(crate) mod effects;
 pub mod region;
 pub mod wasm;
 pub(crate) mod wasm_access;

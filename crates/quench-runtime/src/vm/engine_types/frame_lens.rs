@@ -3,7 +3,7 @@
 
 use super::*;
 use super::frame_handle::{Frame, Live, Retired};
-use quench_rows::call_facts::ArgFact;
+use quench_facts::call_facts::ArgFact;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,7 +48,7 @@ pub struct FrameMap {
 }
 
 /// What a frame's registers are proved to hold where it meets code: one `ArgFact` per interpreter register, the fact type a
-/// call's arguments carry (`quench_rows::call_facts`). A register not listed is unproven. A leaving body that proved a
+/// call's arguments carry (`quench_facts::call_facts`). A register not listed is unproven. A leaving body that proved a
 /// layout carries it here as data, so the target it resumes into needs no entry compare of that layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FrameFacts {
@@ -151,7 +151,7 @@ impl Frame<Retired> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quench_rows::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
+    use quench_facts::call_facts::{ExactShape, UNKNOWN_LANGUAGES};
 
     const INT: u16 = 1 << 0;
     const STRING: u16 = 1 << 1;

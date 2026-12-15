@@ -276,6 +276,13 @@ pub(crate) mod space {
     pub(crate) const COLLECTION: Space = Space::COLLECTION;
     /// The field cache table's mapping (`retire_field_table`).
     pub(crate) const FIELD_TABLE: Space = Space::FIELD_TABLE;
+    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): retires when the fuse pops, drops or changes layout.
+    pub(crate) const PROTOTYPE: Space = Space::PROTOTYPE;
+    pub(crate) const FUSE: Space = Space(20);
+    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes.
+    pub(crate) const FOR_IN_GC: Space = Space(21);
+    /// A call site's argument observation, by the site's dense owner: a widened observation retires its plans.
+    pub(crate) const CALL_ARGUMENTS: Space = Space(22);
 }
 
 /// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of

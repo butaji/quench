@@ -12,10 +12,12 @@ use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, pub
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
-use quench_rows::call_facts::ArgFactBits;
+use quench_edge::ArgFactBits;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.

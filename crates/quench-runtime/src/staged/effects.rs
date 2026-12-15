@@ -4,7 +4,7 @@
 //! until an operation that writes the region); the bytecode rewrites read whether an instruction writes the heap,
 //! throws or leaves its line.
 
-use super::region::Region;
+pub use super::region::Region;
 use super::{Allocation, CallOperation, Operation};
 pub use quench_rows::Effects;
 use quench_rows::Lattice;
@@ -136,8 +136,6 @@ effect_table! {
     Self::CompareJump { comparison, .. } => {
         if comparison.runs_guest_code() { ANY } else { Effects::CONTROL }
     },
-    // A counted loop reads and writes its window and may leave to the VM, which raises Lua's errors.
-    Self::CountedLoop { .. } => ANY,
     Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::MAY_THROW,
     Self::Safepoint { .. } => Effects::MAY_COLLECT,
     Self::Call(operation) => operation.effects(),
