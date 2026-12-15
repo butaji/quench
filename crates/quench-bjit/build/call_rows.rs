@@ -2,21 +2,14 @@
 //! places (`codes.rs`) instead of typed one per row. `build.rs` writes them to the files `QUENCH_STENCIL_CALL_ROWS`
 //! names, which `call_rows.rs` includes in place of its own lists. `build.rs` splits them by weight into call shards (`Family::Call`), each compiling its slice.
 
+use crate::call_name;
 use crate::library::{DOUBLE_PINS, INT_PINS, PIN, PINF};
 
 /// The most arguments a direct call row takes: its frame's window slots past the pinned leading ones (`DirectFrame::argument_words`).
 const DIRECT_ARGC_MAX: usize = 6;
 
-/// The modes a direct call row is built in: its name's suffix and its receiver binding (`call_rows.rs`'s
-/// `STRICT`, `SLOPPY`, `LEXICAL`).
-const DIRECT_MODES: [(&str, &str); 3] = [
-    ("strict", "STRICT"),
-    ("sloppy", "SLOPPY"),
-    ("lexical", "LEXICAL"),
-];
-
-/// The identity checks a direct row is built with: its name's suffix (only the unchecked variant has one) and whether it checks the callee register.
-const DIRECT_CHECKS: [(&str, bool); 2] = [("", true), ("_unchecked", false)];
+/// The identity checks a direct row is built with: the unchecked variant has the `_unchecked` suffix.
+const DIRECT_CHECKS: [bool; 2] = [true, false];
 
 /// Every `direct_row!` (each argument count, mode and identity check), then a `reload_row!` for every pinned place, named by it.
 /// Each direct row with arguments has a `_window` twin that reads no places (`PLACED` false): the planner names it when no
@@ -24,21 +17,25 @@ const DIRECT_CHECKS: [(&str, bool); 2] = [("", true), ("_unchecked", false)];
 pub fn invocations() -> String {
     let mut out = String::new();
     for argc in 0..=DIRECT_ARGC_MAX {
-        for (mode, sloppy) in DIRECT_MODES {
-            for (suffix, checked) in DIRECT_CHECKS {
-                out += &format!(
-                    "direct_row!(call_direct_a{argc}_{mode}{suffix}, {argc}, {sloppy}, {checked}, true);\n"
-                );
+        for mode in call_name::MODES {
+            let sloppy = mode.to_uppercase();
+            for checked in DIRECT_CHECKS {
+                let name = |window| call_name::direct(argc, mode, checked, window);
+                let row = |window, placed| {
+                    format!(
+                        "direct_row!({}, {argc}, {sloppy}, {checked}, {placed});\n",
+                        name(window)
+                    )
+                };
+                out += &row(false, true);
                 if argc > 0 {
-                    out += &format!(
-                        "direct_row!(call_direct_a{argc}_{mode}{suffix}_window, {argc}, {sloppy}, {checked}, false);\n"
-                    );
+                    out += &row(true, false);
                 }
             }
         }
     }
     for place in (PIN..PIN + INT_PINS).chain(PINF..PINF + DOUBLE_PINS) {
-        out += &format!("reload_row!(reload_{place}, {place});\n");
+        out += &format!("reload_row!({}, {place});\n", call_name::reload(place));
     }
     out
 }

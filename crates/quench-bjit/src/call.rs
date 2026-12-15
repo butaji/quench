@@ -2,7 +2,7 @@
 //! The contracts (registers, stack, holes, successors) are the doc of `call_rows.rs`; the
 //! record the direct rows read is `call_record::CallRecord`.
 
-use crate::Stencil;
+use crate::{Stencil, call_name};
 use quench_facts::call_facts::MAX_DIRECT_ARGC;
 use crate::numeric::Place;
 use std::sync::OnceLock;
@@ -72,19 +72,16 @@ impl CallRow {
                 checked,
                 pinned,
             } if usize::from(argc) <= MAX_DIRECT_ARGC => {
-                let mode = match this {
-                    ThisRow::Strict => "strict",
-                    ThisRow::Sloppy => "sloppy",
-                    ThisRow::Lexical => "lexical",
-                };
-                let window = if pinned || argc == 0 { "" } else { "_window" };
-                Ok(format!(
-                    "call_direct_a{argc}_{mode}{}{window}",
-                    if checked { "" } else { "_unchecked" }
+                let window = !pinned && argc > 0;
+                Ok(call_name::direct(
+                    usize::from(argc),
+                    call_name::MODES[this as usize],
+                    checked,
+                    window,
                 ))
             }
             CallRow::Reload(place @ (Place::Pin(_) | Place::PinF(_))) => {
-                Ok(format!("reload_{}", place.code()))
+                Ok(call_name::reload(place.code()))
             }
             other => Err(format!("no call row {other:?}")),
         }

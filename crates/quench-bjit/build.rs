@@ -18,6 +18,8 @@ mod bytes;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;
+#[path = "src/call_name.rs"]
+mod call_name;
 #[path = "build/call_rows.rs"]
 mod call_rows;
 #[path = "build/checks.rs"]
