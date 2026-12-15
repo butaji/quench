@@ -1,6 +1,7 @@
 //! TypedArray builtins: accessors.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// The accessor identities installed on %TypedArray%.prototype.
 pub(crate) const GEOMETRY_GETTERS: [(&str, Native); 4] = [
@@ -65,11 +66,7 @@ impl Vm {
         let (buffer, offset, length, kind) =
             (*buffer, object.offset, *length, object.native.kind());
         let view_length = match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => length.within(offset, kind.width(), bytes.len()),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => length.within(offset, kind.width(), bytes.len()),
             _ => None,
         };
         geometry_value(

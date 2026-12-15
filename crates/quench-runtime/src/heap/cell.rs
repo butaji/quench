@@ -1,7 +1,7 @@
 use super::element_arena::{ElementArena, ElementRead};
 use super::root::WeakHandle;
 use super::{
-    ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
+    ArrayElements, BufferBytes, BufferState, PromiseCell, array_elements, array_proofs, dependencies, layouts,
 };
 use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;

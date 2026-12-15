@@ -1,6 +1,7 @@
 //! value serializer: encode array buffers and views.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// The wire description of a view: subtag, offset, byte length, length tracking and buffer.
 struct ViewShape {
@@ -14,34 +15,24 @@ struct ViewShape {
 /// The facts of an ArrayBuffer that its wire form reads, copied out before any hook runs.
 struct ArrayBufferFacts {
     shareable: bool,
-    shared: bool,
-    detached: bool,
+    state: BufferState,
     length: usize,
-    max_byte_length: usize,
-    resizable: bool,
-    immutable: bool,
 }
 
 /// `WriteJSArrayBuffer`'s header: the tag, then the length, and the maximum when resizable.
-fn put_array_buffer_header(
-    output: &WireOutput,
-    resizable: bool,
-    immutable: bool,
-    length: usize,
-    max_byte_length: usize,
-) {
+fn put_array_buffer_header(output: &WireOutput, state: BufferState, length: usize) {
     put_tag(
         output,
-        if resizable {
+        if state.resizable() {
             tag::RESIZABLE_ARRAY_BUFFER
-        } else if immutable {
+        } else if state.immutable() {
             tag::IMMUTABLE_ARRAY_BUFFER
         } else {
             tag::ARRAY_BUFFER
         },
     );
     put_varint(output, length as u64);
-    if resizable {
+    if let Some(max_byte_length) = state.max_byte_length() {
         put_varint(output, max_byte_length as u64);
     }
 }
@@ -59,22 +50,16 @@ impl Vm {
         if self.wire_buffer_reference(program, serializer, hooks, buffer, &facts, &output)? {
             return Ok(());
         }
-        let ArrayBufferFacts {
-            detached,
-            length,
-            max_byte_length,
-            resizable,
-            immutable,
-            ..
-        } = facts;
-        if detached {
+        let ArrayBufferFacts { state, length, .. } = facts;
+        if state.detached() {
             return Err(hooks.data_clone_error(self, program, DETACHED_MESSAGE));
         }
-        if u32::try_from(length).is_err() || (resizable && u32::try_from(max_byte_length).is_err())
+        if u32::try_from(length).is_err()
+            || state.max_byte_length().is_some_and(|max| u32::try_from(max).is_err())
         {
             return Err(self.uncloneable_with(program, hooks, buffer));
         }
-        put_array_buffer_header(&output, resizable, immutable, length, max_byte_length);
+        put_array_buffer_header(&output, state, length);
         if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) {
             output.borrow_mut().extend_from_slice(&bytes.read());
         }
@@ -82,26 +67,13 @@ impl Vm {
     }
 
     fn array_buffer_facts(&self, buffer: Value) -> ArrayBufferFacts {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            shared,
-            detached,
-            max_byte_length,
-            resizable,
-            immutable,
-            ..
-        }) = self.heap.get(buffer)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer) else {
             unreachable!("dispatched as an ArrayBuffer");
         };
         ArrayBufferFacts {
             shareable: bytes.shared_backing().is_some(),
-            shared: *shared,
-            detached: *detached,
+            state: *state,
             length: bytes.len(),
-            max_byte_length: *max_byte_length,
-            resizable: *resizable,
-            immutable: *immutable,
         }
     }
 
@@ -116,7 +88,7 @@ impl Vm {
         facts: &ArrayBufferFacts,
         output: &WireOutput,
     ) -> Result<bool, JsError> {
-        if facts.shared {
+        if facts.state.shared() {
             if !facts.shareable {
                 return Err(self.uncloneable_with(program, hooks, buffer));
             }
@@ -168,7 +140,7 @@ impl Vm {
         self.array_buffer_resizable(buffer)
             && !matches!(
                 self.heap.get(buffer),
-                Some(Cell::ArrayBuffer { shared: true, .. })
+                Some(Cell::ArrayBuffer { state, .. }) if state.shared()
             )
     }
 

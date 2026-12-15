@@ -1,6 +1,7 @@
 //! VM regressions: typed array roots.
 
 use super::string_replace_split_roots::Compile;
+use crate::heap::BufferState;
 use super::*;
 use quench_runtime::ResidualProgram;
 
@@ -327,13 +328,7 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
                     assert_eq!(object.native.kind(), TypedArrayKind::Uint8);
                     assert!(matches!(
                         vm.heap.get(*buffer),
-                        Some(super::super::Cell::ArrayBuffer {
-                            shared: false,
-                            detached: false,
-                            resizable: false,
-                            immutable: false,
-                            ..
-                        })
+                        Some(super::super::Cell::ArrayBuffer { state: BufferState::Fixed, .. })
                     ));
                     object.proto()
                 }

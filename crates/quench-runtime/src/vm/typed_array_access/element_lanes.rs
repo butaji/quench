@@ -1,6 +1,7 @@
 //! TypedArray element access: element lanes.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     /// `typed_array_get` of a non-BigInt typed array, which allocates nothing: the element,
@@ -42,14 +43,13 @@ impl Vm {
         if view.kind.is_bigint() || view.kind == TypedArrayKind::Float16 {
             return None;
         }
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get_mut(view.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get_mut(view.buffer)
         else {
             return None;
         };
+        if state.detached() {
+            return None;
+        }
         let (base, byte_length) = if writable {
             let store = bytes.mut_in_lane()?;
             (store.as_mut_ptr(), store.len())
@@ -145,16 +145,13 @@ impl Vm {
         };
         let (buffer, offset, length) = (*buffer, view.offset, length.get()?);
         let end = offset.checked_add(length)?;
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            immutable,
-            ..
-        }) = self.heap.get_mut(buffer)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get_mut(buffer) else {
             return None;
         };
-        let (base, byte_length) = Self::data_view_store(bytes, *immutable, writable)?;
+        if state.detached() {
+            return None;
+        }
+        let (base, byte_length) = Self::data_view_store(bytes, state.immutable(), writable)?;
         (end <= byte_length).then(|| (base.wrapping_add(offset), length))
     }
 

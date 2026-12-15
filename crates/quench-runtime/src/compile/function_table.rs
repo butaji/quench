@@ -1,14 +1,15 @@
 //! The functions a compilation makes, by id: owned at load, or one replayed record.
 use crate::bytecode::Atom;
+use std::collections::HashMap;
 
-/// One function of a compilation at load: reserved while it compiles, then compiled, or
-/// finished and released when a replay can make its record again.
+/// A function of a compilation at load that has a record to keep: compiled, or finished and
+/// released when a replay can make its record again. A reserved id has no entry until its
+/// record arrives, so no value of this type stands for a function never compiled.
 /// An entry is boxed when it holds anything: a large program's compilation keeps an entry
 /// per function while most of them are released, and an inline record (408 bytes) left
 /// each released entry that large (typescript.js: 21.7K entries, 8.9 MB at its compile's
 /// peak).
 pub(super) enum FunctionEntry {
-    Reserved,
     Compiled(Box<crate::bytecode::Function>),
     Released(Box<ReleasedFunction>),
 }
@@ -37,7 +38,10 @@ pub(super) enum FunctionTable<'a> {
     Entries {
         /// The functions before the first this compilation makes: none at load.
         program: &'a [crate::bytecode::FunctionSlot],
-        entries: Vec<FunctionEntry>,
+        /// The id the next reserved function takes.
+        next: u32,
+        /// Ready entries by id; an id in `program.len()..next` without one is reserved.
+        entries: HashMap<u32, FunctionEntry>,
     },
     Replay {
         program: &'a [crate::bytecode::FunctionSlot],
@@ -57,38 +61,45 @@ impl<'a> FunctionTable<'a> {
     /// A table whose first id follows the `program`'s functions: a chunk's.
     pub(super) fn chunk(program: &'a [crate::bytecode::FunctionSlot]) -> Self {
         Self::Entries {
+            next: program.len() as u32,
             program,
-            entries: Vec::new(),
+            entries: HashMap::new(),
         }
     }
 
     fn entry(&self, id: u32) -> Option<&FunctionEntry> {
-        if let Self::Entries { program, entries } = self {
-            return entries.get(id.checked_sub(program.len() as u32)? as usize);
+        match self {
+            Self::Entries { entries, .. } => entries.get(&id),
+            Self::Replay { .. } => None,
         }
-        None
     }
 
     fn entry_mut(&mut self, id: u32) -> Option<&mut FunctionEntry> {
         match self {
-            Self::Entries { program, entries } => {
-                entries.get_mut(id.checked_sub(program.len() as u32)? as usize)
-            }
+            Self::Entries { entries, .. } => entries.get_mut(&id),
             Self::Replay { .. } => None,
+        }
+    }
+
+    /// Whether `id` is a function this table reserved (a load's own, not its program's).
+    fn reserved(&self, id: u32) -> bool {
+        match self {
+            Self::Entries { program, next, .. } => (program.len() as u32..*next).contains(&id),
+            Self::Replay { .. } => false,
         }
     }
 
     /// The id the next function takes.
     pub(super) fn len(&self) -> usize {
         match self {
-            Self::Entries { program, entries } => program.len() + entries.len(),
+            Self::Entries { next, .. } => *next as usize,
             Self::Replay { next, .. } => *next as usize,
         }
     }
 
     pub(super) fn reserve_exact(&mut self, additional: usize) {
         if let Self::Entries { entries, .. } = self {
-            entries.reserve_exact(additional);
+            entries.reserve(additional);
         }
     }
 
@@ -103,15 +114,16 @@ impl<'a> FunctionTable<'a> {
     pub(super) fn reserve(&mut self) -> u32 {
         let id = self.len() as u32;
         match self {
-            Self::Entries { entries, .. } => entries.push(FunctionEntry::Reserved),
-            Self::Replay { next, .. } => *next += 1,
+            Self::Entries { next, .. } | Self::Replay { next, .. } => *next += 1,
         }
         id
     }
 
     pub(super) fn set(&mut self, id: u32, function: crate::bytecode::Function) {
-        if let Some(entry) = self.entry_mut(id) {
-            *entry = FunctionEntry::Compiled(Box::new(function));
+        if self.reserved(id) {
+            if let Self::Entries { entries, .. } = self {
+                entries.insert(id, FunctionEntry::Compiled(Box::new(function)));
+            }
         } else if let Self::Replay { target, record, .. } = self {
             assert_eq!(id, *target, "a replay makes only its target's record");
             *record = Some(Box::new(function));
@@ -176,12 +188,16 @@ impl<'a> FunctionTable<'a> {
     }
 
     /// Takes the record of a compiled function to finish it.
+    /// The entry is removed while the function finishes: the id is reserved again until
+    /// `release` or `set` gives it a record.
     pub(super) fn take(&mut self, id: u32) -> Option<crate::bytecode::Function> {
-        let entry = self.entry_mut(id)?;
-        match std::mem::replace(entry, FunctionEntry::Reserved) {
+        let Self::Entries { entries, .. } = self else {
+            return None;
+        };
+        match entries.remove(&id)? {
             FunctionEntry::Compiled(function) => Some(*function),
-            other => {
-                *entry = other;
+            released => {
+                entries.insert(id, released);
                 None
             }
         }
@@ -189,8 +205,10 @@ impl<'a> FunctionTable<'a> {
 
     /// Releases a finished function, keeping its header.
     pub(super) fn release(&mut self, id: u32, function: crate::bytecode::Function) {
-        if let Some(entry) = self.entry_mut(id) {
-            *entry = FunctionEntry::Released(ReleasedFunction::of(function));
+        if self.reserved(id) {
+            if let Self::Entries { entries, .. } = self {
+                entries.insert(id, FunctionEntry::Released(ReleasedFunction::of(function)));
+            }
         }
     }
 
@@ -199,7 +217,8 @@ impl<'a> FunctionTable<'a> {
             Self::Entries {
                 program: [],
                 entries,
-            } => match entries.first_mut()? {
+                ..
+            } => match entries.get_mut(&0)? {
                 FunctionEntry::Compiled(function) => Some(function),
                 _ => None,
             },
@@ -207,13 +226,18 @@ impl<'a> FunctionTable<'a> {
         }
     }
 
-    /// Every entry, in id order, once all are made.
-    pub(super) fn into_entries(self) -> Vec<FunctionEntry> {
+    /// Every entry, in id order, once all are made; the id of the first reserved function
+    /// that has no record otherwise.
+    pub(super) fn into_entries(self) -> Result<Vec<FunctionEntry>, u32> {
         match self {
-            Self::Entries { entries, .. } => entries,
-            Self::Replay { record, .. } => {
-                record.into_iter().map(FunctionEntry::Compiled).collect()
-            }
+            Self::Entries {
+                program,
+                next,
+                mut entries,
+            } => (program.len() as u32..next)
+                .map(|id| entries.remove(&id).ok_or(id))
+                .collect(),
+            Self::Replay { record, .. } => Ok(record.into_iter().map(FunctionEntry::Compiled).collect()),
         }
     }
 

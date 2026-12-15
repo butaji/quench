@@ -1,6 +1,7 @@
 //! embedding API: object introspection.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(crate) fn embedding_heap_memory_composition(&self) -> crate::HeapMemoryComposition {
@@ -368,16 +369,15 @@ impl Vm {
             }),
             Some(Cell::ArrayBuffer {
                 bytes,
-                shared,
-                detached,
+                state,
                 ..
             }) => Some(D::Bytes {
-                brand: if *shared {
+                brand: if state.shared() {
                     B::SharedArrayBuffer
                 } else {
                     B::ArrayBuffer
                 },
-                bytes: if *detached {
+                bytes: if state.detached() {
                     Vec::new()
                 } else {
                     bytes.to_vec()
@@ -421,8 +421,8 @@ fn weak_or_buffer_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand)
         B::WeakMap => matches!(cell, Some(Cell::WeakMap { .. })),
         B::WeakSet => matches!(cell, Some(Cell::WeakSet { .. })),
         B::Proxy => matches!(cell, Some(Cell::Proxy { .. })),
-        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: false, .. })),
-        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: true, .. })),
+        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if !state.shared()),
+        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared()),
         B::AnyArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { .. })),
         _ => false,
     }

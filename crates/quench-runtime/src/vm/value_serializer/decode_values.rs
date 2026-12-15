@@ -1,6 +1,7 @@
 //! value serializer: decode values.
 
 use super::*;
+use crate::heap::BufferState;
 use crate::api::DescriptorFields;
 
 impl Vm {
@@ -31,13 +32,7 @@ impl Vm {
         } = serialized;
         let mut deserializer = ValueDeserializer::new(Rc::new(RefCell::new(WireInput::new(bytes))));
         for (index, contents) in transferred.into_iter().enumerate() {
-            let buffer = self.new_array_buffer_cell(
-                contents.bytes.into(),
-                false,
-                contents.max_byte_length,
-                contents.resizable,
-                false,
-            );
+            let buffer = self.new_array_buffer_cell(contents.bytes.into(), contents.state);
             self.wire_receive_array_buffer(&mut deserializer, index as u32, buffer);
         }
         let mut hooks = MessageHooks {
@@ -402,13 +397,12 @@ impl Vm {
         }
         let bytes = valid(input.raw(byte_length))?.to_vec();
         drop(input);
-        let buffer = self.new_array_buffer_cell(
-            bytes.into(),
-            false,
-            max_byte_length,
-            resizable,
-            tag == tag::IMMUTABLE_ARRAY_BUFFER,
-        );
+        let state = if tag == tag::IMMUTABLE_ARRAY_BUFFER {
+            BufferState::Immutable
+        } else {
+            BufferState::new(false, resizable.then_some(max_byte_length))
+        };
+        let buffer = self.new_array_buffer_cell(bytes.into(), state);
         self.wire_add_object(deserializer, id, buffer);
         Ok(buffer)
     }
@@ -438,7 +432,7 @@ impl Vm {
         let buffer = hooks.shared_array_buffer(self, program, clone_id)?;
         if !matches!(
             self.heap.get(buffer),
-            Some(Cell::ArrayBuffer { shared: true, .. })
+            Some(Cell::ArrayBuffer { state, .. }) if state.shared()
         ) {
             return Err(ReadFailure::Invalid);
         }

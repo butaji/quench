@@ -3,6 +3,7 @@
 //! the view proof over the native record a published typed array has, per kind.
 
 use super::element_rows::ElementView;
+use crate::heap::BufferState;
 use super::test_words::{READ, WRITE};
 use super::typed_elements::{NativeKind, TypedView, ViewKind, typed_read, typed_read_integer};
 use super::typed_view::{
@@ -216,11 +217,7 @@ fn typed_array(heap: &mut Heap, kind: Kind, bytes: Vec<u8>) -> (Value, Value) {
     let buffer = heap.alloc(Cell::ArrayBuffer {
         object: Box::new(Object::new(Value::NULL)),
         bytes: BufferBytes::from(bytes),
-        shared: false,
-        detached: false,
-        max_byte_length: 0,
-        resizable: false,
-        immutable: false,
+        state: BufferState::Fixed,
     });
     let record = Box::new(BufferViewObject {
         native: crate::heap::NativeView::typed(kind),

@@ -457,10 +457,11 @@ impl<'a> Compiler<'a> {
     fn chunk_records(&mut self) -> Option<Vec<BcFunction>> {
         std::mem::take(&mut self.functions)
             .into_entries()
+            .ok()?
             .into_iter()
             .map(|entry| match entry {
                 replay::FunctionEntry::Compiled(function) => Some(*function),
-                _ => None,
+                replay::FunctionEntry::Released(_) => None,
             })
             .collect()
     }

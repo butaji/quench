@@ -1,4 +1,5 @@
 use super::*;
+use crate::heap::BufferState;
 
 pub(crate) mod buffer_views;
 mod species;
@@ -41,7 +42,7 @@ impl Vm {
         let immutable = matches!(
             self.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         );

@@ -2,6 +2,7 @@
 //! serialize the release of reference-counted payloads two cells may share.
 
 use super::{BufferBytes, Cell, Object, WasmObjectSlot};
+use crate::heap::BufferState;
 use crate::wasm::WasmHostSignature;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -186,11 +187,7 @@ mod tests {
         Cell::ArrayBuffer {
             object: Box::new(object),
             bytes,
-            shared: false,
-            detached: false,
-            max_byte_length: 0,
-            resizable: false,
-            immutable: false,
+            state: BufferState::Fixed,
         }
     }
 

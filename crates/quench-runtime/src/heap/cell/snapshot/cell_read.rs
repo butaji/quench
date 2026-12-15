@@ -55,11 +55,20 @@ fn read_array_buffer(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
                 || SnapshotError("snapshot buffer lost its observed alignment".into()),
             )?
         },
-        shared: reader.bool()?,
-        detached: reader.bool()?,
-        max_byte_length: reader.u64()? as usize,
-        resizable: reader.bool()?,
-        immutable: reader.bool()?,
+        state: {
+            let shared = reader.bool()?;
+            let detached = reader.bool()?;
+            let max_byte_length = reader.u64()? as usize;
+            let resizable = reader.bool()?;
+            let immutable = reader.bool()?;
+            crate::heap::BufferState::from_flags(
+                shared,
+                detached,
+                resizable.then_some(max_byte_length),
+                immutable,
+            )
+            .ok_or_else(|| SnapshotError("snapshot buffer has an impossible state".into()))?
+        },
     })
 }
 

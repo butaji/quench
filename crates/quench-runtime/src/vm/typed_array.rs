@@ -1,4 +1,5 @@
 use super::*;
+use crate::heap::BufferState;
 
 /// The index of the third argument, the optional end of a range.
 const END_ARGUMENT_INDEX: usize = 2;
@@ -159,7 +160,7 @@ impl Vm {
         ) && matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {

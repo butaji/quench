@@ -6,6 +6,7 @@ pub use capture::capture;
 pub use import::import;
 
 use crate::{NativeContext, RootId, RootedError};
+use crate::heap::BufferState;
 #[derive(Clone, Debug)]
 pub enum Value {
     Undefined,
@@ -28,8 +29,7 @@ pub enum Node {
     RegExp(Vec<u16>, String),
     Buffer {
         bytes: Vec<u8>,
-        maximum: usize,
-        resizable: bool,
+        state: BufferState,
     },
     View {
         kind: String,
@@ -51,10 +51,7 @@ pub enum Metadata<T = RootId> {
     RegExp(Vec<u16>, String),
     Buffer {
         bytes: Vec<u8>,
-        shared: bool,
-        detached: bool,
-        maximum: usize,
-        resizable: bool,
+        state: BufferState,
     },
     View {
         kind: String,

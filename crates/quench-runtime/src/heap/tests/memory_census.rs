@@ -1,6 +1,7 @@
 //! Heap and collector tests: memory census.
 
 use super::*;
+use crate::heap::BufferState;
 use crate::heap::EnvironmentRead;
 use crate::heap::mutation::Integrity;
 
@@ -18,11 +19,7 @@ fn array_buffer_backing_is_accounted_until_owner_collection() {
     let buffer = heap.alloc(Cell::ArrayBuffer {
         object: Box::new(plain_object()),
         bytes: vec![0; 16].into(),
-        shared: false,
-        detached: false,
-        max_byte_length: 16,
-        resizable: false,
-        immutable: false,
+        state: BufferState::Fixed,
     });
     assert_eq!(heap.stats().5, 16);
     heap.collect([buffer]);

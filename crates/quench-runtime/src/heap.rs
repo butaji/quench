@@ -181,6 +181,8 @@ pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
 };
 mod buffer_bytes;
+mod buffer_state;
+pub use buffer_state::BufferState;
 mod cell_access;
 mod collection_entries;
 mod environment_scopes;
