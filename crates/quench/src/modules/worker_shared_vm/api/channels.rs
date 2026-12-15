@@ -199,7 +199,7 @@ pub(crate) fn port_has_ref(
         .modules
         .messaging
         .ports
-        .get(&id)
+        .get(id)
         .is_some_and(|port| port.referenced.has_ref() && port.liveness.is_open());
     Ok(c.boolean(referenced))
 }

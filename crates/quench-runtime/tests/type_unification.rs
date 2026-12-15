@@ -376,3 +376,29 @@ fn flat_map_keeps_first_entry_and_sorted_order() {
     assert!(!map.contains_key(&extra));
 }
 
+#[test]
+fn flat_map_values_and_get_or_default() {
+    const KEY_A: u32 = 2;
+    const KEY_B: u32 = 5;
+    const INITIAL_B: usize = 10;
+
+    let mut map = FlatMap::new();
+    let slot_b = map.get_or_default(KEY_B);
+    *slot_b = INITIAL_B;
+    assert_eq!(map.get_or_default(KEY_A), &0);
+    assert_eq!(
+        map.values().copied().collect::<Vec<_>>(),
+        vec![0, INITIAL_B]
+    );
+    for (_, value) in map.iter_mut() {
+        *value += 1;
+    }
+    for value in map.values_mut() {
+        *value += 1;
+    }
+    assert_eq!(
+        map.into_values().collect::<Vec<_>>(),
+        vec![2, INITIAL_B + 2],
+    );
+}
+

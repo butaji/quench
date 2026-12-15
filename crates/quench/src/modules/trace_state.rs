@@ -1,6 +1,7 @@
 //! Process-owned trace categories and real Chrome trace file output.
 
-use std::collections::{BTreeSet, HashMap};
+use quench_runtime::dense_map::FlatMap;
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -97,7 +98,7 @@ pub(crate) struct EnabledTracing {
 pub(crate) struct TraceState {
     started: Instant,
     cli_categories: Vec<String>,
-    pub(crate) enabled: HashMap<u64, EnabledTracing>,
+    pub(crate) enabled: FlatMap<u64, EnabledTracing>,
     pub(crate) next_handle: u64,
     path: Option<PathBuf>,
     file_pattern: String,
@@ -111,7 +112,7 @@ impl Default for TraceState {
         Self {
             started: Instant::now(),
             cli_categories: Vec::new(),
-            enabled: HashMap::new(),
+            enabled: FlatMap::new(),
             next_handle: 0,
             path: None,
             file_pattern: DEFAULT_FILE_PATTERN.into(),

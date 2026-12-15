@@ -41,7 +41,7 @@ pub(super) fn drive_object(c: &mut Context<'_>, session: RootId) -> Result<(), R
 /// Deliver the session's connection events, then schedule what it queued to be sent. A
 /// delivery that submits more continues this loop rather than nesting its own.
 pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
-    let started = with_state(c, |state| match state.sessions.get_mut(&key) {
+    let started = with_state(c, |state| match state.sessions.get_mut(key) {
         Some(handle) => handle.driving.arm(),
         None => false,
     });
@@ -50,7 +50,7 @@ pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), Roote
     }
     let result = deliver(c, key);
     with_state(c, |state| {
-        if let Some(handle) = state.sessions.get_mut(&key) {
+        if let Some(handle) = state.sessions.get_mut(key) {
             handle.driving.clear();
         }
     });
@@ -62,7 +62,7 @@ pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), Roote
 /// event, and the ticks one call queues run before the next event is delivered.
 fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let step = with_state(c, |state| {
-        let handle = state.sessions.get_mut(&key)?;
+        let handle = state.sessions.get_mut(key)?;
         let arrived = handle.connection.as_mut()?.take_events();
         handle.deferred.extend(arrived);
         if handle.continuation.is_armed() {
@@ -76,7 +76,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     };
     dispatch(c, session, event)?;
     let continuation = with_state(c, |state| {
-        let handle = state.sessions.get_mut(&key)?;
+        let handle = state.sessions.get_mut(key)?;
         let more = !handle.deferred.is_empty()
             || handle
                 .connection
@@ -96,7 +96,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
 /// submits into one socket write, as Node's `MaybeScheduleWrite` does.
 fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let session = with_state(c, |state| {
-        let handle = state.sessions.get_mut(&key)?;
+        let handle = state.sessions.get_mut(key)?;
         let wants = handle.connection.as_ref()?.wants_write();
         (wants && handle.write.arm()).then_some(handle.object)
     });
@@ -111,7 +111,7 @@ fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
 /// session whose frames are all sent finishes closing (`ongracefulclosecomplete`).
 pub(super) fn flush_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let step = with_state(c, |state| {
-        let handle = state.sessions.get_mut(&key)?;
+        let handle = state.sessions.get_mut(key)?;
         handle.write.clear();
         let output = handle.connection.as_mut()?.take_output();
         Some((output, handle.socket, handle.object))
@@ -140,7 +140,7 @@ pub(super) fn flush_session(c: &mut Context<'_>, session: RootId) -> Result<(), 
 pub(super) fn continue_delivery(c: &mut Context<'_>, session: RootId) -> Result<(), RootedError> {
     if let Some(key) = handle_of(c, session)? {
         with_state(c, |state| {
-            if let Some(handle) = state.sessions.get_mut(&key) {
+            if let Some(handle) = state.sessions.get_mut(key) {
                 handle.continuation.clear();
             }
         });

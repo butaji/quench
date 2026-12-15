@@ -66,7 +66,7 @@ fn await_ping_ack(
     let retained = c.retain(callback)?;
     let key = handle_of(c, session)?;
     with_state(c, |state| {
-        if let Some(handle) = key.and_then(|key| state.sessions.get_mut(&key)) {
+        if let Some(handle) = key.and_then(|key| state.sessions.get_mut(key)) {
             handle.ping_callbacks.push_back(retained);
         }
     });
@@ -125,7 +125,7 @@ pub(super) fn submit_settings(
     let retained = c.retain(callback)?;
     let key = handle_of(c, session)?;
     with_state(c, |state| {
-        if let Some(handle) = key.and_then(|key| state.sessions.get_mut(&key)) {
+        if let Some(handle) = key.and_then(|key| state.sessions.get_mut(key)) {
             handle.settings_callbacks.push_back(retained);
         }
     });

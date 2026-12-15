@@ -191,15 +191,23 @@ impl<A: Snap, B: Snap, C: Snap> Snap for (A, B, C) {
     }
 }
 
+fn snap_entries<'a, K: Snap + 'a, V: Snap + 'a>(
+    writer: &mut Writer,
+    len: usize,
+    mut entries: impl Iterator<Item = (&'a K, &'a V)>,
+) -> SnapshotResult<()> {
+    writer.len(len);
+    entries.try_for_each(|(key, value)| {
+        key.snap(writer)?;
+        value.snap(writer)
+    })
+}
+
 macro_rules! snap_map {
     ($($map:ident)::+) => {
         impl<K: Snap + Eq + std::hash::Hash, V: Snap, S: std::hash::BuildHasher + Default> Snap for $($map)::+<K, V, S> {
             fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-                writer.len(self.len());
-                self.iter().try_for_each(|(key, value)| {
-                    key.snap(writer)?;
-                    value.snap(writer)
-                })
+                snap_entries(writer, self.len(), self.iter())
             }
             fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
                 let len = reader.len()?;
@@ -234,15 +242,26 @@ impl<K: Snap + Eq + std::hash::Hash, S: std::hash::BuildHasher + Default> Snap
 
 impl<K: Snap + Ord, V: Snap> Snap for std::collections::BTreeMap<K, V> {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.len(self.len());
-        self.iter().try_for_each(|(key, value)| {
-            key.snap(writer)?;
-            value.snap(writer)
-        })
+        snap_entries(writer, self.len(), self.iter())
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         let len = reader.len()?;
         let mut map = Self::new();
+        for _ in 0..len {
+            let key = K::unsnap(reader)?;
+            map.insert(key, V::unsnap(reader)?);
+        }
+        Ok(map)
+    }
+}
+
+impl<K: Snap + Ord, V: Snap> Snap for crate::dense_map::FlatMap<K, V> {
+    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        snap_entries(writer, self.len(), self.iter())
+    }
+    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        let len = reader.len()?;
+        let mut map = Self::with_capacity(len.min(MAX_PREALLOCATED_ITEMS));
         for _ in 0..len {
             let key = K::unsnap(reader)?;
             map.insert(key, V::unsnap(reader)?);

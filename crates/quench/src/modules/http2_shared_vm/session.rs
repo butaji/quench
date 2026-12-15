@@ -274,7 +274,7 @@ pub(super) fn with_connection<T>(
     Ok(with_state(c, |state| {
         state
             .sessions
-            .get_mut(&key)
+            .get_mut(key)
             .and_then(|handle| handle.connection.as_mut())
             .map(f)
     }))
@@ -289,20 +289,19 @@ pub(super) fn stream_objects(
         return Ok((Vec::new(), Vec::new()));
     };
     Ok(with_state(c, |state| {
-        let Some(handle) = state.sessions.get(&key) else {
+        let Some(handle) = state.sessions.get(key) else {
             return (Vec::new(), Vec::new());
         };
-        let mut ids: Vec<(&u32, &u64)> = handle.streams.iter().collect();
-        ids.sort();
-        let open = ids
-            .into_iter()
-            .filter_map(|(_, key)| state.streams.get(key))
+        let open = handle
+            .streams
+            .values()
+            .filter_map(|&key| state.streams.get(key))
             .map(|stream| stream.object)
             .collect();
         let pending = handle
             .pending
             .iter()
-            .filter_map(|key| state.streams.get(key))
+            .filter_map(|&key| state.streams.get(key))
             .map(|stream| stream.object)
             .collect();
         (open, pending)
@@ -319,7 +318,7 @@ pub(super) fn stream_object(
         return Ok(None);
     };
     Ok(with_state(c, |state| {
-        let stream = state.sessions.get(&key)?.streams.get(&id)?;
+        let &stream = state.sessions.get(key)?.streams.get(&id)?;
         state.streams.get(stream).map(|stream| stream.object)
     }))
 }

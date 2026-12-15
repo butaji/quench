@@ -92,7 +92,7 @@ fn frame_write(
     let retained = c.retain(callback)?;
     let count = payloads.len();
     with_state(c, |state| {
-        if let Some(handle) = state.streams.get_mut(&key) {
+        if let Some(handle) = state.streams.get_mut(key) {
             handle.writes.push_back((retained, count));
         }
     });
@@ -115,7 +115,7 @@ fn write_done_count(c: &mut Context<'_>, stream: RootId, framed: usize) -> Resul
         return Ok(());
     };
     let completed = with_state(c, |state| {
-        let handle = state.streams.get_mut(&key)?;
+        let handle = state.streams.get_mut(key)?;
         let front = handle.writes.front_mut()?;
         front.1 = front.1.saturating_sub(framed);
         if front.1 == 0 {

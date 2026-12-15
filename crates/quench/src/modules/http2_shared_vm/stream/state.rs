@@ -52,7 +52,7 @@ pub(super) fn live(c: &mut Context<'_>, stream: RootId) -> Result<Option<(u64, u
         return Ok(None);
     };
     Ok(with_state(c, |state| {
-        let stream = state.streams.get(&key)?;
+        let stream = state.streams.get(key)?;
         Some((stream.session, stream.id?))
     }))
 }
@@ -69,7 +69,7 @@ pub(super) fn with_connection<T>(
     Ok(with_state(c, |state| {
         state
             .sessions
-            .get_mut(&session)?
+            .get_mut(session)?
             .connection
             .as_mut()
             .map(|connection| f(connection, id))
@@ -107,12 +107,12 @@ pub(in super::super) fn init(
     set_flag(c, stream, stream_flags::READY, true)?;
     if let Some(key) = handle_of(c, stream)? {
         with_state(c, |state| {
-            let Some(handle) = state.streams.get_mut(&key) else {
+            let Some(handle) = state.streams.get_mut(key) else {
                 return;
             };
             handle.id = Some(id);
             let session = handle.session;
-            if let Some(session) = state.sessions.get_mut(&session) {
+            if let Some(session) = state.sessions.get_mut(session) {
                 session.pending.retain(|pending| *pending != key);
                 session.streams.insert(id, key);
             }
@@ -132,7 +132,7 @@ pub(in super::super) fn set_pending_request(
         return Ok(());
     };
     with_state(c, |state| {
-        if let Some(handle) = state.streams.get_mut(&key) {
+        if let Some(handle) = state.streams.get_mut(key) {
             handle.request = Some(request);
         }
     });
@@ -149,7 +149,7 @@ pub(in super::super) fn take_pending_request(
     Ok(with_state(c, |state| {
         state
             .streams
-            .get_mut(&key)
+            .get_mut(key)
             .and_then(|handle| handle.request.take())
     }))
 }
@@ -222,7 +222,7 @@ pub(super) fn buffered_length(c: &mut Context<'_>, stream: RootId) -> Outcome {
             with_state(c, |state| {
                 state
                     .streams
-                    .get(&key)
+                    .get(key)
                     .map_or(0, |stream| stream.writes.len())
             })
         })

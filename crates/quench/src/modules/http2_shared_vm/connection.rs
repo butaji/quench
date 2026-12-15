@@ -7,7 +7,7 @@
 use super::frame::{self, flags, ErrorCode, Kind, SettingId};
 use super::hpack::{Decoder, Encoder, Field};
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
-use rustc_hash::FxHashMap;
+use quench_runtime::dense_map::FlatMap;
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -399,7 +399,7 @@ pub(super) struct Connection {
     input: Vec<u8>,
     preface: Preface,
     output: Vec<u8>,
-    streams: FxHashMap<u32, Stream>,
+    streams: FlatMap<u32, Stream>,
     /// The open streams' ids in the order they opened, the order their DATA is framed in.
     opened: Vec<u32>,
     next_stream_id: u32,
