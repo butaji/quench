@@ -3,7 +3,7 @@
 //! the staged rows (`staged/{captures,names,global}.rs`) ask the frame for. Each row's operand
 //! holes are consumed in the order the stage's `site` calls name them, as the hand rows did.
 
-use crate::bytecode::Register;
+use crate::bytecode::{Atom, Register};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::Places;
@@ -129,7 +129,7 @@ impl GlobalFrame<Concrete> for Places {
         &mut self,
         stage: &mut Concrete,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),

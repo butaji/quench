@@ -23,9 +23,9 @@ use std::marker::PhantomData;
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
 
-pub(crate) const DEST: Register = 0;
-pub(crate) const LEFT: Register = HOLE_A as Register;
-pub(crate) const RIGHT: Register = HOLE_B as Register;
+pub(crate) const DEST: Register = Register::from_raw(0);
+pub(crate) const LEFT: Register = Register::from_raw(HOLE_A as u16);
+pub(crate) const RIGHT: Register = Register::from_raw(HOLE_B as u16);
 
 
 /// The staged Number operation over the row's places: its word, `None` where it left.

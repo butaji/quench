@@ -67,13 +67,13 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let base = self.fn_mut().alloc_regs(ITER_RESULT_OFFSET + var_storages.len() as u16);
         self.move_storage_into(base, state.0);
-        self.move_storage_into(base + 1, state.1);
-        self.move_storage_into(base + 2, state.2);
+        self.move_storage_into(base.offset(1), state.1);
+        self.move_storage_into(base.offset(2), state.2);
         self.fn_mut()
             .code
             .emit_iterator_call(base, var_storages.len() as u16);
         for (offset, &st) in var_storages.iter().enumerate() {
-            self.store_reg_to_storage(st, base + ITER_RESULT_OFFSET + offset as u16);
+            self.store_reg_to_storage(st, base.offset(ITER_RESULT_OFFSET + offset as u16));
         }
         self.fn_mut().next_reg = saved;
     }

@@ -5,7 +5,7 @@ use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    Atom, ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::{ArithmeticMode, TruthRule};
@@ -126,7 +126,7 @@ impl Compiler {
             VarStorage::Slot(slot) => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(src, 0, 0, u32::from(slot));
+                    .emit_store_local(src, Register::from_raw(0), 0, u32::from(slot));
             }
         }
     }
@@ -225,7 +225,7 @@ impl Compiler {
         }
     }
 
-    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: u32) {
+    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: Atom) {
         let saved = self.fn_mut().next_reg;
         let env_reg = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();

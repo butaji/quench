@@ -70,7 +70,7 @@ impl LexScope {
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
             loop_scope: false,
-            saved_next_reg: promoted + 1,
+            saved_next_reg: Register::from_raw(promoted + 1),
         }
     }
 }
@@ -197,7 +197,7 @@ impl FnState {
     }
 
     pub(super) fn promoted_parameters(&self) -> Register {
-        self.scopes[0].saved_next_reg - 1
+        Register::from_raw(self.scopes[0].saved_next_reg.raw() - 1)
     }
 
     /// Only functions that use the receiver ask frame entry to initialize it.
@@ -213,7 +213,7 @@ impl FnState {
 
     pub(super) fn alloc_regs(&mut self, count: u16) -> Register {
         let base = self.next_reg;
-        self.next_reg += count;
+        self.next_reg = self.next_reg.offset(count);
         if self.next_reg > self.max_reg {
             self.max_reg = self.next_reg;
         }
@@ -347,7 +347,7 @@ impl FnState {
             name: None,
             params: self.params,
             locals: self.locals,
-            registers: self.max_reg,
+            registers: self.max_reg.raw(),
             undefined_register: self.undefined_register,
             rest: self.rest,
             strict: true,

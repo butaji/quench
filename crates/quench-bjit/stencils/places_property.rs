@@ -9,7 +9,7 @@
 //! callouts below. Each callout reads the row's holes through `stage.site(..)` in the order the
 //! hand row read them, so the hole order of every row is unchanged.
 
-use crate::bytecode::{FieldLookup, Operand, Register};
+use crate::bytecode::{Atom, FieldLookup, Operand, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::stage::stage_site;
 use crate::layout::{
@@ -244,7 +244,7 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         miss: (),
     ) -> Option<u64> {
@@ -278,7 +278,7 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         value: u64,
         miss: (),

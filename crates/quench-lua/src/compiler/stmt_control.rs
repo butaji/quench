@@ -91,11 +91,11 @@ impl Compiler {
         for (offset, &slot) in slots.iter().rev().enumerate() {
             self.fn_mut()
                 .code
-                .emit_load_local(base + offset as Register, 0, 0, u32::from(slot));
+                .emit_load_local(base.offset(offset as u16), 0, 0, u32::from(slot));
         }
         self.fn_mut()
             .code
-            .emit_close_scope(err_reg, base, slots.len() as Register);
+            .emit_close_scope(err_reg, base, slots.len() as u16);
         self.fn_mut().next_reg = saved;
     }
 

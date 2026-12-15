@@ -14,7 +14,7 @@ pub fn named(program: &ResidualProgram, name: &str) -> usize {
     (0..program.functions.len())
         .find(|&index| {
             let atom = program.function(index).name;
-            atom.and_then(|atom| program.atoms.get(atom as usize))
+            atom.and_then(|atom| program.atoms.get(atom.index()))
                 .is_some_and(|text| text == name)
         })
         .unwrap_or_else(|| panic!("no function {name}"))

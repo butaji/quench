@@ -206,10 +206,13 @@ mod operands;
 #[allow(dead_code)]
 mod register_list;
 
+/// The interned id newtypes (`bytecode/ids.rs`): a register and an atom are distinct types here too.
+#[path = "../../quench-runtime/src/bytecode/ids.rs"]
+mod ids;
+
 /// The register, atom and operand names the staged rows take.
 pub(crate) mod bytecode {
-    pub(crate) type Register = u16;
-    pub(crate) type Atom = u32;
+    pub(crate) use super::ids::{Atom, Register};
     pub(crate) use super::operands::{
         ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,

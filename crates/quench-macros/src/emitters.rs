@@ -72,6 +72,19 @@ fn is(role: &Ident, name: &str) -> bool {
     role == name
 }
 
+/// The field roles that name a register: their emitter parameter is a `Register`. Every other
+/// packed role (flags, cache sites, counts, offsets) is a raw `u16` word the constructor packs.
+const REGISTER_ROLES: [&str; 8] = [
+    "Register",
+    "ResultRegister",
+    "OptionalRegister",
+    "OptionalReadRegister",
+    "WriteRegister",
+    "ReadWriteRegister",
+    "RegisterWindowBase",
+    "LoopWindowBase",
+];
+
 fn constructor(row: &Row) -> Option<TokenStream> {
     if row.fields.iter().any(|role| is(role, "WideIndexChunk")) {
         return None;
@@ -96,29 +109,35 @@ fn signature(row: &Row) -> (Vec<TokenStream>, Vec<TokenStream>) {
     let mut arguments = Vec::new();
     for (role, field) in row.fields.iter().zip(["a", "b", "c"]) {
         if is(role, "Unused") {
-            arguments.push(quote!(0));
+            arguments.push(quote!(Register::from_raw(0)));
             continue;
         }
         let field = format_ident!("{field}");
         if is(role, "Operand") {
             parameters.push(quote!(#field: Operand));
-            arguments.push(quote!(#field.0));
-        } else {
+            arguments.push(quote!(Register::from_raw(#field.0)));
+        } else if REGISTER_ROLES.iter().any(|name| is(role, name)) {
             parameters.push(quote!(#field: Register));
             arguments.push(quote!(#field));
+        } else {
+            parameters.push(quote!(#field: u16));
+            arguments.push(quote!(Register::from_raw(#field)));
         }
     }
-    let immediate = row
-        .meaning
-        .as_ref()
-        .is_none_or(|meaning| !is(meaning, "Unused"));
-    if immediate {
-        parameters.push(quote!(imm: u32));
-        arguments.push(quote!(imm));
-    } else {
-        arguments.push(quote!(0));
-    }
+    let (immediate_parameters, immediate_argument) = immediate(row);
+    parameters.extend(immediate_parameters);
+    arguments.push(immediate_argument);
     (parameters, arguments)
+}
+
+/// The immediate's parameter (none where the row reads no immediate) and its `emit_op` argument: an
+/// `AtomIndex` immediate is an `Atom`, any other a raw `u32`.
+fn immediate(row: &Row) -> (Vec<TokenStream>, TokenStream) {
+    match &row.meaning {
+        Some(meaning) if is(meaning, "Unused") => (Vec::new(), quote!(0)),
+        Some(meaning) if is(meaning, "AtomIndex") => (vec![quote!(imm: Atom)], quote!(imm.raw())),
+        _ => (vec![quote!(imm: u32)], quote!(imm)),
+    }
 }
 
 /// The emitter's doc line: the row's fields and what its immediate means.

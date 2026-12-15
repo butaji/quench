@@ -172,7 +172,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(regs[idx], 0, 0, u32::from(slot));
+                    .emit_store_local(regs[idx], Register::from_raw(0), 0, u32::from(slot));
                 if is_close {
                     self.fn_mut().mark_close_slot(slot);
                 }
@@ -203,7 +203,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(reg, 0, 0, u32::from(slot));
+                    .emit_store_local(reg, Register::from_raw(0), 0, u32::from(slot));
             }
         }
         self.fn_mut().next_reg = saved;
@@ -223,7 +223,7 @@ impl Compiler {
                 self.fn_mut().code.emit_make_closure(tmp, fid);
                 self.fn_mut()
                     .code
-                    .emit_store_local(tmp, 0, 0, u32::from(slot));
+                    .emit_store_local(tmp, Register::from_raw(0), 0, u32::from(slot));
                 self.fn_mut().next_reg = tmp;
             }
         }

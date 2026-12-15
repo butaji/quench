@@ -23,7 +23,7 @@ impl Definer<'_, '_, '_> {
         let Some(Effect::Field { base, atom, access }) = before.effect else {
             return Ok((None, None));
         };
-        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?");
+        let name = || self.module.program.atoms.get(atom.index()).unwrap_or("?");
         // The receiver must be a record even when its field has no residual word.
         let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
             .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
@@ -44,7 +44,7 @@ impl Definer<'_, '_, '_> {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
-                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>
+                if homes::rep_of(&*self.module.stage(), before.slots[value.index()])? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
@@ -93,7 +93,7 @@ impl Definer<'_, '_, '_> {
             return self.defines_static(pc, instruction, register);
         }
         if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = before.slots[usize::from(instruction.register_a())];
+            let stored = before.slots[instruction.register_a().index()];
             return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
         }
         Ok(false)
@@ -117,7 +117,7 @@ impl Definer<'_, '_, '_> {
             .as_ref()
             .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
             .ok_or(Missing::Unread)?;
-        let value = after.slots[usize::from(result)].value;
+        let value = after.slots[result.index()].value;
         let site = match *self.module.stage().sites(value) {
             [site] => site,
             _ => return Err(Missing::NoLayout),

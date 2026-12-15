@@ -5,7 +5,7 @@ use super::expr::peel_parens;
 use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
 use quench_runtime::bytecode::Emit as _;
-use quench_runtime::bytecode::{ImmediateLayout, Register};
+use quench_runtime::bytecode::{Atom, ImmediateLayout, Register};
 
 enum EvalLValue {
     Name(String),
@@ -79,7 +79,7 @@ impl Compiler {
                 let t = self.compile_expr_to_reg(table);
                 let k = self.compile_expr_to_reg(key);
                 let v = self.compile_expr_to_reg(value);
-                self.fn_mut().code.emit_set_index(v, t, k, 0);
+                self.fn_mut().code.emit_set_index(v, t, k);
                 self.fn_mut().next_reg = saved;
                 Ok(true)
             }
@@ -118,7 +118,7 @@ impl Compiler {
                     .emit_set_field(val_reg, *table, site, atom);
             }
             EvalLValue::Index { table, key } => {
-                self.fn_mut().code.emit_set_index(val_reg, *table, *key, 0);
+                self.fn_mut().code.emit_set_index(val_reg, *table, *key);
             }
         }
         Ok(())
@@ -140,7 +140,7 @@ impl Compiler {
             VarLookup::Local { slot, .. } => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(val_reg, 0, 0, u32::from(slot));
+                    .emit_store_local(val_reg, Register::from_raw(0), 0, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
@@ -154,7 +154,7 @@ impl Compiler {
         Ok(())
     }
 
-    fn store_env_field(&mut self, val_reg: Register, depth: Option<u16>, slot: u16, atom: u32) {
+    fn store_env_field(&mut self, val_reg: Register, depth: Option<u16>, slot: u16, atom: Atom) {
         let saved = self.fn_mut().next_reg;
         let env_r = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
@@ -224,12 +224,12 @@ impl Compiler {
                 if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
                     self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
                     self.compile_call_expr(call, regs[0], false);
-                    self.emit_direct_call(helper, 0, 0, regs[1], false);
+                    self.emit_direct_call(helper, Register::from_raw(0), 0, regs[1], false);
                 } else {
                     let extra = self.fn_mut().alloc_reg();
                     self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
                     self.compile_call_expr(call, regs[0], false);
-                    self.emit_direct_call(helper, 0, 0, extra, false);
+                    self.emit_direct_call(helper, Register::from_raw(0), 0, extra, false);
                     let idx_r = self.fn_mut().alloc_reg();
                     for (offset, &r) in regs[1..].iter().enumerate() {
                         let ci = self.prog.const_exact_int(offset as i64);

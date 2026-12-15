@@ -150,16 +150,16 @@ impl Compiler {
     }
 
     fn bind_child_params(&mut self, child: &mut FnState, names: &[String]) {
-        if child.promoted_parameters() != 0 {
+        if child.promoted_parameters().raw() != 0 {
             let p_atom = self.prog.intern(PARAM_ATOM_NAME);
             for (slot, pname) in names.iter().enumerate() {
                 let s = slot as u16;
                 child.local_registers.push(LocalRegister {
                     local: s,
-                    register: s,
+                    register: Register::from_raw(s),
                 });
                 child.local_atoms.push(p_atom);
-                child.push_var(pname.clone(), VarStorage::Reg(s), false);
+                child.push_var(pname.clone(), VarStorage::Reg(Register::from_raw(s)), false);
             }
             return;
         }
