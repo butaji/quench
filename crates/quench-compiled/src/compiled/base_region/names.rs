@@ -39,12 +39,15 @@ impl Name {
     }
 }
 
-/// The naming `instruction` runs where its site recorded one that a row may hold.
-pub fn of(known: Known, instruction: WideInstruction) -> Option<Name> {
+/// The naming `instruction` runs where its site recorded one that a row may hold, `operation` being its decoded operation.
+pub fn of(
+    known: Known,
+    instruction: WideInstruction,
+    operation: Option<&quench_runtime::staged::Operation<(), ()>>,
+) -> Option<Name> {
     let names = known.names?;
-    if !quench_runtime::staged::meaning_facts::is_set_function_name_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    ) || instruction.result_flags() != 0
+    if !quench_runtime::staged::meaning_facts::is_set_function_name_operation(operation)
+        || instruction.result_flags() != 0
     {
         return None;
     }

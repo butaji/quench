@@ -83,12 +83,15 @@ fn receiver(instruction: WideInstruction) -> Option<Register> {
 /// The add `instruction` runs where its site recorded a transition that a row may hold: the atom
 /// is unnamed by method caches, the receiver is no result of the frame's own completion, and the
 /// storage form can take the slot.
-pub fn of(known: Known, instruction: WideInstruction) -> Option<Add> {
+pub fn of(
+    known: Known,
+    instruction: WideInstruction,
+    operation: Option<&quench_runtime::staged::Operation<(), ()>>,
+) -> Option<Add> {
     let adds = known.adds?;
     let defines = is_define(instruction);
-    let stores = quench_runtime::staged::meaning_facts::is_set_field_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    ) && !instruction.returns_from_frame()
+    let stores = quench_runtime::staged::meaning_facts::is_set_field_operation(operation)
+        && !instruction.returns_from_frame()
         && !instruction.writes_current_this();
     if !(defines || stores) || instruction.result_flags() != 0 {
         return None;
