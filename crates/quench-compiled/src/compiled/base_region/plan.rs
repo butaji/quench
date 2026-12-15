@@ -20,7 +20,7 @@ pub fn operand(homes: &Homes, source: Option<Source>) -> (Place, u64) {
     match source {
         Some(Source::Register(register)) => (
             homes.place(register),
-            u64::from(homes.orig[usize::from(register)]) * SLOT,
+            homes.offset(register),
         ),
         Some(Source::Constant(word)) if word >> HALF == INT_HIGH => {
             (Place::Imm, word & u64::from(u32::MAX))

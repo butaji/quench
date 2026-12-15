@@ -368,7 +368,7 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, R
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
     let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
         .then(|| {
-            call_plan::spill_part(place, layout.homes.orig[web.index()]).map(Planned::of_part)
+            call_plan::spill_part(place, layout.homes.original(web)).map(Planned::of_part)
         })
         .transpose()?;
     let stop = Planned {
