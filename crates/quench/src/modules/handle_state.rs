@@ -34,6 +34,36 @@ impl Liveness {
     }
 }
 
+/// A one-bit latch for work that is queued or under way: the first `arm` wins and the
+/// latch stays armed until `clear`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum Latch {
+    #[default]
+    Clear,
+    Armed,
+}
+
+impl Latch {
+    /// Arms the latch. Returns false when it was already armed.
+    pub(crate) fn arm(&mut self) -> bool {
+        match self {
+            Self::Clear => {
+                *self = Self::Armed;
+                true
+            }
+            Self::Armed => false,
+        }
+    }
+
+    pub(crate) fn is_armed(self) -> bool {
+        matches!(self, Self::Armed)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self::Clear;
+    }
+}
+
 /// Whether a handle keeps the event loop alive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum RefState {
