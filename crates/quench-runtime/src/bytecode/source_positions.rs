@@ -237,20 +237,11 @@ impl SourcePositionIter<'_> {
     }
 
     fn read_multi_byte(&mut self) -> u64 {
-        let mut value = 0;
-        let mut shift = 0;
-        while let Some((&byte, rest)) = self.bytes.split_first() {
-            self.bytes = rest;
-            // A stored table is validated after decoding; an overlong varint decodes to junk
-            // the validation rejects rather than shifting past the value's width.
-            value |= u64::from(byte & !quench_layout::leb128::CONTINUATION)
-                .checked_shl(shift)
-                .unwrap_or(0);
-            if byte & quench_layout::leb128::CONTINUATION == 0 {
-                break;
-            }
-            shift += quench_layout::leb128::PAYLOAD_BITS;
-        }
+        // A stored table is validated after decoding; an overlong varint decodes to junk
+        // the validation rejects rather than shifting past the value's width.
+        let mut position = 0;
+        let (value, _) = quench_layout::leb128::get_uleb(self.bytes, &mut position, u32::MAX);
+        self.bytes = &self.bytes[position..];
         value
     }
 }

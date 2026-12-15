@@ -3,7 +3,7 @@
 //! where the interpreter's does.
 
 use super::wasm_instance_stage::value_kind;
-use super::wasm_memory_walk::{MemorySink, memory};
+use super::wasm_op_walk::{MemorySink, memory};
 use super::wasm_stage::infallible;
 use super::{
     Analysis, AnalysisState, CONTEXT_MEMORY_LENGTH, CallContext, Emitter, Kind, Region, Slot, Vm,
@@ -161,14 +161,14 @@ impl Emitter<'_, '_> {
         self.operate(Binary::Add, Width::I64, host, offset)
     }
 
-    /// Lowers a linear-memory step through the walk `wasm_memory_walk` makes.
+    /// Lowers a linear-memory step through the walk `wasm_op_walk` makes.
     pub fn memory(&mut self, instruction: WideInstruction, step: Memory) {
         memory(self, instruction, step);
     }
 }
 
 /// The u-jit's linear-memory values: each step reads its operands and writes its result, the
-/// walk `wasm_memory_walk` makes.
+/// walk `wasm_op_walk` makes.
 impl MemorySink for Emitter<'_, '_> {
     type Out = ();
 

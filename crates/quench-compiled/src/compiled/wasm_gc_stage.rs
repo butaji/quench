@@ -12,7 +12,7 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
-use super::wasm_gc_walk::{GcSink, gc};
+use super::wasm_op_walk::{GcSink, gc};
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
 use quench_runtime::staged::emitted_words;
@@ -326,7 +326,7 @@ impl Emitter<'_, '_> {
 }
 
 impl Emitter<'_, '_> {
-    /// Lowers a GC step through the walk `wasm_gc_walk` makes.
+    /// Lowers a GC step through the walk `wasm_op_walk` makes.
     pub fn gc(&mut self, pc: usize, instruction: WideInstruction, op: GcOp) {
         gc(self, pc, instruction, op);
     }
@@ -356,7 +356,7 @@ impl Emitter<'_, '_> {
 }
 
 /// The u-jit's GC values: each operation lowers its staged rule over the frame, or its callout,
-/// the walk `wasm_gc_walk` makes.
+/// the walk `wasm_op_walk` makes.
 impl GcSink for Emitter<'_, '_> {
     type Out = ();
 

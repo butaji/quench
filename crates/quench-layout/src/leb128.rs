@@ -33,3 +33,25 @@ pub fn uleb_len(mut value: u64) -> usize {
     }
     length
 }
+
+/// Decodes the varint at `*position`, advancing `*position` past the bytes it reads. Reads stop
+/// before the first group whose shift reaches `max_bits`, and at the end of `bytes`; the flag is
+/// `true` only when the varint's last byte was read. Bits past `max_bits` are dropped.
+pub fn get_uleb(bytes: &[u8], position: &mut usize, max_bits: u32) -> (u64, bool) {
+    let mut value = 0u64;
+    let mut shift = 0u32;
+    loop {
+        let Some(&byte) = bytes.get(*position) else {
+            return (value, false);
+        };
+        if shift >= max_bits {
+            return (value, false);
+        }
+        value |= u64::from(byte & PAYLOAD_MASK).checked_shl(shift).unwrap_or(0);
+        shift += PAYLOAD_BITS;
+        *position += 1;
+        if byte & CONTINUATION == 0 {
+            return (value, true);
+        }
+    }
+}

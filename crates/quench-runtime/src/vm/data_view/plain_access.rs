@@ -12,97 +12,15 @@ impl Vm {
     /// does: one read of the view, one of its buffer, a bounds check, and the load or store
     /// with its byte swap. `None` leaves the call to `data_view_native`, which raises what this
     /// declines.
+    #[inline]
     pub fn plain_data_view_access(
         &mut self,
         native: Native,
         this: Value,
         args: &[Value],
     ) -> Option<Value> {
-        if data_view_setter(native) {
-            self.plain_data_view_set(native, this, args)
-        } else {
-            self.plain_data_view_get(native, this, args)
-        }
-    }
-
-    // One match per direction, one arm per element type, so each inlined copy folds its width,
-    // direction and conversion; no second call level per access.
-    #[inline]
-    fn plain_data_view_get(
-        &mut self,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Option<Value> {
-        match native {
-            Native::DataViewGetUint8 => {
-                self.data_view_access_of(Native::DataViewGetUint8, this, args)
-            }
-            Native::DataViewGetInt8 => {
-                self.data_view_access_of(Native::DataViewGetInt8, this, args)
-            }
-            Native::DataViewGetUint16 => {
-                self.data_view_access_of(Native::DataViewGetUint16, this, args)
-            }
-            Native::DataViewGetInt16 => {
-                self.data_view_access_of(Native::DataViewGetInt16, this, args)
-            }
-            Native::DataViewGetUint32 => {
-                self.data_view_access_of(Native::DataViewGetUint32, this, args)
-            }
-            Native::DataViewGetInt32 => {
-                self.data_view_access_of(Native::DataViewGetInt32, this, args)
-            }
-            Native::DataViewGetFloat16 => {
-                self.data_view_access_of(Native::DataViewGetFloat16, this, args)
-            }
-            Native::DataViewGetFloat32 => {
-                self.data_view_access_of(Native::DataViewGetFloat32, this, args)
-            }
-            Native::DataViewGetFloat64 => {
-                self.data_view_access_of(Native::DataViewGetFloat64, this, args)
-            }
-            _ => None,
-        }
-    }
-
-    #[inline]
-    fn plain_data_view_set(
-        &mut self,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Option<Value> {
-        match native {
-            Native::DataViewSetUint8 => {
-                self.data_view_access_of(Native::DataViewSetUint8, this, args)
-            }
-            Native::DataViewSetInt8 => {
-                self.data_view_access_of(Native::DataViewSetInt8, this, args)
-            }
-            Native::DataViewSetUint16 => {
-                self.data_view_access_of(Native::DataViewSetUint16, this, args)
-            }
-            Native::DataViewSetInt16 => {
-                self.data_view_access_of(Native::DataViewSetInt16, this, args)
-            }
-            Native::DataViewSetUint32 => {
-                self.data_view_access_of(Native::DataViewSetUint32, this, args)
-            }
-            Native::DataViewSetInt32 => {
-                self.data_view_access_of(Native::DataViewSetInt32, this, args)
-            }
-            Native::DataViewSetFloat16 => {
-                self.data_view_access_of(Native::DataViewSetFloat16, this, args)
-            }
-            Native::DataViewSetFloat32 => {
-                self.data_view_access_of(Native::DataViewSetFloat32, this, args)
-            }
-            Native::DataViewSetFloat64 => {
-                self.data_view_access_of(Native::DataViewSetFloat64, this, args)
-            }
-            _ => None,
-        }
+        data_view_plain_width(native)?;
+        self.data_view_access_of(native, this, args)
     }
 
     /// `plain_data_view_access` inlined into a caller that knows `native`: the width, the

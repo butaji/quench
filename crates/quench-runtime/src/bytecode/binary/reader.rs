@@ -173,13 +173,14 @@ impl<'a> BinaryReader<'a> {
     }
     #[inline]
     pub(crate) fn leb_long(&mut self) -> Result<u32, String> {
-        let mut value = 0u32;
-        for shift in (0..PACKED_MAX_BITS).step_by(leb128::PAYLOAD_BITS as usize) {
-            let byte = self.u8()?;
-            value |= u32::from(byte & leb128::PAYLOAD_MASK) << shift;
-            if byte & leb128::CONTINUATION == 0 { return Ok(value); }
+        let (value, ended) = leb128::get_uleb(self.bytes, &mut self.cursor, PACKED_MAX_BITS as u32);
+        if ended {
+            Ok(value as u32)
+        } else if self.cursor >= self.bytes.len() {
+            Err("truncated residual".into())
+        } else {
+            Err("invalid packed integer".into())
         }
-        Err("invalid packed integer".into())
     }
     #[inline]
     pub(crate) fn u64(&mut self) -> Result<u64, String> { Ok(u64::from_le_bytes(self.array()?)) }
