@@ -163,12 +163,19 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub(super) fn decode_compare(instruction: WideInstruction) -> Self {
         let comparison = Comparison::of_operator(instruction.binary_operator_field());
-        Self::CompareJump {
-            comparison,
-            left: instruction.operand_b(),
-            right: instruction.operand_c(),
-            negate: true,
-        }
+        let CompareJumpFields { comparison, left, right, negate } =
+            comparison.when_false(instruction.operand_b(), instruction.operand_c());
+        Self::CompareJump { comparison, left, right, negate }
+    }
+}
+
+#[cfg(not(stencil_build))]
+impl Comparison {
+    /// A decoded JumpBinaryFalse, including its polarity. A specialized
+    /// projection supplies the comparison and operand kinds at binding time.
+    #[inline(always)]
+    pub fn when_false(self, left: Operand, right: Operand) -> CompareJumpFields {
+        CompareJumpFields { comparison: self, left, right, negate: true }
     }
 }
 
@@ -180,35 +187,42 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Some(CompareJumpFields {
-        comparison,
-        left,
-        right,
-        negate,
-    }) = admitted::<KIND, CompareJump_, _, _>(operation)
-    else {
-        return Step::Unresolved;
-    };
-    let holds = match outcome(stage, frame, comparison, [left, right], negate) {
-        // A numeric relation already observed its binary64 path. Its int32 path
-        // established both tags, so the branch has nothing more to record.
-        Some(holds) if matches!(comparison, Comparison::Relation { .. }) => holds,
-        answer => {
-            // Keep the miss in the row. A closure here spills the interpreter
-            // frame on every int32 hit to pass it to the cold arm.
-            let holds = match answer {
-                Some(holds) => holds,
-                None => match by_vm(stage, frame, comparison, [left, right]) {
+    match admitted::<KIND, CompareJump_, _, _>(operation) {
+        Some(fields) => fields.step(stage, frame),
+        None => Step::Unresolved,
+    }
+}
+
+impl CompareJumpFields {
+    /// Execute the same typed fields whether the decoder or the row instance supplied them.
+    #[inline(always)]
+    pub fn step<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+    ) -> Step<S::Word, F::Control> {
+        let Self { comparison, left, right, negate } = self;
+        let holds = match outcome(stage, frame, comparison, [left, right], negate) {
+            // A numeric relation already observed its binary64 path. Its int32 path
+            // established both tags, so the branch has nothing more to record.
+            Some(holds) if matches!(comparison, Comparison::Relation { .. }) => holds,
+            answer => {
+                // Keep the miss in the row. A closure here spills the interpreter
+                // frame on every int32 hit to pass it to the cold arm.
+                let holds = match answer {
                     Some(holds) => holds,
-                    None => return Step::Unresolved,
-                },
-            };
-            frame.observe_operands(stage, [left, right], OperandObservation::GeneralComparison);
-            holds
-        }
-    };
-    let taken = if negate { stage.not(holds) } else { holds };
-    Step::Control(frame.branch(stage, taken))
+                    None => match by_vm(stage, frame, comparison, [left, right]) {
+                        Some(holds) => holds,
+                        None => return Step::Unresolved,
+                    },
+                };
+                frame.observe_operands(stage, [left, right], OperandObservation::GeneralComparison);
+                holds
+            }
+        };
+        let taken = if negate { stage.not(holds) } else { holds };
+        Step::Control(frame.branch(stage, taken))
+    }
 }
 
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the

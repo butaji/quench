@@ -6,7 +6,6 @@ use oxc_ast::ast::UnaryOperator;
 mod strict_equality;
 #[path = "switch_selection.rs"]
 mod switch_selection;
-#[path = "coercion/to_primitive_proofs.rs"]
 mod to_primitive_proofs;
 mod unary_operators;
 

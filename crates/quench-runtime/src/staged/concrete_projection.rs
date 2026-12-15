@@ -16,7 +16,7 @@ macro_rules! concrete_projection {
     };
     ($(#[$meta:meta])* $vis:vis fn $name:ident($($param:ident: $ty:ty $(as $conv:expr)?),* $(,)?) -> bool => $row:path, admitted) => {
         $crate::staged::concrete_projection::concrete_projection!(
-            $(#[$meta])* $vis fn $name($($param: $ty $(as $conv)?),*) -> bool => $row, with ((),), map |answer| Option::is_some(&answer)
+            $(#[$meta])* $vis fn $name($($param: $ty $(as $conv)?),*) -> bool => $row, with ((),), map |answer: Option<()>| answer.is_some()
         );
     };
     ($(#[$meta:meta])* $vis:vis fn $name:ident($($param:ident: $ty:ty $(as $conv:expr)?),* $(,)?) $(-> $ret:ty)? => $row:path $(, with ($($extra:expr),* $(,)?))? $(, map $map:expr)? $(,)?) => {

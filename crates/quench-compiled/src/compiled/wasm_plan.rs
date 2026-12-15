@@ -125,7 +125,7 @@ impl<'a> Analysis<'a> {
 
 /// Checks the lane fields of `instruction` fit, only a return leaves the frame, and the memory
 /// register is read only by the steps that name a memory.
-pub(super) fn admitted(
+pub(super) fn wasm_step_admitted(
     function: &Function,
     instruction: WideInstruction,
     step: Step,

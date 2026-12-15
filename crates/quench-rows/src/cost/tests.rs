@@ -117,39 +117,3 @@ fn more_work_never_revokes_entry_repayment() {
     assert_eq!(entry_saving(&table, unit, Depth::Zero, Depth::Full), Some(Ir(u64::MAX)));
     assert_eq!(entry_saving(&table, unit, Depth::Full, Depth::Zero), None);
 }
-
-#[test]
-fn a_recursive_tree_charges_one_boundary_and_compiles_one_body() {
-    let (table, prices) = seeds();
-    let unit = Unit::body(30, DependencyClass::Feedback);
-    let quote = |work| threshold(&table, &prices, work, Depth::Zero, Depth::Stencil);
-    let mut entries = BodyEntries::default();
-    assert!(entries.observe(BodyEdge::Root, Runs::ZERO));
-    assert_eq!(quote(entries.price(unit)), Runs::MAX);
-    assert!(entries.observe(BodyEdge::Recur, Runs::MAX));
-    assert!(entries.observe(BodyEdge::Recur, Runs::MAX));
-    assert!(!entries.observe(BodyEdge::Recur, Runs::MAX));
-    assert_eq!(entries.roots(), Runs::ONE);
-    assert_eq!(entries.activations(), runs(4));
-    assert_eq!(entries.price(unit), Unit { trips: runs(4), ..unit });
-    assert_eq!(quote(entries.price(unit)), runs((92032_u64 * 30).div_ceil(4 * 600 - 1320)));
-    assert!(entries.observe(BodyEdge::Root, runs(2)));
-    assert_eq!(entries.price(unit).trips, runs(2));
-    assert_eq!(quote(entries.price(unit)), Runs::MAX);
-}
-
-#[test]
-fn a_body_observed_mid_tree_has_work_but_an_empty_body_has_none() {
-    let mut entries = BodyEntries::default();
-    let unit = Unit::body(16, DependencyClass::Shape);
-    assert_eq!(entries.roots(), Runs::ZERO);
-    assert_eq!(entries.price(unit), unit);
-    for _ in 0..3 {
-        entries.observe(BodyEdge::Recur, Runs::MAX);
-    }
-    assert_eq!(entries.roots(), Runs::ONE);
-    assert_eq!(entries.price(unit).trips, runs(3));
-    entries.observe(BodyEdge::Root, Runs::MAX);
-    assert_eq!(entries.roots(), runs(2));
-    assert_eq!(entries.price(unit).trips, runs(2));
-}

@@ -94,6 +94,8 @@ impl Bindings {
 pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
+    /// Dense storage identities, shared by a local and every capture of it.
+    addresses: HashMap<Binding, u16>,
     rounds: crate::dataflow::Widening<Binding>,
     /// The functions the solve enters once, while no call enters them again: their environments'
     /// slots are one instance each, as a script's globals are. One per file of a module solve.
@@ -249,11 +251,20 @@ impl AbstractFrame {
     /// Only a binding with one instance has a program-wide address. Record the
     /// value the row actually transferred, before any successor joins.
     fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
-        if let Binding::Slot { slot, .. } = binding
-            && stage.single(binding)
-        {
-            self.effect = Some(Effect::Environment { slot, value, write });
+        let Binding::Slot { owner, .. } = binding else { return };
+        if !stage.single(binding) && !stage.allocated_once(owner, 0) {
+            return;
         }
+        let addresses = &mut stage.bindings_mut().addresses;
+        let next = addresses.len();
+        let slot = match addresses.entry(binding) {
+            std::collections::hash_map::Entry::Occupied(cell) => *cell.get(),
+            std::collections::hash_map::Entry::Vacant(cell) => {
+                let Ok(index) = u16::try_from(next) else { return };
+                *cell.insert(index)
+            }
+        };
+        self.effect = Some(Effect::Environment { slot, value, write });
     }
 
     /// The capture `slot`, `depth` scopes out of the running function, as the stage holds it.

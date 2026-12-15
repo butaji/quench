@@ -7,7 +7,6 @@ use super::GuidedFrame;
 use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
-use crate::staged::compare::PointerWords;
 use crate::staged::{
     ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
     NumericFrame, NumericStage, NumericUpdate, Stage,
@@ -103,6 +102,21 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
                 update: NumericUpdate,
                 source: Register,
             ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            #[cfg(not(stencil_build))]
+            fn static_operands(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                operands: [Operand; 2],
+            ) -> Option<crate::staged::compare::PairFact> => pass;
+            #[cfg(not(stencil_build))]
+            fn absent_equal(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                operands: [Operand; 2],
+                strict: bool,
+            ) -> Option<GuidedCond<S>> => opt_cond;
+            #[cfg(not(stencil_build))]
+            fn identity_typed(&mut self, @stage stage: &mut Guided<S>, operands: [Operand; 2]) -> bool => pass;
         }
         shared {
             fn miss(&self) -> S::Miss => pass;

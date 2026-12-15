@@ -60,14 +60,14 @@ macro_rules! forward_stage {
         mut {
             $(
                 $(#[$meta:meta])*
-                fn $name:ident(&mut self $(, $($(@$kind:ident)? $arg:ident : $ty:ty),* )? $(,)?)
+                fn $name:ident(&mut self $(, $($(@$kind:ident)? $arg:ident : $ty:ty),* $(,)? )?)
                     $(-> $ret:ty)? => $result:ident $(, note $hook:path, $prim:expr)?;
             )*
         }
         shared {
             $(
                 $(#[$smeta:meta])*
-                fn $sname:ident(&self $(, $($(@$skind:ident)? $sarg:ident : $sty:ty),* )? $(,)?)
+                fn $sname:ident(&self $(, $($(@$skind:ident)? $sarg:ident : $sty:ty),* $(,)? )?)
                     $(-> $sret:ty)? => $sresult:ident;
             )*
         }

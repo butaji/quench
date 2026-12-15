@@ -4,6 +4,7 @@
 use super::super::array_dense::DenseReceiver;
 use super::super::array_view::{Match, Search};
 use super::super::*;
+use crate::vm::array_dense::DenseReceiver;
 
 /// The `indexOf`-style result for "not found".
 const NOT_FOUND: i32 = -1;

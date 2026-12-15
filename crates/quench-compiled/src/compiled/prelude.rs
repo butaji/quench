@@ -2,13 +2,9 @@
 //! unchanged. A file takes them with `use crate::compiled::prelude::*;` and keeps its own imports; a name
 //! imported `as _` stays in its file, since an underscore import is not glob-importable.
 
-#[cfg(feature = "test-support")]
-pub(crate) use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-#[cfg(feature = "test-support")]
-pub(crate) use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
-#[cfg(feature = "test-support")]
-pub(crate) use cranelift_codegen::ir::{self, types};
-#[cfg(feature = "test-support")]
+pub(crate) use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+pub(crate) use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
+pub(crate) use quench_emit::codegen::ir::{self, types};
 pub(crate) use crate::compiled::*;
 #[cfg(feature = "test-support")]
 pub(crate) use crate::compiled::ahead_images::AheadImages;

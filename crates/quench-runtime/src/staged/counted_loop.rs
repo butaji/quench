@@ -430,8 +430,10 @@ mod trips;
 pub use trips::Trips;
 
 /// The window registers a `Prep` row reads (`inputs`).
+#[cfg(not(stencil_build))]
 const PREP_INPUTS: usize = 3;
 /// The window registers a `Step` row reads (`inputs`).
+#[cfg(not(stencil_build))]
 const STEP_INPUTS: usize = 5;
 
 #[cfg(not(stencil_build))]

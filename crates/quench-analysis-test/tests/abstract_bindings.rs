@@ -135,7 +135,10 @@ fn only_the_single_activation_has_a_program_wide_cell() {
     let store = |effect| matches!(effect, Some(Effect::Environment { write: true, .. }));
     let once = common::solved(source, "owner");
     assert!(once.before.iter().flatten().any(|frame| store(frame.effect)));
-    let nested = solved_from_script(source, "owner");
+    let direct = solved_from_script(source, "owner");
+    assert!(direct.before.iter().flatten().any(|frame| store(frame.effect)));
+    // A second call retires the single direct edge and its cell proof.
+    let nested = solved_from_script(&format!("{source} owner(1);"), "owner");
     assert!(!nested.before.iter().flatten().any(|frame| store(frame.effect)));
 }
 

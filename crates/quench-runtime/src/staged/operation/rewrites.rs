@@ -34,6 +34,26 @@ impl<W, P> Operation<W, P> {
         self.project_with(before.arguments(), before.effect())
     }
 
+    /// Only a transfer of a held value disappears. A static return value
+    /// cannot discharge a call, a checked access or an observable write.
+    #[cfg(not(stencil_build))]
+    pub fn transferred(self, proof: Option<&crate::staged::proofs::StaticResult>) -> Self {
+        if proof.is_none() {
+            return self;
+        }
+        match self {
+            Self::LoadName { .. }
+            | Self::LoadEnvLocal { .. }
+            | Self::StoreEnvLocal { .. }
+            | Self::LoadCapture { .. }
+            | Self::StoreCapture { .. }
+            | Self::LoadLocalPlain { .. }
+            | Self::StoreLocalPlain { .. }
+            | Self::Allocate { allocation: Allocation::Closure { .. }, .. } => Self::Nop,
+            other => other,
+        }
+    }
+
     /// Replay and sealed row projection substitute the same argument window
     /// before applying the effect, retaining the original receiver and result.
     #[cfg(not(stencil_build))]

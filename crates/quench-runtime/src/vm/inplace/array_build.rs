@@ -3,6 +3,7 @@
 //! answers `None` so the general native runs.
 use super::super::array_dense::DenseReceiver;
 use super::super::*;
+use crate::vm::array_dense::DenseReceiver;
 use super::ascii_text::{ascii_bytes, owned_flat_ascii};
 use crate::vm::wtf16::{JsString, MAX_STRING_UNITS, Units};
 use std::mem::MaybeUninit;

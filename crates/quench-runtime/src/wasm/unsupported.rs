@@ -4,11 +4,11 @@
 use std::fmt;
 
 macro_rules! wasm_unsupported {
-    ($($(#[$meta:meta])* $reason:ident => $message:literal,)*) => {
+    ($( $(#[$meta:meta])* $reason:ident => $message:literal,)*) => {
         /// Why the shared Wasm lowering refuses a function, constant, section or start entry.
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub(crate) enum WasmUnsupported {
-            $($(#[$meta])* $reason,)*
+            $( $(#[$meta])* $reason,)*
             /// An operator the lowering does not handle, as its `Debug` text.
             Operator(String),
             /// The text of a wasmparser, evaluator or validation error, forwarded unchanged.
@@ -18,7 +18,7 @@ macro_rules! wasm_unsupported {
         impl fmt::Display for WasmUnsupported {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match self {
-                    $($(#[$meta])* Self::$reason => f.write_str($message),)*
+                    $( $(#[$meta])* Self::$reason => f.write_str($message),)*
                     Self::Operator(operator) => {
                         write!(f, "unsupported shared Wasm operator: {operator}")
                     }
