@@ -208,31 +208,33 @@ pub fn decode_identifier_escapes(name: &str) -> Option<String> {
 
 /// Plain identifiers already have their final spelling. Only escapes require UTF-16 decoding.
 pub fn identifier_name(name: &str) -> Option<Cow<'_, str>> {
-    let Some((prefix, mut rest)) = name.split_once('\\') else {
+    if !name.as_bytes().contains(&b'\\') {
         return Some(Cow::Borrowed(name));
-    };
+    }
     let mut units = Vec::with_capacity(name.len());
-    units.extend(prefix.encode_utf16());
-    loop {
-        let escape = rest.strip_prefix('u')?;
-        let (digits, suffix) = match escape.strip_prefix('{') {
-            Some(braced) => braced.split_once('}')?,
-            None => escape.split_at_checked(UNICODE_ESCAPE_DIGITS)?,
+    let mut chars = name.chars();
+    while let Some(ch) = chars.next() {
+        let value = match ch {
+            '\\' => unicode_escape_value(&mut chars)?,
+            _ => u32::from(ch),
         };
-        // from_str_radix accepts a leading plus, which is not an escape digit.
-        if digits.starts_with('+') {
-            return None;
-        }
-        let value = u32::from_str_radix(digits, UNICODE_ESCAPE_RADIX).ok()?;
         push_escaped_units(&mut units, value)?;
-        let Some((plain, tail)) = suffix.split_once('\\') else {
-            units.extend(suffix.encode_utf16());
-            break;
-        };
-        units.extend(plain.encode_utf16());
-        rest = tail;
     }
     String::from_utf16(&units).ok().map(Cow::Owned)
+}
+
+fn unicode_escape_value(chars: &mut std::str::Chars<'_>) -> Option<u32> {
+    let escape = chars.as_str().strip_prefix('u')?;
+    let (digits, rest) = match escape.strip_prefix('{') {
+        Some(braced) => braced.split_once('}')?,
+        None => escape.split_at_checked(UNICODE_ESCAPE_DIGITS)?,
+    };
+    // from_str_radix accepts a leading plus, which is not an escape digit.
+    if digits.starts_with('+') {
+        return None;
+    }
+    *chars = rest.chars();
+    u32::from_str_radix(digits, UNICODE_ESCAPE_RADIX).ok()
 }
 
 /// Appends the UTF-16 units of the code point `value` that an escape names.
