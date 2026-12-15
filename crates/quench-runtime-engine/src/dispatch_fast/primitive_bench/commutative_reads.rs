@@ -111,16 +111,32 @@ fn check_alias_state<const OP: u32>(
     let before = number_value_operator::<OP>(baseline.get(Register::from_raw(op.b)), baseline.get(Register::from_raw(op.c)));
     let after = number_value_operator::<OP>(operands.0, operands.1);
     assert_eq!(before, after);
+    assert_operand_order::<OP>(op, baseline, operands);
+    store_results(op, baseline, candidate, before, after);
+    assert_eq!(expected, actual);
+}
+
+/// A non-commutative operator reads its operands in the order the instruction names them.
+fn assert_operand_order<const OP: u32>(op: &LaneInstruction, baseline: Registers, operands: (Value, Value)) {
     if !number_result_is_commutative(OP) {
         assert_eq!(operands, (baseline.get(Register::from_raw(op.b)), baseline.get(Register::from_raw(op.c))));
     }
+}
+
+/// Writes each result of `op` (where it has one) into its destination, in the baseline and the candidate.
+fn store_results(
+    op: &LaneInstruction,
+    baseline: Registers,
+    candidate: Registers,
+    before: Option<Value>,
+    after: Option<Value>,
+) {
     if let Some(value) = before {
         baseline.set(Register::from_raw(op.a), value);
     }
     if let Some(value) = after {
         candidate.set(Register::from_raw(op.a), value);
     }
-    assert_eq!(expected, actual);
 }
 
 #[test]

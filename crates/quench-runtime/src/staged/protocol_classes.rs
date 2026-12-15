@@ -101,82 +101,88 @@ fn field_definition(instruction: WideInstruction, route: ProtocolClassRoute) -> 
 }
 
 #[cfg(not(stencil_build))]
+/// The step a private-name opcode denotes, `None` for any other opcode.
+fn private_name_definition(instruction: WideInstruction, route: ProtocolClassRoute) -> Option<ClassStep> {
+    Some(match route {
+        ProtocolClassRoute::MarkPrivateName => ClassStep::MarkPrivateName {
+            atom: instruction.atom_index(),
+        },
+        ProtocolClassRoute::CheckPrivate => ClassStep::CheckPrivate {
+            atom: instruction.atom_index(),
+        },
+        ProtocolClassRoute::PrivateIn => ClassStep::PrivateIn {
+            atom: instruction.atom_index(),
+        },
+        ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
+            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::SetFunctionName |
+            ProtocolClassRoute::SetFunctionNameKey | ProtocolClassRoute::SetFunctionDebugName |
+            ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
+            ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
+            ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
+    })
+}
+
+#[cfg(not(stencil_build))]
 /// The private-name steps: branding, the membership check and `#atom in object`.
 #[inline]
 fn private_name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op().protocol_class_route() {
+    let route = instruction.op().protocol_class_route();
+    let step = private_name_definition(instruction, route)?;
+    let (destination, operands) = match route {
         ProtocolClassRoute::MarkPrivateName => (
-            ClassStep::MarkPrivateName {
-                atom: instruction.atom_index(),
-            },
             None,
             [
                 Some(instruction.register_b()),
                 Some(instruction.register_c()),
             ],
         ),
-        ProtocolClassRoute::CheckPrivate => (
-            ClassStep::CheckPrivate {
-                atom: instruction.atom_index(),
-            },
-            None,
-            [Some(instruction.register_a()), None],
-        ),
-        ProtocolClassRoute::PrivateIn => (
-            ClassStep::PrivateIn {
-                atom: instruction.atom_index(),
-            },
+        ProtocolClassRoute::CheckPrivate => (None, [Some(instruction.register_a()), None]),
+        // `PrivateIn`, the only other route `private_name_definition` admits.
+        _ => (
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-                ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
-            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::SetFunctionName |
-            ProtocolClassRoute::SetFunctionNameKey | ProtocolClassRoute::SetFunctionDebugName |
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The step a function-naming opcode denotes, `None` for any other opcode.
+fn function_name_definition(instruction: WideInstruction, route: ProtocolClassRoute) -> Option<ClassStep> {
+    Some(match route {
+        ProtocolClassRoute::SetFunctionName => ClassStep::SetFunctionName {
+            atom: instruction.atom_index(),
+            site: instruction.cache_site_index(),
+        },
+        ProtocolClassRoute::SetFunctionNameKey => ClassStep::SetFunctionNameKey {
+            prefix: instruction.function_name_prefix(),
+        },
+        ProtocolClassRoute::SetFunctionDebugName => ClassStep::SetFunctionDebugName {
+            atom: instruction.atom_index(),
+        },
+        ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
+            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::MarkPrivateName |
+            ProtocolClassRoute::CheckPrivate | ProtocolClassRoute::PrivateIn |
             ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
             ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
             ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
-    };
-    Some((step, destination, operands))
+    })
 }
 
 #[cfg(not(stencil_build))]
 /// The function-naming steps: a function's name (by atom or by key) and its debug name.
 #[inline]
 fn function_name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op().protocol_class_route() {
-        ProtocolClassRoute::SetFunctionName => (
-            ClassStep::SetFunctionName {
-                atom: instruction.atom_index(),
-                site: instruction.cache_site_index(),
-            },
-            None,
-            [Some(instruction.register_a()), None],
-        ),
-        ProtocolClassRoute::SetFunctionNameKey => (
-            ClassStep::SetFunctionNameKey {
-                prefix: instruction.function_name_prefix(),
-            },
-            None,
-            [
-                Some(instruction.register_a()),
-                Some(instruction.register_b()),
-            ],
-        ),
-        ProtocolClassRoute::SetFunctionDebugName => (
-            ClassStep::SetFunctionDebugName {
-                atom: instruction.atom_index(),
-            },
-            None,
-            [Some(instruction.register_a()), None],
-        ),
-                ProtocolClassRoute::DefineField | ProtocolClassRoute::DefineComputedField |
-            ProtocolClassRoute::DefinePrivateField | ProtocolClassRoute::MarkPrivateName |
-            ProtocolClassRoute::CheckPrivate | ProtocolClassRoute::PrivateIn |
-            ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
-            ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
-            ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
+    let route = instruction.op().protocol_class_route();
+    let step = function_name_definition(instruction, route)?;
+    let operands = match route {
+        ProtocolClassRoute::SetFunctionNameKey => [
+            Some(instruction.register_a()),
+            Some(instruction.register_b()),
+        ],
+        _ => [Some(instruction.register_a()), None],
     };
-    Some((step, destination, operands))
+    Some((step, None, operands))
 }
 
 #[cfg(not(stencil_build))]

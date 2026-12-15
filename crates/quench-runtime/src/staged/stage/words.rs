@@ -49,7 +49,7 @@ pub fn run_words_loop<S, const N: usize>(
 
 /// Default `Stage::choose_leaving` over `Stage::choose`: tracks arm exit via a local flag.
 #[inline(always)]
-pub fn choose_leaving_by_rows<S: super::Stage + ?Sized>(
+pub fn choose_leaving_by_rows<S: super::super::Stage + ?Sized>(
     stage: &mut S,
     cond: S::Cond,
     then: impl FnOnce(&mut S) -> Option<S::Word>,
@@ -97,7 +97,7 @@ where
 
 /// Default `Stage::effect_if` over `Stage::choose`: runs `then` or `cold` without joining values.
 #[inline(always)]
-pub fn effect_if_by_rows<S: super::Stage + ?Sized>(
+pub fn effect_if_by_rows<S: super::super::Stage + ?Sized>(
     stage: &mut S,
     cond: S::Cond,
     then: impl FnOnce(&mut S),

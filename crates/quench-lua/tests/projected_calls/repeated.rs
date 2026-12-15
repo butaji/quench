@@ -82,7 +82,7 @@ fn closed_motion_and_its_negated_check_have_opposite_answers() {
 
 #[test]
 fn closed_motion_provisions_every_dispatch_version_and_preserves_calls() {
-    use quench_runtime::staged::{Operation, closed_world, program_set::ProgramSet};
+    use quench_runtime::staged::{closed_world, program_set::ProgramSet};
 
     let source = include_bytes!("../../../../quench-bench/lua/awfy/nbody.lua");
     let program = super::compiler::compile_chunk(source, "motion.lua").unwrap();
@@ -90,35 +90,69 @@ fn closed_motion_provisions_every_dispatch_version_and_preserves_calls() {
     let stage = closed_world::Stage::bare_host(&super::LuaHost::new("motion.lua", Vec::new()), "_G");
     let world = closed_world::solve(stage, &set, &[0]).unwrap();
     let mut versions = std::collections::HashSet::new();
-    let mut transfers = 0;
     let mut held_fields = std::collections::HashSet::new();
+    let mut transfers = 0;
     for index in 0..world.summary_count() as u32 {
-        let Some(source) = world.proven(|p| p.source_of(index)) else { continue };
-        for (pc, instruction) in set.instructions(source).into_iter().enumerate() {
-            let Some(row) = world.row(index, pc) else { continue };
-            let held = world.proven(|p| p.static_result(&set, index, pc, instruction)).unwrap();
-            if held.is_some() && matches!(row.effect(), Some(Effect::Field { .. })) {
-                held_fields.insert(index);
-            }
-            if let Some(Effect::Direct(target)) = row.effect() {
-                assert!(world.reached(target));
-                assert!(held.is_none());
-                if target as usize >= set.function_count() {
-                    versions.insert(target);
-                }
-            }
-            let op = Operation::<(), ()>::decode_projected(instruction, set.context(source), (|| (), ()), false);
-            if let Some(op @ (Operation::LoadName { .. } | Operation::Allocate {
-                allocation: quench_runtime::staged::Allocation::Closure { .. }, ..
-            })) = op {
-                assert!(matches!(op.transferred(held.as_ref()), Operation::Nop));
-                transfers += 1;
-            }
-        }
+        transfers += check_motion_function(&world, &set, index, &mut versions, &mut held_fields);
     }
     assert!(transfers > 0);
     assert!(versions.len() >= 2);
     assert!(versions.is_subset(&held_fields));
+}
+
+/// Checks each row of the proven function `index` of the closed motion world: its direct targets are
+/// reached, its static results are held, and its closure allocations and name loads transfer.
+/// Returns the number of transfers and records the dispatch versions and the held field functions.
+fn check_motion_function(
+    world: &quench_runtime::staged::closed_world::ClosedWorld,
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+    index: u32,
+    versions: &mut std::collections::HashSet<u32>,
+    held_fields: &mut std::collections::HashSet<u32>,
+) -> u32 {
+    let Some(source) = world.proven(|p| p.source_of(index)) else { return 0 };
+    let mut transfers = 0;
+    for (pc, instruction) in set.instructions(source).into_iter().enumerate() {
+        let Some(row) = world.row(index, pc) else { continue };
+        let held = world.proven(|p| p.static_result(set, index, pc, instruction)).unwrap();
+        if held.is_some() && matches!(row.effect(), Some(Effect::Field { .. })) {
+            held_fields.insert(index);
+        }
+        if let Some(Effect::Direct(target)) = row.effect() {
+            assert!(world.reached(target));
+            assert!(held.is_none());
+            if target as usize >= set.function_count() {
+                versions.insert(target);
+            }
+        }
+        if transfers_at(world, set, index, source, pc, instruction) {
+            transfers += 1;
+        }
+    }
+    transfers
+}
+
+/// Whether the row at `pc` of function `index` (`source`) is a closure allocation or a name load that
+/// transfers its held value, which the transfer leaves a no-op.
+fn transfers_at(
+    world: &quench_runtime::staged::closed_world::ClosedWorld,
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+    index: u32,
+    source: u32,
+    pc: usize,
+    instruction: quench_runtime::bytecode::WideInstruction,
+) -> bool {
+    use quench_runtime::staged::Operation;
+
+    let held = world.proven(|p| p.static_result(set, index, pc, instruction)).unwrap();
+    let op = Operation::<(), ()>::decode_projected(instruction, set.context(source), (|| (), ()), false);
+    let Some(op @ (Operation::LoadName { .. } | Operation::Allocate {
+        allocation: quench_runtime::staged::Allocation::Closure { .. }, ..
+    })) = op else {
+        return false;
+    };
+    assert!(matches!(op.transferred(held.as_ref()), Operation::Nop));
+    true
 }
 
 fn record_initializer(source: &str) -> (Vec<Value>, bool) {

@@ -152,17 +152,8 @@ pub(crate) fn factory(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
     c.construct_rooted(class, class, &[options])
 }
 
-/// `crc32(data, value = 0)`.
-pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let data = arg(c, args, 0);
-    if !crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)? {
-        return Err(invalid_type(
-            c,
-            data,
-            "data",
-            "of type string or an instance of Buffer, TypedArray, or DataView",
-        ));
-    }
+/// The `value` argument, the seed: `0` when undefined, else an integer in `0..=u32::MAX`.
+fn crc_seed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let value = arg(c, args, 1);
     let value = if is_undefined(c, value) {
         c.number(0.0)
@@ -182,6 +173,21 @@ pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
             &format!(">= 0 && <= {}", u32::MAX),
             value, Decoration::Shown));
     }
+    Ok(value)
+}
+
+/// `crc32(data, value = 0)`.
+pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+    let data = arg(c, args, 0);
+    if !crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)? {
+        return Err(invalid_type(
+            c,
+            data,
+            "data",
+            "of type string or an instance of Buffer, TypedArray, or DataView",
+        ));
+    }
+    let value = crc_seed(c, args)?;
     let undefined = c.undefined();
     crate::modules::zlib_native_shared_vm::crc32(c, undefined, &[data, value])
 }

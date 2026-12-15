@@ -273,7 +273,43 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.require_object(p, receiver, Expected::IteratorHelperReceiverIsNotAnObject)?;
-        let (kind, helper) = match native {
+        let (kind, helper) = self.lazy_helper(p, receiver, native, args)?;
+        let source = self.iterator_get_direct(p, receiver)?;
+        self.iterator_helper(p, source, kind, helper)
+    }
+
+    /// The kind and state of the lazy helper `native` creates over `receiver`, its arguments in
+    /// `args`.
+    fn lazy_helper(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        native: IteratorNative,
+        args: &[Value],
+    ) -> Result<(IteratorKind, IteratorHelper), JsError> {
+        Ok(match native {
+            IteratorNative::IteratorMap | IteratorNative::IteratorFilter | IteratorNative::IteratorFlatMap => {
+                self.callback_helper(p, receiver, native, args)?
+            }
+            IteratorNative::IteratorTake | IteratorNative::IteratorDrop => {
+                self.lazy_limit_helper(p, receiver, native, args)?
+            }
+            iterator_terminal_natives!()
+            | iterator_static_natives!()
+            | iterator_plain_natives!() => unreachable!("not a lazy iterator helper"),
+        })
+    }
+
+    /// The kind and state of the helper that `map`, `filter` or `flatMap` (`native`) creates
+    /// around the callback in `args`.
+    fn callback_helper(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        native: IteratorNative,
+        args: &[Value],
+    ) -> Result<(IteratorKind, IteratorHelper), JsError> {
+        Ok(match native {
             IteratorNative::IteratorMap => {
                 let callback = self.lazy_callback(p, receiver, args)?;
                 (IteratorKind::Map, IteratorHelper::Map { callback, index: 0 })
@@ -293,15 +329,8 @@ impl Vm {
                     },
                 )
             }
-            IteratorNative::IteratorTake | IteratorNative::IteratorDrop => {
-                self.lazy_limit_helper(p, receiver, native, args)?
-            }
-            iterator_terminal_natives!()
-            | iterator_static_natives!()
-            | iterator_plain_natives!() => unreachable!("not a lazy iterator helper"),
-        };
-        let source = self.iterator_get_direct(p, receiver)?;
-        self.iterator_helper(p, source, kind, helper)
+            _ => unreachable!("not a callback iterator helper"),
+        })
     }
 
     /// The helper of `Iterator.prototype.take` or `drop` (`native`) with the limit in `args`: a

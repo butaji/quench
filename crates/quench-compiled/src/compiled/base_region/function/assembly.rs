@@ -50,10 +50,7 @@ struct Placed {
 
 /// The body of a stitched region or function: its rows proved and placed, and the body they make.
 pub(super) fn assemble(
-    region: &LoopRegion,
-    spec: &BodySpec,
-    mut sites: Sites,
-    helpers: LaneHelpers,
+    region: &LoopRegion, spec: &BodySpec, mut sites: Sites, helpers: LaneHelpers,
 ) -> Result<Body, Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
     let layout = Layout {
@@ -86,7 +83,15 @@ pub(super) fn assemble(
         observed_args: spec.observed_args,
         param_registers: spec.param_registers,
     };
-    Ok(body_of(&layout, place_rows(&layout, &rows, helpers)?, rows, &sites, spec))
+    place_and_build(&layout, rows, &sites, spec, helpers)
+}
+
+/// The body of a laid-out function: its rows placed by the layout, and the body they make.
+fn place_and_build(
+    layout: &Layout, rows: Rows, sites: &Sites, spec: &BodySpec, helpers: LaneHelpers,
+) -> Result<Body, Refusal> {
+    let placed = place_rows(layout, &rows, helpers)?;
+    Ok(body_of(layout, placed, rows, sites, spec))
 }
 
 /// The body's stitched program, its rows proved over their span, and the inputs its layout takes.
@@ -102,9 +107,32 @@ fn prepare<'a, 'b: 'a>(
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
     let proof = analyse(&proofs, rows, (&prototypes, &shapes, &guards), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
+    let (rows, inputs) = rows_and_inputs(
+        region,
+        sites,
+        &mut stitched,
+        (proof, reached, scratch),
+        (proven_args, prototypes, shapes, guards),
+    );
+    Ok((stitched, rows, inputs))
+}
+
+/// The rows a body places and the inputs its layout takes, from the proofs of its stitched rows.
+fn rows_and_inputs<'a>(
+    region: &LoopRegion,
+    sites: &Sites,
+    stitched: &mut Stitched,
+    (proof, reached, scratch): (Analysed, BitSet, usize),
+    (proven_args, prototypes, shapes, guards): (
+        super::super::call_args::ProvenArgs<'a>,
+        Vec<ClassProto>,
+        Vec<ShapeProto>,
+        Vec<crate::compiled::base_region::declared::EntryGuard>,
+    ),
+) -> (Rows, Inputs<'a>) {
     let rows = Rows {
         frames: std::mem::take(&mut stitched.frames),
-        inlined_sites: callee_sites(&stitched),
+        inlined_sites: callee_sites(stitched),
         facts: std::mem::take(&mut stitched.facts),
         decoded: proof.decoded,
         kinds: proof.kinds,
@@ -126,7 +154,7 @@ fn prepare<'a, 'b: 'a>(
         builtins: sites.callees.builtins(),
         chain_holders: std::cell::RefCell::new(Vec::new()),
     };
-    Ok((stitched, rows, inputs))
+    (rows, inputs)
 }
 
 /// The feedback owners of the inlined callees' sites, which the body subscribes to (`Body::sites`).
@@ -281,7 +309,6 @@ fn stable_of(
 
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
 fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
-    let region = layout.span.region;
     Body {
         code: placed.linked.code,
         rows: placed.linked.rows,
@@ -290,12 +317,12 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         loops: placed.loops,
         records: placed.records,
         frames: rows.frames,
-        stable: stable_of(rows.facts, spec, region, sites.callees),
+        stable: stable_of(rows.facts, spec, layout.span.region, sites.callees),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
         instanceofs: held_instanceofs(&rows.decoded),
         constructors: held_constructors(&rows.decoded),
-        bare: bare_run(layout, region, &rows.decoded),
+        bare: bare_run(layout, layout.span.region, &rows.decoded),
         layouts: held_layouts(&rows.decoded),
         slot_types: held_slot_types(&rows.decoded),
         shapes: held_object_shapes(&rows.decoded),

@@ -7,24 +7,65 @@ use quench_runtime::staged::numeric::UnaryOperation;
 use quench_runtime::vm::operations::NumberUnary;
 
 /// The unary operation the record makes in place, or `None` where the generated row takes the record.
-fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    if let Some(operation) = NumberUnary::from_operator(OPERATOR as u32) {
-        let number = NumberOperation::Unary(UnaryOperation {
-            destination: Register::from_raw(i.a),
-            source: Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK)),
-            operation,
-            domain: quench_runtime::staged::Domain::Int32,
-        });
-        let mut stage = read_stage(cx);
-        let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
-        frame.general = false;
-        let step = quench_runtime::staged::numeric::step_of::<quench_runtime::staged::numeric::kind::Unary_, _, _>(&mut stage, &mut frame, number);
-        if let Step::Value(value) = step {
-            return Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }));
-        }
+fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
+    if let Some(resumed) = number_unary_step::<OP, OPERATOR>(cx, r, ip, i, view) {
+        return Some(resumed);
     }
-    // A string part is its operand where its ToString is pure (`Vm::pure_string_part`); a Number operator's
-    // leftover operand, the VM's pure unary.
+    pure_unary_step::<OPERATOR>(cx, r, ip, i, view)
+}
+
+/// The Number operator the record names, run by the staged Number row with no general call-out, or `None` where
+/// the operator is no Number operator or the row leaves the operand to the VM.
+fn number_unary_step<const OP: u16, const OPERATOR: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
+    let operation = NumberUnary::from_operator(OPERATOR as u32)?;
+    let number = NumberOperation::Unary(UnaryOperation {
+        destination: Register::from_raw(i.a),
+        source: Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK)),
+        operation,
+        domain: quench_runtime::staged::Domain::Int32,
+    });
+    let mut stage = read_stage(cx);
+    let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+    frame.general = false;
+    let step = quench_runtime::staged::numeric::step_of::<
+        quench_runtime::staged::numeric::kind::Unary_,
+        _,
+        _,
+    >(&mut stage, &mut frame, number);
+    match step {
+        Step::Value(value) => Some(Resumed::At(
+            r,
+            following(ip),
+            Carried {
+                acc: Slot::of(Value::from_bits(value)),
+                ..view
+            },
+        )),
+        _ => None,
+    }
+}
+
+/// The pure unary of the record: a string part is its operand where its ToString is pure (`Vm::pure_string_part`),
+/// and every other operator the VM's pure unary decides (`unary_values`).
+fn pure_unary_step<const OPERATOR: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
     let source = r.get(Register::from_raw(i.b));
     // SAFETY: the running lane's context, live for the row.
     let string_part = const {
@@ -39,12 +80,18 @@ fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: 
     match value {
         Some(value) => {
             r.set(Register::from_raw(i.a), value);
-            Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(value), ..view }))
+            Some(Resumed::At(
+                r,
+                following(ip),
+                Carried {
+                    acc: Slot::of(value),
+                    ..view
+                },
+            ))
         }
         None => None,
     }
 }
-
 
 miss_projection! { @raw
     /// A plain `Unary` of operator `OPERATOR` whose source is a register. A Number operator runs the

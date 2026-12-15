@@ -132,6 +132,14 @@ pub(crate) fn close(
     handle_close(context, handle, &[handle])?;
     let null = context.null();
     define_data(context, watcher, &[(Key::Name("_handle"), null)], Attrs::ENUMERABLE)?;
+    queue_close_notice(context, watcher)
+}
+
+/// Queues `fsWatchCloseNT` on the next tick for `watcher`, the close's last step.
+fn queue_close_notice(
+    context: &mut NativeContext<'_>,
+    watcher: RootId,
+) -> Result<RootId, RootedError> {
     let callback = context.host_function(operation!("fsWatchCloseNT"))?;
     let undefined = context.undefined();
     super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;

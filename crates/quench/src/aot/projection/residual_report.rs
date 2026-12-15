@@ -96,6 +96,16 @@ fn functions(bytes: &[u8]) -> object::Result<Vec<Function>> {
             })
         })
         .collect();
+    record_references(&file, &mut functions)?;
+    for function in &mut functions {
+        function.references.sort_unstable();
+    }
+    functions.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+    Ok(functions)
+}
+
+/// Notes, in each function, the symbols its code's relocations name.
+fn record_references(file: &object::File<'_>, functions: &mut [Function]) -> object::Result<()> {
     for section in file.sections().filter(|section| section.kind() == SectionKind::Text) {
         for (offset, relocation) in section.relocations() {
             let RelocationTarget::Symbol(index) = relocation.target() else { continue };
@@ -108,9 +118,5 @@ fn functions(bytes: &[u8]) -> object::Result<Vec<Function>> {
             }
         }
     }
-    for function in &mut functions {
-        function.references.sort_unstable();
-    }
-    functions.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-    Ok(functions)
+    Ok(())
 }

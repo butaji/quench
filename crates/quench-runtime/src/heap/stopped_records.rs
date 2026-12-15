@@ -62,6 +62,28 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) lists: &'a mut SweepLists,
 }
 
+/// Lists a surviving object's owner for the compaction or the young evacuation its property run asks for.
+fn list_object_survivor(
+    lists: &mut SweepLists,
+    flags: SweepFlags,
+    extras: &ExtrasArena,
+    record_id: RecordId,
+    object: &Object,
+) {
+    if flags.compacts && object.properties(extras).has_compact_range() {
+        lists.direct_property_owners.push((
+            object.properties(extras).start_offset(),
+            Value::direct_object(record_id),
+        ));
+    } else if flags.young_runs.hold(object.properties(extras)) {
+        note_young_owner(
+            &mut lists.young_owners,
+            object.properties(extras).start_offset(),
+            YoungOwner::Object(record_id),
+        );
+    }
+}
+
 impl StoppedRecordSweep<'_> {
     /// Sweeps every record family, in the order the sweep has always taken them. Returns the live
     /// count of all of them.
@@ -104,18 +126,7 @@ impl StoppedRecordSweep<'_> {
             dispose,
             |record| match record {
                 RecordSweep::Keep(record_id, object) => {
-                    if flags.compacts && object.properties(self.extras).has_compact_range() {
-                        self.lists.direct_property_owners.push((
-                            object.properties(self.extras).start_offset(),
-                            Value::direct_object(record_id),
-                        ));
-                    } else if flags.young_runs.hold(object.properties(self.extras)) {
-                        note_young_owner(
-                            &mut self.lists.young_owners,
-                            object.properties(self.extras).start_offset(),
-                            YoungOwner::Object(record_id),
-                        );
-                    }
+                    list_object_survivor(self.lists, flags, self.extras, record_id, object);
                 }
                 // Released in place: dropping it frees its extras.
                 RecordSweep::Dead(..) => {}

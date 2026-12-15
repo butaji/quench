@@ -39,21 +39,30 @@ fn private_read(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction)
     match vm.private_field(object, brand) {
         Some(value) => Some(PrivateRead::Value(value)),
         // A method or accessor of a brand the object carries (`Vm::site_private_element`).
-        None if vm.has_private_name(object, brand) => {
-            let element = vm.site_private_element(ip.addr(), brand, object)?;
-            // The brand is the shape's (a key under the brand's home), so the site's
-            // next reads of this shape answer the element from the shape alone, where
-            // the home is the class's that owns the name.
-            if let Some(shape) = vm.object_data(object).map(|data| data.shape())
-                && vm.private_shape_cacheable(shape)
-                && vm.private.classes.register(Atom::from_raw(i.imm()), brand.home)
-            {
-                vm.private.site_homes.record_brand_shape(ip.addr(), brand.home, shape);
-            }
-            Some(private_element_read(element, object))
-        }
+        None if vm.has_private_name(object, brand) => private_method_site_read(cx, ip, i, object, brand),
         None => None,
     }
+}
+
+/// The read of a method or accessor of a brand the object carries (`Vm::site_private_element`). The brand is
+/// the shape's (a key under the brand's home), so the site's next reads of this shape answer the element from
+/// the shape alone, where the home is the class's that owns the name.
+fn private_method_site_read(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    object: Value,
+    brand: quench_runtime::tier_surface::PrivateBrand,
+) -> Option<PrivateRead> {
+    let vm = unsafe { vm(cx) };
+    let element = vm.site_private_element(ip.addr(), brand, object)?;
+    if let Some(shape) = vm.object_data(object).map(|data| data.shape())
+        && vm.private_shape_cacheable(shape)
+        && vm.private.classes.register(Atom::from_raw(i.imm()), brand.home)
+    {
+        vm.private.site_homes.record_brand_shape(ip.addr(), brand.home, shape);
+    }
+    Some(private_element_read(element, object))
 }
 
 /// A private element read as the read answers it: a method's value, or an accessor's getter with the object.

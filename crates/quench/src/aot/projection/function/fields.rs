@@ -114,14 +114,12 @@ impl Definer<'_, '_, '_> {
         }
     }
 
-    /// The element plans of an indexed access the solve proves one word of its array's records (`Proofs::property_at`):
-    /// the element place those records keep (`Storage::element_place`). A read takes the read plan; a store and a
-    /// literal's definition take the store and the write plans, and the row reads the one its operation uses. An
-    /// access the solve does not bound takes none, and the row refuses it.
+    /// The element plans of an indexed access the solve proves one word of its array's records (`Proofs::property_at`),
+    /// at the element place those records keep (`Storage::element_place`): a read takes the read plan, a store and a
+    /// literal's definition the store and write plans. An access the solve does not bound takes none.
     pub(super) fn element_plans(&self, pc: usize, element: &Element<'_>, tickets: &mut ClosedProofs) -> Result<ElementPlans, String> {
-        let module = self.module;
-        let place = module
-            .storage
+        let storage = &self.module.storage;
+        let place = storage
             .element_place(element.sites())?
             .ok_or("an element of records that keep no element word")?;
         let Some(proof) = element.write() else {

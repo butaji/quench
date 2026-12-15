@@ -78,13 +78,13 @@ impl Vm {
         {
             return;
         }
-        let (holder_shape, slot_accessor) = (holder_object.exact_shape(), self.slot_accessor(holder_object.shape(), slot));
+        let holder_shape = holder_object.exact_shape();
+        let slot_accessor = self.slot_accessor(holder_object.shape(), slot);
         // Marking a link that was no prototype yet changes no layout, so the walk's answer
         // holds under the subscription made after it.
-        let key = FieldKey::holder(holder_shape, ProtoLink::of(prototype), depth);
-        if self.field_fact_dependent(key).is_none() {
+        let Some(key) = self.inherited_accessor_key(holder_shape, prototype, depth) else {
             return;
-        }
+        };
         self.record_accessor_fact(object, atom, receiver_layout, depth, slot, holder);
         let entry = Self::accessor_entry(
             (receiver_shape, receiver_layout, prototype),
@@ -94,6 +94,17 @@ impl Vm {
             Some(key),
         );
         self.record_accessor_entry(site, entry);
+    }
+
+    /// The field-fact key of an inherited accessor's holder, where the walk's answer has a subscriber.
+    fn inherited_accessor_key(
+        &mut self,
+        holder_shape: ShapeId,
+        prototype: Value,
+        depth: u8,
+    ) -> Option<FieldKey> {
+        let key = FieldKey::holder(holder_shape, ProtoLink::of(prototype), depth);
+        self.field_fact_dependent(key).is_some().then_some(key)
     }
 
     /// The accessor cache entry for the receiver `(shape, layout, prototype)` whose accessor at `slot`

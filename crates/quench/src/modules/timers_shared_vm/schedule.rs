@@ -76,13 +76,33 @@ fn install_timeout_fields(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
+    install_timeout_callback(context, handle, callback, args)?;
+    install_timeout_schedule(context, handle, delay, repeating)
+}
+
+/// The callback and the extra arguments a `Timeout` calls it with.
+fn install_timeout_callback(
+    context: &mut NativeContext<'_>,
+    handle: RootId,
+    callback: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     define_data(context, handle, &[(Key::Name(TIMER_CALLBACK), callback)], Attrs::ENUMERABLE)?;
     let callback_args = if args.len() > TIMER_CALLBACK_ARGS_START {
         context.array_rooted(&args[TIMER_CALLBACK_ARGS_START..])?
     } else {
         context.undefined()
     };
-    define_data(context, handle, &[(Key::Name(TIMER_ARGS), callback_args)], Attrs::ENUMERABLE)?;
+    define_data(context, handle, &[(Key::Name(TIMER_ARGS), callback_args)], Attrs::ENUMERABLE)
+}
+
+/// The delay of a `Timeout` and the delay it repeats at, or `null` when it runs once.
+fn install_timeout_schedule(
+    context: &mut NativeContext<'_>,
+    handle: RootId,
+    delay: &TimerDelay,
+    repeating: bool,
+) -> Result<(), RootedError> {
     define_data(context, handle, &[(Key::Name(TIMER_DELAY), delay.number)], Attrs::ENUMERABLE)?;
     let repeat = if repeating {
         delay.number

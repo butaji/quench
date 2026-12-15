@@ -64,17 +64,21 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
             stage.call(CallKind::Guest);
             frame.body_entry(stage, function, binds_this)
         }
-        plain_operation_arms!() | Operation::RequireIteratorResult { .. } |
-        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } | Operation::LoadName { .. } |
-        Operation::Binary { .. } | Operation::GlobalTypeof { .. } | Operation::GetField { .. } |
-        Operation::SetField { .. } | Operation::ElementRead { .. } |
-        Operation::ElementWrite { .. } | Operation::WasmJump { .. } |
-        Operation::BranchTable { .. } => None,
+        other => unresolved_entry::<S, F>(other),
     };
     match control {
         Some(control) => Step::Control(control),
         None => Step::Unresolved,
     }
+}
+
+/// The fallback of `step`: no other operation is an activation entry, so it is unresolved.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn unresolved_entry<S: Stage, F: PrologueFrame<S>>(
+    _operation: Operation<S::Word, S::Proof>,
+) -> Option<F::Control> {
+    None
 }
 
 /// `step` of an entry row (`RowStep::Entry`) on the interpreter's word stage, whose frame is a lane frame.

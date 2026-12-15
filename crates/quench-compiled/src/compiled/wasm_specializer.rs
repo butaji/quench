@@ -74,35 +74,68 @@ impl Specializer for WasmSpecializer<'_, '_> {
     type Residual = WasmResidual;
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        let Self { index, plans, full_plan, reference_site_ids, tier, admitted: _admission } = self;
+        let Self {
+            index,
+            plans,
+            full_plan,
+            reference_site_ids,
+            tier,
+            admitted: _admission,
+        } = self;
         let _ = program;
         match tier {
-            WasmTierChoice::Optimizing { analysis, isa, guarded, fixed_base, diagnostics } => {
-                optimizing_residual(
-                    analysis,
-                    isa,
-                    (index, plans, full_plan),
-                    (guarded, fixed_base, diagnostics),
-                    reference_site_ids,
-                )
-            }
-            WasmTierChoice::Baseline { analysis, memory_slot, entry_cells, callable } => {
-                baseline_residual(
-                    analysis,
-                    index,
-                    (plans, entry_cells, callable),
-                    memory_slot,
-                    (full_plan, reference_site_ids),
-                )
-            }
-            WasmTierChoice::Image { analysis, memory_slot, naming, symbolic } => image_residual(
+            WasmTierChoice::Optimizing {
                 analysis,
-                index,
-                (plans, full_plan),
-                memory_slot,
-                (naming, symbolic),
+                isa,
+                guarded,
+                fixed_base,
+                diagnostics,
+            } => optimizing_residual(
+                analysis,
+                isa,
+                (index, plans, full_plan),
+                (guarded, fixed_base, diagnostics),
+                reference_site_ids,
             ),
+            stitched => stitched_residual(stitched, index, plans, full_plan, reference_site_ids),
         }
+    }
+}
+
+/// The publication of a tier whose function is stitched into rows: the b-jit's, or the AOT image's.
+fn stitched_residual(
+    tier: WasmTierChoice<'_, '_>,
+    index: usize,
+    plans: &[Option<Plan>],
+    full_plan: &Plan,
+    reference_site_ids: &[(usize, usize)],
+) -> Result<WasmResidual, String> {
+    match tier {
+        WasmTierChoice::Baseline {
+            analysis,
+            memory_slot,
+            entry_cells,
+            callable,
+        } => baseline_residual(
+            analysis,
+            index,
+            (plans, entry_cells, callable),
+            memory_slot,
+            (full_plan, reference_site_ids),
+        ),
+        WasmTierChoice::Image {
+            analysis,
+            memory_slot,
+            naming,
+            symbolic,
+        } => image_residual(
+            analysis,
+            index,
+            (plans, full_plan),
+            memory_slot,
+            (naming, symbolic),
+        ),
+        WasmTierChoice::Optimizing { .. } => unreachable!("the u-jit publishes in `specialize`"),
     }
 }
 

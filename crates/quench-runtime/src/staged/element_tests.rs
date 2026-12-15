@@ -300,18 +300,8 @@ fn a_repeated_store_spends_only_the_taken_edges_it_commits() {
 /// Runs the repeated store of a counted loop's body with `fuel` and checks it against the scalar
 /// steps of the same latch: the taken edges spent, the registers, and the written prefix.
 fn assert_repeated_store_spends(fuel: u32) {
-    use crate::bytecode::LoopWindow;
-    use crate::staged::counted_loop::{CountedLoop, LoopPhase};
     let [base, key, value, window] = [0, 1, 2, 3].map(Register::from_raw);
-    let latch = Operation::CountedLoop(CountedLoop {
-        phase: LoopPhase::Step { register: key },
-        window: LoopWindow::new(window).unwrap(),
-        target: 0,
-    });
-    let body = [
-        Operation::LoadConst { destination: value, constant: Constant::untyped(Value::TRUE) },
-        Operation::ElementWrite { value, base, key, strict: false },
-    ];
+    let (latch, body) = repeated_store_loop(base, key, value, window);
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(0); 10]);
     let mut batch = counted_frame(array);
@@ -324,6 +314,28 @@ fn assert_repeated_store_spends(fuel: u32) {
     }
     assert_eq!(batch.registers, scalar.registers);
     assert_written_prefix(&heap, array, spent);
+}
+
+/// The counted latch of a repeated store's loop over `key` and its body: one store of `true` into
+/// `base[key]` through `value`.
+fn repeated_store_loop(
+    base: Register,
+    key: Register,
+    value: Register,
+    window: Register,
+) -> (Operation, [Operation; 2]) {
+    use crate::bytecode::LoopWindow;
+    use crate::staged::counted_loop::{CountedLoop, LoopPhase};
+    let latch = Operation::CountedLoop(CountedLoop {
+        phase: LoopPhase::Step { register: key },
+        window: LoopWindow::new(window).unwrap(),
+        target: 0,
+    });
+    let body = [
+        Operation::LoadConst { destination: value, constant: Constant::untyped(Value::TRUE) },
+        Operation::ElementWrite { value, base, key, strict: false },
+    ];
+    (latch, body)
 }
 
 fn assert_written_prefix(heap: &Heap, array: Value, spent: u32) {

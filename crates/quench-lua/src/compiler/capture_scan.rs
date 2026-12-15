@@ -112,6 +112,13 @@ fn walk_compound_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
                 walk_block(blk, scan, in_child);
             }
         }
+        _ => walk_loop_stmt(stmt, scan, in_child),
+    }
+}
+
+/// The loops: a `while`, a `repeat` and the two `for`s, each binding its own control variables.
+fn walk_loop_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::While { cond, body } => {
             walk_expr(cond, scan, in_child);
             walk_block(body, scan, in_child);

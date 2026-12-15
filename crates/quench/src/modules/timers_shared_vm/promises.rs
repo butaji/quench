@@ -189,10 +189,19 @@ pub(super) fn promise_timer(
         }
     };
     let kind_value = context.string_rooted(kind);
-    define_data(context, operation, &[(Key::Name(PROMISE_KIND), kind_value)], Attrs::ENUMERABLE)?;
-    define_data(context, operation, &[(Key::Name(PROMISE_DELAY), delay)], Attrs::ENUMERABLE)?;
-    define_data(context, operation, &[(Key::Name(PROMISE_VALUE), value)], Attrs::ENUMERABLE)?;
-    define_data(context, operation, &[(Key::Name(PROMISE_OPTIONS), options)], Attrs::ENUMERABLE)?;
+    for (name, slot) in [
+        (PROMISE_KIND, kind_value),
+        (PROMISE_DELAY, delay),
+        (PROMISE_VALUE, value),
+        (PROMISE_OPTIONS, options),
+    ] {
+        define_data(context, operation, &[(Key::Name(name), slot)], Attrs::ENUMERABLE)?;
+    }
+    schedule_timer_promise(context, operation)
+}
+
+/// The promise a timer's `operation` settles: a `Promise` built by its executor, which schedules the timer.
+fn schedule_timer_promise(context: &mut NativeContext<'_>, operation: RootId) -> Result<RootId, RootedError> {
     let executor = context.host_function_with_data(
         operation!("timersPromiseSchedule"),
         operation,
