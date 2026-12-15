@@ -213,7 +213,7 @@ fn specialized(entry: &Path) -> Result<(quench_runtime::ResidualProgram, Realm),
     let name = entry.display().to_string();
     if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
         let chunk = quench_lua::file_chunk_name(&name);
-        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk).map_err(Rule::Frontend)?;
+        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk).map_err(|error| Rule::Frontend(error.to_string()))?;
         return Ok((program, lua_realm));
     }
     script(entry, &source, &name).map(|program| (program, node_realm as Realm))
