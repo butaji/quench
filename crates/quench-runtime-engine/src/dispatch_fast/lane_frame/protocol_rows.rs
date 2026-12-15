@@ -97,7 +97,7 @@ pub(crate) const fn protocol_row_declines(op: Op) -> bool {
             | D::Lane
             | D::Proved,
         ) => false,
-        Some(D::Property | D::Call | D::WasmJump) | None => true,
+        Some(D::Property | D::Call | D::WasmJump | D::CountedLoop) | None => true,
     }
 }
 

@@ -149,7 +149,7 @@ macro_rules! lane_arith_frame {
             #[inline]
             fn available_int(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 operand: Operand,
             ) -> Option<quench_runtime::staged::Int32<u64>> {
                 self.int_operand(stage, operand, ())
