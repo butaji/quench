@@ -1,4 +1,5 @@
 //! Public net reference requests project onto the owning transport endpoint.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -216,8 +217,7 @@ fn owner(
     let data = context.host_function_data()?;
     let handle = get(context, data, "1")?;
     if !context.strict_equal_rooted(receiver, handle)? {
-        let error = context.type_error_rooted("Illegal invocation")?;
-        return Err(context.throw(error));
+                return Err(illegal_invocation(context));
     }
     let id = get(context, data, "0")?;
     let id = context

@@ -1,6 +1,7 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
@@ -22,13 +23,7 @@ pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>,
 }
 
 pub(super) fn receiver_port(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
-    match port_id(c, receiver)? {
-        Some(id) => Ok(id),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    port_id(c, receiver)?.ok_or_else(|| illegal_invocation(c))
 }
 
 /// A new MessagePort object for port `id`.

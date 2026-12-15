@@ -21,6 +21,7 @@ mod setup;
 #[path = "dgram_shared_vm/socket.rs"]
 mod socket;
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::js::node_state;
 use crate::modules::js::{
     arg, call_method, captures, emit, get, is_nullish, is_undefined, methods, number_option, put,
@@ -226,8 +227,7 @@ fn state(c: &mut Context<'_>, socket: RootId) -> Outcome {
     let slot = intrinsics(c)?.state_slot;
     let state = c.get_property_rooted(socket, slot)?;
     if is_undefined(c, state) {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     }
     Ok(state)
 }

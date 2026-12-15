@@ -53,10 +53,6 @@ struct WriteRequest {
     root: RootId,
     lease: super::stream_binding::RequestLease,
 }
-fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
-    let e = c.type_error_rooted(message)?;
-    Ok(c.throw(e))
-}
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
     let ids = node_state(c).borrow().native.pipe.identities.clone();
     crate::modules::js::weak_id(c, ids, r)

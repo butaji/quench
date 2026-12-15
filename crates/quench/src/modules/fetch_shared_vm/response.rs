@@ -88,10 +88,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
 }
 
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
-    match private_slot::read(c, object, Slot::Response)? {
-        Some(state) => Ok(state),
-        None => Err(super::illegal_invocation(c)),
-    }
+    private_slot::read(c, object, Slot::Response)?.ok_or_else(|| super::illegal_invocation_coded(c))
 }
 
 /// The response URL: the last of its URL list, without a fragment.

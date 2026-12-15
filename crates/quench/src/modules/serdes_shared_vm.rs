@@ -5,6 +5,7 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
@@ -73,13 +74,7 @@ fn handle(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
     } else {
         c.undefined()
     };
-    match c.rooted_value(value).and_then(Value::as_number) {
-        Some(id) => Ok(id as u64),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    c.rooted_value(value).and_then(Value::as_number).map(|id| id as u64).ok_or_else(|| illegal_invocation(c))
 }
 
 /// ECMAScript ToUint32.

@@ -2,6 +2,7 @@
 
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
 
@@ -86,22 +87,9 @@ fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> R
     }
 }
 
-fn illegal_invocation(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    let error = context.type_error_rooted("Illegal invocation")?;
-    super::node_errors_shared_vm::decorate_type_error(
-        context,
-        error,
-        crate::modules::codes::INVALID_THIS,
-    )?;
-    Ok(context.throw(error))
-}
-
 /// A TextDecoder's state, or `ERR_INVALID_THIS`.
 fn decoder_state(context: &mut NativeContext<'_>, receiver: RootId) -> Result<RootId, RootedError> {
-    match super::private_slots::read(context, receiver, DECODER_SLOT)? {
-        Some(state) => Ok(state),
-        None => Err(illegal_invocation(context)?),
-    }
+    super::private_slots::read(context, receiver, DECODER_SLOT)?.ok_or_else(|| illegal_invocation_coded(context))
 }
 
 /// `new TextDecoder([label[, options]])`.

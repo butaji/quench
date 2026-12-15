@@ -13,6 +13,7 @@ mod system;
 mod transport;
 mod wire;
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::host::NodeHost;
@@ -177,8 +178,7 @@ fn on_channel(
     operation: fn(&mut Context<'_>, RootId, &[RootId]) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
     let Some(id) = channel_of(c, this)? else {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     };
     let mut arguments = vec![id];
     arguments.extend_from_slice(prefix);

@@ -1,5 +1,6 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{NodeId, accessor, function, with_state};
@@ -38,18 +39,7 @@ const CONTEXT_METHODS: [(&str, MarkedOperation); 5] = [
 ];
 
 fn slot(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    match private_slots::read(c, object, name)? {
-        Some(value) => Ok(value),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(
-                c,
-                error,
-                crate::modules::codes::INVALID_THIS,
-            )?;
-            Err(c.throw(error))
-        }
-    }
+    private_slots::read(c, object, name)?.ok_or_else(|| illegal_invocation_coded(c))
 }
 
 fn prototype(

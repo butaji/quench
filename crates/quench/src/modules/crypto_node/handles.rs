@@ -2,6 +2,7 @@
 //! collector reclaims the object or the VM shuts down, and the receiver checks that reach it.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::host::SharedNodeState;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
@@ -139,7 +140,7 @@ pub(crate) fn with_variant<R>(
     let result = with_native(c, this, f)?;
     result
         .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+        .ok_or_else(|| illegal_invocation(c))
 }
 
 /// Runs `f` over `object`'s native state; `None` when it has none.

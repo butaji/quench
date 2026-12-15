@@ -259,7 +259,7 @@ pub(crate) fn consume_slot(
     kind: Consume,
 ) -> Outcome {
     let Some(state) = super::private_slot::read(c, this, slot)? else {
-        let error = super::illegal_invocation(c);
+        let error = super::illegal_invocation_coded(c);
         let error = web::caught(error)?;
         return crate::modules::js::rejected(c, error);
     };

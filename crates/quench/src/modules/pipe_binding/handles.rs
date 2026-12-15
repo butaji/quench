@@ -3,9 +3,9 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::{Liveness, RefState};
-use super::{err, id, Entry};
+use super::{id, Entry};
 use crate::modules::ipc_pipe::Pipe;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{node_state, Context, type_error};
 use crate::modules::native_async_wrap::{Provider, Resource};
 use quench_runtime::{RootId, RootedError, Value};
 use std::{
@@ -40,7 +40,7 @@ fn check_pipe_kind(c: &mut Context<'_>, args: &[RootId]) -> Result<(), RootedErr
     if matches!(kind, Some(0.0 | 1.0 | 2.0)) {
         return Ok(());
     }
-    Err(err(c, "Invalid pipe type")?)
+    Err(type_error(c, "Invalid pipe type"))
 }
 
 /// Registers a new endpoint for `receiver`: its async context, owner and identity.

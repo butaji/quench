@@ -1,4 +1,5 @@
 //! Watch handle identity, reference counting and the FSWatcher close protocol.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
@@ -17,8 +18,7 @@ pub(super) fn handle_id(
             }
         }
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 pub(super) fn stop(state: &mut State, id: u64) -> Option<RootId> {
     let entry = state.handles.get_mut(&id)?;
