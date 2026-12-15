@@ -475,16 +475,3 @@ pub fn ranked(
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()
 }
-
-/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
-fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(Rep::join(a, b)),
-        (rep, None) | (None, rep) => rep,
-    }
-}
-
-/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
-fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
-    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
-}
