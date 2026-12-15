@@ -16,7 +16,24 @@ use crate::{Value, ValueType};
 #[cfg(not(stencil_build))]
 use crate::typed_ir::SlotType;
 #[cfg(not(stencil_build))]
-use quench_edge::{Proven, SlotClass, class_of, slot_class};
+use quench_edge::{Proven, SlotClass, class_of};
+
+/// Use the recorded encoding only while it includes the class proved for this value.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+pub(super) fn recorded_fact(
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
+    slot: u16,
+    class: &Proven<SlotClass>,
+) -> Type {
+    let recorded = heap.slot_type(shape, usize::from(slot));
+    if SlotType::from_type(recorded).edge_class().contains(*class.fact()) {
+        recorded
+    } else {
+        Type::ANY
+    }
+}
 
 /// Narrow halves a word of the values run holds: two u32 halves.
 const STORE_NARROW_HALVES: usize = 2;

@@ -67,3 +67,19 @@ impl Rep {
     }
 }
 
+#[test]
+fn join_is_the_least_representation_that_can_receive_both_inputs() {
+    let all = [Rep::Int32, Rep::Int64, Rep::Float64, Rep::Tagged];
+    for left in all {
+        for right in all {
+            let join = Rep::join(left, right);
+            for target in all {
+                assert_eq!(
+                    target.can_receive(join),
+                    target.can_receive(left) && target.can_receive(right),
+                    "{left:?} joined with {right:?} into {target:?}"
+                );
+            }
+        }
+    }
+}

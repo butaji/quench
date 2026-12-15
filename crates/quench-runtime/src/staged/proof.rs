@@ -10,7 +10,6 @@
 //!   No test runs here, and none is needed: the held word is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
-use quench_rows::ShapeId;
 
 use super::machine::{Machine, Staged};
 use super::{NumericStage, Stage};
@@ -37,26 +36,24 @@ pub type Int32<W> = Proved<W, tag::Int32>;
 /// The IEEE bits of a binary64, proved.
 pub type Float64<W> = Proved<W, tag::Float64>;
 
+impl<W: Copy, T: ProofTag> Proved<W, T> {
+    /// Re-express the same proved word in another stage while preserving its proof tag.
+    #[inline]
+    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Proved<U, T> {
+        Proved::new_proved(f(self.word()))
+    }
+}
+
 impl<W: Copy> Int32<W> {
     /// The int32 a held token proved: its word, no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::Int32, W>) -> Self {
-        Int32(fact.into_word())
+        Self::new_proved(fact.into_word())
     }
     /// A word a staged row computed as an int32 (a ToInt32 by the stage's own conversion).
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Int32(word)
-    }
-    /// The same proof over the word `f` makes of this one: the fact still holds of the word it names.
-    #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Int32<U> {
-        Int32(f(self.0))
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Self::new_proved(word)
     }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
     #[inline(always)]
@@ -91,22 +88,12 @@ impl<W: Copy> Float64<W> {
     /// The binary64 a held token proved: its word, no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::Number, W>) -> Self {
-        Float64(fact.into_word())
+        Self::new_proved(fact.into_word())
     }
     /// A word a staged row computed as a binary64.
     #[inline]
     pub(crate) fn of_row(word: W) -> Self {
-        Float64(word)
-    }
-    /// The same proof over the word `f` makes of this one (see `Int32::map`).
-    #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Float64<U> {
-        Float64(f(self.0))
-    }
-    /// The proved word.
-    #[inline]
-    pub fn word(self) -> W {
-        self.0
+        Self::new_proved(word)
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
@@ -220,7 +207,7 @@ impl<A: Copy, B: Copy> Float64<(A, B)> {
     /// The binary64 proof of each half of a paired word: both halves keep the fact the pair held.
     #[inline]
     pub(super) fn split(self) -> (Float64<A>, Float64<B>) {
-        (Float64(self.0.0), Float64(self.0.1))
+        (self.map(|pair| pair.0), self.map(|pair| pair.1))
     }
 }
 
@@ -264,12 +251,8 @@ impl HeldShapes {
         let edge::SiteFact::Shape(shape) = *proof.fact() else {
             return None;
         };
-        self.0.insert_growing(shape as usize);
+        self.record(shape);
         Some(edge::Held::from_dependency(record, proof))
-    }
-    /// The held shapes, leaving none.
-    pub fn take(&mut self) -> crate::bitset::BitSet {
-        std::mem::take(&mut self.0)
     }
 }
 
@@ -284,12 +267,8 @@ impl HeldLayouts {
     /// Holds `layout`: the code depends on it from now on, and the record, read under it, is the guarded receiver.
     #[inline]
     pub fn hold<W: Copy>(&mut self, layout: crate::heap::GlobalLayoutFact, record: W) -> Shaped<W> {
-        self.0.insert(layout);
+        self.record(layout);
         Shaped::of_guard(record)
-    }
-    /// The held layouts, leaving none.
-    pub fn take(&mut self) -> std::collections::BTreeSet<crate::heap::GlobalLayoutFact> {
-        std::mem::take(&mut self.0)
     }
 }
 
@@ -297,12 +276,7 @@ impl<W: Copy> Shaped<W> {
     /// The record a held token proved of its shape; no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::DirectObject, W>) -> Self {
-        Shaped(fact.into_word())
-    }
-    /// The same proof over the record `f` makes of this one (see `Int32::map`).
-    #[inline]
-    pub(super) fn map<U>(self, f: impl FnOnce(W) -> U) -> Shaped<U> {
-        Shaped(f(self.0))
+        Self::new_proved(fact.into_word())
     }
     /// A record a staged guard in this module tree just tested.
     #[inline]
@@ -312,7 +286,7 @@ impl<W: Copy> Shaped<W> {
     /// The proved record.
     #[inline]
     pub fn record(self) -> W {
-        self.0
+        self.word()
     }
 }
 
@@ -418,11 +392,7 @@ impl HeldViews {
     /// of `kind`, read under them, is the proof.
     #[inline]
     pub fn hold<W: Copy>(&mut self, words: (W, W), kind: super::typed_elements::NativeKind) -> Viewed<W> {
-        self.0 = true;
+        self.record(());
         Viewed::of_guard(words.0, words.1, kind)
-    }
-    /// Whether the code holds them, leaving it not.
-    pub fn take(&mut self) -> bool {
-        std::mem::take(&mut self.0)
     }
 }

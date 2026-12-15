@@ -4,7 +4,7 @@ use super::{Heap, Object};
 use crate::Value;
 use quench_rows::Lattice;
 use crate::staged::StagedRecordSpace;
-use quench_edge::ShapeId;
+use quench_edge::{Proven, ShapeId, SlotClass};
 
 impl Heap {
     /// Whether a store of `value` into record `record_id` of `space` needs neither the arena's

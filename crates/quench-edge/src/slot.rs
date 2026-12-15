@@ -140,18 +140,18 @@ mod tests {
         assert!(prove_slot_class(SlotClass(class::INT32), word).is_some());
         assert!(prove_slot_class(number, 0.5f64.to_bits()).is_some());
         assert!(prove_slot_class(SlotClass(class::INT32), 0.5f64.to_bits()).is_none());
-        assert!(number.contains(class_of(word).fact()));
-        assert!(!SlotClass(class::INT32).contains(class_of(0.5f64.to_bits()).fact()));
+        assert!(number.contains(*class_of(word).fact()));
+        assert!(!SlotClass(class::INT32).contains(*class_of(0.5f64.to_bits()).fact()));
     }
 
     #[test]
     fn a_tagged_class_holds_every_word() {
         assert!(prove_slot_class(SlotClass(class::TAGGED), 0.5f64.to_bits()).is_some());
-        assert_eq!(class_of(TAG_NULL).fact(), SlotClass(class::NULL));
+        assert_eq!(*class_of(TAG_NULL).fact(), SlotClass(class::NULL));
     }
 
     #[test]
     fn the_fact_names_the_exact_class_of_its_word() {
-        assert_eq!(class_of(0.5f64.to_bits()).fact(), SlotClass(class::NUMBER));
+        assert_eq!(*class_of(0.5f64.to_bits()).fact(), SlotClass(class::NUMBER));
     }
 }

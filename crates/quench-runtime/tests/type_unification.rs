@@ -11,8 +11,8 @@ use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, String
 use quench_runtime::staged::value_encoding::Kind as StagedKind;
 use quench_runtime::staged::{
     Concrete, Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies,
-    Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved,
-    ShapeFact, Shaped, Stage, StoreCell, Viewed, tag,
+    Int32, Linked, LoadCell, ProofTag, Proved,
+    Shaped, Stage, StoreCell, Viewed, tag,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::{
@@ -52,46 +52,47 @@ fn proof_carriers_are_zero_cost() {
     assert_eq!(size_of::<Float64<u64>>(), size_of::<u64>());
     assert_eq!(size_of::<Shaped<u64>>(), size_of::<u64>());
     assert_eq!(size_of::<Linked<u64>>(), size_of::<u64>());
-    assert_eq!(size_of::<IntFact>(), EXPECTED_FACT_SIZE);
-    assert_eq!(size_of::<NumberFact>(), EXPECTED_FACT_SIZE);
-    assert_eq!(size_of::<ShapeFact>(), EXPECTED_FACT_SIZE);
+    assert_eq!(size_of::<FactToken<tag::Int32>>(), EXPECTED_FACT_SIZE);
+    assert_eq!(size_of::<FactToken<tag::Float64>>(), EXPECTED_FACT_SIZE);
+    assert_eq!(size_of::<FactToken<tag::Shaped>>(), EXPECTED_FACT_SIZE);
     assert_eq!(size_of::<FactToken<tag::TypedView>>(), EXPECTED_FACT_SIZE);
     assert_eq!(size_of::<Viewed<u64>>(), size_of::<Viewed<u64>>());
     assert_eq!(size_of::<Effects>(), size_of::<u64>());
 }
 
 #[test]
-fn fact_tokens_mint_and_wrap_words_by_fact() {
-    let int_home = Int32::by_fact(SAMPLE_WORD, IntFact::int32_home());
+fn only_the_held_word_is_promoted() {
+    use quench_edge::{Held, Pinned, int32_of_representation, int32_of_type, number_of_representation, number_of_type};
+    let int_home = Int32::by_fact(Held::pinned(SAMPLE_WORD, Pinned::int32()));
     assert_eq!(int_home.word(), SAMPLE_WORD);
-    let _token: IntFact = int_home.fact();
-
-    let int_ty = IntFact::of_type(Type::INT32).expect("INT32 yields IntFact");
-    assert!(IntFact::of_type(Type::NUMBER).is_none());
-    assert!(IntFact::of_representation(Rep::Int32).is_some());
-    assert!(IntFact::of_representation(Rep::Float64).is_none());
-    assert_eq!(Int32::by_fact(OTHER_WORD, int_ty).word(), OTHER_WORD);
-
-    let float_home = Float64::by_fact(OTHER_WORD, NumberFact::float64_home());
+    let _: FactToken<tag::Int32> = int_home.fact();
+    let int = int32_of_type(Type::INT32, OTHER_WORD).expect("int32");
+    assert!(int32_of_type(Type::NUMBER, OTHER_WORD).is_none());
+    assert!(int32_of_representation(Rep::Int32, OTHER_WORD).is_some());
+    assert!(int32_of_representation(Rep::Float64, OTHER_WORD).is_none());
+    assert_eq!(Int32::by_fact(int).word(), OTHER_WORD);
+    let float_home = Float64::by_fact(Held::pinned(OTHER_WORD, Pinned::float64()));
     assert_eq!(float_home.word(), OTHER_WORD);
-    assert!(NumberFact::of_type(Type::NUMBER).is_some());
-    assert!(NumberFact::of_type(Type::NULLISH).is_none());
-    assert!(NumberFact::of_representation(Rep::Float64).is_some());
-    assert!(NumberFact::of_representation(Rep::Int32).is_none());
+    assert!(number_of_type(Type::NUMBER, OTHER_WORD).is_some());
+    assert!(number_of_type(Type::NULLISH, OTHER_WORD).is_none());
+    assert!(number_of_representation(Rep::Float64, OTHER_WORD).is_some());
+    assert!(number_of_representation(Rep::Int32, OTHER_WORD).is_none());
 }
 
 #[test]
 fn held_dependency_stores_mint_facts_and_drain_cleanly() {
     let mut shapes = HeldShapes::default();
-    let shape_fact: ShapeFact = shapes.hold(SAMPLE_SHAPE);
-    let shaped = Shaped::by_fact(SAMPLE_WORD, shape_fact);
+    let proof = quench_edge::prove_site(
+        quench_edge::SiteFact::Shape(SAMPLE_SHAPE),
+        quench_edge::Observed::Shape(SAMPLE_SHAPE),
+    ).expect("shape matches");
+    let shaped = Shaped::by_fact(shapes.hold(&proof, SAMPLE_WORD).expect("shape"));
     assert_eq!(shaped.record(), SAMPLE_WORD);
     assert!(shapes.take().contains(SAMPLE_SHAPE as usize));
     assert!(shapes.take().is_empty());
 
     let mut names = Held::<BTreeSet<&'static str>, tag::Shaped>::default();
-    let name_fact = names.record("global");
-    assert_eq!(Shaped::by_fact(OTHER_WORD, name_fact).record(), OTHER_WORD);
+    let _: FactToken<tag::Shaped> = names.record("global");
     assert!(names.take().contains("global"));
     assert!(names.take().is_empty());
 
@@ -99,7 +100,7 @@ fn held_dependency_stores_mint_facts_and_drain_cleanly() {
     assert!(layouts.take().is_empty());
 
     let mut views = HeldViews::default();
-    let view_fact = views.hold();
+    let view_fact = views.record(());
     assert_eq!(size_of::<FactToken<tag::TypedView>>(), size_of_val(&view_fact));
     assert!(views.take());
     assert!(!views.take());
