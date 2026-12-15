@@ -6,7 +6,7 @@
 pub const USAGE_EXIT: u8 = 2;
 
 /// The radix of the hexadecimal addresses `nm`, `objdump`, lld and Lackey print, without a prefix.
-pub const HEX_RADIX: u32 = 16;
+const HEX_RADIX: u32 = 16;
 
 /// Parses a hexadecimal address word.
 pub fn hex(word: &str) -> Option<u64> {
