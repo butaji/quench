@@ -4,14 +4,14 @@
 
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{Shaped, entry, value};
+use super::super::{CallKind, Shaped, entry, value};
 use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
     Arm, EntryLookup, FieldPlan, OwnRead, Owner, PlanSource, PropertyFrame, PrototypeProof, ReadPlan,
     read_with,
 };
-use crate::bytecode::FieldBase;
+use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::ArenaStage;
 use crate::typed_ir::Rep;
 use quench_edge::ShapeId;
@@ -102,23 +102,6 @@ pub(super) fn arms_at<S: ArenaStage>(
     arms(stage, plans, at, miss)
 }
 
-/// The leaf plans, which carry no ops, slot or chain of their own. Each match over `FieldPlan` that takes them
-/// names them through this pattern.
-macro_rules! fieldplan_leaves {
-    () => {
-        FieldPlan::Known
-            | FieldPlan::Host { .. }
-            | FieldPlan::Geometry { .. }
-            | FieldPlan::Length
-            | FieldPlan::Private { .. }
-            | FieldPlan::Sealed(_)
-    };
-}
-
-#[path = "read/field.rs"]
-mod field;
-pub(in crate::staged) use field::get_field;
-
 /// The plans that read the receiver's own record: its ops, its slot, its hinted ops, or a
 /// prototype's constants held under its shape.
 #[inline(always)]
@@ -152,7 +135,12 @@ pub(super) fn record_read<S: ArenaStage, F: PropertyFrame<S>>(
         | FieldPlan::Readable(_)
         | FieldPlan::Probed { .. }
         | FieldPlan::Chain(_)
-        | fieldplan_leaves!() => None,
+        | FieldPlan::Known
+        | FieldPlan::Host { .. }
+        | FieldPlan::Geometry { .. }
+        | FieldPlan::Length
+        | FieldPlan::Private { .. }
+        | FieldPlan::Sealed(_) => None,
     }
 }
 
@@ -185,7 +173,12 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
         | FieldPlan::Hinted { .. }
         | FieldPlan::Arms(_)
         | FieldPlan::Inherited { .. }
-        | fieldplan_leaves!() => None,
+        | FieldPlan::Known
+        | FieldPlan::Host { .. }
+        | FieldPlan::Geometry { .. }
+        | FieldPlan::Length
+        | FieldPlan::Private { .. }
+        | FieldPlan::Sealed(_) => None,
     }
 }
 
