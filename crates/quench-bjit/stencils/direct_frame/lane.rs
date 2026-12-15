@@ -5,7 +5,6 @@
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
-use crate::layout::call_record::RETIRED_BODY_BIT;
 use crate::staged::call_outcome::{CallOutcome, Word};
 
 /// Admits the call's window in the lane's room: `admit_native` over the values past the stack's top,
@@ -158,6 +157,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
                 window: a.top as u64,
                 header,
                 body: word_at(a.cell, CELL_BODY_AT),
+                invalidation: word_at(a.cell, CELL_INVALIDATION_AT),
                 descriptor: self.field(offset_of!(CallRecord, descriptor)),
                 index: a.frames,
                 next: (a.top + ((a.room + FRAME_CONTEXT_WORDS) << WORD_SHIFT)) as u64,
@@ -166,6 +166,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             #[inline(always)]
             |_| protocol::NativePlaces {
                 bodies: word_at(a.payload, JS_STEP_BODY_TABLE),
+                invalidations: word_at(a.payload, JS_STEP_INVALIDATION_TABLE),
                 descriptors: word_at(a.payload, JS_STEP_NATIVE_TABLE),
                 plain_at: a.tops.plain_at,
                 depth: a.depth,
@@ -173,14 +174,15 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         );
     }
 
-    /// Whether the caller of the pushed callee was retired during the call: the retired tag bit of the entry
-    /// its frame's body-table slot holds, which the callee's push left below it (`index - 1`). Zero where the
-    /// slot names no body, so a plain caller never reads as retired.
+    /// Whether the caller of the pushed callee was retired during the call: the invalidation word the caller's
+    /// frame names (`LaneStack::invalidation_table`, left below the callee at `index - 1`) is set. Zero where
+    /// the slot names no body, so a plain caller never reads as retired.
     #[inline(always)]
     fn caller_retired(a: &Admitted) -> bool {
         let caller = (a.frames.saturating_sub(1) as usize) * core::mem::size_of::<usize>();
-        let bodies = word_at(a.payload, JS_STEP_BODY_TABLE) as usize;
-        word_at(bodies, caller) & RETIRED_BODY_BIT != 0
+        let invalidations = word_at(a.payload, JS_STEP_INVALIDATION_TABLE) as usize;
+        let word = word_at(invalidations, caller) as usize;
+        word != 0 && word_at(word, 0) != 0
     }
 
     /// How the call ended, after the staged call (`returned`: whether it completed; its word is the call's

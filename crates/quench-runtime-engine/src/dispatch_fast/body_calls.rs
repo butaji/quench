@@ -6,7 +6,7 @@
 use super::body_forms::BodyCall;
 use super::lane_body_stats::{Miss, miss};
 use super::*;
-use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT};
+use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT, LANE_CALL_RETIRED};
 use quench_runtime::staged::Arguments;
 use quench_runtime::staged::call_body::{CallActivation, concrete_admits_target_program};
 
@@ -133,6 +133,7 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     // innermost native frame's caller state where one stands (any depth, not only the top).
     vm.link_natives(cx);
     super::leaf_calls::materialize_running_leaf_in_lane(cx);
+    let calling = calling_invalidation(cx);
     // SAFETY: the caller's contract.
     let (status, in_place) = unsafe { body_call_in_frame(cx, call_pc) };
     // SAFETY: `context` is the running lane's.
@@ -143,7 +144,47 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     if status == LANE_CALL_COMPLETED && unsafe { (*cx).leaf.call }.is_null() {
         vm.rearm_direct_calls();
     }
+    // A call that completed while the body it was called from retired ends the body: the lane resumes the
+    // caller after the call with the value the call wrote (`LaneExit::Retired`, `retired_left_in_lane`).
+    if status == LANE_CALL_COMPLETED && invalidation_set(calling) {
+        // SAFETY: `call_pc` is a record of the running body's function, as `body_call_in_lane` takes it.
+        unsafe { retired_value_into_acc(cx, call_pc) };
+        return (LANE_CALL_RETIRED, in_place);
+    }
     (status, in_place)
+}
+
+/// The invalidation word (`LaneMethod::invalidation`) of the body a helper call is made from: the innermost native
+/// frame's body where one stands (a body entered by a direct call), else the body the lane entered
+/// (`LaneContext::running_invalidation`). Zero for none.
+fn calling_invalidation(cx: *mut LaneContext) -> usize {
+    // SAFETY: the context is the running lane's; a native frame's body is the live `LaneMethod` its header names.
+    unsafe {
+        match vm(cx).lane_stack.top_native() {
+            Some(frame) => (*(frame.body as *const crate::compiled::LaneMethod)).invalidation.address(),
+            None => (*cx).running_invalidation,
+        }
+    }
+}
+
+/// Whether the invalidation word `word` is set: the body it belongs to retired (zero names no body).
+fn invalidation_set(word: usize) -> bool {
+    // SAFETY: a running body's word outlives its run (`LaneMethod::invalidation`).
+    word != 0 && unsafe { *(word as *const u64) } != 0
+}
+
+/// Stores the value a completed call at record `call_pc` wrote to its register in `callee_acc`, the value a
+/// `Retired` leave carries (`leave_by`).
+///
+/// # Safety
+/// `cx` is the running lane's, and `call_pc` a record of its running function.
+unsafe fn retired_value_into_acc(cx: *mut LaneContext, call_pc: u64) {
+    // SAFETY: as the caller's contract; the call's register is one of the window's.
+    unsafe {
+        let call = (*cx).base.add(call_pc as usize);
+        let register = usize::from((*call).a & quench_runtime::bytecode::REGISTER_MASK);
+        (*cx).callee.callee_acc = (*cx).registers.0.add(register).read();
+    }
 }
 
 /// `body_call_status`'s call of the running body: in the innermost native frame where one stands, else

@@ -467,5 +467,6 @@ pub(crate) fn retire_header_bodies(cx: *mut LaneContext) {
             break;
         }
         stack.body_table[index] = 0;
+        stack.invalidation_table[index] = 0;
     }
 }

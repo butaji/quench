@@ -136,8 +136,6 @@ macro_rules! catalog {
     /// A prototype-held field folded to the value its holder held when the code was compiled, over the
     /// receiver (shape and prototype link) it stands on; the receiver's variant (`entry`) takes it from the payload.
     HELD_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field) = Heap::Held | Heap::ThisHeld,
-    /// Leaves unless the invalidation word at the address in hole 1 is zero.
-    LIVE_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Live,
     /// A fast arm of an instruction whose full operation a helper step makes (`staged::iteration`): the
     /// frame slot at hole 1 holds a direct object or array record (`RequireIteratorResult`), or a direct
     /// string, which is copied to the slot at hole 0 (`ToPropertyKey`). A hit continues at TAKEN, past the

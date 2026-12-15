@@ -52,7 +52,7 @@ use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
 };
-use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
+use crate::layout::{JS_STEP_CALLEE_ACC, JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
 use crate::staged::call_outcome::{CallOutcome, Word};
 use crate::staged::protocol::step_leave_of;
@@ -95,6 +95,12 @@ unsafe extern "C" {
 #[inline(always)]
 fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
     let (status, word) = step_leave_of(&mut StencilStage::from_hole(0), leave, payload as u64, pc);
+    // A retired body's leave carries the value its call completed with (`body_call_status`), held at `callee_acc`.
+    let word = if leave == Leave::Retired {
+        word_at(word_at(payload, JS_STEP_CALLEE_ACC) as usize, 0)
+    } else {
+        word
+    };
     leaving(s, status, word)
 }
 

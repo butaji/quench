@@ -137,8 +137,7 @@ pub fn skipped() -> Planned {
 
 /// What a body is built for: its function and registers, the rows whose int32 speculation failed
 /// (`widened`, by caller PC), the types its entry held by register (`seen`, its declared Numbers joining as Number types), and what
-/// the program holds Stable (`Known`), whose invalidation word its code reads where a call may
-/// have changed a fact it folded, and the realm its inlined callees belong to (`RealmProof`).
+/// the program holds Stable (`Known`), and the realm its inlined callees belong to (`RealmProof`).
 pub struct BodySpec<'a> {
     pub function: u32,
     pub registers: u16,
@@ -311,16 +310,14 @@ pub fn inlined_exit_key(call: u32, pc: u32) -> usize {
 
 /// The facts a body keeps once its rows are proved (`entry_facts`): what it checks at entry and what its rows rely on.
 struct EntryFacts {
-    invalidation: Option<usize>,
     realm: Option<RealmProof>,
     relies: BitSet,
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
     number_held: BitSet,
-    facts_fresh: BitSet,
 }
 
-/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the Numbers
+/// The facts a body keeps once its rows are proved (`EntryFacts`): its realm, the Numbers
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
 fn entry_facts(
@@ -330,9 +327,6 @@ fn entry_facts(
     kinds: &[Option<OperandKinds>],
 ) -> EntryFacts {
     let (spec, stitched) = (ctx.spec, ctx.stitched);
-    let invalidation = spec.known.invalidation.filter(|_| {
-        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::breaks_facts)
-    });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
     let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
@@ -343,10 +337,7 @@ fn entry_facts(
     let numbers = super::declared::entry_numbers(ctx.function);
     let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
     assign_int_bounds(ctx, decoded, (homes, webs));
-    let facts_fresh = numbers::facts_fresh(ctx.span, decoded, ctx.ending, &ctx.stitched.entries);
     EntryFacts {
-        facts_fresh,
-        invalidation,
         realm,
         relies,
         numbers,

@@ -22,7 +22,7 @@ pub use call_outcome::{
 pub use lane_protocol::{
     CALLEE_EXIT, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT,
     LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED, LaneCall, Leave,
-    Outcome, RETIRED_BODY_BIT, helper_outcome,
+    Outcome, helper_outcome,
 };
 
 /// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call

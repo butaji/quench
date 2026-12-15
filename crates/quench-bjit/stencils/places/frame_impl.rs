@@ -150,10 +150,6 @@ impl Frame<Concrete> for Places {
         (!crate::numeric::interrupted(&self.s)).then_some(())
     }
     #[inline(always)]
-    fn invalidation(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(crate::places_guard::invalidation(&self.s))
-    }
-    #[inline(always)]
     fn realm_globals(&mut self, _stage: &mut Concrete) -> Option<u64> {
         Some(crate::places_guard::realm_globals(&self.s))
     }

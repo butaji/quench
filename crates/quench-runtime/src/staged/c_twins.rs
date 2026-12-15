@@ -112,7 +112,6 @@ row_twins! {
         DefineElement => kernel(v_alloc_array4),
         Safepoint => kernel(empty),
         GuardIdentity => none("stencil guard: its cost is the guarded operation's"),
-        GuardLive => none("stencil guard: its cost is the guarded operation's"),
         GuardRealm => none("stencil guard: its cost is the guarded operation's"),
         GuardDeclared => none("stencil guard: its cost is the guarded operation's"),
         GuardPrototype => none("stencil guard: its cost is the guarded operation's"),

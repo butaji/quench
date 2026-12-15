@@ -56,7 +56,6 @@ const NAMES_KINDS: &[u16] = &[
 /// The kinds of the tier guards and the back edge (`guard_step_of`).
 pub(super) const GUARD_KINDS: &[u16] = &[
     super::op_kind::GUARD_IDENTITY,
-    super::op_kind::GUARD_LIVE,
     super::op_kind::GUARD_REALM,
     super::op_kind::GUARD_DECLARED,
     super::op_kind::GUARD_PROTOTYPE,
@@ -328,7 +327,6 @@ fn step_of_guards<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         guard @ (Operation::GuardIdentity { .. }
-        | Operation::GuardLive
         | Operation::GuardRealm { .. }
         | Operation::GuardDeclared { .. }
         | Operation::GuardPrototype { .. }

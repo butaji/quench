@@ -140,15 +140,15 @@ fn read_doubles(row: &Decoded) -> bool {
 /// the word untested (`plan::ic_plan`); or whose slot holds direct objects and whose destination is a frame slot, which
 /// the destination's proof after the read relies on (`proofs::typed_object`). A global object's slot read keeps its
 /// direct-object proof the same way (`globals::slot_row`). Code that makes a call or a helper step
-/// keeps them too: each such row is a `holds_stable` row, so the first typed read after one tests the body's
-/// invalidation word before it (`numbers::facts_fresh`, `planning::preludes`).
+/// keeps them too: a call that retires the body leaves it at its return (`LaneStatus::Retired`), so no typed read
+/// after one runs on a proof the retirement made stale.
 ///
 /// INVARIANT (one fact store): a check the b-jit drops is backed by a fact-store proof and the dependency that keeps it
 /// true. The proof is the slot's observed type (`NativeFieldLoad::ty`, the type `Heap::slot_type` maintains on every
 /// store), and the dependency is the same one the u-jit's code holds for it (`SlotDependency`, subscribed through
 /// `Body::slot_types` as `StableFacts::slots`): a store that widens the slot retires the code, which sets the body's
-/// invalidation word before the widening write lands. A run reads that word at each typed read that follows a call
-/// or helper step, so no typed read runs on a retired slot's proof.
+/// invalidation word before the widening write lands. A call or helper step that completes or leaves into a retired
+/// body returns `LaneStatus::Retired` (`body_call_status`), so no typed read runs on a retired slot's proof.
 pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
     for row in decoded.iter_mut() {
         let place = row.dst.map(|dst| homes.place(dst));

@@ -75,7 +75,6 @@ fn known_pending(
         reads,
         adds: None,
         names: None,
-        invalidation: Some(facts.invalidation.address()),
         constants: &facts.constants,
         typeof_names: &[],
         instanceofs: None,

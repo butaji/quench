@@ -35,19 +35,6 @@ pub(crate) fn same_word<S: Stage>(
     stage.guard(same, miss)
 }
 
-/// `live`: the code's invalidation word is zero, so none of the facts the code holds has changed
-/// where it is set (`code_dependencies::Invalidation`). The frame reads the word.
-#[inline(always)]
-pub(crate) fn live<S: Stage, F: Frame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    miss: S::Miss,
-) -> Option<()> {
-    let word = frame.invalidation(stage)?;
-    let zero = stage.eq_imm(word, 0_u64);
-    stage.guard(zero, miss)
-}
-
 /// `realm`: the active realm's global object word is the one `expected` the code folded its facts
 /// of (`Vm::realm_globals_offset`). The frame reads the word.
 #[inline(always)]

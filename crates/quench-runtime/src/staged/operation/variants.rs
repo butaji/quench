@@ -156,8 +156,6 @@ pub enum Operation<W, P> {
     Safepoint { proof: P },
     /// Continue where the word `source` holds exactly `expected`, bit for bit (`guard::identity`).
     GuardIdentity { source: W, expected: u64 },
-    /// Continue where the code's invalidation word is zero (`guard::live`, `Frame::invalidation`).
-    GuardLive,
     /// Continue where the active realm's global object word is `expected` (`guard::realm`).
     GuardRealm { expected: u64 },
     /// Continue where the language bits the tag of `source` decides meet `mask` (`guard::declared`).

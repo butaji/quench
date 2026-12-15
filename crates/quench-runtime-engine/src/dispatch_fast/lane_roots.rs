@@ -228,6 +228,7 @@ impl Vm {
             resumed_acc: Slot::of(Value::UNDEFINED),
             callee: NO_CALLEE_LEAVE,
             callee_warming: false,
+            running_invalidation: 0,
             leaf: NO_LEAF_CALL,
             proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
             region_payload: 0,

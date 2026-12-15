@@ -149,7 +149,10 @@ impl Vm {
     /// A native `Return` leaves at its own record, whose register already holds the result.
     pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
         let nested = kind.rules().nests.then(|| self.enter_nested_entry());
+        let (context, word) = (site.lane_context, site.method.invalidation.address());
+        let outer = set_running_invalidation(context, word);
         let exit = self.run_lane_body(&BodyRun::enter(kind, site, call));
+        set_running_invalidation(context, outer);
         if let Some(nested) = nested {
             // SAFETY: as `enter_nested_entry`.
             unsafe { self.leave_nested_entry(nested) };
@@ -323,6 +326,14 @@ type ContextBinding = (
 );
 
 /// The context words of `context` a nested entry lends its caller's frame (`run_lane_method`).
+/// Sets the running body's invalidation word of the lane context `context` (`LaneContext::running_invalidation`),
+/// returning the word it held: a body's entry sets its own and restores the caller's on return.
+fn set_running_invalidation(context: *mut (), word: usize) -> usize {
+    let context = context.cast::<quench_runtime::vm::engine_types::LaneContext>();
+    // SAFETY: a body runs in the lane context its entry names, which outlives the run.
+    unsafe { std::mem::replace(&mut (*context).running_invalidation, word) }
+}
+
 fn context_binding(context: &CallContext) -> ContextBinding {
     (
         context.stack_limit,

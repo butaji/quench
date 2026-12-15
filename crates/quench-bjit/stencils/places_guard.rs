@@ -1,17 +1,10 @@
-//! The frame answers the tier guards read (`staged/guard.rs`): the code's invalidation word and the
-//! active realm's globals word, each read from the row's holes. `places.rs` answers `Frame`'s
-//! `invalidation` and `realm_globals` hooks with these.
+//! The frame answers the tier guards read (`staged/guard.rs`): the active realm's globals word, read from the
+//! row's holes. `places.rs` answers `Frame`'s `realm_globals` hook with it.
 
 use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_VM;
 use crate::numeric::{HOLE_A, HOLE_B, S};
-use crate::words::{hole, hole64};
-
-/// The code's invalidation word: the word at the address in hole 1 (`LIVE_ROW`).
-#[inline(always)]
-pub(crate) fn invalidation(s: &S) -> u64 {
-    word_at(hole64::<HOLE_A>() as usize, 0)
-}
+use crate::words::hole;
 
 /// The active realm's global object word: the word at hole 1's byte offset in the VM the payload names
 /// (`REALM_ROW`).

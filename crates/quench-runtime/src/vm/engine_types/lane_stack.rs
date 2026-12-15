@@ -62,6 +62,10 @@ pub struct LaneStack {
     pub body_top: Box<std::cell::Cell<usize>>,
     /// The running body (`LaneMethod`) of each native header, by its total frame index (`body_table`).
     pub body_table: ZeroedWords,
+    /// The invalidation word's address (`EntryCell::invalidation`) of each native header's body, by its total
+    /// frame index (`body_table`); zero where the header names none. A direct call's return reads the word the
+    /// caller's entry names: nonzero once its body retired, so the call leaves the caller at its return.
+    pub invalidation_table: ZeroedWords,
     /// The descriptor (`DirectCallee`) of each native header, by its total frame index (`native_table`).
     pub native_table: ZeroedWords,
     /// The return trampoline of the native callbacks pushed as plain activations
@@ -233,6 +237,7 @@ impl Default for LaneStack {
             frames_below: Box::new(std::cell::Cell::new(0)),
             body_top: Box::new(std::cell::Cell::new(0)),
             body_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
+            invalidation_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
             native_table: ZeroedWords::new(LANE_STACK_ACTIVATIONS),
             callback_return: Box::new(CallbackTrampoline::new()),
             wasm_storage_bytes: 0,
@@ -275,19 +280,6 @@ impl LaneStack {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
         self.resolved.read_memos.clear();
-    }
-
-    /// Tags the body-table entries that name the body `body` retired (`RETIRED_BODY_BIT`), so that a direct
-    /// call returning into one of its activations reports `LANE_BODY_RETIRED` (`DirectFrame::ended`). The
-    /// entries are the frames' bodies by total frame index, up to `body_top`.
-    pub fn retire_named_bodies(&mut self, body: usize) {
-        let tag = quench_bjit::call_record::RETIRED_BODY_BIT as usize;
-        for index in 0..self.body_top.get() {
-            let entry = self.body_table[index];
-            if entry != 0 && entry & !tag == body {
-                self.body_table[index] = entry | tag;
-            }
-        }
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation

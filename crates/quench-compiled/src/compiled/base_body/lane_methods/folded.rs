@@ -81,7 +81,6 @@ impl Vm {
             reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
             adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
             names: folds.then_some(&names as &dyn Fn(u16, Atom) -> Option<(Transition, u64)>),
-            invalidation: Some(inputs.invalidation.address()),
             constants: self.programs.constants(self.active.program),
             typeof_names: &self.atom.typeof_names,
             instanceofs: folds

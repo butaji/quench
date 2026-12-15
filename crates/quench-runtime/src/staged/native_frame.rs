@@ -78,7 +78,7 @@ pub fn set_body_top<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, depth: S:
 }
 
 /// A direct call's native frame, as every tier pushes it: the callee's header below its `window`, its body and
-/// descriptor at `index` (the frame count before the push) in the lane's body and descriptor tables, the plain
+/// descriptor at `index` (the frame count before the push) in the lane's body, invalidation and descriptor tables, the plain
 /// frames one deeper with `window` innermost, and the values' top at `next`. The receiver, captures, environment
 /// and capture words are the caller's.
 #[derive(Clone, Copy)]
@@ -86,6 +86,8 @@ pub struct NativeFrame<W> {
     pub window: W,
     pub header: BodyHeader<W>,
     pub body: W,
+    /// The body's invalidation word address (`EntryCell::invalidation`), which the frame's return reads.
+    pub invalidation: W,
     pub descriptor: W,
     pub index: W,
     pub next: W,
@@ -96,6 +98,7 @@ pub struct NativeFrame<W> {
 #[derive(Clone, Copy)]
 pub struct NativePlaces<W> {
     pub bodies: W,
+    pub invalidations: W,
     pub descriptors: W,
     pub plain_at: W,
     pub depth: W,
@@ -114,6 +117,7 @@ pub fn push_native_frame<S: Stage>(
     push_body_header(stage, frame.window, frame.header);
     let NativePlaces {
         bodies,
+        invalidations,
         descriptors,
         plain_at,
         depth,
@@ -121,6 +125,8 @@ pub fn push_native_frame<S: Stage>(
     let offset = stage.mul_imm(frame.index, word_bytes(1));
     let body_at = stage.add(bodies, offset);
     stage.store_u64(Region::Frame.mutable(), body_at, 0, frame.body);
+    let invalidation_at = stage.add(invalidations, offset);
+    stage.store_u64(Region::Frame.mutable(), invalidation_at, 0, frame.invalidation);
     let descriptor_at = stage.add(descriptors, offset);
     stage.store_u64(Region::Frame.mutable(), descriptor_at, 0, frame.descriptor);
     let depth = stage.add_imm(depth, 1_u64);

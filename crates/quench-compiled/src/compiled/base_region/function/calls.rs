@@ -128,8 +128,8 @@ pub fn math_call(
 /// The rows of a Math call whose callee is the member read at `defined`: the operation alone where that read is the callee's
 /// only definition on every path to the call, else the identity guard of the callee, then the operation.
 /// Where the read is the callee's only definition on every path to the call, the callee is the native while the code runs:
-/// the holder's exact shape is held (a change of its values retires the body, and a run inside it learns that from the
-/// invalidation word after a call), as `fold::pairs` holds it for a folded call. The identity guard is then none.
+/// the holder's exact shape is held (a change of its values retires the body, and a call that retires it leaves the body
+/// at its return), as `fold::pairs` holds it for a folded call. The identity guard is then none.
 fn member_call_rows(
     region: &LoopRegion,
     defined: usize,

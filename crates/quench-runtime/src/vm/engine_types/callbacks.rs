@@ -30,8 +30,8 @@ pub struct JsEntryFacts {
 ///
 /// Two 64-byte lines whose every offset is the designed cell's (`staged::call::ENTRY_CELL`, asserted
 /// below): `entry` 0, `body` 8, `facts` 16, `recovery` 24, `counters` 32, `scalar` 40, `rows` 48,
-/// `proven` 56, `numbers` 64, `uses_this` 72, `proven_entry` 80, `proven_body` 88.
-/// Writers: `entry`, `scalar`, `recovery`, `body`, `rows`, `proven`, `numbers`, `uses_this`, `proven_entry` and `proven_body` by `publish`/`withdraw`;
+/// `proven` 56, `numbers` 64, `uses_this` 72, `invalidation` 80, `proven_entry` 88, `proven_body` 96.
+/// Writers: `entry`, `scalar`, `recovery`, `body`, `rows`, `proven`, `numbers`, `uses_this`, `invalidation`, `proven_entry` and `proven_body` by `publish`/`withdraw`;
 /// `facts` once per function (`set_facts`); `counters` only on cold paths (completion evidence).
 #[repr(C, align(64))]
 pub struct EntryCell {
@@ -62,6 +62,10 @@ pub struct EntryCell {
     pub numbers: std::cell::Cell<u64>,
     /// Whether the body reads its `this` from the context header (`RowEntries::uses_this`).
     pub uses_this: std::cell::Cell<u64>,
+    /// The address of the published body's invalidation word (`LaneMethod::invalidation`), which a direct
+    /// call's frame records in `LaneStack::invalidation_table` and its return reads. It outlives the
+    /// publication: a frame of a retired body keeps reading it, so `on_retire` does not clear it.
+    pub invalidation: std::cell::Cell<usize>,
     /// The address of the published body's proven entry (`LaneMethod::proven_address`), which a direct call calls
     /// instead of `entry` where its arguments have the entry types the body names (`LaneMethod::entry_param_types`),
     /// and the body it belongs to is the one the call pinned (`proven_body`). Zero where the body has none or retired.
@@ -338,6 +342,7 @@ impl EntryCell {
         self.scalar.set(Self::scalar_stub());
         self.proven_entry.set(0);
         self.proven_body.set(0);
+        self.invalidation.set(0);
         self.recovery.set(std::ptr::addr_of!(NO_RECOVERY).addr());
         self.body.set(0);
         // The stub's entry reads the receiver from the header as any body without row entries does (`publish`).
@@ -354,6 +359,7 @@ impl EntryCell {
         method.on_retire(&self.alive, &self.body, Rc::as_ptr(&body).addr(), 0);
         self.entry.set(body.entry_address());
         method.on_retire(&self.alive, &self.entry, body.entry_address(), Self::stub());
+        self.invalidation.set(body.invalidation.address());
         self.rows.set(0);
         self.proven.set(0);
         self.numbers.set(0);

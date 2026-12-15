@@ -276,20 +276,6 @@ impl Decoded {
         }
     }
 
-    /// Whether the row holds a Stable fact its code took: a folded prototype-held read, an
-    /// `instanceof` of a constructor's `prototype`, a global object's slot, an add, a store in place for an atom no method cache
-    /// names, or a typed field read whose slot type the row relies on. A change of the fact retires the code, and a run already
-    /// inside it learns that from the invalidation word (`Heap::Live`).
-    pub fn holds_stable(&self) -> bool {
-        self.add.is_some()
-            || self.folded.is_some()
-            || self.holder.is_some()
-            || self.typed.is_some()
-            || matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore))
-            || self.instanceof.is_some()
-            || self.global.is_some()
-            || self.lexical.is_some()
-    }
 
     /// The observed type of the slot a store row writes in place: a global object's slot or a field's.
     pub fn stored_slot_type(&self) -> Option<quench_runtime::typed_ir::Type> {
@@ -357,15 +343,6 @@ impl Decoded {
     /// run guest code that changes a Stable fact.
     pub fn makes_calls(&self) -> bool {
         matches!(self.step, Some(Step::Call(_))) || self.step.is_some_and(Step::runs_helper)
-    }
-
-    /// Whether the row may change a Stable fact the code holds: a call whose callee may reshape or write a slot
-    /// (`call`), or a helper step the interpreter runs (`makes_calls`). A pure call keeps the facts held.
-    pub fn breaks_facts(&self) -> bool {
-        match self.step {
-            Some(Step::Call(_)) => !self.call.is_none(),
-            _ => self.makes_calls(),
-        }
     }
 
     /// Whether the plan gives the row an inline-cache row ahead of its site row (`plan::ic_plan`): a site read or store

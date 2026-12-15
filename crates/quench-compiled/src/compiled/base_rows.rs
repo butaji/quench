@@ -207,9 +207,6 @@ pub enum Heap {
     /// word at the byte offset in hole 1 of the VM) is the word of hole 2: the realm a body folded
     /// facts of its callees or its global names in (`Vm::realm_globals_offset`), proved once, at the entry.
     Realm,
-    /// Leaves unless the invalidation word at the address in hole 1 is zero (`code_dependencies::Invalidation`):
-    /// the check before a row that holds a Stable fact where a call may have changed it.
-    Live,
     /// The fast arm of `RequireIteratorResult` (`staged::iteration`): the register at the frame offset
     /// of hole 1 holds a direct object or array record, else the row leaves into the helper step after it.
     Object,

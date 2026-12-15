@@ -63,11 +63,9 @@ pub(super) fn assemble(
         origins: &stitched.origins,
         copies: &stitched.copies,
         entries: &stitched.entries,
-        invalidation: inputs.facts.invalidation,
         realm: inputs.facts.realm,
         relies: &inputs.facts.relies,
         number_held: &inputs.facts.number_held,
-        facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
         numbers: inputs.facts.numbers,
@@ -148,7 +146,6 @@ fn stitch_sites(
         region,
         parts(region, sites, helpers),
         spec.registers,
-        spec.known.invalidation,
         sites.ending,
     )
 }
