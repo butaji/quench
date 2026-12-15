@@ -92,7 +92,7 @@ impl<'a> TypeNames<'a> {
                 if open {
                     super::DECLARED_ANY
                 } else {
-                    super::languages(annotation, self, 0)
+                    super::declared_language_in(annotation, self)
                 }
             }
             Named::Interface => language_bit(V::Object) | language_bit(V::Function),

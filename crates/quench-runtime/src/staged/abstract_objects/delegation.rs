@@ -1,7 +1,7 @@
 //! A pure index descriptor makes the same link as Vm::attach_descriptor.
 //! Only a proven, immutable table redirect can disappear. An ordinary
 //! property read still needs its own proof that the link was installed.
-use crate::bytecode::Atom;
+use crate::bytecode::{Atom, Register};
 use super::super::Invocation;
 use super::super::abstract_frame::Effect;
 use super::*;

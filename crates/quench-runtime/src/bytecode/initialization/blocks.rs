@@ -9,7 +9,7 @@ use super::super::{ControlEdge, Function, WideInstruction};
 pub(crate) struct BasicBlocks {
     /// The first pc of each block, ascending; the entry is block 0. The function's end, a join point
     /// no instruction follows, is the last block, with no instruction to walk.
-    starts: Vec<usize>,
+    pub(super) starts: Vec<usize>,
     /// The block starting at each pc, with one entry past the end for the function's end.
     block_at: Vec<Option<u32>>,
     /// Every pc's successors, listed once for all the passes over the blocks.

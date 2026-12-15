@@ -24,7 +24,7 @@ use crate::staged::CallKind;
 use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::complete_call;
 use super::{
-    Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, PropertyFrame, Register,
+    CallFacts, CallOperation, Frame, Invocation, Operation, PropertyFrame, Register,
     RegisterList, Stage, Step,
 };
 
