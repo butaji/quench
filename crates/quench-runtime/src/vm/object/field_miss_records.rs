@@ -15,7 +15,7 @@ impl Vm {
         site: usize,
     ) -> Option<Value> {
         let receiver = self.shape_property_lookup(object, atom)?;
-        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
+        if self.stale_field_chain(|| Some(receiver)) {
             return None;
         }
         let function_receiver =

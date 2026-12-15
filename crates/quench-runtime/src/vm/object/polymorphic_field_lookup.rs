@@ -20,7 +20,7 @@ impl Vm {
         // Any record receiver, an array's too: entries name only shape slots, which an
         // array's length and elements are not.
         let receiver = self.heap.record_object_value(object)?;
-        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
+        if self.stale_field_chain(|| Some(receiver)) {
             return None;
         }
         // Exact shapes: a match proves a layout outside dictionary storage, so each hit

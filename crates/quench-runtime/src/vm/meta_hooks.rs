@@ -208,6 +208,18 @@ impl Vm {
             )
     }
 
+    /// A field read may trust a stored prototype only while both the descriptor's
+    /// index and any retained nil slots still describe the chain. Resolve the
+    /// receiver lazily so a direct site need not load its record twice.
+    #[inline(always)]
+    pub(in crate::vm) fn stale_field_chain<'a>(
+        &self,
+        receiver: impl FnOnce() -> Option<&'a Object>,
+    ) -> bool {
+        (self.atom.meta_hooks.index_mutated || self.proto_mutated_after_nil())
+            && receiver().is_some_and(|data| self.has_metatable(data))
+    }
+
     /// Reports whether an object admits a cached property add transition under current hook state.
     #[inline(always)]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
@@ -448,7 +460,8 @@ impl Vm {
         let meta = self.get_meta_descriptor(value)?;
         let data = self.object_data(meta)?;
         let slot = self.shape_slot(data.shape(), atom)?;
-        self.slot_data_value(data, slot)
+        // A retained nil keeps its layout slot but no longer installs a hook.
+        self.slot_data_value(data, slot).filter(|value| !value.is_undefined())
     }
 
     /// Reads `hook` from `value`'s descriptor when `meta_hook_reachable` admits a lookup.
