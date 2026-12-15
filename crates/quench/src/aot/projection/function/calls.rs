@@ -191,8 +191,7 @@ impl Definer<'_, '_, '_> {
             (None, None) => {}
         }
         if site.returns {
-            let returnable = self.returned_value()?;
-            self.ret(site.result, returnable, before)?;
+            self.complete_return(site.result, before)?;
             return Ok(false);
         }
         Ok(true)
