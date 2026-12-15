@@ -24,7 +24,6 @@ pub use held::{Passable, Proven, Returnable, held_of, passable, returnable};
 pub use ticket::{ProofTable, Ticket};
 
 use super::Allocation;
-use crate::bytecode::Atom;
 use quench_facts::held::HeldLifetime;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;

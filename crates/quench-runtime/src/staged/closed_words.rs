@@ -2,7 +2,7 @@
 //! sentinel (`null`, `undefined`). Their loose and strict identity and their truthiness are written once over `Stage`,
 //! so the closed frame answers the shared compare and truthiness rows by the same rules every stage's rows use.
 
-use super::optic::{FieldLens, Lens};
+use super::optic::Lens;
 use super::sealed::{Held, Place};
 use super::value_encoding::ValueLayout;
 use super::Stage;
@@ -47,7 +47,7 @@ pub fn truth<S: Stage>(stage: &mut S, word: S::Word, check_length: bool) -> S::C
     let length = stage.choose(
         missing,
         |s| s.constant(0),
-        |s| FieldLens(Place::word(0, Held::Word)).get(s, word),
+        |s| Place::word(0, Held::Word).field_lens().get(s, word),
     );
     stage.ne_imm(length, 0u64)
 }
