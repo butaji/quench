@@ -4,6 +4,12 @@
 //! and the result is paired again by `lift` or `lift_cond`. A method whose body is anything else is
 //! written by hand next to the macro.
 
+/// The `via`, `lower` and `lift` hook of a wrapper that holds the inner stage's own words and
+/// conditions: each passes through unchanged.
+pub(super) fn identity<T>(value: T) -> T {
+    value
+}
+
 /// The result of a forwarded call, paired by the wrapper's `lift` hooks: `pass` leaves it as it is,
 /// `word` and `cond` pair a whole result, and `opt_word`, `opt_cond` and `opt_pair` pair the word or
 /// condition inside an `Option`, or the word of an `(word, fact)` pair inside one.
@@ -48,7 +54,9 @@ macro_rules! forward_arg {
 /// The forwarding methods of a wrapper impl, written as signatures: `mut` lists the `&mut self`
 /// methods and `shared` the `&self` ones. Each signature names its arguments, prefixed `@stage`,
 /// `@word` or `@cond` where the wrapper unwraps them, and ends `=> ` with its result kind (see
-/// `forward_result`). Attributes on a signature, such as `#[cfg(...)]`, carry over.
+/// `forward_result`). A `mut` signature may add `, note <hook>, <primitive>`: the hook is called
+/// with the wrapper and the primitive before the call is forwarded. Attributes on a signature, such
+/// as `#[cfg(...)]`, carry over.
 macro_rules! forward_stage {
     (
         to self.$field:ident;
@@ -59,7 +67,7 @@ macro_rules! forward_stage {
             $(
                 $(#[$meta:meta])*
                 fn $name:ident(&mut self $(, $($(@$kind:ident)? $arg:ident : $ty:ty),* )?)
-                    $(-> $ret:ty)? => $result:ident;
+                    $(-> $ret:ty)? => $result:ident $(, note $hook:path, $prim:expr)?;
             )*
         }
         shared {
@@ -73,6 +81,7 @@ macro_rules! forward_stage {
         $(
             $(#[$meta])*
             fn $name(&mut self $(, $($arg: $ty),*)?) $(-> $ret)? {
+                $($hook(self, $prim);)?
                 forward_result!(
                     $result, $lift, $lift_cond,
                     self.$field.$name($($(forward_arg!([$lower, $lower_cond, $via], $($kind)? $arg)),*)?)
