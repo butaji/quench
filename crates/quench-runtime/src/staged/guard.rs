@@ -78,7 +78,7 @@ pub(crate) fn prototype<S: ArenaStage>(
     super::entry::shape_link_matches(stage, record, (shape, link), miss).map(super::Linked::shaped)
 }
 
-/// `shape`: `source` is a direct object whose record, found in the object record table `records`, has exact shape
+/// `shape`: `source` is a direct object whose record has exact shape
 /// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the record's layout id equal to
 /// `shape`, which is the layout the entry proved (`base_region::proofs`): a layout interns the auxiliary word, so it proves
 /// the shape and that the values are a flat run (no storage-form bit), and the prototype link with them. `Packed` takes the
