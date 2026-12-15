@@ -6,7 +6,6 @@
 
 use super::frame::{self, flags, ErrorCode, Kind, SettingId};
 use super::hpack::{Decoder, Encoder, Field};
-use crate::modules::half_close::HalfClose;
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -172,9 +171,11 @@ const MAX_STREAM_ID: u32 = !frame::RESERVED_BIT;
 /// A window is replenished once half of it was consumed, as nghttp2 does.
 const WINDOW_UPDATE_DIVISOR: i64 = 2;
 
-/// nghttp2's stream states, as `Http2Stream.state.state` reports them.
-#[derive(Clone, Copy)]
+/// A stream's state (RFC 9113 §5.1), as `Http2Stream.state.state` reports it. A stream
+/// is removed from the connection once it is closed, so `Closed` is never stored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum StreamPhase {
+    #[default]
     Idle = 1,
     Open = 2,
     ReservedLocal = 3,
@@ -184,35 +185,137 @@ pub(super) enum StreamPhase {
     Closed = 7,
 }
 
+impl StreamPhase {
+    /// Whether the local endpoint may no longer send on the stream.
+    pub(super) fn is_local_closed(self) -> bool {
+        matches!(self, Self::ReservedRemote | Self::HalfClosedLocal | Self::Closed)
+    }
+
+    /// Whether the peer may no longer send on the stream.
+    pub(super) fn is_remote_closed(self) -> bool {
+        matches!(self, Self::ReservedLocal | Self::HalfClosedRemote | Self::Closed)
+    }
+
+    /// The local endpoint sent a head: an idle stream opens, a reserved one is half-closed
+    /// from the peer's side.
+    pub(super) fn send_head(self) -> Self {
+        match self {
+            Self::Idle => Self::Open,
+            Self::ReservedLocal => Self::HalfClosedRemote,
+            other => other,
+        }
+    }
+
+    /// The peer's head arrived: an idle stream opens, a reserved one is half-closed from
+    /// the local side.
+    pub(super) fn receive_head(self) -> Self {
+        match self {
+            Self::Idle => Self::Open,
+            Self::ReservedRemote => Self::HalfClosedLocal,
+            other => other,
+        }
+    }
+
+    /// The local endpoint ends its sending side.
+    pub(super) fn close_local(self) -> Self {
+        match self {
+            Self::Idle | Self::Open => Self::HalfClosedLocal,
+            Self::HalfClosedRemote | Self::ReservedLocal => Self::Closed,
+            Self::HalfClosedLocal | Self::ReservedRemote | Self::Closed => self,
+        }
+    }
+
+    /// The peer ends its sending side.
+    pub(super) fn close_remote(self) -> Self {
+        match self {
+            Self::Idle | Self::Open => Self::HalfClosedRemote,
+            Self::HalfClosedLocal | Self::ReservedRemote => Self::Closed,
+            Self::HalfClosedRemote | Self::ReservedLocal | Self::Closed => self,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Stream {
     send_window: i64,
     recv_unacked: i64,
-    close: HalfClose,
+    state: StreamPhase,
     /// Data awaiting the window, and how much of the first chunk was already framed.
     queue: VecDeque<Vec<u8>>,
     sent_of_first: usize,
-    end_requested: bool,
-    want_trailers: bool,
-    trailers_asked: bool,
-    /// The peer's final (non-informational) head arrived.
-    final_head: bool,
-    /// Promised by the peer (a client's pushed stream) and not yet answered.
-    promised: bool,
-    reserved_local: bool,
-    /// A request or final response head was sent, so DATA may follow (RFC 9113 §8.1).
-    head_sent: bool,
+    ending: Ending,
+    trailers: Trailers,
+    /// Whether this endpoint's own head went out, so DATA may follow (RFC 9113 §8.1).
+    head: SentHead,
+    /// Whether the peer's final (non-informational) response head arrived.
+    response: Response,
+}
+
+/// Whether a stream's data ends once its queue drains.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Ending {
+    #[default]
+    Streaming,
+    /// `shutdown` was called: END_STREAM follows the queued data.
+    Requested,
+}
+
+/// The trailers a stream waits for before its END_STREAM (`waitForTrailers`).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Trailers {
+    #[default]
+    Unwanted,
+    /// Wanted once the data drains; the caller has not been asked yet.
+    Wanted,
+    /// The caller was asked for them with `WantTrailers`.
+    Asked,
+}
+
+impl Trailers {
+    fn expected(wanted: bool) -> Self {
+        if wanted {
+            Self::Wanted
+        } else {
+            Self::Unwanted
+        }
+    }
+}
+
+/// Whether this endpoint's own head went out.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SentHead {
+    #[default]
+    Unsent,
+    /// A non-informational head was sent.
+    Sent,
+}
+
+/// Whether the peer's final response head arrived (a client's stream).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Response {
+    #[default]
+    Awaited,
+    Final,
+}
+
+impl Response {
+    /// Records a peer head; only a non-informational one is the final response.
+    fn receive(&mut self, informational: bool) {
+        if !informational {
+            *self = Self::Final;
+        }
+    }
 }
 
 impl Stream {
     /// Whether flushing would frame something for this stream: data the windows allow, or
     /// the end of a drained stream.
     fn sendable(&self, connection_window: i64) -> bool {
-        if self.close.is_local_closed() || !self.head_sent {
+        if self.state.is_local_closed() || self.head == SentHead::Unsent {
             return false;
         }
         if self.queue.is_empty() {
-            self.end_requested && !(self.want_trailers && self.trailers_asked)
+            self.ending == Ending::Requested && self.trailers != Trailers::Asked
         } else {
             self.send_window > 0 && connection_window > 0
         }

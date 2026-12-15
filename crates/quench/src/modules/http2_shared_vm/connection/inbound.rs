@@ -128,7 +128,7 @@ impl Connection {
             self.data_on_closed_stream(id);
             return;
         };
-        if stream.close.is_remote_closed() {
+        if stream.state.is_remote_closed() {
             self.reset(id, ErrorCode::StreamClosed as u32);
             return;
         }
@@ -137,7 +137,7 @@ impl Connection {
         let replenish = (!end_stream && stream.recv_unacked >= threshold)
             .then(|| std::mem::take(&mut stream.recv_unacked));
         if end_stream {
-            stream.close = stream.close.close_remote();
+            stream.state = stream.state.close_remote();
         }
         if let Some(increment) = replenish.filter(|&increment| increment > 0) {
             self.window_update(id, increment);

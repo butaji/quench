@@ -198,12 +198,20 @@ const INFO_SYMBOL: &str = "\u{2139} ";
 const ARROW_SYMBOL: &str = "\u{25B6} ";
 const SKIP_SYMBOL: &str = "\u{FE63} ";
 
+/// Whether the format's header (the TAP version or JUnit prologue) was written.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Banner {
+    #[default]
+    Unwritten,
+    Written,
+}
+
 /// One run's output: what each completed top-level test, passthrough line and the final
 /// summary print, in Node's order.
 pub(crate) struct Reporter {
     style: Style,
     counters: Counters,
-    started: bool,
+    banner: Banner,
     failing: Vec<TestReport>,
     cwd: String,
     /// Results printed on the current dot line.
@@ -217,7 +225,7 @@ impl Reporter {
         Self {
             style,
             counters: Counters::default(),
-            started: false,
+            banner: Banner::Unwritten,
             failing: Vec::new(),
             cwd,
             dot_column: 0,
@@ -234,9 +242,10 @@ impl Reporter {
     }
 
     fn header(&mut self, out: &mut String) {
-        if std::mem::replace(&mut self.started, true) {
+        if self.banner == Banner::Written {
             return;
         }
+        self.banner = Banner::Written;
         match self.style {
             Style::Tap => out.push_str(&format!("TAP version {TAP_VERSION}\n")),
             Style::Junit => out.push_str(JUNIT_PROLOGUE),

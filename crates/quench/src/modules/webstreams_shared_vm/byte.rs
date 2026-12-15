@@ -6,8 +6,9 @@ use super::readable::field::{
     QUEUE, QUEUE_SIZE, REQUESTS, SELF, STARTED, STREAM,
 };
 use super::readable::{
-    self, ReadSteps, State, add_request, cancel, desired_size_value, fulfill_request,
-    has_byob_reader, has_default_reader, new_request, queued_requests, reset_queue, state,
+    self, Fulfillment, ReadSteps, State, add_request, cancel, desired_size_value,
+    fulfill_request, has_byob_reader, has_default_reader, new_request, queued_requests,
+    reset_queue, state,
 };
 use super::readable::{request, tee};
 use super::{

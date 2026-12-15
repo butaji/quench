@@ -74,21 +74,27 @@ pub(crate) fn add_request(c: &mut Context<'_>, stream: RootId, request: RootId) 
     list::push(c, requests, request)
 }
 
+/// What a read request receives: a chunk, or the end of the stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fulfillment {
+    Chunk,
+    End,
+}
+
 /// `readableStreamFulfillReadRequest` and `readableStreamFulfillReadIntoRequest`.
 pub(crate) fn fulfill_request(
     c: &mut Context<'_>,
     stream: RootId,
     chunk: RootId,
-    done: bool,
+    fulfillment: Fulfillment,
 ) -> Done {
     let reader = get(c, stream, READER)?;
     let reader = slots(c, reader)?;
     let requests = get(c, reader, REQUESTS)?;
     let request = list::shift(c, requests)?;
-    if done {
-        close_steps(c, request, chunk)
-    } else {
-        chunk_steps(c, request, chunk)
+    match fulfillment {
+        Fulfillment::End => close_steps(c, request, chunk),
+        Fulfillment::Chunk => chunk_steps(c, request, chunk),
     }
 }
 

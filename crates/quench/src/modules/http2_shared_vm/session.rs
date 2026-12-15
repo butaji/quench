@@ -48,7 +48,7 @@ use super::{
     number_text, proxy_handler, put_slot, put_slot_bool, put_slot_number, set_class, set_flag,
     set_immediate, slot_number, slot_truthy, spread, throw, types_expectation, url,
     validate_boolean, validate_function, validate_integer, validate_number, with_state, Class,
-    SessionHandle, Slot,
+    Driving, Schedule, SessionHandle, Slot,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
 use crate::modules::http2_shared_vm::compat::INFORMATIONAL;

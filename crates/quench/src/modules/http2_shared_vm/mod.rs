@@ -63,13 +63,67 @@ struct SessionHandle {
     settings_callbacks: VecDeque<RootId>,
     ping_callbacks: VecDeque<RootId>,
     /// Whether `session::drive` is delivering this session's events.
-    driving: bool,
+    driving: Driving,
     /// Whether an immediate will send the connection's queued frames.
-    write_scheduled: bool,
+    write: Schedule,
     /// Events taken from the connection and not yet delivered, and whether a tick will
     /// deliver the next of them.
     deferred: VecDeque<connection::Event>,
-    continuation_scheduled: bool,
+    continuation: Schedule,
+}
+
+/// Whether `session::drive` is delivering a session's events.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Driving {
+    #[default]
+    Idle,
+    Delivering,
+}
+
+impl Driving {
+    /// Starts delivery; false when it is already under way.
+    fn start(&mut self) -> bool {
+        match self {
+            Self::Idle => {
+                *self = Self::Delivering;
+                true
+            }
+            Self::Delivering => false,
+        }
+    }
+
+    fn finish(&mut self) {
+        *self = Self::Idle;
+    }
+}
+
+/// Whether a tick or immediate is queued to continue a session's work.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Schedule {
+    #[default]
+    Unscheduled,
+    Scheduled,
+}
+
+impl Schedule {
+    /// Queues the work; false when it was already queued.
+    fn schedule(&mut self) -> bool {
+        match self {
+            Self::Unscheduled => {
+                *self = Self::Scheduled;
+                true
+            }
+            Self::Scheduled => false,
+        }
+    }
+
+    fn is_scheduled(self) -> bool {
+        matches!(self, Self::Scheduled)
+    }
+
+    fn clear(&mut self) {
+        *self = Self::Unscheduled;
+    }
 }
 
 /// A live stream's host side, from construction until it is destroyed.
