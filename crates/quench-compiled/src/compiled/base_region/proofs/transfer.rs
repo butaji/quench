@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Whether a row's step reshapes what its operand holds: a call's own reshape, else every step but a miss-only one.
+fn step_reshapes(row: &Decoded) -> bool {
+    match row.step {
+        Some(Step::Call(_)) => row.call.reshapes,
+        Some(step) => !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate),
+        None => false,
+    }
+}
+
 /// Whether `row` may change an object's exact shape or prototype link, or run user code that may: an adding, deleting or
 /// defining store, a call, a helper step, a read that may run a getter (anything but the held reads and typed or prototype
 /// checks), an `instanceof` or `@@hasInstance`, a native's holder call, a checked conversion (`valueOf`). A row that only
@@ -21,11 +30,7 @@ pub(super) fn may_reshape(row: &Decoded) -> bool {
         )
     });
     (row.heap.is_some() && !reads_alone)
-        || match row.step {
-            Some(Step::Call(_)) => row.call.reshapes,
-            Some(step) => !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate),
-            None => false,
-        }
+        || step_reshapes(row)
         || row.add.is_some()
         || row.name.is_some()
         || row.instanceof.is_some()

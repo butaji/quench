@@ -47,7 +47,9 @@ impl Abstract {
             .map(|(&site, &record)| (site, record))
     }
 
-    /// Whether `slot` holds records, and every record it may hold is an Error record.
+    /// Whether `slot` holds records, and every record it may hold is an Error record. Solve-time only: asked of
+    /// the value a raise throws (`thrown::raised`).
+    #[cold]
     pub fn only_error_records(&self, slot: Slot) -> bool {
         let sites = self.sites(slot.value);
         !sites.is_empty() && sites.iter().all(|&site| self.error_class(site).is_some())

@@ -4,6 +4,7 @@ use crate::bytecode::{CALL_INVOKE, JUMP_IF_FALSE, REGISTER_MOVE};
 
 mod constructors;
 mod elements;
+mod heritage;
 
 /// What a class's elements are lowered against: its scopes, home bindings and whether it
 /// extends a heritage (`derived`).
@@ -386,61 +387,6 @@ impl FunctionCompiler<'_, '_> {
                 self.emit_mark_private_name(class_value, class_value, atom);
             }
         }
-    }
-
-    /// Links a class to its heritage: the prototype chain and the constructor's parent.
-    fn link_heritage(&mut self, base: Register, prototype: Register, class_value: Register) {
-        let base_prototype = self.reg();
-        let null = self.literal(Constant::Null);
-        let is_null = self.emit_binary(
-            BinaryOperator::StrictEquality as u32,
-            Operand::register(base),
-            Operand::register(null),
-        );
-        let get_constructor_prototype = self.emit(
-            JUMP_IF_FALSE,
-            is_null,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        self.emit(
-            REGISTER_MOVE,
-            base_prototype,
-            null,
-            Register::from_raw(0),
-            0,
-        );
-        let skip_constructor_prototype = self.emit(
-            JUMP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        self.patch(get_constructor_prototype);
-        let prototype_atom = self.owner.atom("prototype");
-        let prototype_cache = self.owner.cache_site();
-        self.get_field(base_prototype, base, prototype_cache, prototype_atom);
-        self.patch(skip_constructor_prototype);
-        self.set_prototype(prototype, base_prototype);
-        let set_constructor_parent = self.emit(
-            JUMP_IF_FALSE,
-            is_null,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        let skip_constructor_parent = self.emit(
-            JUMP,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
-        self.patch(set_constructor_parent);
-        self.set_prototype(class_value, base);
-        self.patch(skip_constructor_parent);
     }
 
     /// Evaluates a computed element's key once, under strict code, into its hidden name.

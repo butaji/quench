@@ -74,48 +74,29 @@ impl Specializer for WasmSpecializer<'_, '_> {
     type Residual = WasmResidual;
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        let Self {
-            index,
-            plans,
-            full_plan,
-            reference_site_ids,
-            tier,
-            admitted,
-        } = self;
+        let Self { index, plans, full_plan, reference_site_ids, tier, admitted } = self;
         let _ = admitted;
         let _ = program;
         match tier {
-            WasmTierChoice::Optimizing {
-                analysis,
-                isa,
-                guarded,
-                fixed_base,
-                diagnostics,
-            } => optimizing_residual(
-                analysis,
-                isa,
-                (index, plans, full_plan),
-                (guarded, fixed_base, diagnostics),
-                reference_site_ids,
-            ),
-            WasmTierChoice::Baseline {
-                analysis,
-                memory_slot,
-                entry_cells,
-                callable,
-            } => baseline_residual(
-                analysis,
-                index,
-                (plans, entry_cells, callable),
-                memory_slot,
-                (full_plan, reference_site_ids),
-            ),
-            WasmTierChoice::Image {
-                analysis,
-                memory_slot,
-                naming,
-                symbolic,
-            } => image_residual(
+            WasmTierChoice::Optimizing { analysis, isa, guarded, fixed_base, diagnostics } => {
+                optimizing_residual(
+                    analysis,
+                    isa,
+                    (index, plans, full_plan),
+                    (guarded, fixed_base, diagnostics),
+                    reference_site_ids,
+                )
+            }
+            WasmTierChoice::Baseline { analysis, memory_slot, entry_cells, callable } => {
+                baseline_residual(
+                    analysis,
+                    index,
+                    (plans, entry_cells, callable),
+                    memory_slot,
+                    (full_plan, reference_site_ids),
+                )
+            }
+            WasmTierChoice::Image { analysis, memory_slot, naming, symbolic } => image_residual(
                 analysis,
                 index,
                 (plans, full_plan),

@@ -232,15 +232,10 @@ fn arithmetic_repr(
         }
         Kind::Imul | Kind::Clz32 => Some(Rep::Int32),
         Kind::Move | Kind::Const => operands,
-        Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow => sum(operands, widened),
-        Kind::Mul | Kind::Rem => sum(operands, widened),
-        Kind::Not | Kind::Lt | Kind::Le | Kind::Gt | Kind::Ge | Kind::Eq | Kind::Ne => plain(widened),
-        Kind::Shl | Kind::Shr | Kind::UShr | Kind::And | Kind::Or | Kind::Xor => plain(widened),
-        Kind::Jump | Kind::JumpPoll | Kind::Guard | Kind::Unbox | Kind::UnboxInt => plain(widened),
-        Kind::TagInit | Kind::Spill | Kind::JumpWatch | Kind::Poll => plain(widened),
-        Kind::JumpTrue | Kind::JumpFalse | Kind::IntCase | Kind::BitTest => plain(widened),
-        Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => plain(widened),
-        Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => plain(widened),
+        Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow | Kind::Mul | Kind::Rem => {
+            sum(operands, widened)
+        }
+        _ => plain(widened),
     }
 }
 

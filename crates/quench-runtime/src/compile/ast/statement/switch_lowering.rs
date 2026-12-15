@@ -103,32 +103,10 @@ impl FunctionCompiler<'_, '_> {
         let mut edges = Vec::with_capacity(usize::from(count));
         for slot in 0..count {
             // The first case of a label holds it (`===` takes the first equal case).
-            let value = low + i32::from(slot);
-            let case = labels
-                .iter()
-                .find(|(label, _)| *label == value)
-                .map(|(_, case)| *case);
-            edges.push((
-                self.emit(
-                    Op::Jump,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                ),
-                case,
-            ));
+            let case = first_case_labelled(labels, low + i32::from(slot));
+            edges.push((self.forward_jump(), case));
         }
-        (
-            edges,
-            self.emit(
-                Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0,
-            ),
-        )
+        (edges, self.forward_jump())
     }
 
     pub(super) fn switch_statement(&mut self, item: &SwitchStatement<'_>) {
@@ -249,23 +227,9 @@ impl FunctionCompiler<'_, '_> {
             count as u32,
         );
         for case in &item.cases {
-            case_edges.push(case.test.as_ref().map(|_| {
-                self.emit(
-                    Op::Jump,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                )
-            }));
+            case_edges.push(case.test.as_ref().map(|_| self.forward_jump()));
         }
-        let no_match = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        let no_match = self.forward_jump();
         (case_edges, no_match)
     }
 
@@ -320,13 +284,15 @@ impl FunctionCompiler<'_, '_> {
                 ).into())
             }));
         }
-        let no_match = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        let no_match = self.forward_jump();
         (case_edges, no_match)
     }
+}
+
+/// The first case labelled `value`, if any label holds it.
+fn first_case_labelled(labels: &[(i32, usize)], value: i32) -> Option<usize> {
+    labels
+        .iter()
+        .find(|(label, _)| *label == value)
+        .map(|(_, case)| *case)
 }

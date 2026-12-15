@@ -164,17 +164,32 @@ const KINDS: [FunctionKind; 15] = [
     FunctionKind::ClassInitializer,
 ];
 
+/// The first code of the arrow kinds: one code per body and enclosure pair.
+const ARROW_CODE_BASE: u8 = 4;
+/// Codes an arrow's enclosure takes past the codes of its body.
+const ENCLOSURE_CODE_STRIDE: u8 = 2;
+/// The first code of the method kinds: one code per body.
+const METHOD_CODE_BASE: u8 = 8;
+/// The code of a base class constructor.
+const BASE_CONSTRUCTOR_CODE: u8 = 12;
+/// The code of a derived class constructor.
+const DERIVED_CONSTRUCTOR_CODE: u8 = 13;
+/// The code of a class field initializer thunk.
+const CLASS_INITIALIZER_CODE: u8 = 14;
+
 impl FunctionKind {
     /// This kind as a 4-bit code, for the packed function header (`from_code` reads it back).
     /// An arrow's code takes its body as `Plain` or `Async` only.
     pub(crate) const fn code(self) -> u8 {
         match self {
             Self::Ordinary(body) => body as u8,
-            Self::Arrow(body, enclosure) => 4 + 2 * (enclosure as u8) + body as u8,
-            Self::Method(body) => 8 + body as u8,
-            Self::Constructor(Heritage::Base) => 12,
-            Self::Constructor(Heritage::Derived) => 13,
-            Self::ClassInitializer => 14,
+            Self::Arrow(body, enclosure) => {
+                ARROW_CODE_BASE + ENCLOSURE_CODE_STRIDE * (enclosure as u8) + body as u8
+            }
+            Self::Method(body) => METHOD_CODE_BASE + body as u8,
+            Self::Constructor(Heritage::Base) => BASE_CONSTRUCTOR_CODE,
+            Self::Constructor(Heritage::Derived) => DERIVED_CONSTRUCTOR_CODE,
+            Self::ClassInitializer => CLASS_INITIALIZER_CODE,
         }
     }
 

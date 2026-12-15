@@ -115,6 +115,11 @@ impl Vm {
         Some((memory.ok()?, roots.unwrap_or_default()))
     }
 
+    /// Whether `function`'s call plan addresses its locals.
+    fn function_addresses_locals(program: &ResidualProgram, function: u32) -> bool {
+        program.function(function as usize).call_plan(program).addresses_locals
+    }
+
     /// The facts `function`'s lane body compiles under: its unit, the slots and holders its code folded,
     /// its image's exit leaves and proven calls, and the invalidation its image publishes through.
     fn ahead_lane_facts(
@@ -132,10 +137,7 @@ impl Vm {
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
         lane_compile::LaneMethodFacts {
-            addresses_locals: program
-                .function(function as usize)
-                .call_plan(program)
-                .addresses_locals,
+            addresses_locals: function_addresses_locals(program, function),
             stable: region_facts::StableFacts {
                 roots,
                 slots,

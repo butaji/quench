@@ -38,6 +38,9 @@ pub struct Dependencies {
     frames: FrameMint,
 }
 
+/// A resting list still more than `capacity / RETAIN_DIVISOR` full after pruning is grown to fit.
+const RETAIN_DIVISOR: usize = 2;
+
 impl Dependencies {
     const MIN_CAPACITY: usize = 8;
 
@@ -145,7 +148,7 @@ impl Dependencies {
         let capacity = list.capacity();
         if capacity >= Self::MIN_CAPACITY && list.len() == capacity {
             list.retain(|old| Self::current(&self.slots, *old));
-            if list.len() > capacity / 2 {
+            if list.len() > capacity / RETAIN_DIVISOR {
                 list.reserve(list.len());
             }
         }

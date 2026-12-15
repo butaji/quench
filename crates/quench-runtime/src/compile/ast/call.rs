@@ -117,17 +117,26 @@ impl FunctionCompiler<'_, '_> {
                 0,
             );
             self.patch(jump);
-            self.reuse_temporaries_from(dst, |this| {
-                this.expression_into_named(&value.right, debug_name, dst)
-            });
+            self.logical_right_into(value, debug_name, dst);
             self.patch(skip);
         } else {
-            self.reuse_temporaries_from(dst, |this| {
-                this.expression_into_named(&value.right, debug_name, dst)
-            });
+            self.logical_right_into(value, debug_name, dst);
             self.patch(jump);
         }
         self.regs.next_reg = after_result;
+    }
+
+    /// The right operand of a logical expression, computed into `dst` in place of the left, which
+    /// reuses the left's temporaries.
+    fn logical_right_into(
+        &mut self,
+        value: &LogicalExpression<'_>,
+        debug_name: Option<Atom>,
+        dst: Register,
+    ) {
+        self.reuse_temporaries_from(dst, |this| {
+            this.expression_into_named(&value.right, debug_name, dst)
+        });
     }
 
     pub(super) fn conditional(

@@ -23,30 +23,62 @@ pub use quench_runtime::staged::abstract_program::closure;
 /// that binary64 as its Number. A narrowed value is read only where the solve proves it an int32, so the truncation
 /// is exact. `Err` names a home a value of another class reaches.
 pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
-    Ok(match (rep, home) {
-        (rep, home) if rep == home => value,
-        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
-        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
-        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
-        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
-        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
-        (Rep::Optional, Rep::Int32) => {
+    let converted = match home {
+        _ if rep == home => Some(value),
+        Rep::Int32 => to_int32(builder, value, rep),
+        Rep::Float64 => to_float64(builder, value, rep),
+        Rep::Optional => to_optional(builder, value, rep),
+        Rep::MaybeNumber => to_maybe_number(builder, value, rep),
+        _ => None,
+    };
+    converted.ok_or(home)
+}
+
+/// `value` of representation `rep` as an int32: narrowed, a Number's int32 part read where it is one.
+fn to_int32(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    Some(match rep {
+        Rep::Float64 => code::narrow(builder, value),
+        Rep::Optional => {
             let number = code::optional_number(builder, value);
             code::narrow(builder, number)
         }
-        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
-        (Rep::Int32, Rep::MaybeNumber) => code::widen(builder, value),
-        (Rep::Float64, Rep::MaybeNumber) => value,
-        (Rep::Optional, Rep::MaybeNumber) => code::maybe_of_optional(builder, value),
-        (Rep::Word, Rep::MaybeNumber) => code::maybe_of_absent(builder, value),
-        // A Number side the solve proves an int32 holds no NaN, so every NaN is an absent value.
-        (Rep::MaybeNumber, Rep::Optional) => code::optional_of_number(builder, value),
-        (Rep::MaybeNumber, Rep::Float64) => code::maybe_number(builder, value),
-        (Rep::MaybeNumber, Rep::Int32) => {
+        Rep::MaybeNumber => {
             let number = code::maybe_number(builder, value);
             code::narrow(builder, number)
         }
-        (_, home) => return Err(home),
+        _ => return None,
+    })
+}
+
+/// `value` of representation `rep` as a binary64: an int32 widened, a Number read out of its optional or maybe form.
+fn to_float64(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    Some(match rep {
+        Rep::Int32 => code::widen(builder, value),
+        Rep::Optional => code::optional_number(builder, value),
+        Rep::MaybeNumber => code::maybe_number(builder, value),
+        _ => return None,
+    })
+}
+
+/// `value` of representation `rep` as an optional word: an int32, a binary64 or an absent value boxed as one.
+fn to_optional(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    Some(match rep {
+        Rep::Int32 => code::optional_of_int32(builder, value),
+        // A Number side the solve proves an int32 holds no NaN, so every NaN is an absent value.
+        Rep::Float64 | Rep::MaybeNumber => code::optional_of_number(builder, value),
+        Rep::Word => code::optional_of_absent(builder, value),
+        _ => return None,
+    })
+}
+
+/// `value` of representation `rep` as a Number-or-undefined binary64.
+fn to_maybe_number(builder: &mut Builder<'_>, value: ir::Value, rep: Rep) -> Option<ir::Value> {
+    Some(match rep {
+        Rep::Int32 => code::widen(builder, value),
+        Rep::Float64 => value,
+        Rep::Optional => code::maybe_of_optional(builder, value),
+        Rep::Word => code::maybe_of_absent(builder, value),
+        _ => return None,
     })
 }
 

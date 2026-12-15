@@ -47,18 +47,21 @@ pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
         | Position::Arguments { .. }
         | Position::Installed { .. }
         | Position::Rest { .. }
-        | Position::Host { .. } => match allocation {
-            Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
-            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
-                Parent::Realm(Holder::ObjectPrototype)
-            }
-            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
-                Parent::Realm(Holder::ArrayPrototype)
-            }
-            Allocation::RegExp { .. }
-            | Allocation::Template { .. }
-            | Allocation::Concat { .. } => Parent::Opaque,
-        },
+        | Position::Host { .. } => allocated_parent(allocation),
+    }
+}
+
+/// The chain of a record its allocation makes, where its position names no realm holder of its own.
+fn allocated_parent(allocation: Allocation) -> Parent {
+    match allocation {
+        Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
+        Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
+            Parent::Realm(Holder::ObjectPrototype)
+        }
+        Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
+            Parent::Realm(Holder::ArrayPrototype)
+        }
+        Allocation::RegExp { .. } | Allocation::Template { .. } | Allocation::Concat { .. } => Parent::Opaque,
     }
 }
 
@@ -186,6 +189,12 @@ impl Abstract {
             Position::Rest { .. } |
             Position::Host { .. } => return None,
         };
+        self.typed_own(position, (prototype, name), kind)
+    }
+
+    /// The own property of a typed array of `kind` at `position`: its element width under the constructor's name,
+    /// else what its holder holds.
+    fn typed_own(&mut self, position: Position, (prototype, name): (bool, &str), kind: TypedArrayKind) -> Option<Slot> {
         let (key, width) = crate::vm::typed_array_install::element_width(kind);
         if key == name {
             return Some(constant_slot(width));
@@ -333,6 +342,8 @@ impl Abstract {
 
     /// Any path that may have no address requires a representation proof
     /// before reading an existing word home. Mixed sites count here too.
+    /// Solve-time only: asked by the representation proofs (`proofs::rep`), once per proof.
+    #[cold]
     pub fn may_lack_address(&self, slot: Slot) -> bool {
         self.reachable_sites(slot.value).iter().any(|&site| {
             matches!(
@@ -440,52 +451,4 @@ impl Abstract {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prototype_sites_do_not_prove_presence() {
-        let mut stage = Abstract::default();
-        let root = stage.closure_prototype(0);
-        let optional = root.join(&mut stage, undefined());
-        assert_eq!(stage.sites(root.value), stage.sites(optional.value));
-        assert!(stage.prototype_held(root, |_, _| false));
-        assert!(!stage.prototype_held(optional, |_, _| false));
-        let other = stage.closure_prototype(1);
-        let mixed = root.join(&mut stage, other);
-        assert!(!stage.prototype_held(mixed, |_, _| false));
-        stage.define(root, 1, mixed);
-        assert!(!stage.prototype_held(root, |_, _| false));
-    }
-
-    #[test]
-    fn shared_prototypes_fold_until_a_field_closes_a_cycle() {
-        let mut stage = Abstract::default();
-        let [root, left, right, child] = [0, 1, 2, 3].map(|site| stage.closure_prototype(site));
-        stage.define(root, 1, left);
-        stage.define(root, 2, right);
-        stage.define(left, 1, child);
-        stage.define(right, 1, child);
-        assert!(stage.prototype_held(root, |_, _| false));
-        stage.define(child, 1, left);
-        assert!(!stage.prototype_held(root, |_, _| false));
-        assert!(!stage.prototype_held(left, |_, _| false));
-    }
-
-    #[test]
-    fn prototype_proof_follows_deep_chains_and_checks_the_leaf() {
-        let mut stage = Abstract::default();
-        let root = stage.closure_prototype(0);
-        let mut tail = root;
-        for site in 1..4096 {
-            let next = stage.closure_prototype(site);
-            stage.define(tail, 1, next);
-            tail = next;
-        }
-        stage.define(tail, 1, undefined());
-        assert!(stage.prototype_held(root, |_, field| field == undefined()));
-        assert!(!stage.prototype_held(root, |_, _| false));
-        stage.define(tail, 2, tail);
-        assert!(!stage.prototype_held(root, |_, field| field == undefined()));
-    }
-}
+mod tests;

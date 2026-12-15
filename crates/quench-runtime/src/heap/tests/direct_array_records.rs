@@ -34,6 +34,11 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     // Growing the elements may move the backing or keep it (the allocator decides); the
     // record range stays put and each array sees its own elements.
     assert_eq!(heap.array_record_base(), Some(base));
+    assert_each_array_sees_its_own_elements(&heap, array, shared);
+}
+
+/// `array` grew to `[7, 9]` and its copy `shared` kept `[7]`: each sees its own elements.
+fn assert_each_array_sees_its_own_elements(heap: &Heap, array: Value, shared: Value) {
     assert_eq!(
         heap.array(array)
             .unwrap()

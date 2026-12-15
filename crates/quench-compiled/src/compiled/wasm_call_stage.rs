@@ -85,8 +85,7 @@ impl Emitter<'_, '_> {
     /// other call enters the callee and settles its status. A callee that did not compile is its
     /// callout.
     fn call_known(&mut self, instruction: WideInstruction) {
-        let function = instruction.known_function_index();
-        let callee = usize::from(function);
+        let callee = usize::from(instruction.known_function_index());
         let compiled = self.plans[callee].as_ref();
         let argc = instruction.call_window().count;
         let direct = choose_direct(argc, compiled.map(|_| &KnownCallee));
@@ -95,13 +94,22 @@ impl Emitter<'_, '_> {
             self.return_if_tail(instruction);
             return;
         };
+        if self.emit_direct_known(instruction, plan) {
+            self.return_if_tail(instruction);
+        }
+    }
+
+    /// Emits the direct call of a compiled callee `plan` as `instruction`, settling its result into the
+    /// destination. Returns whether the call falls through, which a control transfer does not.
+    fn emit_direct_known(&mut self, instruction: WideInstruction, plan: &Plan) -> bool {
+        let function = instruction.known_function_index();
         let end = if is_tail_call(instruction) && plan.result == self.plan.result {
             CallEnd::Replaces
         } else {
             CallEnd::Keeps
         };
         let arguments = self.known_arguments(instruction, plan);
-        let target = self.known_target(callee, plan);
+        let target = self.known_target(usize::from(function), plan);
         let roots = self.known_call_roots(end);
         let window = instruction.call_window();
         let destination = instruction.result_register();
@@ -115,13 +123,13 @@ impl Emitter<'_, '_> {
             (function, (window.base, window.count), destination, end == CallEnd::Replaces),
         );
         let value = match step {
-            StagedStep::Control(()) => return,
+            StagedStep::Control(()) => return false,
             StagedStep::Value(value) => value,
             StagedStep::Unresolved => unreachable!("a compiled callee's call is direct"),
         };
         let settled = frame.settled.expect("a returned call settled");
         self.settle_known(settled, roots, (plan.result, destination, value));
-        self.return_if_tail(instruction);
+        true
     }
 
     /// The roots around a known call. A tail call leaves the frame's references to the callee,

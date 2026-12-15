@@ -111,13 +111,9 @@ impl<'a> Emit<'a> {
             .into_iter()
             .chain(parameters.into_iter().map(|(_, value)| value))
             .collect();
-        let mut statements = Vec::new();
-        match key {
-            None => {
-                statements.extend(self.temporaries(None, values));
-                statements.extend(self.applications(DecoratorTarget::Class(class), metadata, &slots, count));
-            }
-            Some(key) => statements.extend(self.member_statements(
+        let statements = match key {
+            None => self.class_statements(class, values, metadata, &slots, count),
+            Some(key) => self.member_statements(
                 class,
                 &key,
                 is_static,
@@ -126,9 +122,24 @@ impl<'a> Emit<'a> {
                 metadata,
                 &slots,
                 count,
-            )),
-        }
+            ),
+        };
         Statement::new_block_statement(self.span, self.many(statements), &self.ast)
+    }
+
+    /// A class's statements: the temporaries of its decorators, then its applications.
+    fn class_statements(
+        &self,
+        class: &str,
+        values: Vec<Expression<'a>>,
+        metadata: Vec<(&'static str, Runtime)>,
+        slots: &[(usize, usize)],
+        count: usize,
+    ) -> Vec<Statement<'a>> {
+        let mut statements = Vec::new();
+        statements.extend(self.temporaries(None, values));
+        statements.extend(self.applications(DecoratorTarget::Class(class), metadata, slots, count));
+        statements
     }
 
     /// A member's statements: its target, its descriptor, its applications, and its definition.

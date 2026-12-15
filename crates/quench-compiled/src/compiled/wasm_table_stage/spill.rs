@@ -58,6 +58,15 @@ impl Emitter<'_, '_> {
 
     /// The call through the VM's callout, which resolves the table's element again, checks it
     /// and runs it wherever it lives: its status.
+    /// The cache site id of the compiled indirect call at `pc`.
+    fn reference_site(&self, pc: usize) -> usize {
+        self.reference_site_ids
+            .binary_search_by_key(&pc, |(site_pc, _)| *site_pc)
+            .ok()
+            .map(|index| self.reference_site_ids[index].1)
+            .expect("compiled indirect call has a cache site id")
+    }
+
     pub(super) fn call_through_vm(
         &mut self,
         pc: usize,
@@ -66,12 +75,7 @@ impl Emitter<'_, '_> {
         row: ir::Value,
         (args, out): (ir::Value, ir::Value),
     ) -> ir::Value {
-        let site = self
-            .reference_site_ids
-            .binary_search_by_key(&pc, |(site_pc, _)| *site_pc)
-            .ok()
-            .map(|index| self.reference_site_ids[index].1)
-            .expect("compiled indirect call has a cache site id");
+        let site = self.reference_site(pc);
         let offset = if self.diagnostics.is_on() {
             CONTEXT_CALL_REFERENCE_DIAGNOSTIC
         } else {

@@ -200,6 +200,8 @@ struct Flow<'a> {
     caught: Vec<Slot>,
     /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
     caught_kinds: Vec<quench_facts::thrown::Caught>,
+    /// Whether each block has a handler edge, derived once from the block structure (`escape_kinds`).
+    handled: Vec<bool>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -224,6 +226,14 @@ impl<'a> Flow<'a> {
             ..
         } = body;
         stage.allocation_prefix(index, blocks);
+        let handled = (0..blocks.ranges.len())
+            .map(|block| {
+                blocks.targets[block]
+                    .iter()
+                    .zip(&blocks.kinds[block])
+                    .any(|(_, kind)| *kind == ControlEdge::Handler)
+            })
+            .collect();
         Self {
             code,
             context,
@@ -242,6 +252,7 @@ impl<'a> Flow<'a> {
             thrown_kinds: quench_facts::thrown::Caught::NONE,
             caught: vec![Slot::UNSET; blocks.ranges.len()],
             caught_kinds: vec![quench_facts::thrown::Caught::NONE; blocks.ranges.len()],
+            handled,
             count: Count::Pending,
             masks,
             open: None,
@@ -264,18 +275,7 @@ impl<'a> Flow<'a> {
         let owner = self.owner();
         let mut control = None;
         for pc in range {
-            frame.refinements.clear();
-            frame.bounds.clear();
-            frame.compared = super::abstract_frame::NOTHING_COMPARED;
-            self.stage.get_mut().take_pending();
-            self.stage.get_mut().missed();
-            frame.at.1 = pc as u32;
-            if let Some(open) = &mut self.open {
-                open.int32.record(pc, frame, open.demand, self.code[pc]);
-            }
-            if let Some(before) = self.before.get_mut(pc) {
-                *before = Some(Snapshot::from(&*frame));
-            }
+            self.begin_pc(frame, pc);
             control = step(
                 self.stage.get_mut(),
                 frame,
@@ -285,16 +285,7 @@ impl<'a> Flow<'a> {
             );
             self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
-            // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
-            // row that may miss defines what the VM's general operation does there.
-            let speculated = self.stage.get_mut().speculated();
-            let missed = self.stage.get_mut().missed();
-            if let Some(open) = &mut self.open {
-                open.speculated |= speculated;
-            }
-            if missed && !speculated {
-                self.missed_int(frame, pc);
-            }
+            self.settle_misses(frame, pc);
             let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.escape_callee(block, pc, call);
@@ -303,6 +294,36 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    /// Clears what the previous instruction proved about the frame, records the entry facts of
+    /// instruction `pc` (its int32 facts, and its snapshot where one is kept), and makes it the frame's position.
+    fn begin_pc(&mut self, frame: &mut AbstractFrame, pc: usize) {
+        frame.refinements.clear();
+        frame.bounds.clear();
+        frame.compared = super::abstract_frame::NOTHING_COMPARED;
+        self.stage.get_mut().take_pending();
+        self.stage.get_mut().missed();
+        frame.at.1 = pc as u32;
+        if let Some(open) = &mut self.open {
+            open.int32.record(pc, frame, open.demand, self.code[pc]);
+        }
+        if let Some(before) = self.before.get_mut(pc) {
+            *before = Some(Snapshot::from(&*frame));
+        }
+    }
+
+    /// A row that took a Stable fact (`speculated`) is retired where it would miss; any other
+    /// row that may miss defines what the VM's general operation does there.
+    fn settle_misses(&mut self, frame: &mut AbstractFrame, pc: usize) {
+        let speculated = self.stage.get_mut().speculated();
+        let missed = self.stage.get_mut().missed();
+        if let Some(open) = &mut self.open {
+            open.speculated |= speculated;
+        }
+        if missed && !speculated {
+            self.missed_int(frame, pc);
+        }
     }
 
     /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its
@@ -448,7 +469,9 @@ impl<'a> Flow<'a> {
     }
 
     /// Stores `thrown`, what the block's raises leave to the handler that enters `target`, in that handler's binding
-    /// register (`Handler::slot`): the catch overwrites the register, so its slot is what is thrown.
+    /// register (`Handler::slot`): the catch overwrites the register, so its slot is what is thrown. Solve-time only:
+    /// reached from `handler_edges`, once per block the solve sends.
+    #[cold]
     fn bind_caught(&self, target: usize, thrown: Slot, frame: &mut AbstractFrame) {
         let Some((set, source)) = self.owner() else {
             return;

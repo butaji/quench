@@ -199,6 +199,17 @@ fn a_hole_keeps_its_ids_out_of_fresh_reused_and_restored_records() {
         let id = arena.try_insert(value).unwrap();
         assert!(!Holed::in_hole(id), "id {id} is in the hole");
     }
+}
+
+#[test]
+fn a_restored_hole_keeps_its_ids_out_of_reused_records() {
+    const HOLE: usize = 2 * RECORDS_PER_BLOCK;
+    type Holed = RecordSpace<u32, { 4 * HOLE }, HOLE>;
+    let mut arena: Holed = RecordSpace::default();
+    for value in 0..2 * HOLE as u32 {
+        arena.try_insert(value).unwrap();
+    }
+    arena.sweep(true, PromotionAge::First, false, |_| {});
     let pages = || crate::heap::image_pages::ImagePages::copied(arena.image_bytes());
     let high = arena.next_id;
     let mut live = arena.live_bitmap();

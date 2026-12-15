@@ -40,7 +40,6 @@ impl Vm {
             LoopRegion::of_function(code, self.programs.constants(self.active.program), masks)?;
         let seen = observed(parameters);
         let callees = self.stitch_callees(program, function, region.instructions(), &direct(self));
-        let invalidation = Invalidation::default();
         // Where the VM and the program run specialized, the code holds Stable facts: stores run in place for the atoms no method cache names, prototype-held reads fold.
         let folds = self.specialized && program.specialized;
         let site = self.site_facts(
@@ -51,18 +50,15 @@ impl Vm {
             body,
         );
         let classes = self.class_prototypes(program, function, region.instructions(), parameters);
-        let param_registers = (0..body.params)
-            .filter_map(|index| crate::compiled::region_facts::parameter_register(body, usize::from(index)))
-            .collect();
         Some(FoldedInputs {
-            param_registers,
+            param_registers: parameter_registers(body),
             region,
             callees,
             seen,
             folds,
             site,
             classes,
-            invalidation,
+            invalidation: Invalidation::default(),
             key,
         })
     }
@@ -147,7 +143,6 @@ impl Vm {
         known: Known<'_>,
         inputs: &FoldedInputs,
     ) -> Result<Body, crate::compiled::Refusal> {
-        let typed = self.typed_element_kinds(function, &inputs.region);
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
         let pcs = inputs.region.header as usize..=inputs.region.backedge as usize;
@@ -167,21 +162,17 @@ impl Vm {
             widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,
-            typed: &typed,
+            typed: &self.typed_element_kinds(function, &inputs.region),
             observed_args: &observed,
             param_registers: &inputs.param_registers,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-        let body = unsafe {
-            build_body(
-                &inputs.region,
-                &spec,
-                &inputs.callees,
-                crate::compiled::process_lane_helpers(),
-            )
-        };
-        let arguments = observed.iter().map(|(_, spec)| spec.stamp().dependency).collect();
-        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), arguments, ..body })
+        let body = unsafe { build_body(&inputs.region, &spec, &inputs.callees, crate::compiled::process_lane_helpers()) };
+        body.map(|body| Body {
+            sites: self.plan_sites(function, pcs, &body.sites),
+            arguments: observed.iter().map(|(_, spec)| spec.stamp().dependency).collect(),
+            ..body
+        })
     }
 
     /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its
@@ -199,4 +190,11 @@ impl Vm {
                 .chain(inlined.iter().copied()),
         )
     }
+}
+
+/// The frame registers `body`'s parameters enter in (`BodySpec::param_registers`).
+fn parameter_registers(body: &quench_runtime::bytecode::Function) -> Vec<quench_runtime::bytecode::Register> {
+    (0..body.params)
+        .filter_map(|index| crate::compiled::region_facts::parameter_register(body, usize::from(index)))
+        .collect()
 }

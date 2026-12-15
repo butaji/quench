@@ -394,67 +394,39 @@ impl<A> ArenaStage for StencilStage<A> {
                     PROPERTY_BUFFER_BASE as i32,
                 )
             }
-            Table::ObjectRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_OBJECT_RECORD_BASE as i32,
-            ),
-            Table::ArrayRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_ARRAY_RECORD_BASE as i32,
-            ),
-            Table::ExtrasRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_EXTRAS_RECORD_BASE as i32,
-            ),
-            // The element arena's base, which the dispatch head holds beside the extras base.
-            Table::ElementRuns => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_ELEMENT_RUN_BASE as i32,
-            ),
-            // The environment arena's base, which the dispatch head holds beside the element base.
-            Table::EnvironmentRuns => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_ENVIRONMENT_RUN_BASE as i32,
-            ),
-            Table::FunctionRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_FUNCTION_RECORD_BASE as i32,
-            ),
-            Table::StringRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_STRING_RECORD_BASE as i32,
-            ),
-            Table::IteratorRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_ITERATOR_RECORD_BASE as i32,
-            ),
-            Table::CollectionRecords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_COLLECTION_RECORD_BASE as i32,
-            ),
-            // The Latin-1 and wide unit arenas' bases, which the dispatch head holds beside the string record base.
-            Table::LatinUnits => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_STRING_LATIN1_BASE as i32,
-            ),
-            Table::WideUnits => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_STRING_WIDE_BASE as i32,
-            ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,
+            _ => self.load_u64(Region::Dispatch.mutable(), self.dispatch(), dispatch_slot(table)),
         }
+    }
+}
+
+/// The dispatch head's word that holds a table's base: the record arenas first, then the element,
+/// environment and string arenas.
+fn dispatch_slot(table: Table) -> i32 {
+    match table {
+        Table::ObjectRecords => JS_STEP_OBJECT_RECORD_BASE as i32,
+        Table::ArrayRecords => JS_STEP_ARRAY_RECORD_BASE as i32,
+        Table::ExtrasRecords => JS_STEP_EXTRAS_RECORD_BASE as i32,
+        Table::FunctionRecords => JS_STEP_FUNCTION_RECORD_BASE as i32,
+        Table::StringRecords => JS_STEP_STRING_RECORD_BASE as i32,
+        Table::IteratorRecords => JS_STEP_ITERATOR_RECORD_BASE as i32,
+        Table::CollectionRecords => JS_STEP_COLLECTION_RECORD_BASE as i32,
+        _ => arena_slot(table),
+    }
+}
+
+/// The dispatch head's word that holds an element, environment or string arena's base.
+fn arena_slot(table: Table) -> i32 {
+    match table {
+        // The element arena's base, which the dispatch head holds beside the extras base.
+        Table::ElementRuns => JS_STEP_ELEMENT_RUN_BASE as i32,
+        // The environment arena's base, which the dispatch head holds beside the element base.
+        Table::EnvironmentRuns => JS_STEP_ENVIRONMENT_RUN_BASE as i32,
+        // The Latin-1 and wide unit arenas' bases, which the dispatch head holds beside the string record base.
+        Table::LatinUnits => JS_STEP_STRING_LATIN1_BASE as i32,
+        Table::WideUnits => JS_STEP_STRING_WIDE_BASE as i32,
+        _ => unreachable!("{table:?} is not an arena table"),
     }
 }
 

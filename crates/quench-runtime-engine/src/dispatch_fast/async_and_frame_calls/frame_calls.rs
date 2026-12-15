@@ -258,12 +258,7 @@ fn pushed_frame_in_lane(
     pushed: Option<Result<StepResult, JsError>>,
 ) -> Resumed {
     match pushed {
-        Some(Ok(StepResult::PushFrame {
-            destination,
-            callee,
-            call_guard,
-            completion,
-        })) => {
+        Some(Ok(StepResult::PushFrame { destination, callee, call_guard, completion })) => {
             let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
             unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
@@ -281,11 +276,12 @@ fn pushed_frame_in_lane(
             });
             enter_pushed_frame_in_lane(cx, vm, frame)
         }
-        Some(Err(error)) => {
-            vm.lane.completion.raise(error);
-            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
+        failed => {
+            if let Some(Err(error)) = failed {
+                vm.lane.completion.raise(error);
+            }
+            Resumed::Exit(exit(cx, LaneExit::At(ip as usize)))
         }
-        _ => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
     }
 }
 

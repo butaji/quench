@@ -281,15 +281,7 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         value: &AssignmentExpression<'_>,
     ) -> Option<Register> {
-        if value.operator != AssignmentOperator::Assign {
-            return None;
-        }
-        let AssignmentTarget::ArrayAssignmentTarget(array) = &value.left else {
-            return None;
-        };
-        let Expression::ArrayExpression(literal) = &value.right else {
-            return None;
-        };
+        let (array, literal) = literal_array_parts(value)?;
         if !literal_pattern_shape(array, literal) {
             return None;
         }
@@ -424,14 +416,7 @@ impl FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         );
-        let mut elements = Vec::with_capacity(targets.len());
-        for (index, target) in targets.iter().enumerate() {
-            let Some(atom) = *target else { continue };
-            let element = self.reg();
-            let key = self.literal(Constant::Number(index as f64));
-            self.emit(Op::GetIndex, element, value, key, 0);
-            elements.push((atom, element));
-        }
+        let elements = self.read_pattern_elements(value, targets);
         for (atom, element) in elements {
             self.store_atom_with_initialization(atom, element, initializing);
         }
@@ -445,6 +430,35 @@ impl FunctionCompiler<'_, '_> {
         self.patch(protocol);
         done
     }
+
+    /// Reads each named element of the array in `value` into its own register, by index, in order.
+    fn read_pattern_elements(&mut self, value: Register, targets: &[Option<Atom>]) -> Vec<(Atom, Register)> {
+        let mut elements = Vec::with_capacity(targets.len());
+        for (index, target) in targets.iter().enumerate() {
+            let Some(atom) = *target else { continue };
+            let element = self.reg();
+            let key = self.literal(Constant::Number(index as f64));
+            self.emit(Op::GetIndex, element, value, key, 0);
+            elements.push((atom, element));
+        }
+        elements
+    }
+}
+
+/// The array pattern and the array literal of a plain assignment `[..] = [..]`, else `None`.
+fn literal_array_parts<'b, 'a>(
+    value: &'b AssignmentExpression<'a>,
+) -> Option<(&'b ArrayAssignmentTarget<'a>, &'b ArrayExpression<'a>)> {
+    if value.operator != AssignmentOperator::Assign {
+        return None;
+    }
+    let AssignmentTarget::ArrayAssignmentTarget(array) = &value.left else {
+        return None;
+    };
+    let Expression::ArrayExpression(literal) = &value.right else {
+        return None;
+    };
+    Some((array, literal))
 }
 
 /// Whether an array literal can feed `array`'s pattern directly: no rest, a non-empty pattern

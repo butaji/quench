@@ -291,16 +291,24 @@ impl RowTable for FamilyTable {
         if row.op == self.op { self.effects } else { Effects::PURE }
     }
     fn guard_cost(&self, _fact: u32) -> Cost {
-        Cost::ir(2)
+        Cost::ir(GUARD_IR_COST.into())
     }
 }
+
+/// The price of a guard's test in the family table.
+#[cfg(test)]
+const GUARD_IR_COST: u8 = 2;
+
+/// The fact a guard tests in the family laws.
+#[cfg(test)]
+const GUARD_FACT: u32 = 9;
 
 /// `seq(guard, row)` over a family's row has the effects of the guard and of the row together.
 #[cfg(test)]
 fn check_guarded<K: 'static, O: 'static>(family: &RowFamily<K, O>) {
     let table = FamilyTable { op: family.op as u16, effects: family.effects };
     let row = Combinator::leaf(RowRef::new(family.op as u16, 0));
-    let guard = Combinator::guard(9, row.clone());
+    let guard = Combinator::guard(GUARD_FACT, row.clone());
     let composite = Combinator::seq(guard.clone(), row.clone());
     let expected = guard.effects(&table).union(row.effects(&table));
     assert_eq!(composite.effects(&table), expected);

@@ -122,13 +122,7 @@ pub fn test_row(
         crate::compiled::decoded(instruction).as_ref(),
     )?;
     match comparison {
-        Comparison::Bitwise(NumberBitwise::And) => Some(Decoded::number(
-            Kind::BitTest,
-            None,
-            Some(source(numbers, left).ok()?),
-            Some(source(numbers, right).ok()?),
-            Some(instruction.jump_target()),
-        )),
+        Comparison::Bitwise(NumberBitwise::And) => bit_test_row(numbers, instruction, (left, right)),
         Comparison::Equality { strict: false, .. } => nullish_test(known, instruction),
         Comparison::Equality {
             strict: true,
@@ -151,6 +145,21 @@ pub fn test_row(
         | Comparison::Decided(_)
         | Comparison::Operator(_) => None,
     }
+}
+
+/// The row of `if (a & b)`: a bit test of two number operands, leaving at the jump's target.
+fn bit_test_row(
+    numbers: Numbers,
+    instruction: WideInstruction,
+    (left, right): (quench_runtime::bytecode::Operand, quench_runtime::bytecode::Operand),
+) -> Option<Decoded> {
+    Some(Decoded::number(
+        Kind::BitTest,
+        None,
+        Some(source(numbers, left).ok()?),
+        Some(source(numbers, right).ok()?),
+        Some(instruction.jump_target()),
+    ))
 }
 
 /// The row of a strict identity test against a constant Boolean (`boolean_test`), leaving at the jump's target.

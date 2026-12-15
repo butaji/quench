@@ -209,8 +209,11 @@ pub struct IteratorExt {
     /// The `HelperPhase` code (`HelperPhase::code`): where `helper` is in its life.
     helper_phase: u8,
     /// Zeroed padding to the record's 8-byte alignment, so an image never carries uninitialised bytes.
-    pad: [u8; 7],
+    pad: [u8; PAD_BYTES],
 }
+
+/// Zeroed padding bytes at the end of an iterator extension.
+const PAD_BYTES: usize = 7;
 
 /// The `flags` bit a cached `next` method sets.
 const NEXT_METHOD_PRESENT: u32 = 1;
@@ -224,7 +227,7 @@ impl Default for IteratorExt {
             generator: NO_PART,
             flags: 0,
             helper_phase: HelperPhase::Fresh.code(),
-            pad: [0; 7],
+            pad: [0; PAD_BYTES],
         }
     }
 }

@@ -199,7 +199,9 @@ impl Abstract {
         }
     }
 
-    /// The host object global `name` names, if the host binds one there.
+    /// The host object global `name` names, if the host binds one there. Solve-time only: a global name is
+    /// resolved once where the solve reads it.
+    #[cold]
     pub(super) fn host_global(&mut self, name: &str) -> Option<Slot> {
         if let Some(bare) = &self.bare {
             if let Some(&function) = bare.installed.get(name) {

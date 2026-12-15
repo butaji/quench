@@ -219,26 +219,7 @@ fn add_chain_stores(
     let running = vm.active.program;
     let mut added = true;
     for (program, store) in stores {
-        if *program != vm.active.program {
-            enter_program(vm, *program);
-        }
-        let Some(code) = vm.programs.residual(*program).map(std::ptr::from_ref) else {
-            added = false;
-            break;
-        };
-        // SAFETY: the program store keeps a residual for as long as the VM runs it.
-        let code = unsafe { &*code };
-        // A chain's stores read no closure: a private field's leaves the chain to its bodies.
-        added = add_stores_in_lane(
-            vm,
-            code,
-            Value::UNDEFINED,
-            this,
-            std::slice::from_ref(store),
-            argument,
-            |_, _| None,
-            &mut *each,
-        );
+        added = add_chain_store(vm, this, *program, store, argument, each);
         if !added {
             break;
         }
@@ -247,6 +228,37 @@ fn add_chain_stores(
         enter_program(vm, running);
     }
     added
+}
+
+/// One chain store made to `this` under `program`, which is entered for it; `false` where that
+/// program keeps no residual or the store is refused.
+fn add_chain_store(
+    vm: &mut Vm,
+    this: Value,
+    program: ProgramId,
+    store: &InitializerStore,
+    argument: &impl Fn(u16) -> Value,
+    each: &mut dyn FnMut(&InitializerStore, Value),
+) -> bool {
+    if program != vm.active.program {
+        enter_program(vm, program);
+    }
+    let Some(code) = vm.programs.residual(program).map(std::ptr::from_ref) else {
+        return false;
+    };
+    // SAFETY: the program store keeps a residual for as long as the VM runs it.
+    let code = unsafe { &*code };
+    // A chain's stores read no closure: a private field's leaves the chain to its bodies.
+    add_stores_in_lane(
+        vm,
+        code,
+        Value::UNDEFINED,
+        this,
+        std::slice::from_ref(store),
+        argument,
+        |_, _| None,
+        &mut *each,
+    )
 }
 
 /// Makes `program` the VM's active one, with its constants.

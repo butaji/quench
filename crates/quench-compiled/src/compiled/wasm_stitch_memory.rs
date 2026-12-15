@@ -9,7 +9,7 @@
 
 use super::{Planned, codes, row, slot};
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
-use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::wasm_memory::Memory;
 
 /// The rows of a bulk step on the frame's memory, or `None` for a step these rows do not run:
@@ -27,27 +27,35 @@ pub fn bulk(instruction: WideInstruction, step: Memory) -> Option<Vec<Planned>> 
         // the pair's first register. The row's holes: destination (A), byte (B), length (fourth).
         Memory::Fill => {
             let (destination, _) = instruction.register_pair();
-            let mut planned = row(
-                (codes::MEMORY_FILL, 0, codes::W64, codes::REGISTER),
-                [0, slot(destination), slot(b)],
-                None,
-            );
-            planned.holes[EXTRA_HOLE] = slot(c);
-            planned
+            with_length(
+                row(
+                    (codes::MEMORY_FILL, 0, codes::W64, codes::REGISTER),
+                    [0, slot(destination), slot(b)],
+                    None,
+                ),
+                c,
+            )
         }
         // `memory.copy`: the memories in `a` and `b` (both the frame's), the length in `c`, the
         // destination and source in the pair. The row's holes: destination (A), source (B), length.
         Memory::Copy => {
             let (destination, source) = instruction.register_pair();
-            let mut planned = row(
-                (codes::MEMORY_COPY, 0, codes::W64, codes::REGISTER),
-                [0, slot(destination), slot(source)],
-                None,
-            );
-            planned.holes[EXTRA_HOLE] = slot(c);
-            planned
+            with_length(
+                row(
+                    (codes::MEMORY_COPY, 0, codes::W64, codes::REGISTER),
+                    [0, slot(destination), slot(source)],
+                    None,
+                ),
+                c,
+            )
         }
         Memory::Load(_) | Memory::Store(_) | Memory::Grow => return None,
     };
     Some(vec![planned])
+}
+
+/// The row `planned` with its extra hole set to the length in `length`, which the fill and copy rows read last.
+fn with_length(mut planned: Planned, length: Register) -> Planned {
+    planned.holes[EXTRA_HOLE] = slot(length);
+    planned
 }

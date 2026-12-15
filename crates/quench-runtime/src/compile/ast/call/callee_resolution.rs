@@ -152,23 +152,28 @@ impl FunctionCompiler<'_, '_> {
                 }
                 continue;
             }
-            match Self::primitive_literal(expression) {
-                Some(constant) => {
-                    let id = self.owner.constant(constant);
-                    self.emit(
-                        Op::LoadConst,
-                        target,
-                        Register::from_raw(0),
-                        Register::from_raw(0),
-                        id,
-                    );
-                }
-                None => self.expression_into(expression, target),
-            }
+            self.load_argument(expression, target);
         }
         // The arguments' temporaries are dead once their values sit in the window.
         self.regs.next_reg = base.offset(count);
         (base, count)
+    }
+
+    /// Computes one argument into its window slot `target`: a primitive literal loads as a constant.
+    fn load_argument(&mut self, expression: &Expression<'_>, target: Register) {
+        match Self::primitive_literal(expression) {
+            Some(constant) => {
+                let id = self.owner.constant(constant);
+                self.emit(
+                    Op::LoadConst,
+                    target,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    id,
+                );
+            }
+            None => self.expression_into(expression, target),
+        }
     }
 
     /// The expression of each argument in order; a spread argument is rejected and left out.

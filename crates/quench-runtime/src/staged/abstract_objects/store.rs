@@ -23,7 +23,29 @@ impl Objects {
     pub fn of(set: &ProgramSet<'_>) -> Self {
         let program = set.entry();
         let mut names: Vec<std::rc::Rc<str>> = set.names().to_vec();
-        // The realm's own atoms a solve reads by itself: past the program's where it names none.
+        let realm = Self::realm_atoms(&mut names);
+        Self {
+            key_rule: program.key_rule,
+            literals: set
+                .programs()
+                .flat_map(|(file, program)| {
+                    program.object_sites.iter().map(move |site| {
+                        site.atoms.iter().map(|&local| set.atom(file, local.raw())).collect()
+                    })
+                })
+                .collect(),
+            empty: Some(set.empty_text()),
+            string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
+            texts: set.texts().to_vec(),
+            names,
+            ..realm
+        }
+    }
+
+    /// The realm's own atoms a solve reads by itself, past the program's where it names none: each is interned
+    /// into `names`, and the object holds them.
+    #[cold]
+    fn realm_atoms(names: &mut Vec<std::rc::Rc<str>>) -> Self {
         let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
             Some(at) => Atom::from_raw(at as u32),
             None => {
@@ -37,25 +59,12 @@ impl Objects {
         let value_of = atom("valueOf");
         let message = atom("message");
         Self {
-            key_rule: program.key_rule,
-            literals: set
-                .programs()
-                .flat_map(|(file, program)| {
-                    program.object_sites.iter().map(move |site| {
-                        site.atoms.iter().map(|&local| set.atom(file, local.raw())).collect()
-                    })
-                })
-                .collect(),
             prototype,
             proto_atom,
             length,
             nullish,
             value_of,
             message,
-            empty: Some(set.empty_text()),
-            string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
-            texts: set.texts().to_vec(),
-            names,
             ..Self::default()
         }
     }
@@ -115,24 +124,37 @@ impl Abstract {
         if atom == self.objects.proto_atom {
             self.redirected(base);
         }
-        let sites = self.sites(base.value).to_vec();
-        for site in sites {
-            if atom == ELEMENTS || atom == super::super::abstract_keys::ANY_KEY {
-                self.extend_border(site, key);
-            }
-            if !initial
-                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. })
-                    || matches!(self.sites[site as usize].0, Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)))
-                && self.objects.modified.insert_growing(site as usize)
-            {
-                self.changed(Location::Object(site));
-            }
-            self.observe_writer(site, atom);
-            self.grow((site, atom), value);
-            if self.objects.released.contains(site as usize) {
-                self.release([value]);
-            }
+        for site in self.sites(base.value).to_vec() {
+            self.store_site(site, (atom, value, initial, key));
         }
+    }
+
+    /// Writes `value` into the `atom` cell of one record of `site`: a store that grows the site's
+    /// elements or its array shape marks the site modified, and a released site releases the value.
+    fn store_site(&mut self, site: Site, (atom, value, initial, key): (Atom, Slot, bool, Option<Slot>)) {
+        if atom == ELEMENTS || atom == super::super::abstract_keys::ANY_KEY {
+            self.extend_border(site, key);
+        }
+        if !initial && self.shape_site(site) && self.objects.modified.insert_growing(site as usize) {
+            self.changed(Location::Object(site));
+        }
+        self.observe_writer(site, atom);
+        self.grow((site, atom), value);
+        if self.objects.released.contains(site as usize) {
+            self.release([value]);
+        }
+    }
+
+    /// Whether a store to a record of `site` may change its shape: a literal, a constant or ordinary array, a rest
+    /// array, or the array prototype.
+    fn shape_site(&self, site: Site) -> bool {
+        matches!(
+            self.allocation(site),
+            Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. }
+        ) || matches!(
+            self.sites[site as usize].0,
+            Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)
+        )
     }
 
     /// Atoms every record `record`'s sites make holds as its own from its making on: what its

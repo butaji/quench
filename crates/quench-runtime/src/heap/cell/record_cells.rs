@@ -20,12 +20,19 @@ pub(crate) type CollectionRecord = CollectionHead<Object, ArenaEntries>;
 // bit pattern valid, no drop glue. A walked collection is refused before the image is taken.
 unsafe impl crate::heap::side_arena::Relocatable for CollectionRecord {}
 
+/// Zeroed padding after a collection record's tag.
+const COLLECTION_PAD_BYTES: usize = 3;
+/// Zeroed padding from an iterator record's object to its source.
+const ITERATOR_PAD_BYTES: usize = 4;
+/// Zeroed padding from an iterator's flags to its index.
+const ITERATOR_PAD_DONE_BYTES: usize = 2;
+
 impl CollectionRecord {
     /// A Map's record over `entries`, or a Set's when `map` is false.
     #[inline]
     pub(crate) fn new(object: Object, map: bool, entries: ArenaEntries) -> Self {
         let tag = if map { MAP_TAG } else { SET_TAG };
-        Self { object, tag, pad: [0; 3], entries }
+        Self { object, tag, pad: [0; COLLECTION_PAD_BYTES], entries }
     }
 
     /// Whether this record is a Map, not a Set.
@@ -71,14 +78,14 @@ impl CollectionRecord {
 pub struct IteratorRecord {
     pub object: Object,
     /// Zeroed padding from the object's 4-byte alignment to `source`'s 8.
-    pad: [u8; 4],
+    pad: [u8; ITERATOR_PAD_BYTES],
     pub source: Value,
     /// The `IteratorKind` code (`IteratorKind::code`); `kind()` decodes it.
     pub kind: u8,
     /// 1 once the iterator is done, else 0: `is_done` and `set_done` read and write it.
     pub(in crate::heap) done: u8,
     /// Zeroed padding from the flags to `index`'s alignment.
-    pad_done: [u8; 2],
+    pad_done: [u8; ITERATOR_PAD_DONE_BYTES],
     /// Low half of the position within `source`; `IteratorExt::position` joins it with
     /// the upper half.
     pub index: u32,
@@ -98,11 +105,11 @@ impl IteratorRecord {
     pub fn new(object: Object, source: Value, kind: u8, ext: IteratorExt) -> Self {
         Self {
             object,
-            pad: [0; 4],
+            pad: [0; ITERATOR_PAD_BYTES],
             source,
             kind,
             done: 0,
-            pad_done: [0; 2],
+            pad_done: [0; ITERATOR_PAD_DONE_BYTES],
             index: 0,
             ext,
         }

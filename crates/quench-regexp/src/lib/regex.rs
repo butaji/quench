@@ -19,13 +19,7 @@ impl Regex {
         // backtracking matcher (`backtrack::Program`) they cost more than they saved (V8-v7
         // RegExp, static x86_64, 2026-10-18: max RSS 9544 -> 8660 KiB and Score 869 -> 971
         // without them; up to 5 MiB more on the npm top 300), so they were removed.
-        let complete = OnceCell::new();
-        let _ = complete.set(CompleteMatcher::lower(
-            &parsed,
-            &normalized_source,
-            &names,
-            flags,
-        ));
+        let complete = lowered_cell(&parsed, &normalized_source, &names, flags);
         Ok(Self {
             complete,
             source: normalized_source.as_ref().into(),
@@ -294,4 +288,23 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
         },
     };
     start..end
+}
+
+/// The names of the capture groups of `body`, in order: an empty name for each unnamed group.
+fn capture_names(body: &ast::Disjunction<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    collect_names(body, &mut names);
+    names
+}
+
+/// The compiled matcher of `parsed`, held in a cell that is set once, here.
+fn lowered_cell(
+    parsed: &ast::Pattern<'_>,
+    source: &std::borrow::Cow<'_, str>,
+    names: &Vec<String>,
+    flags: RegExpFlags,
+) -> OnceCell<CompleteMatcher> {
+    let complete = OnceCell::new();
+    let _ = complete.set(CompleteMatcher::lower(parsed, source, names, flags));
+    complete
 }

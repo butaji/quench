@@ -317,6 +317,16 @@ impl Vm {
         })
     }
 
+    /// Rejects a UTC offset string that is not a valid offset.
+    fn check_relative_offset(&mut self, p: &ResidualProgram, offset: Option<&str>) -> Result<(), JsError> {
+        match offset {
+            Some(offset) if !quench_temporal::valid_string_offset(offset) => {
+                Err(self.range_error(p, "Invalid offset".into()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn relative_date_from_fields(
         &mut self,
         p: &ResidualProgram,
@@ -331,11 +341,7 @@ impl Vm {
         let minimum_date_time_boundary = (year, month, day)
             == crate::temporal_plain_date_time_conversion::MIN_PLAIN_DATE_TIME_DATE;
         let timezone = self.relative_time_zone(p, timezone)?;
-        if let Some(offset) = &offset
-            && !quench_temporal::valid_string_offset(offset)
-        {
-            return Err(self.range_error(p, "Invalid offset".into()));
-        }
+        self.check_relative_offset(p, offset.as_deref())?;
         let date = crate::temporal_date::IsoDate { year, month, day };
         let zoned = match timezone {
             Some(time_zone) => Some(self.relative_zoned_record(

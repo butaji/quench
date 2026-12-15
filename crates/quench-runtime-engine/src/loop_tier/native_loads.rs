@@ -50,10 +50,18 @@ pub(crate) fn native_store_loads(
 ) -> Vec<(u16, Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>>)> {
     let available =
         machine.heap_reads().object_record_base().is_some() && region.inlining.is_none();
-    // A receiver the region keeps stores through the same arms: a store with no read of its
-    // field carries no projected slot (`Lowering::loop_stores`), and with no arm it would leave.
-    // A store through a receiver the region never writes takes the live receiver's own slot as its edge fact
-    // (`store_loads_or_entry`): with neither, its row runs the generic site path every iteration.
+    store_sites(region)
+        .into_iter()
+        .filter(|_| available)
+        .map(|site| (site, store_loads_or_entry(machine, region, site, r).into_iter().map(std::rc::Rc::new).collect()))
+        .collect()
+}
+
+/// The cache sites of the stores of `region`, sorted and distinct. A receiver the region keeps stores through the
+/// same arms: a store with no read of its field carries no projected slot (`Lowering::loop_stores`), and with no arm
+/// it would leave. A store through a receiver the region never writes takes the live receiver's own slot as its edge
+/// fact (`store_loads_or_entry`): with neither, its row runs the generic site path every iteration.
+fn store_sites(region: &crate::compiled::LoopRegion) -> Vec<u16> {
     let invariant = region.instructions().iter().filter_map(|instruction| {
         instruction
             .field_store_register()
@@ -72,10 +80,6 @@ pub(crate) fn native_store_loads(
     sites.sort_unstable();
     sites.dedup();
     sites
-        .into_iter()
-        .filter(|_| available)
-        .map(|site| (site, store_loads_or_entry(machine, region, site, r).into_iter().map(std::rc::Rc::new).collect()))
-        .collect()
 }
 
 /// A store site's loads: what its cache entry holds, or, where it holds none, the edge fact of the live receiver

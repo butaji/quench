@@ -191,7 +191,8 @@ impl Abstract {
     /// A store of `__proto__` replaces the records' chains through the legacy setter, which the
     /// solve does not model: their links read any value from here on.
     pub(super) fn redirected(&mut self, base: Slot) {
-        for site in self.sites(base.value).to_vec() {
+        for index in 0..self.sites(base.value).len() {
+            let site = self.sites(base.value)[index];
             self.inherit_link(site, Slot::ANY);
         }
     }

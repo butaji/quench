@@ -114,8 +114,11 @@ impl Holds for SiteFact {
     }
 }
 
+/// The widest bit count a fit check reads; a wider request saturates to this many bits.
+const MAX_FIT_BITS: u8 = 32;
+
 fn fits(value: i64, signed: bool, bits: u8) -> bool {
-    let bits = u32::from(bits.min(32));
+    let bits = u32::from(bits.min(MAX_FIT_BITS));
     if signed {
         let half = 1i64 << (bits.max(1) - 1);
         (-half..half).contains(&value)

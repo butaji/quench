@@ -137,11 +137,11 @@ fn placement_drops_only_the_jump_to_the_physical_successor() {
     );
 }
 
-#[test]
-fn copying_and_symbol_projection_share_hot_and_cold_offsets() {
-    use super::{HOLES, Reloc, Row, Stencil, class, layout};
+/// A 16-byte stencil, hot for its first 8 bytes, with 64-bit holes at offsets 0 and 8.
+fn two_word_holes_stencil() -> super::Stencil {
+    use super::{Reloc, Stencil, class};
 
-    let stencil = Stencil {
+    Stencil {
         code: vec![0; 16],
         hot_len: 8,
         tail: None,
@@ -154,7 +154,14 @@ fn copying_and_symbol_projection_share_hot_and_cold_offsets() {
                 addend: 0,
             })
             .to_vec(),
-    };
+    }
+}
+
+#[test]
+fn copying_and_symbol_projection_share_hot_and_cold_offsets() {
+    use super::{HOLES, Row, layout};
+
+    let stencil = two_word_holes_stencil();
     let row = |cold, hole| Row {
         stencil: &stencil,
         hole,

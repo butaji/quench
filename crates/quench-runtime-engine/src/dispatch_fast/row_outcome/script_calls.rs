@@ -247,6 +247,21 @@ pub(crate) fn resolve_script_call_settles_miss(
     settling_activation(cx, r, ip, i, view, &target, this)
 }
 
+/// The root of a settling call's promise, made unless the call's result is awaited (`None` there);
+/// `None` where the promise cannot be made.
+fn settling_promise_root(
+    vm: &mut Vm,
+    awaited: bool,
+) -> Option<Option<quench_runtime::tier_surface::RootId>> {
+    // Without lifecycle hooks the promise's allocation runs no guest code and collects nothing.
+    if awaited {
+        return Some(None);
+    }
+    let promise = vm.promise_object().ok()?;
+    note_allocation(vm);
+    Some(Some(vm.hold_root(promise)))
+}
+
 /// The activation of a settling target past its checks. Where the call's result is not awaited, its
 /// promise is made first (`SidePayload::Settles` keeps its root).
 fn settling_activation(
@@ -259,15 +274,9 @@ fn settling_activation(
     this: Value,
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
-    // Without lifecycle hooks the promise's allocation runs no guest code and collects nothing.
-    let root = if ImmediateLayout::call_result_awaited_in_lane(i.imm()) {
-        None
-    } else {
-        let Ok(promise) = vm.promise_object() else {
-            return RowOutcome::Exit(LaneExit::At((ip) as usize));
-        };
-        note_allocation(vm);
-        Some(vm.hold_root(promise))
+    let awaited = ImmediateLayout::call_result_awaited_in_lane(i.imm());
+    let Some(root) = settling_promise_root(vm, awaited) else {
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     let (registers, base) = if target.settles_in_environment() {
         // SAFETY: the call's window is registers of the running function.

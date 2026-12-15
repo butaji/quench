@@ -63,6 +63,13 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
             FrameArm::FieldStore
         }
         Op::Binary => FrameArm::Binary,
+        _ => frame_arm_arithmetic(op),
+    }
+}
+
+/// `frame_arm` of the arithmetic, property and increment rows; the rest are the control rows.
+const fn frame_arm_arithmetic(op: Op) -> FrameArm {
+    match op {
         Op::NumericAdd | Op::NumericMultiply => FrameArm::NumericArith,
         Op::GetField => FrameArm::GetField,
         Op::GetIndex => FrameArm::GetIndex,

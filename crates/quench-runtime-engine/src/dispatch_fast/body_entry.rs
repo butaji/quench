@@ -269,20 +269,37 @@ fn body_entry_words(
         arguments: passed.expose_provenance() as u64,
         argc,
         leaf: unsafe { std::ptr::addr_of_mut!((*cx).leaf) }.expose_provenance() as u64,
-        entry: LeafEntry {
-            call: ip.expose_provenance() as u64,
-            caller_registers: r.0.expose_provenance() as u64,
-            caller_base: unsafe { (*cx).base }.expose_provenance() as u64,
-            target: std::ptr::from_ref(target).expose_provenance() as u64,
-            argc: u64::from(argc),
-            form: CONTEXT_LEAF,
-        },
-        context: LeafContext {
-            this: this.to_bits(),
-            env: target.env.to_bits(),
-            capture: target.capture.expose_provenance() as u64,
-        },
+        entry: call_entry_words(cx, r, ip, target, argc),
+        context: callee_context_words(target, this),
         lexical: !own.binds_this(),
+    }
+}
+
+/// The leaf call's entry words: the call site, the caller's registers and base, and the target.
+fn call_entry_words(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    argc: u16,
+) -> LeafEntry {
+    LeafEntry {
+        call: ip.expose_provenance() as u64,
+        caller_registers: r.0.expose_provenance() as u64,
+        // SAFETY: `cx` is the live lane context of the running lane.
+        caller_base: unsafe { (*cx).base }.expose_provenance() as u64,
+        target: std::ptr::from_ref(target).expose_provenance() as u64,
+        argc: u64::from(argc),
+        form: CONTEXT_LEAF,
+    }
+}
+
+/// The receiver, environment and captured scope the callee's leaf context carries.
+fn callee_context_words(target: &ScriptCallTarget, this: Value) -> LeafContext {
+    LeafContext {
+        this: this.to_bits(),
+        env: target.env.to_bits(),
+        capture: target.capture.expose_provenance() as u64,
     }
 }
 

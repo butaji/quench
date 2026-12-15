@@ -11,7 +11,8 @@ use crate::staged::Allocation;
 
 /// The effect of a call whose natives are all prototype setters or getters, where the links answer it: `setPrototypeOf`
 /// links the closure it sets and answers it; `getPrototypeOf` answers the closure's link. `None` leaves the call to the
-/// caller, which releases it.
+/// caller, which releases it. Solve-time only: reached from `native_call` alone.
+#[cold]
 pub(super) fn prototype_effect(
     stage: &mut Abstract,
     natives: &[Native],

@@ -32,18 +32,41 @@ pub(super) fn enter_cell_body_in_lane(
     let (window, receiver) = enter_body_in_lane(cx, r, ip, target, method, passed, argc, this)?;
     begin_cell_leaf_in_lane(cx, target, window, this);
     let receiver = entered_receiver_in_lane(cx, own.binds_this(), receiver);
+    let (direct_calls, materialized) = cell_direct_calls_in_lane(cx, method);
+    let site = cell_entry_site(cx, method, target, window, receiver);
+    let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, EntryCall { direct_calls, materialized });
+    Some(cell_body_ended_in_lane(cx, window, own, target.function, method, exit))
+}
+
+/// The direct-call policy of a cell body, and whether its leaf materialized its activation already.
+fn cell_direct_calls_in_lane(
+    cx: *mut LaneContext,
+    method: &crate::compiled::LaneMethod,
+) -> (crate::compiled::region_lend::CalleeEntries, bool) {
+    use crate::compiled::region_lend::CalleeEntries;
     // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
     let direct_calls = if method.calls.binds_frames() {
         direct_calls_in_lane(cx)
     } else {
-        crate::compiled::region_lend::CalleeEntries::Lane
+        CalleeEntries::Lane
     };
-    let materialized = direct_calls == crate::compiled::region_lend::CalleeEntries::Direct
+    let materialized = direct_calls == CalleeEntries::Direct
         && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }
-    let site = EntrySite {
+    (direct_calls, materialized)
+}
+
+/// The entry site of a cell body entered at `window` with `receiver`, its captures read from `target`.
+fn cell_entry_site<'a>(
+    cx: *mut LaneContext,
+    method: &'a crate::compiled::LaneMethod,
+    target: &ScriptCallTarget,
+    window: Registers,
+    receiver: Value,
+) -> EntrySite<'a> {
+    EntrySite {
         method,
         program: unsafe { (*cx).program },
         residual: unsafe { &*(*cx).code },
@@ -52,14 +75,7 @@ pub(super) fn enter_cell_body_in_lane(
         captures: capture_reads(target.capture),
         lane_context: cx.cast(),
         resume: None,
-    };
-    let call = EntryCall {
-        direct_calls,
-        materialized,
-    };
-    let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, call);
-    let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
-    Some(ended)
+    }
 }
 
 /// Makes the call of `target` the context's running leaf on `window` (`CONTEXT_LEAF`), which holds what its

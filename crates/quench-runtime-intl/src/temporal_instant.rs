@@ -108,6 +108,19 @@ impl Vm {
             InstantNative::TemporalInstantToString => {
                 self.temporal_instant_to_string(p, this, args)
             }
+            _ => self.temporal_instant_methods(p, call, this, args),
+        }
+    }
+
+    /// The Instant's JSON, value, equality and arithmetic methods, and its difference methods.
+    fn temporal_instant_methods(
+        &mut self,
+        p: &ResidualProgram,
+        call: InstantNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             InstantNative::TemporalInstantToJSON => self.temporal_instant_to_string(p, this, &[]),
             InstantNative::TemporalInstantValueOf => self.temporal_instant_value_of(p),
             InstantNative::TemporalInstantEquals => self.temporal_instant_equals(p, this, args),
@@ -120,6 +133,19 @@ impl Vm {
             InstantNative::TemporalInstantRound => {
                 crate::temporal_instant_round::round(self, p, this, args)
             }
+            _ => self.temporal_instant_difference_zoned(p, call, this, args),
+        }
+    }
+
+    /// The Instant's differences, and its conversion to a zoned date-time.
+    fn temporal_instant_difference_zoned(
+        &mut self,
+        p: &ResidualProgram,
+        call: InstantNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             InstantNative::TemporalInstantSince => {
                 crate::temporal_instant_difference::since(self, p, this, args)
             }
@@ -131,6 +157,7 @@ impl Vm {
                 let time_zone = args.first().copied().unwrap_or(Value::UNDEFINED);
                 self.temporal_instant_to_zoned_date_time_iso(p, epoch, time_zone)
             }
+            _ => unreachable!("the Instant routes before this one route their natives"),
         }
     }
 

@@ -4,7 +4,7 @@ mod common;
 
 use common::named;
 use quench_runtime::Engine;
-use quench_runtime::bytecode::{ImmediateRole, Register, WideInstruction};
+use quench_runtime::bytecode::{Function, ImmediateRole, Operand, Register, WideInstruction};
 use quench_runtime::staged::demand::Demand;
 use quench_runtime::staged::{self, DecodeContext, NumberOperation, Operation};
 
@@ -26,14 +26,17 @@ fn wrapping(source: &str, name: &str) -> usize {
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         staged::numeric::int32_binary_operation(instruction.binary_operator(), instruction.result_register(), left, right)
     };
-    // The forward facts: the parameters are int32s, and nothing else is proved (a sum of int32s is no int32).
-    let homes = quench_runtime::bytecode::unfold::parameter_homes(function);
-    let int32 = |_: usize, operand: quench_runtime::bytecode::Operand| {
-        operand.register_index().is_some_and(|register| homes.iter().any(|&(_, home)| home == register))
-    };
     let demands = common::solved_from_script(source, name).demand;
-    let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, int32, &demands);
+    let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, parameters_are_int32(function), &demands);
     wraps.wrapping_proofs().count()
+}
+
+/// The forward facts: the parameters are int32s, and nothing else is proved (a sum of int32s is no int32).
+fn parameters_are_int32(function: &Function) -> impl Fn(usize, Operand) -> bool + '_ {
+    let homes = quench_runtime::bytecode::unfold::parameter_homes(function);
+    move |_: usize, operand: Operand| {
+        operand.register_index().is_some_and(|register| homes.iter().any(|&(_, home)| home == register))
+    }
 }
 
 #[test]

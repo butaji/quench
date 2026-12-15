@@ -242,28 +242,9 @@ impl Flow<'_> {
             return original;
         }
         let effect = if array.is_some() {
-            match self.before[pc - 1].as_ref().and_then(|row| row.effect) {
-                Some(Effect::Pack(Some(arguments))) => {
-                    self.before[pc].as_mut()?.arguments = Some(arguments);
-                    site.arguments = arguments;
-                    return Some(Effect::Call(site, None));
-                }
-                Some(Effect::Pack(None)) => Effect::Callee(Slot::UNSET),
-                None
-                | Some(
-                    Effect::Direct { .. }
-                    | Effect::Callee { .. }
-                    | Effect::ReturnWindow { .. }
-                    | Effect::Virtual { .. }
-                    | Effect::Alias { .. }
-                    | Effect::Constant { .. }
-                    | Effect::Choice { .. }
-                    | Effect::Recognize { .. }
-                    | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Trips(_)
-                    | Effect::Predicate(_) | Effect::TakeFirst(_)
-                    | Effect::Literal { .. }
-                    | plain_effects!(),
-                ) => return original,
+            match self.packed(pc, &mut site, original) {
+                Ok(effect) => effect,
+                Err(result) => return result,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
@@ -278,6 +259,43 @@ impl Flow<'_> {
             empty.ty,
         );
         Some(effect)
+    }
+
+    /// The applied argument array of the call at `site` (`pc`), as its producer at `pc - 1` packs it: the pack
+    /// is the call's arguments, recorded at `pc`, and the call is returned with it (`Err`). A producer that packs
+    /// none leaves an undefined array (`Ok`). Any other producer leaves the call as `original`.
+    fn packed(
+        &mut self,
+        pc: usize,
+        site: &mut Invocation,
+        original: Option<Effect>,
+    ) -> Result<Effect, Option<Effect>> {
+        match self.before[pc - 1].as_ref().and_then(|row| row.effect) {
+            Some(Effect::Pack(Some(arguments))) => {
+                let Some(row) = self.before[pc].as_mut() else {
+                    return Err(None);
+                };
+                row.arguments = Some(arguments);
+                site.arguments = arguments;
+                Err(Some(Effect::Call(*site, None)))
+            }
+            Some(Effect::Pack(None)) => Ok(Effect::Callee(Slot::UNSET)),
+            None
+            | Some(
+                Effect::Direct { .. }
+                | Effect::Callee { .. }
+                | Effect::ReturnWindow { .. }
+                | Effect::Virtual { .. }
+                | Effect::Alias { .. }
+                | Effect::Constant { .. }
+                | Effect::Choice { .. }
+                | Effect::Recognize { .. }
+                | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Trips(_)
+                | Effect::Predicate(_) | Effect::TakeFirst(_)
+                | Effect::Literal { .. }
+                | plain_effects!(),
+            ) => Err(original),
+        }
     }
 
     /// Only an adjacent producer in this block owns the extra channel.

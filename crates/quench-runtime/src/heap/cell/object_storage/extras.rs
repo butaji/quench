@@ -89,7 +89,7 @@ impl Object {
             arena_start,
             elements,
             element_facts: 0,
-            pad: [0; 3],
+            pad: Default::default(),
             rare: NO_PART,
         };
         self.payload = Self::tag_extras(id);

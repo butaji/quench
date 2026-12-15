@@ -13,25 +13,10 @@ impl FunctionCompiler<'_, '_> {
         if key == LENGTH
             && let Some(slot) = self.arguments_binding_slot(object)
         {
-            let dst = self.reg();
-            self.emit(
-                Op::ArgumentsLength,
-                dst,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                u32::from(slot),
-            );
-            return dst;
+            return self.arguments_length_get(slot);
         }
         if matches!(object, Expression::Super(_)) {
-            let receiver = self.reg();
-            self.emit(
-                Op::LoadThis,
-                receiver,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0,
-            );
+            self.load_this_for_super();
         }
         if let Expression::StaticMemberExpression(inner) = object
             && matches!(&inner.object, Expression::ThisExpression(_))
@@ -125,26 +110,10 @@ impl FunctionCompiler<'_, '_> {
     ) -> Register {
         let object_expression = object;
         if let Some(slot) = self.arguments_binding_slot(object) {
-            let key = self.last_operand(key);
-            let dst = self.reg();
-            self.emit(
-                Op::ArgumentGet,
-                dst,
-                key,
-                Register::from_raw(0),
-                u32::from(slot),
-            );
-            return dst;
+            return self.arguments_element_get(slot, key);
         }
         if matches!(object, Expression::Super(_)) {
-            let receiver = self.reg();
-            self.emit(
-                Op::LoadThis,
-                receiver,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0,
-            );
+            self.load_this_for_super();
         }
         let object = self.computed_object(object);
         if let Some(dst) = self.static_key_get(object, key) {
@@ -161,6 +130,45 @@ impl FunctionCompiler<'_, '_> {
         let key = self.last_operand(key);
         let dst = self.reg();
         self.emit(Op::GetIndex, dst, object, key, 0);
+        dst
+    }
+
+    /// The `length` of the `arguments` binding in `slot` (`ArgumentsLength`).
+    fn arguments_length_get(&mut self, slot: u16) -> Register {
+        let dst = self.reg();
+        self.emit(
+            Op::ArgumentsLength,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            u32::from(slot),
+        );
+        dst
+    }
+
+    /// Loads the frame's `this` ahead of a `super` access (`LoadThis`), into a fresh register.
+    fn load_this_for_super(&mut self) {
+        let receiver = self.reg();
+        self.emit(
+            Op::LoadThis,
+            receiver,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+    }
+
+    /// The element of the `arguments` binding in `slot` that `key` names (`ArgumentGet`).
+    fn arguments_element_get(&mut self, slot: u16, key: &Expression<'_>) -> Register {
+        let key = self.last_operand(key);
+        let dst = self.reg();
+        self.emit(
+            Op::ArgumentGet,
+            dst,
+            key,
+            Register::from_raw(0),
+            u32::from(slot),
+        );
         dst
     }
 
@@ -307,16 +315,7 @@ impl FunctionCompiler<'_, '_> {
         // A prefix update of a promoted local whose value its consumer takes at once, or
         // whose value is unused, increments the register in place.
         if value.prefix && (last_operand || !result_used) && self.is_promoted_register(old) {
-            self.emit(
-                Op::IncDec,
-                old,
-                old,
-                Register::from_raw(0),
-                u32::from(value.operator as u8),
-            );
-            self.with_source_offset(write_source, |compiler| {
-                compiler.store_assignment_reference(reference, old)
-            });
+            self.increment_in_place(value, old, write_source, reference);
             return old;
         }
         // A postfix update whose value is used yields the old value after ToNumeric.
@@ -328,6 +327,27 @@ impl FunctionCompiler<'_, '_> {
             numeric_old
         };
         self.store_incremented(value, numeric_old, write_source, reference, result_used)
+    }
+
+    /// Increments the promoted register `old` in place and stores it to the update's reference: a
+    /// prefix update whose value its consumer takes at once, or whose value is unused.
+    fn increment_in_place(
+        &mut self,
+        value: &UpdateExpression<'_>,
+        old: Register,
+        write_source: u32,
+        reference: AssignmentReference,
+    ) {
+        self.emit(
+            Op::IncDec,
+            old,
+            old,
+            Register::from_raw(0),
+            u32::from(value.operator as u8),
+        );
+        self.with_source_offset(write_source, |compiler| {
+            compiler.store_assignment_reference(reference, old)
+        });
     }
 
     /// Increments `numeric_old` into a fresh register, stores it to the update's reference at its

@@ -341,7 +341,19 @@ pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT:
     ) else {
         return equality_by_vm(stage, frame, destination, call);
     };
-    let (decided, equal) = decide::<S, STRICT>(stage, [left_word, right_word]);
+    equality_words::<S, F, STRICT, NEGATED>(stage, frame, destination, call, [left_word, right_word])
+}
+
+/// The canonical boolean of `words` under `equality_instance`'s flags, written to `destination`;
+/// the VM's equality where the words do not decide it.
+fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    call: GeneralBinary,
+    words: [S::Word; 2],
+) -> Step<S::Word, F::Control> {
+    let (decided, equal) = decide::<S, STRICT>(stage, words);
     let result = if NEGATED { stage.not(equal) } else { equal };
     let (decision, fact) = frame.boolean(stage, result);
     let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {

@@ -39,44 +39,50 @@ fn a_number_pushed_to_an_empty_backing_makes_it_double() {
     });
 }
 
+/// An Int32 run of three values whose index 1 has taken a double, so it is a double run.
+fn double_run(arena: &mut ElementArena) -> ArrayElements {
+    let mut elements = ArrayElements::from_slice(
+        arena,
+        &[Value::integer(1), Value::integer(-2), Value::integer(3)],
+    );
+    assert!(elements.replace_in_place(arena, 1, Value::number(2.5)));
+    assert!(elements.is_double(arena));
+    elements
+}
+
 #[test]
 fn an_int32_backing_turns_double_on_its_first_other_number() {
-    let mut arena = ElementArena::new().unwrap();
     with_doubles(|| {
-        let mut elements = ArrayElements::from_slice(
-            &mut arena,
-            &[Value::integer(1), Value::integer(-2), Value::integer(3)],
-        );
-        assert!(elements.replace_in_place(&mut arena, 1, Value::number(2.5)));
-        assert!(elements.is_double(&arena));
+        let mut arena = ElementArena::new().unwrap();
+        let elements = double_run(&mut arena);
         assert_eq!(
             elements.to_vec(&arena),
             vec![Value::integer(1), Value::number(2.5), Value::integer(3)]
         );
+    });
+}
+
+#[test]
+fn double_numbers_keep_the_backing_double() {
+    with_doubles(|| {
+        let mut arena = ElementArena::new().unwrap();
+        let mut elements = double_run(&mut arena);
         // Numbers keep it double: NaN reads canonical, -0 keeps its sign.
         assert!(elements.replace_in_place(&mut arena, 0, Value::number(f64::NAN)));
         assert!(elements.replace_in_place(&mut arena, 2, Value::number(-0.0)));
-        assert!(
-            elements
-                .get(&arena, 0)
-                .unwrap()
-                .as_number()
-                .unwrap()
-                .is_nan()
-        );
-        assert!(
-            elements
-                .get(&arena, 2)
-                .unwrap()
-                .as_number()
-                .unwrap()
-                .is_sign_negative()
-        );
-        // Another value leaves the write to `make_mut`, which makes it generic.
+        assert!(elements.get(&arena, 0).unwrap().as_number().unwrap().is_nan());
+        assert!(elements.get(&arena, 2).unwrap().as_number().unwrap().is_sign_negative());
+        assert!(elements.is_double(&arena));
+    });
+}
+
+#[test]
+fn another_value_leaves_the_write_to_make_mut_which_makes_it_generic() {
+    with_doubles(|| {
+        let mut arena = ElementArena::new().unwrap();
+        let mut elements = double_run(&mut arena);
         assert!(!elements.replace_in_place(&mut arena, 1, Value::NULL));
-        elements
-            .make_mut(&mut arena)
-            .set(&mut arena, 1, Value::NULL);
+        elements.make_mut(&mut arena).set(&mut arena, 1, Value::NULL);
         assert!(!elements.is_double(&arena));
         assert_eq!(elements.get(&arena, 1), Some(Value::NULL));
     });

@@ -96,19 +96,19 @@ impl FunctionCompiler<'_, '_> {
         if let Some(expression) = &item.update {
             self.effect_expression(expression);
         }
-        self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            head,
-        );
+        self.emit_jump_to(head);
         let end = self.code.len() as u32;
         if let Some(edges) = condition_end {
             self.patch_edges(&edges.iter().map(|&pc| usize::from(pc)).collect::<Vec<_>>(), end);
         }
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(update));
+        self.leave_for_head(scoped, disposal_error, start, end);
+    }
+
+    /// Leaves the head of a `for` loop that ended at `end`: its lexical scope closes, and a `using`
+    /// head disposes its resource, whose error is in `disposal_error`.
+    fn leave_for_head(&mut self, scoped: bool, disposal_error: Option<Atom>, start: u32, end: u32) {
         if scoped {
             self.pop_lexical_scope();
         }

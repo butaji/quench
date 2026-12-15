@@ -97,15 +97,36 @@ impl FunctionCompiler<'_, '_> {
         }
         let end_target = self.code.len() as u32;
         self.patch_to(normal_exit, end_target);
-        self.records.handlers.push(crate::bytecode::Handler {
-            start,
-            end,
-            target: exceptional_target,
-            slot: self
-                .local_slot(error)
-                .map(crate::bytecode::ThrownValueSlot::Local),
+        self.push_disposal_handler(
+            (start, end),
+            exceptional_target,
+            error,
             return_target,
-            return_slot: context.and_then(|context| self.local_slot(context.return_atom)),
+            context,
+        );
+    }
+
+    /// Pushes the handler of a disposal scope over `range`: a throw goes to `target` with `error`
+    /// as its value, and a return goes through the `context`'s return path at `return_target`.
+    fn push_disposal_handler(
+        &mut self,
+        range: (u32, u32),
+        target: u32,
+        error: Atom,
+        return_target: Option<u32>,
+        context: Option<FinallyContext>,
+    ) {
+        let slot = self
+            .local_slot(error)
+            .map(crate::bytecode::ThrownValueSlot::Local);
+        let return_slot = context.and_then(|context| self.local_slot(context.return_atom));
+        self.records.handlers.push(crate::bytecode::Handler {
+            start: range.0,
+            end: range.1,
+            target,
+            slot,
+            return_target,
+            return_slot,
             with_depth: self.with_depth,
         });
     }

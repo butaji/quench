@@ -6,6 +6,17 @@ use quench_edge::{ShapeId, LayoutId};
 
 #[quench_macros::ext(CompiledClassProtosVm)]
 impl Vm {
+    /// The function index of a `constructor` that is a user function (a class constructor's body), if it is one.
+    fn constructor_function_index(&self, constructor: Value) -> Option<u32> {
+        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
+            .function_record(constructor)
+            .map(quench_runtime::tier_surface::FunctionRecord::kind)
+        else {
+            return None;
+        };
+        Some(index)
+    }
+
     /// The prototypes `function`'s class-typed parameters enter with (`DeclaredTypes::parameter_classes`), each resolved
     /// from the value the entry observed in its register (`class_prototype_of`), with the named reads `code` makes of it.
     fn class_prototypes(
@@ -60,12 +71,7 @@ impl Vm {
         let data = self.object_data(prototype)?;
         let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
         let constructor = self.heap_reads().property_get(data, slot.index())?;
-        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
-            .function_record(constructor)
-            .map(quench_runtime::tier_surface::FunctionRecord::kind)
-        else {
-            return None;
-        };
+        let index = self.constructor_function_index(constructor)?;
         let body = program.function_get(index as usize)?;
         if !body.kind.is_class_constructor()
             || body.source_span.map(|span| span.start) != Some(class)

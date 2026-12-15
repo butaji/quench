@@ -154,11 +154,14 @@ pub enum Global {
     Placements = 10,
 }
 
+/// The bit at which a dependency's space begins: the high word of its packed id.
+const SPACE_SHIFT: u32 = 32;
+
 impl Dep {
     /// The dependency at `owner` of `space`: owners are dense within their space, so a registry keeps one flat table
     /// per space.
     pub const fn owner(space: Space, owner: u32) -> Self {
-        Self((space.raw() as u64) << 32 | owner as u64)
+        Self((space.raw() as u64) << SPACE_SHIFT | owner as u64)
     }
     pub const fn global(fact: Global) -> Self {
         Self::owner(spaces::GLOBAL, fact as u32)
@@ -171,7 +174,7 @@ impl Dep {
     }
     /// The space of this dependency: the high word of the packed id `owner` builds.
     pub const fn space(self) -> Space {
-        Space::from_raw((self.0 >> 32) as u32)
+        Space::from_raw((self.0 >> SPACE_SHIFT) as u32)
     }
     /// The owner's number within its space.
     pub const fn index(self) -> u32 {

@@ -74,6 +74,17 @@ fn constant(builder: &mut FunctionBuilder<'_>, lane: Lane, bits: i64) -> ir::Val
     }
 }
 
+/// `a * bits` as a shift when `bits` is a positive power of two, which the backend folds into the
+/// addressing of the access it feeds; otherwise an integer multiply by the immediate.
+fn mul_by_immediate(builder: &mut FunctionBuilder<'_>, a: ir::Value, bits: i64) -> ir::Value {
+    let ins = builder.ins();
+    if bits > 0 && (bits as u64).is_power_of_two() {
+        ins.ishl_imm_s(a, bits.trailing_zeros() as i64)
+    } else {
+        ins.imul_imm_s(a, bits)
+    }
+}
+
 fn binary(
     builder: &mut FunctionBuilder<'_>,
     operation: Binary,
@@ -353,8 +364,7 @@ impl<'b> MachineScalar for Builder<'b> {
             Binary::Add => ins.iadd_imm_s(a, bits),
             // No `isub_imm`: a subtraction is the addition of the negated immediate.
             Binary::Sub => ins.iadd_imm_s(a, bits.wrapping_neg()),
-            Binary::Mul if bits > 0 && (bits as u64).is_power_of_two() => ins.ishl_imm_s(a, bits.trailing_zeros() as i64),
-            Binary::Mul => ins.imul_imm_s(a, bits),
+            Binary::Mul => mul_by_immediate(self.function_builder(), a, bits),
             Binary::ShiftLeft => ins.ishl_imm_s(a, bits),
             Binary::ShiftRightUnsigned => ins.ushr_imm_s(a, bits),
             Binary::ShiftRightSigned => ins.sshr_imm_s(a, bits),

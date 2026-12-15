@@ -18,12 +18,15 @@ pub const EDGE_NUMBERS: [f64; 12] = [
     1e300,
 ];
 
+/// 2^32, the span an int32 wraps across.
+const TWO_POW_32: f64 = 4_294_967_296.0;
+
 /// ECMAScript ToInt32 of a Number: NaN and the infinities are 0, otherwise the truncated value modulo 2^32, read as
 /// a signed 32-bit integer.
 pub fn to_int32(value: f64) -> i32 {
     if !value.is_finite() {
         return 0;
     }
-    let wrapped = value.trunc().rem_euclid(4_294_967_296.0);
+    let wrapped = value.trunc().rem_euclid(TWO_POW_32);
     (wrapped as u32) as i32
 }

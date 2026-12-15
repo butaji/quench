@@ -88,7 +88,7 @@ pub struct SymbolData {
     /// 1 for a host-private symbol, 0 for a public one (`SymbolKind`).
     pub(crate) host_private: u8,
     /// Zeroed: explicit, so the struct has no implicit padding bytes.
-    pub(crate) pad: [u8; 2],
+    pub(crate) pad: [u8; SYMBOL_PAD_BYTES],
 }
 
 // SAFETY: a symbol is its description's `StringText` (integers only) and two flag bytes, with
@@ -100,6 +100,9 @@ pub(crate) enum SymbolKind {
     Public,
     HostPrivate,
 }
+
+/// Bytes of zeroed padding after a symbol's flags.
+const SYMBOL_PAD_BYTES: usize = 2;
 
 impl SymbolData {
     /// The record of a symbol whose description text is `description`, already stored.
@@ -113,7 +116,7 @@ impl SymbolData {
             description: text,
             has_description,
             host_private: matches!(kind, SymbolKind::HostPrivate) as u8,
-            pad: [0; 2],
+            pad: [0; SYMBOL_PAD_BYTES],
         }
     }
 

@@ -110,16 +110,24 @@ impl Abstract {
             return None;
         }
         if arg.ty == text
-            && let Some(indices) = self.string_indices(&arg.value)
+            && let Some(result) = self.folded_parse(parser, arg, source)
         {
-            let parse = |index| self.objects.text_of(index).and_then(|text| parse_literal(parser, text));
-            if let Some(fold) = fold_literals(indices, parse)
-                && let Some(result) = self.literal_result(source, fold)
-            {
-                return Some(result);
-            }
+            return Some(result);
         }
         Some(dynamic(callee, source, parser))
+    }
+
+    /// The String `arg` holds, parsed at solve time: folded where its literals are known, to the result it names.
+    fn folded_parse(
+        &mut self,
+        parser: &crate::staged::host_rows::NumberParser,
+        arg: &Slot,
+        source: crate::bytecode::Register,
+    ) -> Option<(Effect, Slot)> {
+        let indices = self.string_indices(&arg.value)?;
+        let parse = |index| self.objects.text_of(index).and_then(|text| parse_literal(parser, text));
+        let fold = fold_literals(indices, parse)?;
+        self.literal_result(source, fold)
     }
 
     fn literal_result(&mut self, source: crate::bytecode::Register, fold: Fold) -> Option<(Effect, Slot)> {

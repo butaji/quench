@@ -75,6 +75,9 @@ fn declined(tier: Tier, actual: &Observation) -> bool {
         && actual.output.is_empty()
 }
 
+/// A program is cut into at least this many pieces, and each round cuts the pieces twice as fine.
+const SPLIT: usize = 2;
+
 /// A minimal program, by delta debugging (ddmin) over its lines, that still satisfies `still_differs`. A program the
 /// predicate does not hold of is returned unchanged.
 pub fn shrink(program: &str, still_differs: impl Fn(&str) -> bool) -> String {
@@ -82,15 +85,15 @@ pub fn shrink(program: &str, still_differs: impl Fn(&str) -> bool) -> String {
         return program.to_owned();
     }
     let mut lines: Vec<&str> = program.lines().collect();
-    let mut granularity = 2;
-    while lines.len() >= 2 {
+    let mut granularity = SPLIT;
+    while lines.len() >= SPLIT {
         match reducible(&lines, granularity, &still_differs) {
             Some(smaller) => {
                 lines = smaller;
-                granularity = (granularity - 1).max(2);
+                granularity = (granularity - 1).max(SPLIT);
             }
             None if granularity >= lines.len() => break,
-            None => granularity = (granularity * 2).min(lines.len()),
+            None => granularity = (granularity * SPLIT).min(lines.len()),
         }
     }
     lines.join("\n")

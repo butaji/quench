@@ -21,6 +21,7 @@ use crate::staged::abstract_program::callees_of;
 use crate::staged::abstract_stage::{Abstract, Site};
 use crate::staged::program_set::ProgramSet;
 use crate::staged::solved_fold::{RowAt, fold_body};
+use crate::bitset::BitSet;
 use crate::staged::{Invocation, Receiver};
 use quench_rows::RowRef;
 use quench_rows::interpret::{M, Semantics};
@@ -29,8 +30,54 @@ use quench_rows::interpret::{M, Semantics};
 /// site an escape names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Confined {
-    bits: Vec<Vec<bool>>,
+    bits: ParamBits,
     escaped: Vec<Site>,
+}
+
+/// One bit per parameter of every function, flattened: function `f`'s parameter `index` is bit `starts[f] + index`, for an
+/// index below its `lengths[f]` (`this` and each positional parameter).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ParamBits {
+    starts: Vec<usize>,
+    lengths: Vec<usize>,
+    confined: BitSet,
+}
+
+impl ParamBits {
+    /// Every parameter of every function, confined: the greatest fixpoint's start.
+    fn all(set: &ProgramSet<'_>) -> Self {
+        let mut starts = Vec::with_capacity(set.function_count());
+        let mut lengths = Vec::with_capacity(set.function_count());
+        let mut total = 0;
+        for function in 0..set.function_count() {
+            let length = 1 + usize::from(set.record(function as u32).params);
+            starts.push(total);
+            lengths.push(length);
+            total += length;
+        }
+        Self { starts, lengths, confined: BitSet::from_fn(total, |_| true) }
+    }
+
+    /// The bit of parameter `index` of `function`, where the function has that parameter.
+    fn bit(&self, function: u32, index: usize) -> Option<usize> {
+        let (start, length) = (*self.starts.get(function as usize)?, *self.lengths.get(function as usize)?);
+        (index < length).then_some(start + index)
+    }
+
+    /// Whether parameter `index` of `function` is confined; an index no parameter has is not.
+    fn get(&self, function: u32, index: usize) -> bool {
+        self.bit(function, index).is_some_and(|bit| self.confined.contains(bit))
+    }
+
+    /// Clears parameter `index` of `function`. Whether its bit changed.
+    fn clear(&mut self, function: u32, index: usize) -> bool {
+        let Some(bit) = self.bit(function, index) else {
+            return false;
+        };
+        let changed = self.confined.contains(bit);
+        self.confined.remove(bit);
+        changed
+    }
 }
 
 /// Proof that every callee a call may enter confines the parameter the call binds a value to. Only `Confined::evidence`
@@ -49,7 +96,7 @@ impl Confined {
 
     /// The facts of the closed program `set` and its solved bodies (indexed by body).
     pub fn compute(set: &ProgramSet<'_>, stage: &Abstract, solved: &[Option<Solved>]) -> Self {
-        let mut bits = all_confined(set);
+        let mut bits = ParamBits::all(set);
         loop {
             let (demoted, escaped) = walk_all(set, stage, solved, &bits);
             if !demote(&mut bits, &demoted) {
@@ -60,7 +107,7 @@ impl Confined {
 
     /// Whether parameter `index` of global function `function` is confined.
     pub fn of(&self, function: u32, index: usize) -> bool {
-        confined(&self.bits, function, index)
+        self.bits.get(function, index)
     }
 
     /// The evidence that every function of `functions` confines parameter `index`: the meet over a call's callees.
@@ -76,27 +123,9 @@ impl Confined {
     }
 }
 
-/// Every parameter of every function, confined: the greatest fixpoint's start.
-fn all_confined(set: &ProgramSet<'_>) -> Vec<Vec<bool>> {
-    (0..set.function_count())
-        .map(|function| vec![true; 1 + usize::from(set.record(function as u32).params)])
-        .collect()
-}
-
-/// Whether parameter `index` of `function` is confined under `bits`; an index no parameter has is not.
-fn confined(bits: &[Vec<bool>], function: u32, index: usize) -> bool {
-    bits.get(function as usize).and_then(|bits| bits.get(index)).copied().unwrap_or(false)
-}
-
 /// Clears each demoted parameter's bit. Whether any bit changed.
-fn demote(bits: &mut [Vec<bool>], demoted: &[(u32, usize)]) -> bool {
-    let mut changed = false;
-    for &(function, index) in demoted {
-        if let Some(bit) = bits.get_mut(function as usize).and_then(|bits| bits.get_mut(index)) {
-            changed |= std::mem::replace(bit, false);
-        }
-    }
-    changed
+fn demote(bits: &mut ParamBits, demoted: &[(u32, usize)]) -> bool {
+    demoted.iter().fold(false, |changed, &(function, index)| bits.clear(function, index) | changed)
 }
 
 /// Every reached body's walk under `bits`: the parameters an escape reaches, by function and index, and the sites
@@ -105,7 +134,7 @@ fn walk_all(
     set: &ProgramSet<'_>,
     stage: &Abstract,
     solved: &[Option<Solved>],
-    bits: &[Vec<bool>],
+    bits: &ParamBits,
 ) -> (Vec<(u32, usize)>, Vec<Site>) {
     let mut demoted = Vec::new();
     let mut escaped = Vec::new();
@@ -124,7 +153,7 @@ fn walk_body<'s>(
     stage: &'s Abstract,
     solved: &'s [Option<Solved>],
     body: &'s Solved,
-    bits: &'s [Vec<bool>],
+    bits: &'s ParamBits,
 ) -> (Vec<usize>, Vec<Site>) {
     let record = set.record(body.source);
     if record.instructions().len() != body.before.len() {
@@ -176,14 +205,17 @@ fn entry_sites(stage: &Abstract, record: &Function, body: &Solved) -> Vec<Vec<Si
         homes
             .iter()
             .find(|&&(home, _)| usize::from(home) == position)
-            .map_or_else(Vec::new, |&(_, register)| sites_of(stage, entry, register))
+            .map_or_else(Vec::new, |&(_, register)| sites_of(stage, entry, register).to_vec())
     }));
     sites
 }
 
 /// The sites register `register` names in `snapshot`.
-fn sites_of(stage: &Abstract, snapshot: &Snapshot, register: Register) -> Vec<Site> {
-    snapshot.slots.get(register.index()).map_or_else(Vec::new, |slot| stage.sites(slot.value).to_vec())
+fn sites_of<'a>(stage: &'a Abstract, snapshot: &Snapshot, register: Register) -> &'a [Site] {
+    match snapshot.slots.get(register.index()) {
+        Some(slot) => stage.sites(slot.value),
+        None => &[],
+    }
 }
 
 /// What the escapes of the rows walked so far name: the sites they name, and whether some row's values are unnameable.
@@ -198,7 +230,7 @@ struct Escapes<'a, 's> {
     set: &'s ProgramSet<'a>,
     stage: &'s Abstract,
     solved: &'s [Option<Solved>],
-    bits: &'s [Vec<bool>],
+    bits: &'s ParamBits,
 }
 
 impl<'a, 's> Semantics for Escapes<'a, 's> {
@@ -232,7 +264,7 @@ impl Escapes<'_, '_> {
                 self.store(function, base, sites_of(self.stage, snapshot, value), found);
             }
             Some(Effect::Element { base, write: Some(slot), .. }) => {
-                self.store(function, base, self.stage.sites(slot.value).to_vec(), found);
+                self.store(function, base, self.stage.sites(slot.value), found);
             }
             Some(Effect::Environment { value, write: true, .. }) => {
                 found.sites.extend_from_slice(self.stage.sites(value.value));
@@ -242,9 +274,9 @@ impl Escapes<'_, '_> {
     }
 
     /// A store of `value` into `home`: no escape where every site of the home is a region of this activation.
-    fn store(&self, function: u32, home: Slot, value: Vec<Site>, found: &mut Found) {
+    fn store(&self, function: u32, home: Slot, value: &[Site], found: &mut Found) {
         if !self.region_home(function, self.stage.sites(home.value)) {
-            found.sites.extend(value);
+            found.sites.extend_from_slice(value);
         }
     }
 
@@ -293,8 +325,8 @@ impl Escapes<'_, '_> {
 
     /// A pass of the value `register` names to parameter `(function, index)`.
     fn pass_to(&self, snapshot: &Snapshot, register: Register, (function, index): (u32, usize), found: &mut Found) {
-        if !confined(self.bits, function, index) {
-            found.sites.extend(sites_of(self.stage, snapshot, register));
+        if !self.bits.get(function, index) {
+            found.sites.extend_from_slice(sites_of(self.stage, snapshot, register));
         }
     }
 
@@ -307,7 +339,7 @@ impl Escapes<'_, '_> {
         found: &mut Found,
     ) {
         for register in receiver.into_iter().chain(arguments.iter().copied()) {
-            found.sites.extend(sites_of(self.stage, snapshot, register));
+            found.sites.extend_from_slice(sites_of(self.stage, snapshot, register));
         }
     }
 }
