@@ -345,7 +345,8 @@ impl Vm {
             return None;
         }
         let set = set as usize;
-        let cache = unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find(shape, atom)?;
+        let tables = self.field.tables.borrow();
+        let cache = unsafe { tables.add_sets.get_unchecked(set) }.find(shape, atom)?;
         Some((set, cache))
     }
 
@@ -365,8 +366,9 @@ impl Vm {
             return None;
         }
         let set = set as usize;
+        let tables = self.field.tables.borrow();
         let (cache, proved) =
-            unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
+            unsafe { tables.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
         Some((set, cache, proved))
     }
 

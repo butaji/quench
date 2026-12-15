@@ -30,7 +30,7 @@ impl Vm {
         });
         if let Some(held) = held {
             if w.plans.len() <= shape {
-                w.plans.resize(shape + 1, None);
+                w.plans.resize_with(shape + 1, || None);
             }
             w.plans[shape] = Some((key.1, held));
         }

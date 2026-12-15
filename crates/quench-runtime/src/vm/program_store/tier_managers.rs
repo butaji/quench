@@ -77,7 +77,7 @@ impl Default for WasmModuleTier {
 
 /// Whether a Wasm function with `runs` entries is due its root compile (`Interpreter -> Stencil`).
 fn wasm_root_due(tiers: &Tiers, runs: u32) -> bool {
-    promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Stencil, tiers)
+    runs >= u32::from(tiers.wasm.promotion_entries)
 }
 
 impl JitTierManager {
