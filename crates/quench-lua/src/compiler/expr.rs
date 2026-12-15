@@ -502,10 +502,7 @@ pub(super) fn bounded_operator(
     let Some((a, b)) = left.zip(right) else {
         return (code, None);
     };
-    if IntRange::may_make_negative_zero(op, a, b) {
-        return (code, None);
-    }
-    match IntRange::arithmetic(op, a, b).filter(IntRange::fits_int32) {
+    match IntRange::integer_arithmetic(op, a, b).filter(IntRange::fits_int32) {
         Some(range) => (ArithmeticMode::Canonical.binary_operator(op), Some(range)),
         None => (code, None),
     }

@@ -32,6 +32,9 @@ pub trait IntRangeArithmetic: Sized {
     /// The exact range of the int32 `operation` over operands of ranges `a` and `b`: it may
     /// leave int32 (`IntRange::fits_int32`), which is where the operation overflows.
     fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self>;
+    /// The exact range of the int32 `operation` where its result is an integer that no integer type holds a
+    /// negative zero of: `None` where `may_make_negative_zero`, else `arithmetic`.
+    fn integer_arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self>;
     /// Whether a product of operands in these ranges may be negative zero, which no integer type
     /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
     fn may_make_negative_zero(operation: NumberArithmetic, left: Self, right: Self) -> bool;
@@ -40,6 +43,14 @@ pub trait IntRangeArithmetic: Sized {
 impl IntRangeArithmetic for IntRange {
     fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self> {
         operation.apply(&mut ExactRanges, a, b)
+    }
+
+    fn integer_arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self> {
+        if Self::may_make_negative_zero(operation, a, b) {
+            None
+        } else {
+            Self::arithmetic(operation, a, b)
+        }
     }
 
     fn may_make_negative_zero(operation: NumberArithmetic, left: Self, right: Self) -> bool {

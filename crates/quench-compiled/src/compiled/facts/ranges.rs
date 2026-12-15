@@ -92,18 +92,21 @@ pub fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRang
     IntRange::arithmetic(operation, left, right)
 }
 
+/// The binary64 Numbers an exact integer range rounds to (`IntRange::rounded`), within `IntRange::WORD`.
+fn within_word(range: IntRange) -> Option<IntRange> {
+    Some(range.rounded()).filter(|range| IntRange::WORD.contains(*range))
+}
+
 /// The range of the binary64 Numbers an add, subtract or multiply of integers in ranges `left`
-/// and `right` makes (`IntRange::rounded`), where it stays within `IntRange::WORD`.
+/// and `right` makes, where it stays within `IntRange::WORD`.
 fn word_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    IntRange::arithmetic(operation, left, right)
-        .map(IntRange::rounded)
-        .filter(|range| IntRange::WORD.contains(*range))
+    IntRange::arithmetic(operation, left, right).and_then(within_word)
 }
 
 /// `word_range` where the result is no negative zero: an integer Number, which no integer type holds a `-0` of.
 #[quench_macros::test_visible]
 fn number_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    word_range(operation, left, right).filter(|_| !IntRange::may_make_negative_zero(operation, left, right))
+    IntRange::integer_arithmetic(operation, left, right).and_then(within_word)
 }
 
 /// The type of an arithmetic operator's result: its range (`number_range`), else a Number.
