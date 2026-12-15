@@ -37,7 +37,7 @@ struct PrivateSite {
 
 /// A refused private access or declaration, named by what V8 reports for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum PrivateRefusal {
+pub(in crate::vm) enum PrivateRefusal {
     UndeclaredField { name: String, access: PrivateAccess },
     Receiver { is_static: bool, class: String },
     MissingGetter { name: String },
@@ -75,7 +75,7 @@ impl PrivateSite {
 }
 
 impl PrivateRefusal {
-    fn message(&self) -> String {
+    pub(in crate::vm) fn message(&self) -> String {
         match self {
             Self::DuplicateField { name } => {
                 format!("Cannot initialize {name} twice on the same object")
@@ -205,37 +205,6 @@ impl Vm {
         self.type_error(p, PrivateRefusal::MissingGetter { name }.message())
     }
 
-    /// The TypeError of initializing private field `atom` on an object that has it.
-    pub(in crate::vm) fn duplicate_private_field_error(
-        &mut self,
-        p: &ResidualProgram,
-        atom: Atom,
-    ) -> JsError {
-        let name = self.private_display_name(atom);
-        self.type_error(p, PrivateRefusal::DuplicateField { name }.message())
-    }
-
-    /// The TypeError of branding an object already branded with a method of class `home`.
-    pub(in crate::vm) fn duplicate_private_methods_error(
-        &mut self,
-        p: &ResidualProgram,
-        home: Value,
-    ) -> JsError {
-        let class = self.private_class_name(home);
-        self.type_error(p, PrivateRefusal::DuplicateMethods { class }.message())
-    }
-
-    /// The TypeError of `#name in value` where `value` is not an object.
-    pub(in crate::vm) fn private_in_error(
-        &mut self,
-        p: &ResidualProgram,
-        atom: Atom,
-        value: Value,
-    ) -> JsError {
-        let name = self.private_display_name(atom);
-        let value = self.detail_string(value);
-        self.type_error(p, PrivateRefusal::InNonObject { name, value }.message())
-    }
 }
 
 /// Returns Node's TypeError message for reading undeclared private member `name` (e.g. `"#signal"`).
