@@ -1,9 +1,9 @@
 //! A closed text word is either an address or an absence sentinel.
 //! The address names the bytes, and does not identify their value.
+//! The word rules (identity, absence, truthiness) are the shared `staged::closed_words` rules.
 
 use super::frame::ClosedFrame;
 use super::*;
-use quench_runtime::staged::optic::{FieldLens, Lens};
 
 pub use staged::proofs::text_word;
 
@@ -45,20 +45,11 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             return Some(number_is_absent(stage, (number, rep), missing, strict));
         }
         let words = pair.map(|(word, _)| word);
-        let mut equal = stage.eq(words[0], words[1]);
-        if !strict {
-            let [a, b] = words.map(|word| absent(stage, word));
-            let both = stage.all(a, b);
-            equal = stage.any(equal, both);
-        }
-        if operands.iter().any(|&op| {
-            self.word_type(op)
-                .is_some_and(|ty| ty.is_subtype(Type::NULLISH))
-        }) {
-            return Some(equal);
-        }
-        let contents = self.homes.text_contents_equal(stage.builder, words)?;
-        Some(stage.any(equal, contents))
+        let nullish = operands.iter().any(|&op| self.word_type(op).is_some_and(|ty| ty.is_subtype(Type::NULLISH)));
+        let homes = &self.homes;
+        staged::closed_words::pointer_equal(stage, words, (nullish, strict), |s, words| {
+            homes.text_contents_equal(s.builder, words)
+        })
     }
 }
 
@@ -80,29 +71,4 @@ fn number_is_absent(stage: &mut Emit<'_, '_>, (number, rep): (ir::Value, Rep), m
     let expected = closed_code::maybe_of_absent(stage.builder, missing);
     let bits = [number, expected].map(|number| closed_code::number_bits(stage.builder, number));
     stage.eq(bits[0], bits[1])
-}
-
-fn absent(stage: &mut Emit<'_, '_>, word: ir::Value) -> ir::Value {
-    let normalized = closed_code::absent_as_null(stage.builder, word);
-    stage.eq_imm(normalized, 0u64)
-}
-
-/// Only a coercive text test reads the length. Neither absent word may be dereferenced.
-pub(super) fn word_truth(
-    stage: &mut Emit<'_, '_>,
-    word: ir::Value,
-    check_length: bool,
-) -> ir::Value {
-    let missing = absent(stage, word);
-    if !check_length {
-        return stage.not(missing);
-    }
-    let length = stage.choose(
-        missing,
-        |s| s.constant(0),
-        |s| {
-            FieldLens(staged::sealed::Place::word(0, staged::sealed::Held::Word)).get(s, word)
-        },
-    );
-    stage.ne_imm(length, 0u64)
 }
