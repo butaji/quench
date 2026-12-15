@@ -130,7 +130,7 @@ impl NumericSink for Emitter<'_, '_> {
         instruction: WideInstruction,
         operator: ScalarConversionOperator,
     ) -> ir::Value {
-        let left = self.read_typed(instruction.register_b(), WasmOperation::Convert { operator }.operand_type());
+        let left = self.read_typed(instruction.register_b(), operator.source_type());
         convert(self.machine(), operator, left).unwrap_or_else(|never| match never {})
     }
 }

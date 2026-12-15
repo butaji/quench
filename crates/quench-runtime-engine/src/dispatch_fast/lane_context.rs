@@ -185,6 +185,19 @@ macro_rules! tls_slot {
 
 tls_slot!(tls_lane_context, LANE_CONTEXT, *mut ());
 tls_slot!(tls_lane_fuel, LANE_FUEL, *mut u32);
+
+/// Spend one unit of the running lane's fuel; true when it was out, so the backward jump
+/// takes `safepoint_at`. One decrement of a context field and one branch: the safepoint
+/// test of every backward jump, in place of the stack-floor compare.
+#[inline(always)]
+pub(super) fn script_fuel_out(cx: *mut LaneContext) -> bool {
+    // SAFETY: the run's context, which only this thread touches.
+    unsafe {
+        let (left, out) = (*cx).fuel.overflowing_sub(1);
+        (*cx).fuel = left;
+        out
+    }
+}
 tls_slot!(tls_lane_floor, LANE_FLOOR, *const std::sync::atomic::AtomicUsize);
 
 /// Spend one unit of the running lane's fuel; true when it was out, so a backward jump
