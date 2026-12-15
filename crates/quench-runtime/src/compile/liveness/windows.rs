@@ -4,10 +4,7 @@
 //! down by a window's width yields that window's live sets exactly. The windows are stored
 //! side by side per pc (`RegisterMasks::Windowed`).
 
-use super::{
-    MethodArguments, RegisterMasks, RegisterSet, add_suspended_exception_roots, analyze_graph,
-    register_bit,
-};
+use super::{MethodArguments, RegisterMasks, RegisterSet, register_bit};
 use crate::bytecode::{FieldSite, Function, Successors, Superinstruction};
 
 /// The bytes one body's windowed masks may take.
@@ -49,14 +46,7 @@ pub(super) fn masked(
         let shift = (window * width) as u32;
         let shifted = shifted_transfers(&transfers, shift);
         let observable = parameters >> shift;
-        let mut live = analyze_graph(
-            &shifted,
-            successors.starts(),
-            successors.targets(),
-            successors.edges(),
-            |_| observable,
-        );
-        add_suspended_exception_roots(function, &mut live);
+        let live = super::solve::solve_with_observable(function, &shifted, successors, observable);
         for (pc, set) in live.into_iter().enumerate() {
             masks[pc * windows + window] = set;
         }

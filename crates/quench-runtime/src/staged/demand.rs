@@ -481,7 +481,7 @@ fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
 /// result does where that is Unread or Low32, and the whole value otherwise, since a truth test or a whole read of the
 /// result needs the exact sum. Every other read keeps `demand`. This is monotone in `after`, as the fixpoint needs.
 fn read_demand(at: &RowAt<'_>, after: &[Demand], demand: Demand) -> Demand {
-    if !exact_sum(at) {
+    if demand == Demand::Unread || !exact_sum(at) {
         return demand;
     }
     let result = at
@@ -511,7 +511,7 @@ fn exact_operand(at: &RowAt<'_>, operand: Operand) -> bool {
             .before
             .slots
             .get(register.index())
-            .is_some_and(|slot| sums_exactly(slot.ty)),
+            .is_some_and(|slot| slot.sums_exactly()),
         (None, Some(index)) => at
             .context
             .constant(usize::from(index))

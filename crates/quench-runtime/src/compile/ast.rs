@@ -298,7 +298,7 @@ pub(super) struct Bookkeeping {
     /// For each base name `hidden_local` was asked for, the suffix its next local takes:
     /// a function with many blocks, loops or classes asks for the same name once per
     /// construct, and probing every earlier name's spelling made its compile quadratic.
-    pub(super) hidden_local_suffixes: FxHashMap<Atom, u32>,
+    pub(super) hidden_local_suffixes: crate::dense_map::FlatMap<Atom, u32>,
     /// The key this function's TypeScript declarations are recorded under
     /// (`DeclaredTypes::declared_local`): `u32::MAX` at the top level, a nested function's source
     /// span start; `None` for a function without a source span, whose locals have none.
@@ -312,7 +312,7 @@ impl Bookkeeping {
     fn new() -> Self {
         Self {
             disposal_scopes: vec![DisposalScope::default()],
-            hidden_local_suffixes: FxHashMap::default(),
+            hidden_local_suffixes: crate::dense_map::FlatMap::new(),
             declared_key: None,
             constant_fields: Vec::new(),
         }

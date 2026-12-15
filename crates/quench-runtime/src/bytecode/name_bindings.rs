@@ -127,17 +127,16 @@ impl NameBindings {
     /// Every visible binding, sorted by atom: the flat projection residual programs store.
     pub(crate) fn resolved(&self) -> Vec<EvalBinding> {
         let (direct, hidden, _) = self.lists();
-        let mut seen: rustc_hash::FxHashSet<Atom> = hidden.iter().copied().collect();
         let mut bindings: Vec<EvalBinding> = direct.to_vec();
-        seen.extend(bindings.iter().map(|binding| binding.atom));
         for (depth, level) in self.captured_levels() {
             bindings.extend(
                 level
                     .bindings_at(depth)
-                    .filter(|binding| seen.insert(binding.atom)),
+                    .filter(|binding| hidden.binary_search(&binding.atom).is_err()),
             );
         }
-        crate::bytecode::EvalBinding::sort_by_atom(&mut bindings);
+        bindings.sort_by_key(|binding| binding.atom);
+        bindings.dedup_by_key(|binding| binding.atom);
         bindings
     }
 }

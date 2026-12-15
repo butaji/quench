@@ -6,6 +6,9 @@
 
 use smallvec::SmallVec;
 
+mod typed;
+pub use typed::TypedBitSet;
+
 pub const WORD_BITS: usize = u64::BITS as usize;
 /// Bits in a byte: the packing unit of `words_from_le_bytes`.
 const BYTE_BITS: usize = u8::BITS as usize;

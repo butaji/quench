@@ -115,6 +115,17 @@ pub(crate) fn analyze_successors<M: LiveMask>(
                 }),
         )
     };
+    solve_with_observable(function, transfers, successors, observable)
+}
+
+/// Solves backward liveness over `successors` with exit floor `observable` and merges
+/// suspended-activation exception roots.
+pub(super) fn solve_with_observable<M: LiveMask>(
+    function: &Function,
+    transfers: &[(M, M)],
+    successors: &crate::bytecode::Successors,
+    observable: M,
+) -> Vec<M> {
     let mut live = analyze_graph(
         transfers,
         successors.starts(),

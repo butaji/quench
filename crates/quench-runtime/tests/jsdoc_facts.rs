@@ -2,13 +2,14 @@
 //! JSDoc and its TypeScript twin give the same declared facts (parameters, returns, locals,
 //! fields), read from the one type-to-fact source (`compile::typescript::jsdoc`).
 
+use quench_runtime::bytecode::Atom;
 use quench_runtime::{Engine, ResidualProgram};
 
-fn function_name(program: &ResidualProgram, name: Option<u32>) -> String {
+fn function_name(program: &ResidualProgram, name: Option<Atom>) -> String {
     name.map(|atom| {
         program
             .atoms
-            .get(atom as usize)
+            .get(atom.index())
             .unwrap_or_default()
             .to_string()
     })

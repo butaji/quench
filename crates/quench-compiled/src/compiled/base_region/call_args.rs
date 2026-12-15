@@ -43,12 +43,37 @@ pub fn proven_arguments(
     numbers: &[Register],
     ints: &[Register],
 ) -> Option<Box<[u64]>> {
+    let initial = initial_types(function, numbers, ints);
+    analyze_unseeded(
+        function,
+        constants,
+        &initial,
+        |len| vec![0u64; len],
+        |masks, pc, instruction, point| {
+            if CallForm::of(instruction) == Some(CallForm::Plain) {
+                let shape = CallShape::of(pc as u32, instruction, CallForm::Plain);
+                masks[pc] = argument_mask(&shape, point);
+            }
+        },
+    )
+    .map(Vec::into_boxed_slice)
+}
+
+/// Runs the unseeded facts analysis over `function` from pc 0 with `initial` register types,
+/// initializing accumulator state from the decoded instruction count and visiting every
+/// replayed point; returns `None` where the analysis models less than `function` does.
+pub(super) fn analyze_unseeded<R>(
+    function: &Function,
+    constants: &[Constant],
+    initial: &[Type],
+    init: impl FnOnce(usize) -> R,
+    mut visit: impl FnMut(&mut R, usize, WideInstruction, &Point),
+) -> Option<R> {
     if !is_modelled(function) {
         return None;
     }
     let instructions: Vec<WideInstruction> = function.instructions().collect();
     let blocks = leaders(&instructions);
-    let initial = initial_types(function, numbers, ints);
     let text = Text {
         entry: 0,
         instructions: &instructions,
@@ -60,19 +85,14 @@ pub fn proven_arguments(
         raises: &[],
     };
     let seeds = unseeded();
-    let mut masks = vec![0u64; instructions.len()];
-    facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-        let instruction = instructions[pc];
-        if CallForm::of(instruction) != Some(CallForm::Plain) {
-            return;
-        }
-        let shape = CallShape::of(pc as u32, instruction, CallForm::Plain);
-        masks[pc] = argument_mask(&shape, point);
+    let mut state = init(instructions.len());
+    facts::analyze_text(&text, initial, seeds).replay(&text, seeds, |pc, point| {
+        visit(&mut state, pc, instructions[pc], point);
     });
-    Some(masks.into_boxed_slice())
+    Some(state)
 }
 
-pub(super) fn unseeded() -> Seeds<'static> {
+fn unseeded() -> Seeds<'static> {
     Seeds {
         contracts: &[],
         observed: Observed::NONE,
@@ -84,7 +104,7 @@ pub(super) fn unseeded() -> Seeds<'static> {
 
 /// Whether the analysis models `function` in full: no handler, generator, async body, dynamic scope access or
 /// `arguments` object.
-pub(super) fn is_modelled(function: &Function) -> bool {
+fn is_modelled(function: &Function) -> bool {
     function.handlers.is_empty()
         && !function.kind.is_generator()
         && !function.kind.is_async()

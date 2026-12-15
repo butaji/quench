@@ -120,21 +120,23 @@ impl CaptureScope {
 
     /// Every binding once: the innermost layer's first, then the base's they leave visible.
     pub(super) fn iter(&self) -> impl Iterator<Item = (Atom, u16)> + '_ {
-        let mut seen = rustc_hash::FxHashSet::default();
-        let layered: Vec<_> = self
+        let mut entries: Vec<(Atom, Option<u16>)> = self
             .layers
             .iter()
             .rev()
-            .flat_map(|layer| layer.iter())
-            .filter(|(atom, _)| seen.insert(**atom))
-            .filter_map(|(atom, slot)| slot.map(|slot| (*atom, slot)))
+            .flat_map(|layer| layer.iter().map(|(&atom, &slot)| (atom, slot)))
+            .chain(
+                self.base
+                    .entries()
+                    .into_iter()
+                    .map(|(atom, slot)| (atom, Some(slot))),
+            )
             .collect();
-        layered.into_iter().chain(
-            self.base
-                .entries()
-                .into_iter()
-                .filter(move |(atom, _)| !seen.contains(atom)),
-        )
+        entries.sort_by_key(|(atom, _)| *atom);
+        entries.dedup_by_key(|(atom, _)| *atom);
+        entries
+            .into_iter()
+            .filter_map(|(atom, slot)| slot.map(|slot| (atom, slot)))
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = Atom> + '_ {

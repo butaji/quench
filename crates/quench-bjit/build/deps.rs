@@ -1,5 +1,5 @@
 //! The inner crates the stencil rows link as real rlibs (`quench-layout`, `quench-edge`, then `quench-facts`). Each is
-//! compiled once per build by the shards' rustc with the shards' flags, and the rows name it by `--extern`. Its sources are rerun
+//! compiled on input changes by the shards' rustc with the shards' flags, and the rows name it by `--extern`. Its sources are rerun
 //! triggers, and only the families that link these crates include their bytes in the input digest.
 
 use super::*;
@@ -72,12 +72,12 @@ fn only_machine_rows_link_and_track_the_machine_crates() {
 
 /// Compiles each of `CRATES` as an rlib with `flags` (the shards' flags, without their crate type, name or emit)
 /// and registers the sources each one read as rerun triggers.
-pub(super) fn build(out: &Path, flags: Vec<String>) -> Linked {
+pub(super) fn build(out: &Path, flags: Vec<String>, files: &mut cache::Sources) -> Linked {
     let dir = out.join(DIR);
     fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create {}: {e}", dir.display()));
     let mut rlibs: Vec<(&'static str, PathBuf)> = Vec::new();
     for (name, crate_dir) in CRATES {
-        let rlib = compile(out, &dir, &flags, &rlibs, (name, Path::new(crate_dir)));
+        let rlib = compile(files, &dir, &flags, &rlibs, (name, Path::new(crate_dir)));
         rlibs.push((name, rlib));
     }
     Linked::new(flags, out, rlibs)
@@ -86,7 +86,7 @@ pub(super) fn build(out: &Path, flags: Vec<String>) -> Linked {
 /// Compiles one crate of `CRATES` to `dir/lib<name>.rlib` with the crates before it already in `linked`, and prints its
 /// sources as rerun triggers.
 fn compile(
-    out: &Path,
+    files: &mut cache::Sources,
     dir: &Path,
     flags: &[String],
     linked: &[(&'static str, PathBuf)],
@@ -97,7 +97,8 @@ fn compile(
     let root = crate_dir.join("src/lib.rs");
     let manifest_text = fs::read_to_string(crate_dir.join("Cargo.toml"))
         .unwrap_or_else(|e| panic!("read {}: {e}", crate_dir.display()));
-    let status = Command::new(rustc())
+    let mut command = Command::new(rustc());
+    command
         .args(rlib_flags(flags))
         .args(["--edition", edition(&manifest_text), "--crate-type", "rlib"])
         .args(["--crate-name", name])
@@ -109,13 +110,10 @@ fn compile(
         .arg(format!("--emit=link,dep-info={}", deps.display()))
         .arg("-o")
         .arg(&rlib)
-        .arg(&root)
-        .status()
-        .unwrap_or_else(|e| panic!("run rustc for {name}: {e}"));
-    assert!(status.success(), "rustc failed on {name}: {status}");
-    let text = fs::read_to_string(&deps).unwrap_or_else(|e| panic!("read {}: {e}", deps.display()));
-    let sources = dep_info::sources(manifest_dir(), out, &text)
-        .unwrap_or_else(|| panic!("no sources in {}", deps.display()));
+        .arg(&root);
+    let sources = Product::Library { linked, output: &rlib }
+        .resolve(&deps, files, command)
+        .unwrap_or_else(|| panic!("failed to build {name} or read {}", deps.display()));
     watch(&sources);
     println!("cargo::rerun-if-changed={}", crate_dir.join("Cargo.toml").display());
     rlib

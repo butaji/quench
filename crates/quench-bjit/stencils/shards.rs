@@ -33,15 +33,6 @@ pub const FIELD_READ_WEIGHT: usize = 55;
 /// number row.
 pub const DIRECT_CALL_WEIGHT: usize = 1;
 
-/// The weight of one call row invocation (`build/call_rows.rs`).
-pub fn call_weight(invocation: &str) -> usize {
-    if invocation.starts_with("direct_row!") {
-        DIRECT_CALL_WEIGHT
-    } else {
-        NUMBER_WEIGHT
-    }
-}
-
 /// Most shard compilations running at once: four shards of `SHARD_WEIGHT` (near 10 GB together) fit a
 /// 16 GB, 4-core machine beside the linker and the other crates cargo builds in parallel. LLVM is about 90%
 /// of a shard's time (`-Z time-passes`), so the shards' codegen is what runs in parallel.
@@ -65,15 +56,6 @@ pub const UNIT_INDEX: usize = 2;
 pub const UNIT_HEAP: usize = 8;
 pub const UNIT_ELEMENT: usize = 14;
 pub const UNIT_DIRECT_CALL: usize = 96;
-
-/// The unit weight of one call row invocation (`build/call_rows.rs`).
-pub fn call_unit_weight(invocation: &str) -> usize {
-    if invocation.starts_with("direct_row!") {
-        UNIT_DIRECT_CALL
-    } else {
-        UNIT_NUMBER
-    }
-}
 
 /// `items` in codegen units: contiguous slices whose unit weights (`weight`) fit `UNIT_WEIGHT` (`fit`).
 pub fn units<T>(items: &[T], weight: impl Fn(&T) -> usize) -> Vec<&[T]> {

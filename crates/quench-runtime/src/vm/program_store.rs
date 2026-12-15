@@ -273,6 +273,18 @@ impl ProgramId {
     }
 }
 
+impl quench_edge::DenseKey for ProgramId {
+    #[inline]
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        Self(index as u32)
+    }
+}
+
 struct OwnedScript {
     owner: Weak<crate::api::CompiledScriptState>,
     instances: Vec<(WeakHandle, ProgramId)>,
