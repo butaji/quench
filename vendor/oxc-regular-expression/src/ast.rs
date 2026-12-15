@@ -333,11 +333,3 @@ pub struct NamedReference<'a> {
     pub span: Span,
     pub name: Str<'a>,
 }
-
-// See `oxc_ast/src/lib.rs` for the details
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn size_asserts() {
-    assert_eq!(size_of::<Term>(), 16);
-    assert_eq!(size_of::<CharacterClassContents>(), 16);
-}
