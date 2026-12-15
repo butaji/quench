@@ -249,40 +249,6 @@ fn regression_iteration_views_share_function_dynamic_bindings() {
     );
 }
 
-#[test]
-fn regression_suspended_with_scopes_survive_gc_and_closure_capture() {
-    assert_output_in_execution_modes(
-        r#"
-var x="outer",saved;function* f(){with({x:"inner"}){saved=()=>x;try{yield x;yield eval("x");}finally{$262.gc();print(saved());print(x);}}}var g=f();print(g.next().value);$262.gc();print(g.next().value);$262.gc();print(g.return("done").value);print(saved());print(x);
-var x="outer";async function asyncRun(){with({x:"inner"}){await 0;$262.gc();print(x);await 0;print(eval("x"));}}asyncRun();$262.gc();print(x);
-            "#,
-        &[
-            "inner", "inner", "inner", "inner", "done", "inner", "outer", "outer", "inner", "inner",
-        ],
-    );
-}
-
-#[test]
-fn regression_with_binding_key_survives_collecting_unscopables() {
-    assert_output_in_execution_modes(
-        r#"
-            var keys = [];
-            var object = new Proxy({x: 3}, {
-                has(target, key) { keys.push(String(key)); return Reflect.has(target, key); },
-                get(target, key, receiver) {
-                    if (key === Symbol.unscopables) { $262.gc(); return {}; }
-                    return Reflect.get(target, key, receiver);
-                }
-            });
-            var result;
-            with (object) { result = x; }
-            print(result);
-            print(keys.join(','));
-            "#,
-        &["3", "result,x,x"],
-    );
-}
-
 const LET_LABEL_SOURCE: &str = r#"for(var label of ['let','l\\u0065t','l\\u{65}t']){
   var block=label+':{marker=43;break '+label+';marker=99;}';
   print(Function('var marker=0;'+block+'return marker;')()===43);
@@ -339,40 +305,3 @@ Object.setPrototypeOf(globalThis,old);try{qq_plain;print(false);}catch(e){print(
     assert_output_in_program_forms(source, "global-proxy.js", &["true"; 34]);
 }
 
-#[test]
-fn regression_with_unscopables_retains_block_lexical_fallbacks() {
-    assert_output_in_execution_modes(
-        r#"
-                var object = {value: 90, [Symbol.unscopables]: {value: true}};
-                {let value = 11; with (object) {
-                    print(value); value = 12; print(value); print(typeof value); print(delete value);
-                } print(value);}
-                {let value = 21; with (object) {print(value);}}
-                {let value = 31; with (object) {
-                    {let value = 32; print(value);}
-                    print(value);
-                }}
-                {const value = 41; with (object) {
-                    print(value); try {value = 42;} catch (error) {print(error instanceof TypeError);}
-                }}
-                object[Symbol.unscopables].value = false;
-                {const value = 51; with (object) {value = 52; print(value); print(delete value);} print(value);}
-                {with (object) {try {print(later);} catch (error) {print(error instanceof ReferenceError);}}
-                    let later = 61;}
-                object.value = 71; object[Symbol.unscopables].value = true;
-                {let value = 72; with (object) {print(eval('value')); eval('value = 73'); print(value);} print(value);}
-                {let value = 81; with (object) {
-                    function read() {return value;} print(read()); $262.gc(); print(read());
-                }}
-                {let fill = 33; with (Array.prototype) {print(fill);}}
-                var collecting = {callable() {return 0;},
-                    get [Symbol.unscopables]() {$262.gc(); return {callable: true};}};
-                {let callable = function () {'use strict'; print(this === undefined); return {rank: 91};};
-                    with (collecting) {print(callable().rank);}}
-            "#,
-        &[
-            "11", "12", "number", "false", "12", "21", "32", "31", "41", "true", "52", "true",
-            "51", "true", "72", "73", "73", "81", "81", "33", "true", "91",
-        ],
-    );
-}

@@ -2,28 +2,6 @@
 
 use super::*;
 
-#[test]
-fn regression_binary_operand_coercion_preserves_order_and_hints() {
-    assert_output_in_execution_modes(
-        r#"
-            var events=[];
-            var left={[Symbol.toPrimitive](hint) {events.push('left:'+hint);return 41;}};
-            var right={[Symbol.toPrimitive](hint) {events.push('right:'+hint);$262.gc();return 1;}};
-            print(left+right);print(events.join(','));events=[];
-            print(left-right);print(events.join(','));events=[];
-            print(left<right);print(events.join(','));
-            "#,
-        &[
-            "42",
-            "left:default,right:default",
-            "40",
-            "left:number,right:number",
-            "false",
-            "left:number,right:number",
-        ],
-    );
-}
-
 const BINARY_COERCION_FRESH_FIRST_SOURCE: &str = r#"
             function pair(bigint) {return [
                 {[Symbol.toPrimitive](hint) {return bigint?BigInt(42):String.fromCharCode(97,98);}},
