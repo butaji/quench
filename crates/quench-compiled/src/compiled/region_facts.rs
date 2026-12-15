@@ -3,8 +3,11 @@
 //! natives a loop holds in place (`native_calls`), the element views a loop's arrays take, and the
 //! kinds of run-time address an image names (`RelocKind`). What a tier emits comes from the staged
 //! rows; these are the questions a region's planning asks of the bytecode.
+use super::facts::{self, Observed, Point, Seeds, Text};
 use super::*;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::Constant;
+use quench_runtime::typed_ir::Type;
 
 #[path = "region_facts/builtin_calls.rs"]
 pub mod builtin_calls;
@@ -71,6 +74,35 @@ pub fn leaders(instructions: &[WideInstruction]) -> BitSet {
 /// The registers `instruction` writes.
 pub fn writes(instruction: WideInstruction) -> super::facts::Writes {
     instruction.written_registers().collect()
+}
+
+/// Runs the facts analysis over `instructions` from pc 0, every register entering as `initial` and no run seeds,
+/// and hands `visit` the PC and the state before each reachable instruction.
+pub(super) fn replay_facts(
+    instructions: &[WideInstruction],
+    constants: &[Constant],
+    initial: &[Type],
+    mut visit: impl FnMut(usize, &Point),
+) {
+    let blocks = leaders(instructions);
+    let text = Text {
+        entry: 0,
+        instructions,
+        leaders: &blocks,
+        constants,
+        written: &writes,
+        own_shape: &|_| None,
+        native_calls: true,
+        raises: &[],
+    };
+    let seeds = Seeds {
+        contracts: &[],
+        observed: Observed::NONE,
+        entering: &[],
+        model: None,
+        signless: &[],
+    };
+    facts::analyze_text(&text, initial, seeds).replay(&text, seeds, visit);
 }
 
 /// The last instruction before `pc` of `code` that writes `register`: the definition the register holds at `pc`.
