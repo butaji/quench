@@ -1,6 +1,7 @@
 use super::program_store::ProgramId;
 use crate::Value;
 use quench_edge::LayoutId;
+use crate::bytecode::Register;
 
 mod frame_cold;
 pub mod frame_record;
@@ -13,7 +14,7 @@ pub use frame_record::extend_this_env_roots;
 pub(in crate::vm) use frame_record::frames_made;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) use frame_record::note_frame_made;
-pub use generator_record::GeneratorRecord;
+pub use generator_record::{Gen, GeneratorRecord, generator_state};
 
 /// The only state that crosses an activation boundary. The value is kept as a
 /// child of the suspension's owner and is consumed by the resumer according
@@ -281,7 +282,7 @@ impl CallOrigin {
 pub struct Continuation {
     pub frame: Box<FrameRecord>,
     pub completion: Resumption,
-    pub resume_register: Option<u16>,
+    pub resume_register: Option<Register>,
     pub promise: Value,
 }
 
@@ -318,7 +319,7 @@ impl Continuation {
     pub(super) fn suspend(
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<Register>,
         promise: Value,
     ) -> Self {
         Self {
@@ -334,7 +335,7 @@ impl Continuation {
     /// and the register that takes the value the run resumes with. Every register is live
     /// while it runs: the caller settles them (`FrameRecord::settle_registers`).
     #[inline(always)]
-    pub(crate) fn begin_window(&mut self) -> (*mut FrameRecord, Option<u16>) {
+    pub(crate) fn begin_window(&mut self) -> (*mut FrameRecord, Option<Register>) {
         (&raw mut *self.frame, self.resume_register)
     }
 

@@ -6,9 +6,11 @@
 //! helper step that is its slow arm.
 
 use super::region::Region;
-use super::{Concrete, Frame, Stage, Step, elements, entry, value};
+use crate::staged::ArenaStage;
+use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use crate::vm::for_in_valid::OFFSET_MASK;
 
 /// Continue where register `register` holds an object, which `RequireIteratorResult` accepts: a
 /// direct object or array record by its own word, else any other object kind the frame's
@@ -41,23 +43,20 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
 
 /// The elements of a for-in state (`Vm::for_in_state`), a private array the loop steps: the object
 /// whose keys were listed, the snapshot array of those keys and the cursor, the int index of the
-/// key the next step reads; last, the array of each snapshot key's slot in the listed shape (an
-/// int, or `undefined` for a key no slot read answers: an index key, or any key of a shape with
-/// accessors), or `undefined` where the keys came from the general walk. The memo of the snapshot's validity follows them as two raw words, which
-/// read as Numbers to the collector: the shape the keys were listed for and the collection epoch of
-/// the listing (`FOR_IN_NO_MEMO` where the keys came from the general walk, whose snapshot holds for
-/// no shape). In that epoch (which no reused handle or compacted shape shares) any object of that
-/// shape that keeps its keys in its shape alone, as a plain object does, has exactly the snapshot's
-/// keys, each an own enumerable property.
+/// key the next step reads; then the memo, the snapshot's valid slot (`vm::for_in_valid`),
+/// current while the object still has the listed shape and no collection has finished since; last, the
+/// array of each snapshot key's slot in the listed shape (an int, or `undefined` for a key no slot
+/// read answers: an index key, or any key of a shape with accessors), or `undefined` where the keys
+/// came from the general walk. The flag is cleared by the write that breaks the listing, so a step
+/// reads it and compares nothing; a state with no memo names `FOR_IN_NO_MEMO`.
 pub(crate) const FOR_IN_OBJECT: usize = 0;
 pub(crate) const FOR_IN_KEYS: usize = 1;
 pub(crate) const FOR_IN_CURSOR: usize = 2;
-pub(crate) const FOR_IN_SHAPE: usize = 3;
-pub(crate) const FOR_IN_EPOCH: usize = 4;
-pub(crate) const FOR_IN_SLOTS: usize = 5;
-pub(crate) const FOR_IN_STATE_LEN: usize = 6;
-/// The word of a state whose snapshot has no memo: no raw shape or epoch equals it, as it names a heap tag.
-pub(crate) const FOR_IN_NO_MEMO: u64 = crate::value::TAG_UNDEFINED;
+pub(crate) const FOR_IN_VALID: usize = 3;
+pub(crate) const FOR_IN_SLOTS: usize = 4;
+pub(crate) const FOR_IN_STATE_LEN: usize = 5;
+/// The memo of a state whose keys came from the general walk: slot 0, whose flag is never set.
+pub(crate) const FOR_IN_NO_MEMO: u64 = 0;
 
 /// The word of element `index` of a for-in state whose first value `values` addresses.
 #[inline(always)]
@@ -74,13 +73,12 @@ fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word
 /// those words, always a direct array no script reaches, so only the record's encoding is
 /// still a question (`elements::array_backing` without its value test).
 #[inline(always)]
-fn private_backing<S: Stage>(
+fn private_backing<S: ArenaStage>(
     stage: &mut S,
-    arrays: S::Word,
     word: S::Word,
     miss: S::Miss,
 ) -> Option<elements::Backing<S::Word>> {
-    let record = elements::array_record(stage, arrays, word);
+    let record = elements::array_record(stage, word);
     let backing = elements::record_backing(stage, record, miss)?;
     let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
@@ -88,19 +86,18 @@ fn private_backing<S: Stage>(
     Some(backing)
 }
 
-/// The state `state` of a `for-in` whose snapshot is whole and current: its collection epoch is
-/// `epoch` and the object it lists still has the shape it listed, as a plain record. A step that
-/// writes the cursor (`WRITE`) also proves the state's backing its own (`writable_backing`); a
-/// read of the state needs no such proof.
+/// The flag of the state's memo proves the state's snapshot whole and current: the object it lists still has the
+/// shape it listed and no collection has finished since (`vm::for_in_valid`), each cleared by the write that breaks
+/// it. A step that writes the cursor (`WRITE`) also proves the state's backing its own (`writable_backing`); a read
+/// of the state needs no such proof.
 #[inline(always)]
-fn current_state<S: Stage, const WRITE: bool>(
+fn current_state<S: ArenaStage, const WRITE: bool>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
-    epoch: S::Word,
+    flags: S::Word,
     miss: S::Miss,
 ) -> Option<elements::Backing<S::Word>> {
-    let backing = elements::array_backing(stage, arrays, state, miss)?;
+    let backing = elements::array_backing(stage, state, miss)?;
     if WRITE {
         elements::writable_backing(stage, backing, miss)?;
     }
@@ -108,15 +105,9 @@ fn current_state<S: Stage, const WRITE: bool>(
     let short = stage.ult(backing.length, length);
     let whole = stage.not(short);
     stage.guard(whole, miss)?;
-    let remembered = state_word(stage, backing.values, FOR_IN_EPOCH);
-    super::guard::same_word(stage, remembered, epoch, miss)?;
-    let present = stage.ne_imm(objects, 0u32);
-    stage.guard(present, miss)?;
+    valid_flag(stage, flags, backing.values, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
-    let (_, record) = entry::direct_record(stage, objects, object, miss)?;
-    let exact = super::object::exact_shape(stage, record);
-    let listed = state_word(stage, backing.values, FOR_IN_SHAPE);
-    super::guard::same_word(stage, exact, listed, miss)?;
+    let (_, record) = super::object::direct_object_record(stage, object, miss)?;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         record,
@@ -127,29 +118,39 @@ fn current_state<S: Stage, const WRITE: bool>(
     Some(backing)
 }
 
-/// The next key of the for-in `state` (a direct array among the array records at `arrays`) where its
-/// memo proves the object, a direct plain object among the object records at `objects`, still has the
-/// snapshot's keys: the state is a writable dense array of its own, the memo's epoch is `epoch` and its
-/// shape the object's exact shape, and the cursor, an int word, names a key. The key is the answer and
+/// Proves the state's memo current: the word at its memo's offset (`FOR_IN_VALID`) in the flags table at `flags` is
+/// the memo itself, so the owner has not retired the slot since it opened it (`vm::for_in_valid`).
+#[inline(always)]
+fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S::Miss) -> Option<()> {
+    let memo = state_word(stage, values, FOR_IN_VALID);
+    let offset = stage.and_imm(memo, OFFSET_MASK);
+    let address = stage.add(flags, offset);
+    let live = stage.load_u64(Region::HeapMeta.mutable(), address, 0);
+    super::guard::same_word(stage, live, memo, miss)
+}
+
+/// The next key of the for-in `state` (a direct array among the array records) where its
+/// memo proves the object, a direct plain object among the object records, still has the
+/// snapshot's keys: the state is a writable dense array of its own, the memo's flag is set in the flags
+/// table at `flags`, and the cursor, an int word, names a key. The key is the answer and
 /// the cursor moves past it (an int in place, `elements::replace_element`); `None` (leaving at `miss`,
 /// before any write) otherwise, where the full step decides: any other object, a deleted or
 /// non-enumerable key, and an exhausted snapshot, which jumps.
 #[inline(always)]
-pub(crate) fn for_in_next<S: Stage>(
+pub(crate) fn for_in_next<S: ArenaStage>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
-    epoch: S::Word,
+    flags: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let backing = current_state::<S, true>(stage, (arrays, objects), state, epoch, miss)?;
+    let backing = current_state::<S, true>(stage, state, flags, miss)?;
     let cursor = state_word(stage, backing.values, FOR_IN_CURSOR);
     let index = value::int_payload(stage, cursor);
     let wide = stage.ugt_imm(index, u64::from(u32::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;
     let keys = state_word(stage, backing.values, FOR_IN_KEYS);
-    let snapshot = private_backing(stage, arrays, keys, miss)?;
+    let snapshot = private_backing(stage, keys, miss)?;
     let (_, key) = elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
     let next = stage.add_imm(cursor, 1u32);
     let address = stage.add_imm(
@@ -161,29 +162,27 @@ pub(crate) fn for_in_next<S: Stage>(
 }
 
 /// `base[key]` in the body of the for-in `state` (`Op::GetEnumerated`), where `base` is the object
-/// the loop lists and `key` the key its last step yielded: the state's memo proves `base` still
+/// the loop lists and `key` the key its last step yielded: the state's memo flag proves `base` still
 /// has the listed shape (`current_state`), and the key's listed slot (`FOR_IN_SLOTS`) holds its
 /// value, a data property, read at that run-time slot (`object::read_slot_at`), as V8 loads a
 /// property with an enumerated key. Any other `base` or `key`, a key without a slot, and an
 /// object whose values extras displaced or a narrow run on a specializer's residual leave at
 /// `miss`, where the general element read decides.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn for_in_keyed_get<S: Stage>(
+pub(crate) fn for_in_keyed_get<S: ArenaStage>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
     base: S::Word,
     key: S::Word,
-    epoch: S::Word,
+    flags: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let backing = current_state::<S, false>(stage, (arrays, objects), state, epoch, miss)?;
+    let backing = current_state::<S, false>(stage, state, flags, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
     super::guard::same_word(stage, object, base, miss)?;
     let index = listed_index(stage, backing.values, miss)?;
-    let slot = listed_slot(stage, arrays, backing.values, (index, key), miss)?;
-    for_in_own_read(stage, objects, base, slot, miss)
+    let slot = listed_slot(stage, backing.values, (index, key), miss)?;
+    for_in_own_read(stage, base, slot, miss)
 }
 
 /// The index of the listed key the cursor names: the cursor already names the key after the one the last
@@ -201,20 +200,19 @@ fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Opti
 /// The narrow slot of the listed key `key` at `index`: the key table (`FOR_IN_KEYS`) must list `key` there, and
 /// the slot table (`FOR_IN_SLOTS`) gives its run-time slot, which a narrow run leaves at `miss` past its range.
 #[inline(always)]
-fn listed_slot<S: Stage>(
+fn listed_slot<S: ArenaStage>(
     stage: &mut S,
-    arrays: S::Word,
     values: S::Word,
     (index, key): (S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let keys = state_word(stage, values, FOR_IN_KEYS);
-    let snapshot = private_backing(stage, arrays, keys, miss)?;
+    let snapshot = private_backing(stage, keys, miss)?;
     let (_, listed) =
         elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
     super::guard::same_word(stage, listed, key, miss)?;
     let slots = state_word(stage, values, FOR_IN_SLOTS);
-    let slots = private_backing(stage, arrays, slots, miss)?;
+    let slots = private_backing(stage, slots, miss)?;
     let (_, slot) = elements::dense_element(stage, slots.values, slots.length, index, miss)?;
     let slot = value::int_payload(stage, slot);
     let wide = stage.ugt_imm(slot, u64::from(u16::MAX));
@@ -223,16 +221,15 @@ fn listed_slot<S: Stage>(
     Some(slot)
 }
 
-/// The value at the narrow `slot` of the record `base` names among `objects`, read through its own layout.
+/// The value at the narrow `slot` of the record `base` names among the object records, read through its own layout.
 #[inline(always)]
-fn for_in_own_read<S: Stage>(
+fn for_in_own_read<S: ArenaStage>(
     stage: &mut S,
-    objects: S::Word,
     base: S::Word,
     slot: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (_, record) = entry::direct_record(stage, objects, base, miss)?;
+    let (_, record) = entry::direct_record(stage, base, miss)?;
     let inline = super::object::inline_storage(stage, record);
     let layout = super::object::own_layout(
         stage,
@@ -252,23 +249,17 @@ fn for_in_own_read<S: Stage>(
 }
 
 /// The interpreter's reading of `for_in_next`: the key the step over `state` yields, among the array
-/// records at `arrays` and object records at `objects`, in collection epoch `epoch`; `None` leaves the
+/// records and object records, with its flags at `flags`; `None` leaves the
 /// step to the VM's full one, which also advances nothing the row did not.
 #[inline(always)]
+#[cfg(not(stencil_build))]
 pub(crate) fn concrete_for_in_next(
-    arrays: *const crate::heap::ArrayObject,
-    objects: *const crate::heap::Object,
+    heap: &crate::heap::Heap,
     state: crate::Value,
-    epoch: u64,
+    flags: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
-    for_in_next(
-        &mut stage,
-        (arrays as u64, objects as u64),
-        state.to_bits(),
-        epoch,
-        (),
-    )
+    let mut stage = super::Concrete::reading(heap);
+    for_in_next(&mut stage, state.to_bits(), flags, ())
     .map(crate::Value::from_bits)
 }
 
@@ -276,63 +267,57 @@ pub(crate) fn concrete_for_in_next(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{ArrayElements, ArrayObject, Heap, Object};
+    use crate::heap::{ArrayElements, Heap, Object};
+    use crate::vm::for_in_valid::{Valid, base};
 
-    /// A heap with a plain object of two properties (shapes 1 and 2) and the snapshot array of its two
-    /// keys; the object's exact shape is the first answer.
-    fn listed() -> (Heap, Value, Value, u32) {
+    /// A heap with a plain object of two properties and the snapshot array of its two keys.
+    fn listed() -> (Heap, Value, Value) {
         let mut heap = Heap::new();
-        for shape in 1..=2 {
-            heap.register_property_shape(shape, shape as usize, None);
-        }
         let object = heap.alloc_object(Object::new(Value::NULL));
         heap.property_add(object, Value::integer(1), 1);
         heap.property_add(object, Value::integer(2), 2);
-        let shape = heap.object(object).expect("an object").exact_shape();
-        let snapshot = ArrayElements::from_slice(&[Value::integer(10), Value::integer(20)]);
-        let keys = heap.alloc_array(ArrayObject::fresh(Value::NULL, snapshot));
-        (heap, object, keys, shape)
+        let snapshot = ArrayElements::from_slice(
+            &mut heap.element_arena,
+            &[Value::integer(10), Value::integer(20)],
+        );
+        let keys = heap.alloc_fresh_array(Value::NULL, snapshot);
+        (heap, object, keys)
     }
 
-    fn state(heap: &mut Heap, (object, keys): (Value, Value), memo: [u64; 2]) -> Value {
+    fn state(heap: &mut Heap, (object, keys): (Value, Value), slot: u64) -> Value {
         let elements = [
             object,
             keys,
             Value::integer(0),
-            Value::from_bits(memo[0]),
-            Value::from_bits(memo[1]),
+            Value::from_bits(slot),
             Value::UNDEFINED,
         ];
-        heap.alloc_array(ArrayObject::fresh(
-            Value::NULL,
-            ArrayElements::from_slice(&elements),
-        ))
+        let backing = ArrayElements::from_slice(&mut heap.element_arena, &elements);
+        heap.alloc_fresh_array(Value::NULL, backing)
     }
 
-    fn step(heap: &Heap, state: Value, epoch: u64) -> Option<Value> {
-        concrete_for_in_next(
-            heap.array_record_base().expect("array records"),
-            heap.object_record_base().expect("object records"),
-            state,
-            epoch,
-        )
+    fn step(heap: &Heap, state: Value) -> Option<Value> {
+        concrete_for_in_next(heap, state, base())
     }
 
     fn cursor(heap: &Heap, state: Value) -> Value {
-        heap.array(state).expect("a state").elements()[FOR_IN_CURSOR]
+        let heap_elements = heap.array(state).expect("a state").elements(&heap.extras_arena);
+        heap_elements
+            .get(&heap.element_arena, FOR_IN_CURSOR)
+            .expect("the cursor")
     }
 
-    /// A state whose memo is the object's shape and the current epoch yields its keys in order and moves
-    /// its cursor; at the end of the snapshot the row leaves for the full step, which jumps.
+    /// A state whose flag is set yields its keys in order and moves its cursor; at the end of the snapshot the row
+    /// leaves for the full step, which jumps.
     #[test]
-    fn a_state_whose_memo_holds_steps_through_its_keys() {
-        let (mut heap, object, keys, shape) = listed();
-        let epoch = 7;
-        let state = state(&mut heap, (object, keys), [u64::from(shape), epoch]);
-        assert_eq!(step(&heap, state, epoch), Some(Value::integer(10)));
+    fn a_state_whose_flag_is_set_steps_through_its_keys() {
+        let (mut heap, object, keys) = listed();
+        let valid = Valid::hold(|_| true).expect("a slot");
+        let state = state(&mut heap, (object, keys), valid.memo());
+        assert_eq!(step(&heap, state), Some(Value::integer(10)));
         assert_eq!(cursor(&heap, state), Value::integer(1));
-        assert_eq!(step(&heap, state, epoch), Some(Value::integer(20)));
-        assert_eq!(step(&heap, state, epoch), None, "the snapshot is exhausted");
+        assert_eq!(step(&heap, state), Some(Value::integer(20)));
+        assert_eq!(step(&heap, state), None, "the snapshot is exhausted");
         assert_eq!(
             cursor(&heap, state),
             Value::integer(2),
@@ -340,38 +325,47 @@ mod tests {
         );
     }
 
-    /// A state whose memo is another epoch or shape, or none, or whose object has changed shape, leaves
+    /// A state whose flag is cleared, or that has no memo, or whose object keeps keys outside its shape, leaves
     /// before its cursor moves.
     #[test]
-    fn a_state_whose_memo_does_not_hold_leaves_before_writing() {
-        let (mut heap, object, keys, shape) = listed();
-        let epoch = 7;
-        let held = (object, keys);
-        let stale = state(&mut heap, held, [u64::from(shape), epoch]);
-        assert_eq!(step(&heap, stale, epoch + 1), None, "a collection passed");
-        let unmemoed = state(&mut heap, held, [FOR_IN_NO_MEMO; 2]);
+    fn a_state_whose_flag_is_clear_leaves_before_writing() {
+        let (mut heap, object, keys) = listed();
+        let held = Valid::hold(|_| true).expect("a slot");
+        let stale = state(&mut heap, (object, keys), held.memo());
+        drop(held);
+        assert_eq!(step(&heap, stale), None, "the listing's write cleared the flag");
+        let unmemoed = state(&mut heap, (object, keys), FOR_IN_NO_MEMO);
         assert_eq!(
-            step(&heap, unmemoed, epoch),
+            step(&heap, unmemoed),
             None,
             "the keys came from the general walk"
         );
-        let other_shape = state(&mut heap, held, [u64::from(shape) + 1, epoch]);
-        assert_eq!(
-            step(&heap, other_shape, epoch),
-            None,
-            "the object is not of the listed shape"
-        );
+        let prototype_held = Valid::hold(|_| true).expect("a slot");
         heap.object_mutation(object)
             .expect("an object")
             .mark_as_prototype();
-        let prototype = state(&mut heap, held, [u64::from(shape), epoch]);
+        let prototype = state(&mut heap, (object, keys), prototype_held.memo());
         assert_eq!(
-            step(&heap, prototype, epoch),
+            step(&heap, prototype),
             None,
             "an object with extras keeps keys outside its shape"
         );
-        for state in [stale, unmemoed, other_shape, prototype] {
+        for state in [stale, unmemoed, prototype] {
             assert_eq!(cursor(&heap, state), Value::integer(0));
         }
+    }
+
+    /// A slot whose owner dropped it and that a new owner reopened leaves the state that named it invalid: the
+    /// reopened slot's memo is a new generation.
+    #[test]
+    fn a_reused_slot_does_not_validate_a_stale_state() {
+        let (mut heap, object, keys) = listed();
+        let held = Valid::hold(|_| true).expect("a slot");
+        let stale = state(&mut heap, (object, keys), held.memo());
+        drop(held);
+        let reused = Valid::hold(|_| true).expect("a slot");
+        assert_eq!(step(&heap, stale), None, "the stale memo names a retired generation");
+        let fresh = state(&mut heap, (object, keys), reused.memo());
+        assert_eq!(step(&heap, fresh), Some(Value::integer(10)));
     }
 }

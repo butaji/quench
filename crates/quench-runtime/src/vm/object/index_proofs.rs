@@ -38,25 +38,19 @@ impl Vm {
             .is_some_and(|data| self.object_lacks_own_index(holder, data, index))
     }
 
-    /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
+    /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`,
+    /// under the link `first` is. The link word mirrors only `Array.prototype`'s chain.
     pub(super) fn record_index_free_proof(&self, first: Value, subjects: &[u32]) {
-        let next = self
-            .object_data(first)
-            .map_or(Value::NULL, |data| data.proto());
-        let proof = crate::heap::IndexFreeChainProof::new(first, next);
-        // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
-        // chain. Recording any other proof replaces a held one, so the word clears then.
-        let link = if first == self.array_prototype_for_realm(self.realm.globals) {
-            u64::from(proof.links[0])
-        } else {
-            crate::heap::NO_INDEX_FREE_CHAIN_LINK
-        };
+        let link = crate::heap::ProtoLink::of(first);
+        let mirrors_array_prototype = first == self.array_prototype_for_realm(self.realm.globals);
         self.heap.dependencies().prove(
             crate::heap::ProofKind::IndexFreeChain,
             subjects,
             |proofs| {
-                proofs.index_free_chain = Some(proof);
-                crate::heap::set_index_free_chain_link(link);
+                proofs.index_free_chains.insert(link.bits());
+                if mirrors_array_prototype {
+                    crate::heap::set_index_free_chain_link(u64::from(link.bits()));
+                }
             },
         );
     }
@@ -87,7 +81,7 @@ impl Vm {
             let Some(data) = self.object_data(holder) else {
                 return false;
             };
-            if data.is_module_namespace(self.heap.extras_arena()) {
+            if data.is_module_namespace(&self.heap.extras_arena) {
                 return false;
             }
             if !self.object_lacks_own_index(holder, data, index) {

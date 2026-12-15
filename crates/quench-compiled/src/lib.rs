@@ -66,7 +66,7 @@ pub mod compiled_prelude {
     pub use quench_runtime::staged::field_cache_layout::FieldCacheWords;
     pub use quench_runtime::staged::layout_offsets::NATIVE_FIELD_CACHE_LAYOUT;
     pub use quench_runtime::tier_surface::{
-        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
+        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind,
         FunctionRecord, GcTraceKind, IteratorConsumer, IteratorHelper, IteratorKind,
         IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
         WeakHandle,

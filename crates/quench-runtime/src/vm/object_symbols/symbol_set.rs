@@ -1,5 +1,6 @@
 //! Object symbol-keyed property: symbol set.
 
+use quench_rows::SlotIndex;
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -73,14 +74,13 @@ impl Vm {
     /// accessor or read-only property on the chain (`symbol_write_proofs`); `None` where the
     /// prototype guard cannot be made.
     fn prove_symbol_add(&mut self, object: Value, proto: Value, key: Value) -> Option<()> {
-        if self.proof.symbol_write.proof_cell(proto, key).is_some() {
+        if self.proof.symbol_write.proof_holds(proto, key) {
             return Some(());
         }
         let guard = self.add_prototype_guard(object, PropertyKey::symbol(key))?;
-        // Marking a link that was no prototype yet changes no layout, so the guard holds
-        // under the cell made after it.
-        if let Some(cell) = self.chain_cell(proto, guard.depth) {
-            self.proof.symbol_write.record(proto, key, cell);
+        let dependent = self.proof.symbol_write.dependent();
+        if self.hold_chain(proto, guard.depth, &dependent) {
+            self.proof.symbol_write.record(proto, key);
         }
         Some(())
     }
@@ -93,7 +93,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate)
+        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind() != crate::heap::SymbolKind::HostPrivate)
             && self.set_plain_symbol_property(object, key, value) == Some(true)
     }
 
@@ -172,11 +172,11 @@ impl Vm {
             return false;
         }
         if let Some(before) = before
-            && let Some((step, cell)) = self.symbol_write_step(object, before, key)
+            && let Some(step) = self.symbol_write_step(object, before, key)
         {
             self.proof
                 .symbol_write
-                .record_site_step(site, before, key, cell, step);
+                .record_site_step(site, before, key, step);
         }
         true
     }
@@ -186,14 +186,11 @@ impl Vm {
     /// write proof admits. `None` where the receiver is not an extensible ordinary object of
     /// non-dictionary shapes, or no step is proved.
     fn symbol_write_step(
-        &mut self,
+        &self,
         object: Value,
         before: u32,
         key: Value,
-    ) -> Option<(
-        super::super::symbol_write_proof::SymbolWriteStep,
-        crate::heap::ChainCell,
-    )> {
+    ) -> Option<super::super::symbol_write_proof::SymbolWriteStep> {
         use super::super::symbol_write_proof::SymbolWriteStep;
         let data = self.heap.ordinary_object(object)?;
         let (after, prototype) = (data.shape(), data.proto());
@@ -204,26 +201,24 @@ impl Vm {
             return None;
         }
         if after != before {
-            let cell = self.proof.symbol_write.proof_cell(prototype, key)?;
-            return Some((
-                SymbolWriteStep::Add {
-                    prototype,
-                    target: after,
-                },
-                cell,
-            ));
+            if !self.proof.symbol_write.proof_holds(prototype, key) {
+                return None;
+            }
+            return Some(SymbolWriteStep::Add {
+                prototype,
+                target: after,
+            });
         }
         let slot = self.property_shape_slot(before, PropertyKey::symbol(key))?;
         if !self.writable_own_data_slot(data, slot) {
             return None;
         }
-        // An own slot reads no prototype: the cell of no chain.
-        let cell = self.chain_cell(prototype, 0)?;
-        Some((SymbolWriteStep::Replace(slot as u32), cell))
+        // An own slot reads no prototype, so the step rests on the shape alone.
+        Some(SymbolWriteStep::Replace(slot.word()))
     }
 
     /// Whether `slot` of `data` is an own data property a store may overwrite.
-    fn writable_own_data_slot(&self, data: &Object, slot: usize) -> bool {
+    fn writable_own_data_slot(&self, data: &Object, slot: SlotIndex) -> bool {
         self.slot_attributes(data, slot)
             .is_some_and(|attributes| !attributes.accessor && attributes.writable)
     }

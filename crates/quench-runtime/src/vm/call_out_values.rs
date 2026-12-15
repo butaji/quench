@@ -1,7 +1,9 @@
 //! The host's side of the by-name, environment, string and iteration-cleanup call-out rows (`staged::protocol_values`): each step runs
 //! the interpreter's own helper for its opcode.
 use super::*;
+use crate::bytecode::{Register, RegisterWindow};
 use crate::staged::protocol_values::ValueStep;
+use crate::staged::{Sloppy, Strict};
 
 impl Vm {
     /// The by-name, environment, string and iteration-cleanup `step` of its operand values (`first` is the first operand register's
@@ -27,7 +29,10 @@ impl Vm {
             }
             ValueStep::StoreResolvedName { atom, strict } => {
                 let value = first.unwrap_or(Value::UNDEFINED);
-                self.store_resolved_name(p, operand, atom, value, strict)?;
+                match strict {
+                    true => self.store_resolved_name::<Strict>(p, operand, atom, value)?,
+                    false => self.store_resolved_name::<Sloppy>(p, operand, atom, value)?,
+                }
                 Ok(None)
             }
             ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),
@@ -39,7 +44,75 @@ impl Vm {
             ValueStep::StringConcat { .. } | ValueStep::StringCaseIndex { .. } => {
                 self.string_value_step(p, step, operand).map(Some)
             }
+            ValueStep::IteratorCall { base, count } => {
+                self.iterator_call_step(p, base, count).map(|()| None)
+            }
+            ValueStep::CloseScope { window } => {
+                let err = first.unwrap_or(Value::UNDEFINED);
+                self.close_scope_step(p, window, err).map(|()| None)
+            }
         }
+    }
+
+    /// `IteratorCall` of the running frame's window at `base`: the `next` there called with the state and the
+    /// control at `base + 1` and `base + 2`, its results written from `base + 4`, `count` of them, nil past the last.
+    fn iterator_call_step(
+        &mut self,
+        p: &ResidualProgram,
+        base: Register,
+        count: u16,
+    ) -> Result<(), JsError> {
+        let owner = VarOwner::Frame(self.own_frame());
+        let next = self.owner_register(owner, base);
+        let state = self.owner_register(owner, base.offset(1));
+        let control = self.owner_register(owner, base.offset(2));
+        let first = self.call_value(p, next, Value::UNDEFINED, &[state, control])?;
+        let extra = self.take_extra_returns();
+        let mut results = std::iter::once(first).chain(extra);
+        for offset in 0..count {
+            let value = results.next().unwrap_or(Value::UNDEFINED);
+            self.set_owner_register(owner, base.offset(4 + offset), value);
+        }
+        Ok(())
+    }
+
+    /// `CloseScope` of the running frame's window with error `err`: `__close(value, err)` on each of its values
+    /// from the last register back, skipping nil and false.
+    fn close_scope_step(
+        &mut self,
+        p: &ResidualProgram,
+        window: RegisterWindow,
+        err: Value,
+    ) -> Result<(), JsError> {
+        let owner = VarOwner::Frame(self.own_frame());
+        for offset in (0..window.count).rev() {
+            let value = self.owner_register(owner, window.base.offset(offset));
+            if value.is_undefined() || value.is_null() || value.as_bool() == Some(false) {
+                continue;
+            }
+            self.close_value(p, value, err)?;
+        }
+        Ok(())
+    }
+
+    /// Calls the `__close` metamethod of `value` with `(value, err)`; a value that has none raises.
+    fn close_value(&mut self, p: &ResidualProgram, value: Value, err: Value) -> Result<(), JsError> {
+        let atom = self.intern_atom("__close");
+        let hook = match self.get_meta_descriptor(value) {
+            Some(meta) => self.get_property(p, meta, atom)?,
+            None => Value::UNDEFINED,
+        };
+        if hook.is_undefined() || hook.is_null() {
+            return Err(self.non_closable_error());
+        }
+        self.call_value(p, hook, value, &[err]).map(drop)
+    }
+
+    /// The error a `CloseScope` over a value with no `__close` raises: a thrown string, as the host's close raised it.
+    fn non_closable_error(&mut self) -> JsError {
+        const MESSAGE: &str = "variable got a non-closable value";
+        let text = self.heap.alloc_string(JsString::from_text(MESSAGE));
+        JsError::thrown(text, MESSAGE.into())
     }
 
     /// The by-name `step` (`ResolveName` or `DeleteName`) at the running frame's binding site.

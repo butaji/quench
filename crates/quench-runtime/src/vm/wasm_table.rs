@@ -1,3 +1,4 @@
+use crate::heap::EnvironmentRead;
 use super::*;
 use crate::heap::{TableTarget, WasmTableElements};
 use crate::staged::wasm_machine::{ConcreteTableBulk, TableSource};
@@ -106,8 +107,10 @@ impl Vm {
                     "invalid Wasm import environment".into(),
                 ));
             };
-            let slot = slots
-                .len()
+            let slot = self
+                .heap
+                .environment_runs
+                .len(*slots)
                 .checked_sub(signatures.imports().len())
                 .and_then(|base| base.checked_add(function as usize))
                 .ok_or_else(|| JsError::validation("invalid Wasm function import slot".into()))?;

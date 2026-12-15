@@ -1,5 +1,6 @@
 //! Lane activations' completions: what a return yields to the call it completes, by the
 //! completion its activation was made with (`Completion`).
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::{
@@ -135,7 +136,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 #[inline(always)]
 fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<usize> {
     let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get();
-    let stage = &mut quench_runtime::staged::Concrete::new(std::ptr::null());
+    let stage = &mut read_stage(cx);
     for above in 0..depth {
         let packed = quench_runtime::staged::call_complete::frame_packed(
             stage,
@@ -160,7 +161,7 @@ fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<us
 
 /// The result word of the call record `call` a plain frame's header names, for the staged returns.
 #[inline(always)]
-fn plain_destination(_: &mut Concrete, call: u64) -> u64 {
+fn plain_destination(_: &mut Concrete<Arenas>, call: u64) -> u64 {
     // SAFETY: a plain frame's call record belongs to the caller's live view (a trampoline's header
     // names the trampoline's record, which keeps its result).
     u64::from(unsafe { (*std::ptr::with_exposed_provenance::<LaneInstruction>(call as usize)).a })
@@ -181,7 +182,7 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     debug_check_running_window(cx, stack, window);
     let plain = (&raw const stack.plain).expose_provenance() as u64;
     let caller = quench_runtime::staged::call_complete::step_plain_return_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         plain,
         window.0.expose_provenance() as u64,
         value.to_bits(),
@@ -243,7 +244,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 #[inline(always)]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
     vm.lane.completion.set(LaneCompletion::Returned(value));
-    exit(call)
+    exit(context_in_lane(), LaneExit::At((call) as usize))
 }
 
 /// Complete the innermost lane activation with `value` when it is the common return
@@ -328,7 +329,7 @@ pub(crate) fn complete_native_callback_in_lane(
     vm.lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Some(Resumed::Exit(exit(frame.call())))
+    Some(Resumed::Exit(exit(cx, LaneExit::At((frame.call()) as usize))))
 }
 
 /// Restore the lane state the caller of the returning frame (`frame`, its return words) runs

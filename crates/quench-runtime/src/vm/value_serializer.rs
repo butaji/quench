@@ -6,6 +6,7 @@
 //! coercions, hooks); deserializing only allocates, apart from host-object hooks.
 
 use super::*;
+use crate::heap::BufferState;
 use crate::shared_backing::SharedBacking;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -469,8 +470,7 @@ impl std::fmt::Debug for SerializedValue {
 #[derive(Default)]
 struct TransferredBuffer {
     bytes: Vec<u8>,
-    max_byte_length: usize,
-    resizable: bool,
+    state: BufferState,
 }
 
 impl Vm {

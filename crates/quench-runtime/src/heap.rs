@@ -128,8 +128,13 @@ macro_rules! reset_record_spaces {
 
 mod access;
 mod array_elements;
-pub mod element_arena;
-pub use element_arena::ElementArena;
+pub(crate) mod box_slab;
+mod element_arena;
+mod environment_arena;
+pub use environment_arena::{EnvironmentRun, EnvironmentRuns, IN_PLACE_SLOTS_WORDS};
+pub(crate) use environment_arena::EnvironmentRead;
+#[cfg(test)]
+pub(crate) use environment_arena::SPARSE_CLONE_MIN_SLOTS;
 mod collect_finish;
 mod collect_mark;
 mod collect_sweep;
@@ -142,14 +147,17 @@ mod maintenance;
 mod reset;
 mod sparse;
 mod sweep;
+mod trace_walk;
 mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
 mod typed_view;
-#[allow(unused_imports)]
+pub(crate) use crate::staged::element_run_layout::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
+};
 pub use array_elements::{
-    ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN,
-    UniqueElements,
+    ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN, UniqueElements,
 };
 use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
@@ -157,31 +165,31 @@ pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
-#[allow(unused_imports)]
 pub use array_proofs::{
-    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address,
-    index_free_chain_link, index_free_chain_link_address, retire_array_storage_proofs,
-    set_index_free_chain_link,
+    ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK,
+    armed_proofs_address, index_free_chain_link,
+    index_free_chain_link_address,
+    retire_array_storage_proofs, set_index_free_chain_link,
 };
 mod cell;
 mod dependencies;
 #[quench_macros::test_visible]
-pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT, ProofKind,
+    Dependencies, FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,
 };
 mod buffer_bytes;
+mod buffer_state;
+pub use buffer_state::BufferState;
 mod cell_access;
 mod collection_entries;
+mod environment_scopes;
 mod environment_trace;
 mod this_holders;
 mod view_holders;
 pub(crate) use environment_trace::{ClosureReadSource, EnvironmentReads, EnvironmentTrace};
-#[cfg(any(test, feature = "test-support"))]
-mod access_tests;
 mod external;
 mod inline_storage;
 mod slot_words;
@@ -191,19 +199,24 @@ pub use memory_stats::HeapMemoryComposition;
 mod pacing;
 mod parallel_mark;
 mod planned;
+mod promise_abandoned;
+mod promise_host_context;
 mod promise_record;
+mod promise_rejection_state;
+mod slab;
+use slab::Slab;
 mod prototypes;
-pub use promise_record::{
-    AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseRejectionPhase,
-    PromiseRejectionState, PromiseState, StoredHostContext,
-};
+pub use promise_abandoned::AbandonedHostContexts;
+pub use promise_host_context::StoredHostContext;
+pub use promise_record::{PromiseCell, PromiseReaction, PromiseRecord, PromiseState};
+pub use promise_rejection_state::PromiseRejectionState;
+pub(crate) use promise_record::{PendingReactions, PromiseRare, PromiseRareTable};
 mod budget;
 pub(crate) use budget::page_bytes;
 mod image_pages;
 pub(crate) use image_pages::ImagePages;
-pub mod extras_arena;
-use extras_arena::ExtrasArena;
-#[allow(dead_code)]
+pub(crate) mod extras_arena;
+use extras_arena::{ExtrasArena, ExtrasRead};
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind};
 mod native_layout;
@@ -218,10 +231,8 @@ mod string_alloc;
 mod string_arena;
 mod string_record;
 pub(crate) use string_record::StringRecord;
-pub use crate::staged::layout_offsets::{LENGTH_FROM_VALUES, OTHERS_FROM_VALUES};
 use string_arena::StringArenas;
 mod string_atoms;
-#[allow(unused_imports)]
 pub use record_layouts::{
     NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
     NATIVE_FUNCTION_LAYOUT, NATIVE_ITERATOR_LAYOUT, NATIVE_OBJECT_LAYOUT,
@@ -238,10 +249,12 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
+    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
+pub(crate) use element_arena::{ElementArena, ElementRead};
 use external::array_payload_bytes;
+use cell::release_extras_record;
 use records::{
     ArrayRecordSpace, AwaitRecordSpace, CollectionRecordSpace, EnvironmentRecordSpace,
     FunctionRecordSpace, IteratorRecordSpace, ObjectRecordSpace, PromiseRecordSpace, RecordFamily,

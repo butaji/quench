@@ -172,8 +172,9 @@ impl Vm {
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
     ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
-        let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
-        let error = self.abandon_failed_frame(unhandled);
+        let (callee, mut pending, unhandled) =
+            Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+        let error = self.abandon_failed_frame(callee, unhandled);
         let (frame, pc, throwing_pc) =
             self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
         // An async callee's or in-place request's abrupt completion settles its
@@ -198,18 +199,19 @@ impl Vm {
         pending_calls: &mut Vec<PendingGeneralCall>,
         frame: usize,
         unhandled: JsError,
-    ) -> Result<(PendingGeneralCall, JsError), JsError> {
-        let Some(pending) = pending_calls.pop() else {
+    ) -> Result<(FrameHandle<Live>, CallRecord, JsError), JsError> {
+        let Some(popped) = pending_calls.pop() else {
             return Err(unhandled);
         };
-        debug_assert_eq!(frame, pending.caller + 1);
-        Ok((pending, unhandled))
+        let (callee, pending) = popped.split();
+        debug_assert_eq!(frame, callee.index());
+        Ok((callee, pending, unhandled))
     }
 
     /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
-    fn abandon_failed_frame(&mut self, unhandled: JsError) -> JsError {
+    fn abandon_failed_frame(&mut self, callee: FrameHandle<Live>, unhandled: JsError) -> JsError {
         let result = Err(unhandled);
-        let mut failed_frame = self.frames.pop().unwrap();
+        let mut failed_frame = callee.retire(&mut self.frames);
         self.deactivate_frame(&mut failed_frame, &result);
         self.pool_frame(failed_frame);
         match result {
@@ -223,7 +225,7 @@ impl Vm {
     fn resume_abandoned_caller(
         &mut self,
         entry_program: &ResidualProgram,
-        pending: &mut PendingGeneralCall,
+        pending: &mut CallRecord,
         executing: &mut ExecutingProgram,
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
@@ -242,7 +244,7 @@ impl Vm {
         &mut self,
         entry_program: &ResidualProgram,
         frame: usize,
-        pending: &mut PendingGeneralCall,
+        pending: &mut CallRecord,
         executing: &mut ExecutingProgram,
         cursor: &mut GeneralCodeCursor,
         fast_lane: bool,
@@ -349,8 +351,9 @@ impl Vm {
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
             self.heap.environment(env)
         {
-            if !scope.with_objects().is_empty() {
-                layers.push(scope.with_objects().to_vec());
+            let with_objects = self.heap.scope_view(*scope).with_objects();
+            if !with_objects.is_empty() {
+                layers.push(with_objects.to_vec());
             }
             env = *parent;
             if env.is_null() {
@@ -390,13 +393,13 @@ impl Vm {
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
-            usize::from(window.base) + usize::from(window.count) <= self.frames[f].registers.len()
+            window.base.index() + usize::from(window.count) <= self.frames[f].registers.len()
         );
         // SAFETY: as for `read`: the window lies in frame `f`'s register file, which
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.active.registers.add(usize::from(window.base)),
+                self.active.registers.add(window.base.index()),
                 usize::from(window.count),
             )
         }
@@ -422,27 +425,27 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn read(&self, f: usize, r: u16) -> Value {
+    pub fn read(&self, f: usize, r: Register) -> Value {
         debug_assert!(std::ptr::eq(
             self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.frames[f].registers.len());
+        debug_assert!(r.index() < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.active.registers.add(usize::from(r)) }
+        unsafe { *self.active.registers.add(r.index()) }
     }
 
     #[inline(always)]
-    pub fn write(&mut self, f: usize, r: u16, v: Value) {
+    pub fn write(&mut self, f: usize, r: Register, v: Value) {
         debug_assert!(std::ptr::eq(
             self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
-        debug_assert!(usize::from(r) < self.frames[f].registers.len());
+        debug_assert!(r.index() < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.active.registers.add(usize::from(r)) = v };
+        unsafe { *self.active.registers.add(r.index()) = v };
     }
 
     #[inline(always)]

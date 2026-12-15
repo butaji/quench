@@ -305,6 +305,7 @@ mod tests {
     const READING: &[Class] = {
         use crate::bytecode::Class::*;
         &[
+            CountedLoop,
             Move,
             IncDec,
             Unary,

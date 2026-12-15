@@ -3,7 +3,8 @@
 //! specializer emits them.
 
 use super::region::Region;
-use super::{Stage, Table};
+use super::stage::{Family, IdField, family_base, id_of_bits, id_of_index, load_id};
+use super::{ArenaStage, Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 
 #[path = "object/layout.rs"]
@@ -15,7 +16,9 @@ mod walk;
 
 pub use layout::arena_extras_layout;
 pub(crate) use layout::{formed_own_layout, own_layout, proved_own_layout};
-pub use read::{concrete_own_read, decode_narrow_through};
+#[cfg(not(stencil_build))]
+pub use read::concrete_own_read;
+pub use read::decode_narrow_through;
 pub(crate) use read::{decode_narrow, read_slot, read_slot_at, read_slot_value};
 use walk::{INSTANCEOF_WALK_LINKS, WALK_FAILS, WALK_HOLDS, WALK_UNDECIDED};
 pub(crate) use walk::{instance_decision, instanceof_by_words, walk_prototypes_loop};
@@ -25,6 +28,42 @@ pub use walk::{proto_link, proto_object_record_id, walk_prototypes};
 const LAYOUT_ENTRY_BYTES: u64 = 8;
 /// Bits in a byte, for a narrow slot's byte offset.
 const OBJECT_BYTE_BITS: u32 = 8;
+
+/// The layout table's entries: a record's layout id names one by its index.
+#[derive(Clone, Copy)]
+struct Layouts;
+
+impl Family for Layouts {
+    const TABLE: Table = Table::Layouts;
+    const STRIDE: u64 = LAYOUT_ENTRY_BYTES;
+}
+
+/// The object arena's records: an object's record id names one by its index.
+#[derive(Clone, Copy)]
+pub struct ObjectRecords;
+
+impl Family for ObjectRecords {
+    const TABLE: Table = Table::ObjectRecords;
+    const STRIDE: u64 = OBJECT.record_size as u64;
+}
+
+/// The extras arena's records: an object's extras id names one by its index.
+#[derive(Clone, Copy)]
+struct ExtrasRecords;
+
+impl Family for ExtrasRecords {
+    const TABLE: Table = Table::ExtrasRecords;
+    const STRIDE: u64 = OBJECT.extras_record_size as u64;
+}
+
+/// The property arena's runs: a flat object's storage start names one by its index.
+#[derive(Clone, Copy)]
+struct PropertyValues;
+
+impl Family for PropertyValues {
+    const TABLE: Table = Table::PropertyValues;
+    const STRIDE: u64 = OBJECT.property_value_size as u64;
+}
 
 /// Bytes in one half of a packed payload word, the stride of a packed slot.
 pub(crate) const HALF_BYTES: u64 = std::mem::size_of::<u32>() as u64;
@@ -98,21 +137,18 @@ pub struct Layout<W, C> {
 /// The address of the table entry of the record's layout (`heap::layouts`), which holds its
 /// header words: the layout id is the one word of them the record keeps.
 #[inline(always)]
-pub(crate) fn layout_entry<S: Stage>(
+pub(crate) fn layout_entry<S: ArenaStage>(
     stage: &mut S,
     at: super::region::Access,
     record: S::Word,
 ) -> S::Word {
-    let id = stage.load_u32(at, record, OBJECT.layout_offset as i32);
-    let base = stage.table(super::Table::Layouts);
-    let offset = stage.mul_imm(id, LAYOUT_ENTRY_BYTES);
-    stage.add(base, offset)
+    load_id(stage, at, record, IdField::<Layouts>::at(OBJECT.layout_offset)).resolve(stage)
 }
 
 /// The record's header word at `offset` in its layout's entry (`OBJECT.meta_offset`,
 /// `OBJECT.auxiliary_offset`), its layout id read as `at`.
 #[inline(always)]
-pub(crate) fn header_u32<S: Stage>(
+pub(crate) fn header_u32<S: ArenaStage>(
     stage: &mut S,
     at: super::region::Access,
     record: S::Word,
@@ -124,7 +160,7 @@ pub(crate) fn header_u32<S: Stage>(
 
 /// The record's inline-storage flag (`Object::meta`), true where its values are inline.
 #[inline(always)]
-pub fn inline_storage<S: Stage>(stage: &mut S, record: S::Word) -> S::Cond {
+pub fn inline_storage<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Cond {
     let meta = header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -152,24 +188,21 @@ pub fn plain_payload<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
 /// The extras record an object's payload word names, once `has_extras` holds: the extras arena's
 /// base plus the record id's low half times the record size (`staged::object_extras`).
 #[inline(always)]
-pub fn extras_record<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
-    let id = stage.and_imm(payload, u64::from(u32::MAX));
-    let offset = stage.mul_imm(id, OBJECT.extras_record_size as u64);
-    let base = stage.table(Table::ExtrasRecords);
-    stage.add(base, offset)
+pub fn extras_record<S: ArenaStage>(stage: &mut S, payload: S::Word) -> S::Word {
+    id_of_bits::<_, ExtrasRecords>(stage, payload).resolve(stage)
 }
 
 /// The record's exact shape as every cache records it (`Object::exact_shape`): its auxiliary
 /// word without the storage-form bits (`storage_form`).
 #[inline(always)]
-pub(crate) fn exact_shape<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+pub(crate) fn exact_shape<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     let word = aux_word(stage, record);
     recorded_shape(stage, word)
 }
 
 /// The record's whole auxiliary word: its shape and storage-form bits (`recorded_shape`, `storage_form`).
 #[inline(always)]
-pub(crate) fn aux_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+pub(crate) fn aux_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -196,9 +229,8 @@ pub(crate) fn storage_form<S: Stage>(stage: &mut S, word: S::Word, bit: u32) -> 
 
 /// The walk's answer for `value`: a direct object's chain, `fails` for a primitive, else undecided.
 #[inline(always)]
-fn instance_answer<S: Stage>(
+fn instance_answer<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     value: S::Word,
     target: S::Word,
 ) -> S::Word {
@@ -208,9 +240,9 @@ fn instance_answer<S: Stage>(
         #[inline(always)]
         |stage| {
             let id = super::value::direct_object_id(stage, value);
-            let record = object_record_at(stage, records, id);
+            let record = object_record_at(stage, id);
             let (decided, holds) =
-                stage.walk_prototypes(records, record, target, INSTANCEOF_WALK_LINKS);
+                stage.walk_prototypes(record, target, INSTANCEOF_WALK_LINKS);
             let (fails, holding, undecided) = (
                 stage.constant(WALK_FAILS),
                 stage.constant(WALK_HOLDS),
@@ -231,44 +263,41 @@ fn instance_answer<S: Stage>(
     )
 }
 
-/// The address of object record `id` in the record table at `records`.
+/// The address of object record `id`, resolved through the object arena's family.
 #[inline(always)]
-pub fn object_record_at<S: Stage>(stage: &mut S, records: S::Word, id: S::Word) -> S::Word {
-    let offset = stage.mul_imm(id, OBJECT.record_size as u64);
-    stage.add(records, offset)
+pub fn object_record_at<S: ArenaStage>(stage: &mut S, id: S::Word) -> S::Word {
+    id_of_index::<_, ObjectRecords>(id).resolve(stage)
 }
 
-/// The id and address of the object record the direct object reference `bits` names, in the
-/// record table at `records`; `miss` for any other word, or where the VM has no table (zero).
+/// The id and address of the object record the direct object reference `bits` names; `miss` for
+/// any other word, or where the VM has no table (zero).
 /// The Cranelift projection of the same read is `ObjectRecord::prove`.
 #[inline(always)]
-pub(crate) fn direct_object_record<S: Stage>(
+pub(crate) fn direct_object_record<S: ArenaStage>(
     stage: &mut S,
     bits: S::Word,
-    records: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let object = super::value::is_kind(stage, bits, super::value::Kind::DirectObject);
     stage.guard(object, miss)?;
-    let present = stage.ne_imm(records, 0u32);
+    let present = family_base::<S, ObjectRecords>(stage);
+    let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
     let id = stage.and_imm(bits, u64::from(u32::MAX));
-    Some((id, object_record_at(stage, records, id)))
+    Some((id, object_record_at(stage, id)))
 }
 
 /// The address of the first arena value of the run starting at `start`.
 #[inline(always)]
-pub(crate) fn arena_run<S: Stage>(stage: &mut S, start: S::Word) -> S::Word {
-    let start = stage.and_imm(start, u64::from(OBJECT.storage_start_mask));
-    let offset = stage.mul_imm(start, OBJECT.property_value_size as u64);
-    let base = stage.table(Table::PropertyValues);
-    stage.add(base, offset)
+pub(crate) fn arena_run<S: ArenaStage>(stage: &mut S, start: S::Word) -> S::Word {
+    let masked = stage.and_imm(start, u64::from(OBJECT.storage_start_mask));
+    id_of_index::<_, PropertyValues>(masked).resolve(stage)
 }
 
 /// The slots of a plain object in `form`: packed in its payload or a run in the arena, the
 /// inline flag decided by the stage, guarded, or left to the read.
 #[inline(always)]
-fn plain_slots<S: Stage>(
+fn plain_slots<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
     packed: Packed<S::Word>,
@@ -309,7 +338,7 @@ fn plain_slots<S: Stage>(
 /// The flat address of an `Either` object's slots: the arena run where `inline` is false, `0` (unused)
 /// where the values are inline.
 #[inline(always)]
-fn either_flat<S: Stage>(stage: &mut S, payload: S::Word, inline: S::Cond) -> S::Word {
+fn either_flat<S: ArenaStage>(stage: &mut S, payload: S::Word, inline: S::Cond) -> S::Word {
     stage.choose(
         inline,
         #[inline(always)]
@@ -322,7 +351,7 @@ fn either_flat<S: Stage>(stage: &mut S, payload: S::Word, inline: S::Cond) -> S:
 /// The slots of a plain object whose inline flag left it `flat`, or packed. A flat object's run may be
 /// narrow (`NARROW_RUN_TAG` beside its start): the interpreter reads it, a specializer leaves.
 #[inline(always)]
-fn flat_slots<S: Stage>(
+fn flat_slots<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
     packed: Packed<S::Word>,
@@ -345,7 +374,7 @@ fn flat_slots<S: Stage>(
 /// whose payload a guard proved an extras word: its extras' element facts lack
 /// `OBSERVED_VALUES_FACT` (`Object::observes_value_writes`).
 #[inline(always)]
-pub(crate) fn values_unobserved<S: Stage>(stage: &mut S, record: S::Word) -> S::Cond {
+pub(crate) fn values_unobserved<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Cond {
     let payload = payload_word(stage, record);
     let extras = extras_record(stage, payload);
     let facts = stage.load_u8(
@@ -370,7 +399,7 @@ fn payload_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// The address of value zero of the wide run a plain object's `payload` word names outside
 /// inline storage: `None` (leaving at `miss`) for a narrow run, whose words are halves.
 #[inline(always)]
-pub(crate) fn flat_run<S: Stage>(
+pub(crate) fn flat_run<S: ArenaStage>(
     stage: &mut S,
     payload: S::Word,
     miss: S::Miss,

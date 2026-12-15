@@ -1,6 +1,103 @@
 //! Kept `arguments` values, dynamic scope access, and the plain local slots of a function.
 
+use super::control_flow::{Algebra, Dataflow, fold, solve};
 use super::*;
+
+/// Whether a pass reaches an instruction by a path of one or more edges: the fact is set by a pass
+/// and carried across every successor, so the pass's own pc is reached only through a cycle.
+struct PassReach<'a> {
+    passes: &'a [usize],
+}
+
+impl Dataflow for PassReach<'_> {
+    type Fact = bool;
+
+    fn entry(&self) -> bool {
+        false
+    }
+
+    fn transfer(&mut self, pc: usize, _instruction: &WideInstruction, before: &bool) -> bool {
+        *before || self.passes.contains(&pc)
+    }
+
+    fn join(&self, a: &bool, b: &bool) -> bool {
+        *a || *b
+    }
+}
+
+/// The uses of one local slot's `arguments` binding, as the fold algebra of `scan_arguments_uses`.
+/// A load's use is decided by the instruction after it, so a load is held until the next pc.
+struct ArgumentUses {
+    slot: u16,
+    forwarded: bool,
+    passes: SmallVec<[usize; 2]>,
+    pending: Option<(usize, WideInstruction)>,
+    failed: bool,
+}
+
+impl ArgumentUses {
+    fn new(slot: u16) -> Self {
+        Self {
+            slot,
+            forwarded: false,
+            passes: SmallVec::new(),
+            pending: None,
+            failed: false,
+        }
+    }
+
+    /// Decides the held load at `pc - 1`: it forwards when `next` is the call that forwards it.
+    fn resolve_pending(&mut self, next: Option<WideInstruction>) {
+        if let Some((pc, load)) = self.pending.take() {
+            let feeds_forwarding_call = next.is_some_and(|next| {
+                next.op() == Op::CallForwardingArguments
+                    && next.call_window().last() == Some(load.result_register())
+            });
+            if feeds_forwarding_call {
+                self.forwarded = true;
+            } else {
+                self.passes.push(pc);
+            }
+        }
+    }
+}
+
+impl Algebra for ArgumentUses {
+    type Out = Option<ArgumentUses>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        self.resolve_pending(Some(instruction));
+        if self.failed {
+            return;
+        }
+        if instruction.op().captures_environment() {
+            self.failed = true;
+        } else if instruction
+            .addressed_local_slots()
+            .any(|addressed| addressed == self.slot)
+        {
+            self.note_use(pc, instruction);
+        }
+    }
+
+    fn finish(mut self) -> Option<ArgumentUses> {
+        self.resolve_pending(None);
+        (!self.failed).then_some(self)
+    }
+}
+
+impl ArgumentUses {
+    /// Records one instruction that addresses the binding.
+    fn note_use(&mut self, pc: usize, instruction: WideInstruction) {
+        if instruction.op().reads_arguments() {
+            self.forwarded = true;
+        } else if instruction.op().loads_frame_local() {
+            self.pending = Some((pc, instruction));
+        } else {
+            self.failed = true;
+        }
+    }
+}
 
 impl Function {
     /// How an activation answers every read of the `arguments` binding from the values it
@@ -22,15 +119,15 @@ impl Function {
                     .addressed_local_slots()
                     .any(|addressed| addressed == slot)
         });
-        if self.is_generator
-            || self.is_async
+        if self.kind.is_generator()
+            || self.kind.is_async()
             || (self.arguments_alias_parameters() && self.params != 0 && !reads_only_length)
             || self.local_registers.iter().any(|entry| entry.local == slot)
             || self.has_dynamic_scope_access()
         {
             return None;
         }
-        let (forwarded, passes) = Self::scan_arguments_uses(&instructions, slot)?;
+        let (forwarded, passes) = self.scan_arguments_uses(slot)?;
         if passes.is_empty() {
             return forwarded.then_some(KeptArguments::Forwards);
         }
@@ -38,42 +135,11 @@ impl Function {
             .then_some(KeptArguments::Passes)
     }
 
-    /// The uses of the `arguments` binding in local `slot` among `instructions`: whether a use
-    /// forwards or reads the kept values, and the positions of the loads that only pass it on.
-    /// `None` when a use can observe the object any other way, or a function captures the
-    /// environment.
-    pub(super) fn scan_arguments_uses(
-        instructions: &[WideInstruction],
-        slot: u16,
-    ) -> Option<(bool, SmallVec<[usize; 2]>)> {
-        let mut forwarded = false;
-        let mut passes = SmallVec::<[usize; 2]>::new();
-        for (pc, instruction) in instructions.iter().enumerate() {
-            if instruction.op().captures_environment() {
-                return None;
-            }
-            if !instruction
-                .addressed_local_slots()
-                .any(|addressed| addressed == slot)
-            {
-                continue;
-            }
-            let loads = instruction.op().loads_frame_local();
-            let feeds_forwarding_call = loads
-                && instructions.get(pc + 1).is_some_and(|next| {
-                    next.op() == Op::CallForwardingArguments
-                        && next.call_window().last() == Some(instruction.result_register())
-                });
-            let reads_kept_values = instruction.op().reads_arguments();
-            if feeds_forwarding_call || reads_kept_values {
-                forwarded = true;
-            } else if loads {
-                passes.push(pc);
-            } else {
-                return None;
-            }
-        }
-        Some((forwarded, passes))
+    /// The uses of the `arguments` binding in local `slot`: whether a use forwards or reads the
+    /// kept values, and the positions of the loads that only pass it on. `None` when a use can
+    /// observe the object any other way, or a function captures the environment.
+    pub(super) fn scan_arguments_uses(&self, slot: u16) -> Option<(bool, SmallVec<[usize; 2]>)> {
+        fold(self, ArgumentUses::new(slot)).map(|uses| (uses.forwarded, uses.passes))
     }
 
     /// Whether no read of the `arguments` binding in local `slot`, `passes` among them, can
@@ -89,31 +155,14 @@ impl Function {
         slot: u16,
         passes: &[usize],
     ) -> bool {
-        let successors = (!self.handlers.is_empty()).then(|| Successors::of(self, instructions));
-        let successors_of = |pc: usize, work: &mut Vec<usize>| match &successors {
-            Some(successors) => work.extend(successors.at(pc).map(|(next, _)| next)),
-            None => crate::bytecode::for_each_instruction_successor(pc, instructions[pc], |next| {
-                work.push(next)
-            }),
-        };
-        let mut reached = crate::bitset::BitSet::new(instructions.len());
-        let mut work = Vec::new();
-        passes
+        let successors = Successors::of(self, instructions);
+        let reached = solve(instructions, &successors, PassReach { passes });
+        instructions
             .iter()
-            .for_each(|&pass| successors_of(pass, &mut work));
-        while let Some(pc) = work.pop() {
-            let Some(instruction) = instructions.get(pc) else {
-                continue;
-            };
-            if !reached.insert(pc) {
-                continue;
-            }
-            if addresses_local_slot(instruction, slot) {
-                return false;
-            }
-            successors_of(pc, &mut work);
-        }
-        true
+            .zip(&reached)
+            .all(|(instruction, reached)| {
+                !matches!(reached, Some(true)) || !addresses_local_slot(instruction, slot)
+            })
     }
 
     /// Whether the function itself can reach bindings by name at run time: it was created
@@ -253,8 +302,8 @@ impl Function {
     pub(crate) fn locals_use_environment(&self) -> bool {
         self.lazy_flag(LazyFlag::LocalsUseEnvironment, || {
             self.parent.is_none()
-                || self.is_generator
-                || self.is_async
+                || self.kind.is_generator()
+                || self.kind.is_async()
                 || self.has_dynamic_scope_access()
                 || self.makes_closure()
                 || self

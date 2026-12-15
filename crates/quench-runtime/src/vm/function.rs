@@ -1,3 +1,5 @@
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -43,12 +45,12 @@ impl Vm {
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(self.heap.extras_arena()) || self.shapes[data.shape() as usize].facts.slot_getters() {
+        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape().index()].facts.slot_getters() {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
         self.heap
-            .property_get(data, slot)
+            .property_get(data, slot.index())
             .filter(|value| !self.is_accessor_pair(data.shape(), *value))
     }
 
@@ -68,10 +70,7 @@ impl Vm {
             // method: the call is that function's, with the first argument as its receiver.
             if matches!(
                 self.heap.function(target),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionCall),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionCall))
             ) {
                 let this = args.first().copied().unwrap_or(Value::UNDEFINED);
                 return self.call_value(p, receiver, this, args.get(1..).unwrap_or_default());
@@ -97,12 +96,11 @@ impl Vm {
         for depth in 0..CALL_FORWARDING_DEPTH {
             match self.heap.function(callee) {
                 Some(record)
-                    if matches!(record.kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+                    if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
                 {
                     (callee, receiver) = self.peel_bound_layer(record.env, &mut args)?;
                 }
-                Some(record)
-                    if matches!(record.kind, FunctionKind::Native(Native::FunctionCall)) =>
+                Some(record) if record.kind() == FunctionKind::Native(Native::FunctionCall) =>
                 {
                     through_call |= depth == 0;
                     (callee, receiver) = (receiver, args.shift());
@@ -112,7 +110,7 @@ impl Vm {
                         callee,
                         receiver,
                         args,
-                        kind: record.map(|record| record.kind),
+                        kind: record.map(|record| record.kind()),
                         through_call,
                     });
                 }
@@ -179,22 +177,20 @@ impl Vm {
             .filter(|list| !list.is_undefined())
             .and_then(|list| self.heap.array_elements(list))
             .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| {
-                elements.values_cow(self.heap.element_arena())
+                elements.values_cow(&self.heap.element_arena)
             });
         Some((target, receiver, arguments))
     }
 
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
-    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[u16; 3]> {
+    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[SlotIndex; 3]> {
         match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
                 let atoms = self.atom.runtime;
-                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
-                    self.shape_slot(shape, atom)
-                        .and_then(|slot| u16::try_from(slot).ok())
-                });
+                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args]
+                    .map(|atom| self.shape_slot(shape, atom));
                 match slots {
                     [Some(target), Some(this), Some(args)]
                         if !self.shape_may_have_accessors(shape)
@@ -226,9 +222,9 @@ impl Vm {
             // holds the three slots; nothing deletes a bound function's internal properties.
             Some([target, this, args]) => unsafe {
                 (
-                    self.heap.property_get_flat(data, usize::from(target)),
-                    self.heap.property_get_flat(data, usize::from(this)),
-                    Some(self.heap.property_get_flat(data, usize::from(args)))
+                    self.heap.property_get_flat(data, target.index()),
+                    self.heap.property_get_flat(data, this.index()),
+                    Some(self.heap.property_get_flat(data, args.index()))
                         .filter(|list| !list.is_undefined()),
                 )
             },

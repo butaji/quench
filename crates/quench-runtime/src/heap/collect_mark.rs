@@ -59,6 +59,7 @@ impl Heap {
         self.charge_materialized_text();
         // The sweep may free an array whose record a later array reuses.
         retire_array_storage_proofs();
+        crate::code_dependencies::retire_integrity();
     }
 
     /// Enters the marking state of a collection and counts it.
@@ -101,6 +102,11 @@ impl Heap {
         let mut work: Vec<Value> = roots.into_iter().collect();
         work.reserve(self.roots.slot_count());
         work.extend(self.roots.values());
+        work.extend(
+            self.static_records
+                .iter()
+                .map(|index| Value::direct_object(index as u32)),
+        );
         #[cfg(debug_assertions)]
         {
             cycle.verify_roots.clone_from(&work);
@@ -190,6 +196,7 @@ impl Heap {
         let properties = &self.properties;
         let extras = &self.extras_arena;
         let elements = &self.element_arena;
+        let promises = &self.promise_rare;
         let mut last_proto = PushedProtos::default();
         for index in self.remembered.iter().copied() {
             let value = Value::heap(index);
@@ -200,6 +207,7 @@ impl Heap {
                     properties,
                     extras,
                     elements,
+                    promises,
                     work,
                     object_roots,
                     GcTraceKind::Collection,

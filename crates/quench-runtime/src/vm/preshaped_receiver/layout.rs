@@ -28,14 +28,11 @@ impl Vm {
         start: u32,
     ) -> PreshapedReceiver {
         let none = PreshapedReceiver::none(constructor, start);
-        let Some(FunctionRecord {
-            kind: FunctionKind::User(program_id, id),
-            ..
-        }) = self.heap.function(constructor)
+        let Some(FunctionKind::User(program_id, id)) =
+            self.heap.function(constructor).map(FunctionRecord::kind)
         else {
             return none;
         };
-        let (program_id, id) = (*program_id, *id);
         if self.shape_is_dictionary(start) || self.shapes[start.index()].storage_len() != 0 {
             return none;
         }
@@ -109,7 +106,7 @@ impl Vm {
 /// `None` where the body is not a base class constructor or names no layout.
 fn constant_layout_fields(program: &ResidualProgram, body: &Function) -> Option<Vec<LayoutField>> {
     // A derived constructor binds no receiver of its own; its base's construction makes it.
-    if !body.is_class_constructor || body.derived_constructor {
+    if !body.kind.is_class_constructor() || body.kind.derived() {
         return None;
     }
     let class_start = body.source_span.map(|span| span.start);
@@ -130,7 +127,7 @@ fn constant_field_layout(
     let mut fields = Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
     for field in body.constant_fields.iter().take(PRESHAPED_FIELDS) {
         // A program's atom ids are the VM's: the defines name these very atoms.
-        let name = program.atoms.get(field.atom as usize)?;
+        let name = program.atoms.get(field.atom.index())?;
         if let FieldConstant::String(text) = field.value
             && program.atoms.get(text as usize).is_none()
         {

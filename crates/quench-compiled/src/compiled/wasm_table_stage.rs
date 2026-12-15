@@ -114,7 +114,7 @@ impl Emitter<'_, '_> {
             table,
             signature_index,
         });
-        let index = self.read(instruction.c(), Kind::I32);
+        let index = self.read(instruction.register_c(), Kind::I32);
         let index = self.convert(Conversion::ExtendI32Unsigned, index);
         self.checked_row = None;
         let (_, row) = infallible(indirect_target(self, index, expected));
@@ -123,7 +123,7 @@ impl Emitter<'_, '_> {
             ..checked
         });
         self.indirect = None;
-        self.write(instruction.a(), Kind::I64, row);
+        self.write(instruction.register_a(), Kind::I64, row);
     }
 }
 
@@ -226,7 +226,7 @@ impl Emitter<'_, '_> {
         // The native fast path of a tail call is a `return_call_indirect`, when results agree.
         let native_tail =
             is_tail_call(instruction) && signature.results.first().copied() == self.plan.result;
-        let row = self.read(instruction.b(), Kind::I64);
+        let row = self.read(instruction.register_b(), Kind::I64);
         let words = self.table_words(table);
         let (slow, done) = self.call_exits();
         self.native_calls(

@@ -1,5 +1,7 @@
 //! Interpreter frames: frame arguments.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 
 
@@ -221,15 +223,12 @@ impl Vm {
             return Ok(self.rest_parameter_array(args));
         }
         let mapped = function.arguments_are_mapped();
-        let mut array = self.heap.new_array(
-            Self::empty_object(self.proto.object),
-            args,
-        );
-        let (extras, elements) = self.heap.arenas_mut();
-        array.set_arguments_object(extras, elements);
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, args);
+        let mut array = self.heap.new_array(Self::empty_object(self.proto.object), elements);
+        array.set_arguments_object(&mut self.heap.extras_arena, &mut self.heap.element_arena);
         if function.arguments_alias_parameters() {
             let count = crate::vm::arguments::mapped_argument_count(function, args.len());
-            array.set_arguments_map(extras, elements, count);
+            array.set_arguments_map(&mut self.heap.extras_arena, &mut self.heap.element_arena, count);
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.
@@ -269,20 +268,20 @@ impl Vm {
             .expect("arguments template anchor is an object");
         let iterator = self
             .heap
-            .property_get(anchor, template.iterator_slot)
+            .property_get(anchor, template.iterator_slot.index())
             .expect("arguments template has an iterator method");
         let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
-        properties[template.length_slot] = Value::number(args.len() as f64);
-        properties[template.callee_slot] = if expose_callee {
+        properties[template.length_slot.index()] = Value::number(args.len() as f64);
+        properties[template.callee_slot.index()] = if expose_callee {
             callable.ok_or_else(|| {
                 JsError::validation("arguments object requires callable identity".into())
             })?
         } else {
             self.heap
-                .property_get(anchor, template.callee_slot)
+                .property_get(anchor, template.callee_slot.index())
                 .expect("arguments template has a callee accessor")
         };
-        properties[template.iterator_slot] = iterator;
+        properties[template.iterator_slot.index()] = iterator;
         Ok(Some((anchor.shape(), properties)))
     }
 
@@ -381,7 +380,7 @@ impl Vm {
         length: Atom,
         callee: Atom,
         iterator: Value,
-    ) -> Option<(u32, usize, usize, usize)> {
+    ) -> Option<(u32, SlotIndex, SlotIndex, SlotIndex)> {
         let (shape, length_slot) =
             self.object_property_slot(arguments, property_key::PropertyKey::string(length))?;
         let (_, callee_slot) =
@@ -400,13 +399,13 @@ impl Vm {
     fn arguments_template_values(
         &self,
         object: &crate::heap::Object,
-        (callee_slot, iterator_slot): (usize, usize),
+        (callee_slot, iterator_slot): (SlotIndex, SlotIndex),
         expose_callee: bool,
     ) -> Option<[Value; ARGUMENTS_OBJECT_PROPERTY_COUNT]> {
         let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
-        properties[iterator_slot] = self.heap.property_get(object, iterator_slot)?;
+        properties[iterator_slot.index()] = self.heap.property_get(object, iterator_slot.index())?;
         if !expose_callee {
-            properties[callee_slot] = self.heap.property_get(object, callee_slot)?;
+            properties[callee_slot.index()] = self.heap.property_get(object, callee_slot.index())?;
         }
         Some(properties)
     }

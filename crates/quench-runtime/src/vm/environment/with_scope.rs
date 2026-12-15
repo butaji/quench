@@ -1,6 +1,7 @@
 //! Vm environment: with scope.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     pub(in crate::vm) fn with_binding(
@@ -90,7 +91,7 @@ impl Vm {
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
             self.heap.environment(environment)
         {
-            let with_objects = scope.with_objects();
+            let with_objects = self.heap.scope_view(*scope).with_objects();
             inherited_count += with_objects.len();
             before_binding &= boundary != Some(environment);
             if before_binding && !with_objects.is_empty() {
@@ -116,8 +117,9 @@ impl Vm {
     ) -> usize {
         let owner_depth = named_owner.and_then(|owner| {
             let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(owner)?;
-            let pc = &scope.binding_site_pc()?;
-            let program = self.programs.get(super::super::ProgramId::from_raw(scope.program()?))?;
+            let view = self.heap.scope_view(*scope);
+            let pc = &view.binding_site_pc()?;
+            let program = self.programs.get(super::super::ProgramId::from_raw(view.program()?))?;
             let metadata = program.function_get(*function as usize)?;
             let site = &metadata.binding_sites[metadata.binding_sites.binary_search_by_key(pc, |site| site.resume_pc).ok()?];
             let crate::bytecode::EvalBindingLocation::Capture { slot, .. } = binding.location else { return None; };
@@ -210,18 +212,17 @@ impl Vm {
         )
     }
 
-    pub(in crate::vm) fn store_with_binding(
+    pub(in crate::vm) fn store_with_binding<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some((object, _)) = self.find_with_binding(p, owner, atom)? else {
             return Ok(false);
         };
-        self.set_property_with_program_mode(p, object, atom, value, strict)?;
+        self.set_property_with_program_mode::<S>(p, object, atom, value)?;
         Ok(true)
     }
 

@@ -268,7 +268,7 @@ fn middle_link_retires_only_its_code(heap: &mut Heap, middle: Value, other: Valu
     };
     let code = subscribed(heap, through_middle);
     heap.set_object_shape(other, 2);
-    assert!(heap.object(other).unwrap().was_used_as_prototype());
+    assert!(heap.object_was_used_as_prototype(other));
     assert!(
         code.is_published(),
         "another prototype's layout change leaves the code"
@@ -294,7 +294,7 @@ fn holder_chain_survives_middle_shape(heap: &mut Heap, holder: Value, middle: Va
         code.is_published(),
         "a prototype no longer above the holder changes nothing it read"
     );
-    let subject = heap.object(holder).unwrap().watched_subject().unwrap();
+    let subject = heap.object_watched_subject(holder).unwrap();
     heap.dependencies_mut().release(subject);
     assert!(!code.is_published(), "a link's death retires the code");
 }

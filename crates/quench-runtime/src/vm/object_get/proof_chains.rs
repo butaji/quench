@@ -1,10 +1,12 @@
 //! Vm object get: proof chains.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::LayoutId;
 
-#[path = "proof_chains/chain_cells.rs"]
-mod chain_cells;
+#[path = "proof_chains/chain_holds.rs"]
+mod chain_holds;
 
 /// The answer of a data slot `slot` that the walk found `depth` prototypes up: an own slot for the
 /// receiver, an inherited one otherwise.
@@ -179,7 +181,7 @@ impl Vm {
         };
         // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
         // module or arguments object; side descriptors could name the key outside its shape.
-        let inherits = !data.has_side_descriptors(self.heap.extras_arena()) && !self.needs_meta_index_fallback(data);
+        let inherits = !data.has_side_descriptors(&self.heap.extras_arena) && !self.needs_meta_index_fallback(data);
         match word.kind() {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             KIND_OWN => Some(Some(unsafe {
@@ -301,7 +303,7 @@ impl Vm {
 
     /// The kind of the own slot `slot` of `link`: an accessor with its getter, or data. `None`
     /// where the slot's attributes cannot be read.
-    fn own_slot_kind(&self, link: &crate::heap::Object, slot: usize) -> Option<OwnSlot> {
+    fn own_slot_kind(&self, link: &crate::heap::Object, slot: SlotIndex) -> Option<OwnSlot> {
         if !self.shape_may_have_accessors(link.shape()) {
             return Some(OwnSlot::Data);
         }
@@ -316,7 +318,7 @@ impl Vm {
     /// The step past `link` where its shape holds no own slot for the key: the walk stops where a
     /// side descriptor may name the key, else goes on to the prototype.
     fn prove_unslotted_link(&self, link: &crate::heap::Object) -> LinkStep {
-        if link.has_side_descriptors(self.heap.extras_arena()) || self.needs_meta_index_fallback(link) {
+        if link.has_side_descriptors(&self.heap.extras_arena) || self.needs_meta_index_fallback(link) {
             return LinkStep::Stop(ProvedLoad::Unproved);
         }
         proto_link_step(link.proto())
@@ -327,20 +329,19 @@ impl Vm {
     fn prove_data_link(
         &self,
         link: &crate::heap::Object,
-        slot: usize,
+        slot: SlotIndex,
         depth: u8,
     ) -> Option<LinkStep> {
-        let value = self.heap.property_get(link, slot)?;
-        let slot = u32::try_from(slot).ok()?;
-        Some(LinkStep::Found(data_slot_answer(depth, slot), value))
+        let value = self.heap.property_get(link, slot.index())?;
+        Some(LinkStep::Found(data_slot_answer(depth, slot.word()), value))
     }
 
     /// Whether the walk must stop at the link `link`: a namespace, a deferred module, an arguments
     /// object, or a dictionary shape, whose layout does not fix the answer for a key.
     fn link_is_opaque(&self, link: &crate::heap::Object) -> bool {
-        link.is_module_namespace(self.heap.extras_arena())
-            || link.deferred_module(self.heap.extras_arena()).is_some()
-            || link.is_arguments_object(self.heap.extras_arena())
+        link.is_module_namespace(&self.heap.extras_arena)
+            || link.deferred_module(&self.heap.extras_arena).is_some()
+            || link.is_arguments_object(&self.heap.extras_arena)
             || self.shape_is_dictionary(link.shape())
     }
 
@@ -354,19 +355,17 @@ impl Vm {
         prototype: Value,
         depth: u8,
         current: Value,
-        slot: usize,
+        slot: SlotIndex,
         getter: Option<Value>,
     ) -> ProvedLoad {
         // An own accessor is a fact of the receiver's layout as an own data slot
         // is (a non-dictionary shape fixes each slot's kind); an inherited one
         // is held under the prototypes passed.
-        if let Ok(slot) = u32::try_from(slot) {
-            let answer =
-                super::super::symbol_load_proof::SymbolLoadAnswer::Getter { hops: depth, slot };
-            // Only an entry the chain's subjects hold is refined.
-            if self.prove_symbol_chain(layout, key, prototype, depth, answer, current) {
-                self.refine_getter_fact(layout, key, depth, slot, current);
-            }
+        let slot = slot.word();
+        let answer = super::super::symbol_load_proof::SymbolLoadAnswer::Getter { hops: depth, slot };
+        // Only an entry the chain's subjects hold is refined.
+        if self.prove_symbol_chain(layout, key, prototype, depth, answer, current) {
+            self.refine_getter_fact(layout, key, depth, slot, current);
         }
         ProvedLoad::Getter(getter)
     }
@@ -421,7 +420,7 @@ impl Vm {
         let (Some(key32), Some(data)) = (key.key32(), self.heap.object(holder)) else {
             return;
         };
-        let kind = match self.slot_accessor(data.shape(), slot as usize) {
+        let kind = match self.slot_accessor(data.shape(), SlotIndex::from_word(slot)) {
             super::super::SlotAccessor::Getter => KIND_GETTER_SLOT,
             super::super::SlotAccessor::Pair => KIND_GETTER_PAIR,
             super::super::SlotAccessor::Attributes => KIND_GETTER,

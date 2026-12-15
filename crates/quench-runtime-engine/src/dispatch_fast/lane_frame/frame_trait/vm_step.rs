@@ -1,6 +1,7 @@
 //! The host routes of the lane frame: operators, decisions, constant fields, protocol steps and environment
 //! slots, each answered by the step that owns it.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
@@ -8,7 +9,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(never)]
     pub(super) fn out_of_line_protocol(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         step: Protocol,
         operands: [Option<Register>; 2],
     ) -> Option<(u64, Boxing)> {
@@ -35,7 +36,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline]
     fn frame_protocol(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         protocol: Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(u64, Boxing)> {
@@ -67,7 +68,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
 
     /// The value of a protocol step's operand register, where the step names one.
     #[inline(always)]
-    fn step_operand(&mut self, stage: &mut Concrete, register: Option<Register>) -> Option<Value> {
+    fn step_operand(&mut self, stage: &mut Concrete<Arenas>, register: Option<Register>) -> Option<Value> {
         self.operand_word(stage, Operand::register(register?))
             .map(Value::from_bits)
     }

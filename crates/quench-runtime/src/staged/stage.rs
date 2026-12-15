@@ -2,6 +2,10 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
+use quench_rows::ShapeId;
+
+#[path = "stage/arena.rs"]
+mod arena;
 #[path = "stage/table.rs"]
 mod table;
 #[path = "stage/window.rs"]
@@ -15,6 +19,9 @@ pub use kinds::{AllocKind, CallKind};
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
+pub use arena::{Family, Id, IdField, Resolve};
+pub use arena::family_base;
+pub(crate) use arena::{id_of_bits, id_of_index, load_id};
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 
@@ -45,7 +52,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
     #[inline(always)]
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         self.site(u64::from(shape))
     }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's
@@ -243,10 +250,10 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// ToBoolean of the Number whose IEEE double bits are `bits` (`number_truthiness` at f64).
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond;
     /// Whether the shape word `shape` is one of `shapes`, sorted.
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// The effect a row declares: a callee of `kind` runs here.
     fn call(&mut self, kind: CallKind);
     /// The effect a row declares: storage of `kind` is allocated here, and a collection may come due.
@@ -361,9 +368,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
-    /// The base of `table`.
-    fn table(&mut self, table: Table) -> Self::Word;
-
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
@@ -469,13 +473,20 @@ pub trait Stage: Machine + crate::projection::Sealed {
         super::spans::case_first_change_by_rows(self, source, length, upper)
     }
 
-    /// Whether the encoded prototype link `target` lies on the chain of object record `object`, as
-    /// `(decided, holds)`, at most `max_depth` links past the first, in the record table `records`.
-    /// A link naming no object record, or a longer chain, is undecided (the caller's residual).
+}
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+
+    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
+    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
+    /// first are followed, and a link naming no object
+    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
+    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
+    /// specializer emits it; a stage that knows its words loops.
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
@@ -483,8 +494,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
     where
         Self: Sized,
     {
-        super::object::walk_prototypes(self, records, object, target, max_depth)
+        super::object::walk_prototypes(self, object, target, max_depth)
     }
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
 }
 
 /// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per

@@ -87,7 +87,7 @@ fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlo
 fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[AotSlot]) -> AotSlot {
     let owner = base
         .register_index()
-        .map(|register| state[usize::from(register)]);
+        .map(|register| state[register.index()]);
     if ctx.scope.prototype == Some(atom)
         && let Some(prototype) = owner.and_then(prototype_base)
     {
@@ -130,7 +130,7 @@ fn construct_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlot
         return None;
     }
     let callee = state
-        .get(usize::from(instruction.register_b()))
+        .get(instruction.register_b().index())
         .copied()
         .unwrap_or(AotSlot::UNKNOWN);
     match callee.ty.body_index() {
@@ -168,7 +168,7 @@ fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotS
     match instruction.op() {
         // An increment defines a Number, or a BigInt off one; `never` off `never`.
         crate::bytecode::Op::IncDec => {
-            let source = state[usize::from(instruction.register_b())].ty;
+            let source = state[instruction.register_b().index()].ty;
             let ty = if source == Type::NEVER {
                 Type::NEVER
             } else if source.is_subtype(Type::NUMBER) {
@@ -204,20 +204,20 @@ fn operation_value(
         Some(Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. }) => {
             resolved(ctx, ctx.scope.binding(ctx.id, slot))
         }
-        Some(Operation::LoadCapture { depth, slot, .. }) => ctx
+        Operation::LoadCapture { depth, slot, .. } => ctx
             .scope
             .owner(ctx.id, depth)
             .map_or(AotSlot::UNKNOWN, |owner| {
                 resolved(ctx, ctx.scope.binding(owner, slot))
             }),
-        Some(Operation::Allocate {
+        Operation::Allocate {
             allocation: Allocation::Closure { function },
             ..
         }) => AotSlot::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
-        Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),
-        _ => computed_value(ctx, instruction, operation, state),
-    }
+        Operation::LoadThis { .. } if !ctx.is_root => this_fact(ctx),
+        _ => return None,
+    })
 }
 
 /// The fact of an operation that computes its value: a Number, a Boolean, `undefined`, an element read or

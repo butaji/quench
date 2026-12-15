@@ -1,5 +1,6 @@
 //! dispatch_fast: lane native calls.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 
@@ -19,12 +20,12 @@ pub(super) unsafe fn call_window_in_lane<'a>(r: Registers, i: &LaneInstruction) 
 #[inline(always)]
 pub(super) unsafe fn window_in_lane<'a>(
     r: Registers,
-    window: u16,
+    window: Register,
     i: &LaneInstruction,
 ) -> &'a [Value] {
     unsafe {
         std::slice::from_raw_parts(
-            r.0.add(usize::from(window)),
+            r.0.add(window.index()),
             usize::from(ImmediateLayout::argument_count(i.imm())),
         )
     }
@@ -131,7 +132,7 @@ const _: [fn(quench_runtime::tier_surface::Native) -> bool; 2] = [in_place_in_lo
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {
-    matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+    matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
 }
 
 /// The lane's side of a call record's completion (`call_complete::CallCompleted`, `native_complete_in_lane`).
@@ -142,27 +143,27 @@ pub(super) struct LaneCompleted {
     pub(super) ip: Ip,
 }
 
-impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneCompleted {
+impl quench_runtime::staged::call_complete::CallCompleted<Concrete<Arenas>> for LaneCompleted {
     type Out = Resumed;
 
-    fn registers(&mut self, _: &mut Concrete) -> u64 {
+    fn registers(&mut self, _: &mut Concrete<Arenas>) -> u64 {
         // SAFETY: the running lane's context.
         unsafe { (*self.cx).registers }.0.expose_provenance() as u64
     }
 
-    fn returned(&mut self, _: &mut Concrete, value: u64) -> Resumed {
+    fn returned(&mut self, _: &mut Concrete<Arenas>, value: u64) -> Resumed {
         let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
             if unsafe { !(*cx).inline_calls && hosts_script_calls_in_lane(cx) } {
-                return Resumed::Exit(return_script_frame_in_lane(cx, ip, value, true));
+                return Resumed::Exit(return_script_frame_in_lane(cx, ip, value));
             }
             return Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value));
         };
         resumed
     }
 
-    fn following(&mut self, _: &mut Concrete) -> Resumed {
+    fn following(&mut self, _: &mut Concrete<Arenas>) -> Resumed {
         // SAFETY: the running lane's context.
         Resumed::At(
             unsafe { (*self.cx).registers },
@@ -239,10 +240,7 @@ fn promise_catch_in_lane(
     let then = vm.plain_named_load(receiver, then_atom)?;
     if !matches!(
         vm.function_record(then),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::PromiseThen),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::PromiseThen))
     ) {
         return None;
     }
@@ -267,15 +265,14 @@ pub(super) fn call_native_in_lane(
     if !native.runs_from_lane() {
         return None;
     }
-    call_native_out_in_lane(cx, ip, native, callee, receiver, args)
+    call_native_admitted_in_lane(cx, ip, native, callee, receiver, args)
 }
 
-/// `call_native_in_lane` past its admission: the native's call out of the lane,
-/// beside its activations where the native admits it, else from its frame
-/// (`call_from_frame_in_lane`), as `call_array_callback_miss` calls an array's callback method,
-/// which no shortcut answers.
+/// `call_native_in_lane` past its admission: the native's call out of the lane, beside its
+/// activations where the native admits it, else from its frame (`call_from_frame_in_lane`), as
+/// `call_array_callback_miss` calls an array's callback method, which no shortcut answers.
 #[inline(always)]
-pub(super) fn call_native_out_in_lane(
+pub(super) fn call_native_admitted_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     native: Native,
@@ -302,7 +299,7 @@ pub(super) fn call_native_out_in_lane(
     call_native_copied_out(cx, ip, native, callee, receiver, args, held)
 }
 
-/// `call_native_out_in_lane` for a window it cannot hold in place: the values are copied before
+/// `call_native_admitted_in_lane` for a window it cannot hold in place: the values are copied before
 /// activations become frames, which moves the registers they may lie in; the frames then hold
 /// what the call passes. A native that observes frames only through the points
 /// `materialize_deferred_lane` guards runs beside the activations; the first such point makes

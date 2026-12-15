@@ -80,7 +80,13 @@ impl FunctionCompiler<'_, '_> {
             .and_then(|scope| scope.stack.map(|stack| (stack, scope.asynchronous)))
             .expect("disposal handler has a stack local");
         self.emit_disposal();
-        let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let normal_exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let exceptional_target = self.code.len() as u32;
         self.emit_throwing_disposal(stack_atom, error, asynchronous);
         let return_target = context
@@ -109,10 +115,22 @@ impl FunctionCompiler<'_, '_> {
     fn emit_throwing_disposal(&mut self, stack_atom: Atom, error: Atom, asynchronous: bool) {
         let original_error = self.load_atom(error);
         let stack = self.load_atom(stack_atom);
-        let skip_uninitialized_stack = self.emit(Op::JumpFalse, stack, 0, 0, 0);
+        let skip_uninitialized_stack = self.emit(
+            Op::JumpFalse,
+            stack,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.emit_disposal_with_completion(stack, original_error, asynchronous);
         self.patch(skip_uninitialized_stack);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            original_error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
     }
 
     fn emit_disposal_with_completion(
@@ -134,10 +152,10 @@ impl FunctionCompiler<'_, '_> {
             .method_sites
             .push((method_atom, cache, vec![completion], None));
         let result = self.reg();
-        self.emit(Op::CallMethod, result, stack, 0, site);
+        self.emit(Op::CallMethod, result, stack, Register::from_raw(0), site);
         if asynchronous {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, result, 0, 0);
+            self.emit(Op::Await, awaited, result, Register::from_raw(0), 0);
         }
     }
 
@@ -174,7 +192,7 @@ impl FunctionCompiler<'_, '_> {
             .stack = Some(atom);
         let constructor = self.load_name(crate::bytecode::INTRINSIC_DISPOSABLE_STACK_BINDING);
         let stack = self.reg();
-        self.emit(Op::Construct, stack, constructor, 0, 0);
+        self.emit(Op::Construct, stack, constructor, Register::from_raw(0), 0);
         self.store_atom(atom, stack);
         self.load_atom(atom)
     }
@@ -188,7 +206,13 @@ impl FunctionCompiler<'_, '_> {
         };
         let asynchronous = scope.asynchronous;
         let stack = self.load_atom(atom);
-        let skip_uninitialized_stack = self.emit(Op::JumpFalse, stack, 0, 0, 0);
+        let skip_uninitialized_stack = self.emit(
+            Op::JumpFalse,
+            stack,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let method_atom = self.owner.atom(if asynchronous {
             "disposeAsync"
         } else {
@@ -201,10 +225,10 @@ impl FunctionCompiler<'_, '_> {
             .method_sites
             .push((method_atom, cache, Vec::new(), None));
         let result = self.reg();
-        self.emit(Op::CallMethod, result, stack, 0, site);
+        self.emit(Op::CallMethod, result, stack, Register::from_raw(0), site);
         if asynchronous {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, result, 0, 0);
+            self.emit(Op::Await, awaited, result, Register::from_raw(0), 0);
         }
         self.patch(skip_uninitialized_stack);
     }
@@ -223,7 +247,7 @@ impl FunctionCompiler<'_, '_> {
             .method_sites
             .push((atom, cache, vec![value], None));
         let result = self.reg();
-        self.emit(Op::CallMethod, result, stack, 0, site);
+        self.emit(Op::CallMethod, result, stack, Register::from_raw(0), site);
         result
     }
 }

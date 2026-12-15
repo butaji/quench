@@ -80,7 +80,7 @@ pub unsafe fn capture_view(capture: *const usize) -> (Option<(*const Value, usiz
     // SAFETY: as the caller promises.
     (
         unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
+            quench_runtime::tier_surface::EnvironmentRuns::native_storage_view(capture_reads(
                 capture,
             ))
         },
@@ -125,9 +125,40 @@ pub fn direct_operation(
         .filter(|operation| operation.direct_helper())
 }
 
+/// Array literal effects shared by the lane and the packed native helper.
+/// Decoding is pure. Only the running lane can allocate or write the array.
+pub enum ArrayEffect {
+    Make(quench_runtime::bytecode::Register, quench_runtime::staged::Allocation),
+    Define {
+        array: quench_runtime::bytecode::Register,
+        value: quench_runtime::bytecode::Register,
+        index: u32,
+    },
+}
+
+impl ArrayEffect {
+    pub fn decode(instruction: WideInstruction) -> Option<Self> {
+        use quench_runtime::staged::Allocation;
+        if instruction.result_flags() != 0 || instruction.writes_current_this() {
+            return None;
+        }
+        if instruction.op().is_define_array_element() {
+            return Some(Self::Define {
+                array: instruction.register_b(),
+                value: instruction.register_a(),
+                index: instruction.imm(),
+            });
+        }
+        let (result, allocation @ Allocation::Array { .. }) = Allocation::decode(instruction, &[])? else {
+            return None;
+        };
+        Some(Self::Make(result, allocation))
+    }
+}
+
 /// Whether the packed helper runs `instruction` directly, so the planner packs its step (`steps::packed_words`).
 pub fn family_covers(instruction: quench_runtime::bytecode::WideInstruction) -> bool {
-    direct_operation(instruction).is_some()
+    direct_operation(instruction).is_some() || ArrayEffect::decode(instruction).is_some()
 }
 
 /// The construct plan cache entry `callee` owns, when it names a heap cell.
@@ -157,7 +188,7 @@ pub fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
 }
 
 /// The one register `registers` names, when they name exactly one.
-fn single_register(mut registers: impl Iterator<Item = u16>) -> Option<u16> {
+fn single_register(mut registers: impl Iterator<Item = Register>) -> Option<Register> {
     let first = registers.next()?;
     registers.all(|register| register == first).then_some(first)
 }
@@ -166,21 +197,22 @@ fn single_register(mut registers: impl Iterator<Item = u16>) -> Option<u16> {
 /// through, when there is exactly one: the direct accesses', or in a body with none, its
 /// vector accesses' (`WasmMemoryAddress`) when the prologue binds it, as lowering binds a
 /// memory32 memory once per call.
-pub fn memory_register(function: &Function) -> Option<u16> {
+pub fn memory_register(function: &Function) -> Option<Register> {
     let instructions = || function.code.iter().map(|packed| function.widened(*packed));
-    let direct =
-        instructions().filter_map(quench_runtime::staged::wasm_memory::bound_memory_register);
+    let direct = instructions().filter_map(|instruction| {
+        quench_runtime::staged::wasm_memory::bound_memory_register(instruction).map(Register::from_raw)
+    });
     single_register(direct).or_else(|| {
         let vector = single_register(
             instructions()
                 .filter(|instruction| quench_runtime::staged::wasm_memory_address(instruction.op()))
-                .map(|instruction| instruction.c()),
+                .map(|instruction| Register::from_raw(instruction.c())),
         )?;
         instructions()
             .take_while(|instruction| quench_runtime::staged::wasm_setup_family(instruction.op()))
             .any(|instruction| {
                 quench_runtime::staged::wasm_instance_binding(instruction.op())
-                    && instruction.a() == vector
+                    && instruction.register_a() == vector
             })
             .then_some(vector)
     })
@@ -206,7 +238,7 @@ pub fn fields_fit_in_lane(instruction: WideInstruction, function: &Function) -> 
         || u32::from(instruction.b()) + u32::from(instruction.c()) <= u32::from(registers);
     let pair_fits = op.immediate_layout() != ImmediateLayout::RegisterPair || {
         let (first, second) = ImmediateLayout::register_pair(instruction.imm());
-        first < registers && second < registers
+        first.raw() < registers && second.raw() < registers
     };
     registers_fit && window_fits && pair_fits
 }
@@ -248,13 +280,13 @@ fn field_base_fits(value: u16, registers: u16) -> bool {
     value == quench_runtime::bytecode::FieldBase::NESTED
         || quench_runtime::bytecode::FieldBase(value)
             .register_index()
-            .is_none_or(|register| register < registers)
+            .is_none_or(|register| register.raw() < registers)
 }
 
 fn operand_fits(value: u16, registers: u16) -> bool {
     quench_runtime::bytecode::Operand(value)
         .register_index()
-        .is_none_or(|register| register < registers)
+        .is_none_or(|register| register.raw() < registers)
 }
 
 /// Whether the result register of `instruction` (`op`) is one the frame reads back: a lane call's

@@ -228,11 +228,7 @@ impl Vm {
                     .unwrap_or(Value::UNDEFINED),
             };
             let result = self.heap.root_value(result_root).unwrap();
-            if self
-                .heap
-                .grow_array_elements(result, |elements, arena| elements.push(arena, value))
-                .is_none()
-            {
+            if self.heap.push_array_element(result, value).is_none() {
                 unreachable!("fresh copy target remains an array");
             }
         }
@@ -277,17 +273,9 @@ impl Vm {
         }
         let values = self
             .heap
-            .array(source)
-            .expect("matched an array above")
-            .elements(self.heap.extras_arena())
-            .values_cow(self.heap.element_arena())
-            .to_vec();
-        let elements = crate::heap::ArrayElements::from_slice(self.heap.element_arena_mut(), &values);
-        let (target, arena) = self
-            .heap
-            .array_elements_mut(array)
+            .retained_array_elements(source)
             .expect("matched an array above");
-        std::mem::replace(target, elements).release(arena);
+        self.heap.replace_array_elements(array, values);
         true
     }
 }

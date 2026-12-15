@@ -1,6 +1,7 @@
 //! The Number's remainder, Math and integer rows: `%`, the Math functions of one Number, `Math.min` and `Math.max`,
 //! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
 
+use std::marker::PhantomData;
 use super::*;
 use crate::staged::call_native::{MathCall, NumberNative, step_number_native_of};
 use crate::staged::math::FloatUnary;
@@ -13,7 +14,7 @@ use crate::staged::numeric::{
 #[inline(always)]
 fn remainder(frame: &mut Places, domain: Domain) -> bool {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    staged(
+    number_step(
         frame,
         NumberOperation::Remainder(RemainderOperation {
             destination: DEST,
@@ -24,7 +25,7 @@ fn remainder(frame: &mut Places, domain: Domain) -> bool {
             divisor_nonzero: false,
             mode: crate::staged::ArithmeticMode::Canonical,
         }),
-        Kind::<{ numeric::kind::REMAINDER }>,
+        PhantomData::<numeric::kind::Remainder_>,
     )
     .is_some()
 }
@@ -56,7 +57,7 @@ fn extreme_row<const K: u8>(mut frame: Places) -> Out {
         right: Operand::register(RIGHT),
         maximum: K == MAX,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::EXTREME }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Extreme_>).is_some();
     finish(frame, done)
 }
 
@@ -67,14 +68,14 @@ fn imul_row<const SPEC: bool>(mut frame: Places) -> Out {
     // run-time fields every row of the shard shares it, so LLVM kept it as a call.
     #[inline(always)]
     fn product(frame: &mut Places) -> bool {
-        staged(
+        number_step(
             frame,
             NumberOperation::Imul(ImulOperation {
                 destination: DEST,
                 left: Operand::register(LEFT),
                 right: Operand::register(RIGHT),
             }),
-            Kind::<{ numeric::kind::IMUL }>,
+            PhantomData::<numeric::kind::Imul_>,
         )
         .is_some()
     }
@@ -100,14 +101,14 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
         SIGN => FloatUnary::Sign,
         _ => FloatUnary::Sqrt,
     };
-    let done = staged(
+    let done = number_step(
         &mut frame,
         NumberOperation::Math(MathOperation {
             destination: DEST,
             source: Operand::register(LEFT),
             operation,
         }),
-        Kind::<{ numeric::kind::MATH }>,
+        PhantomData::<numeric::kind::Math_>,
     )
     .is_some();
     finish(frame, done)
@@ -150,7 +151,7 @@ fn int_case_row(mut frame: Places) -> Out {
         maximum,
         count,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::INT_CASE }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::IntCase_>).is_some();
     finish(frame, done)
 }
 
@@ -164,32 +165,31 @@ fn neg_row(mut frame: Places) -> Out {
         operation: NumberUnary::Negate,
         domain: Domain::Float64,
     });
-    let done = staged(&mut frame, operation, Kind::<{ numeric::kind::UNARY }>).is_some();
+    let done = number_step(&mut frame, operation, PhantomData::<numeric::kind::Unary_>).is_some();
     finish(frame, done)
 }
 
 /// The unary rows: logical and Number negation.
 #[inline(always)]
 fn unary_row<const K: u8>(frame: Places) -> Out {
-    match K {
-        NOT => not_row(frame),
+    dispatch_static! { K,
+        NOT => not_row(frame, TruthRule::Coercive),
+        NOT_NF => not_row(frame, TruthRule::NullishOrFalse),
         _ => neg_row(frame),
     }
 }
 
 /// The Math, remainder, extreme, integer and unary rows; the rest of the Number kinds fall to `control_run`.
 #[inline(always)]
-pub(super) fn math_run<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>(
-    frame: Places,
-) -> Out {
-    match K {
+pub(super) fn math_run<const K: u8, const D: u8, const SPEC: bool>(frame: Places) -> Out {
+    dispatch_static! { K,
         REM => remainder_row::<SPEC>(frame),
         MATH_FIRST..=MATH_LAST => math_row::<K>(frame),
         MIN | MAX => extreme_row::<K>(frame),
         IMUL => imul_row::<SPEC>(frame),
         CLZ32 => leading_zeros_row(frame),
         INT_CASE => int_case_row(frame),
-        NOT | NEG => unary_row::<K>(frame),
-        _ => control_run::<K, D, A, B>(frame),
+        NOT | NOT_NF | NEG => unary_row::<K>(frame),
+        _ => control_run::<K, D>(frame),
     }
 }

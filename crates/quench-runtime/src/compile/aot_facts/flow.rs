@@ -105,7 +105,8 @@ pub(super) fn analyze_function(
 /// The parameter count the calls type one to one: none for a rest, generator or async function, whose
 /// parameters the calls do not type (`types::parameters`).
 fn arity_of(function: &Function) -> Option<u16> {
-    (!function.rest && !function.is_generator && !function.is_async).then_some(function.params)
+    (!function.rest && !function.kind.is_generator() && !function.kind.is_async())
+        .then_some(function.params)
 }
 
 impl Dataflow for Solver<'_> {
@@ -159,7 +160,7 @@ impl Solver<'_> {
         if let Some(types) = self.ctx.types {
             for index in 0..self.function.params {
                 if let Some(register) = self.function.promoted_register(index) {
-                    state[usize::from(register)] = AotSlot::of_class(
+                    state[register.index()] = AotSlot::of_class(
                         types.param(self.ctx.id, index),
                         types.param_class(self.ctx.id, index),
                     );
@@ -213,8 +214,8 @@ impl Record {
     /// Notes the reads and the calls `instruction` makes, from the facts before it.
     fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[AotSlot]) {
         for register in used_registers(instruction) {
-            if !state[usize::from(register)].is_number() {
-                self.unsafe_reads.insert(usize::from(register));
+            if !state[register.index()].is_number() {
+                self.unsafe_reads.insert(register.index());
             }
         }
         self.note_field_owner(ctx, instruction, pc, state);
@@ -255,7 +256,7 @@ impl Record {
         let arguments = invocation
             .arguments
             .registers(ctx.records)
-            .map(|register| state[usize::from(register)])
+            .map(|register| state[register.index()])
             .collect();
         let receiver = receiver_fact(ctx, invocation.receiver, callee, construct, state);
         self.calls.push(Call {
@@ -276,7 +277,7 @@ impl Record {
         self.writes.extend(events.writes);
         self.prototype_writes.extend(events.prototype_write);
         for register in instruction.written_registers() {
-            let index = usize::from(register);
+            let index = register.index();
             self.defs[index] =
                 Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
         }
@@ -313,9 +314,7 @@ impl Record {
 /// names a register.
 fn call_target(callee: crate::staged::Callee, state: &[AotSlot]) -> (Target, AotSlot) {
     match callee {
-        crate::staged::Callee::Register(register) => {
-            (Target::Register, state[usize::from(register)])
-        }
+        crate::staged::Callee::Register(register) => (Target::Register, state[register.index()]),
         crate::staged::Callee::Known(function) => {
             (Target::Known(u32::from(function)), AotSlot::UNKNOWN)
         }
@@ -334,7 +333,7 @@ fn receiver_fact(
 ) -> AotSlot {
     let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
     match receiver {
-        crate::staged::Receiver::Register(register) => state[usize::from(register)],
+        crate::staged::Receiver::Register(register) => state[register.index()],
         crate::staged::Receiver::This { path: None } if !ctx.is_root => AotSlot::of_class(
             this(),
             ctx.types

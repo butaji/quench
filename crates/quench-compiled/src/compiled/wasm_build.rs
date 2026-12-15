@@ -152,7 +152,7 @@ struct BodyEmitterParts<'a, 'b> {
     memory: MemoryArguments,
     call_conv: cranelift_codegen::isa::CallConv,
     instructions: &'a [WideInstruction],
-    selectors: Vec<u16>,
+    selectors: Vec<Register>,
     unrolled: Vec<Option<UnrolledLoop>>,
 }
 
@@ -215,7 +215,7 @@ fn body_instructions(
     function: &Function,
     plan: &Plan,
     unrolls: bool,
-) -> (Vec<WideInstruction>, Vec<u16>, Vec<Option<UnrolledLoop>>) {
+) -> (Vec<WideInstruction>, Vec<Register>, Vec<Option<UnrolledLoop>>) {
     let instructions: Vec<WideInstruction> = function
         .code
         .iter()
@@ -253,8 +253,8 @@ fn emit_body(emitter: &mut Emitter<'_, '_>, function: &Function, parameters: &[i
 }
 
 /// The registers some branch table dispatches on, sorted and without repeats.
-fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<u16> {
-    let mut selectors: Vec<u16> = instructions
+fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<Register> {
+    let mut selectors: Vec<Register> = instructions
         .iter()
         .enumerate()
         .filter(|(pc, instruction)| {
@@ -264,7 +264,7 @@ fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<u16> {
                     Some(Step::Flow(Flow::Table))
                 )
         })
-        .map(|(_, instruction)| instruction.a())
+        .map(|(_, instruction)| instruction.register_a())
         .collect();
     selectors.sort_unstable();
     selectors.dedup();
@@ -296,7 +296,7 @@ fn write_parameters(
     for (offset, ty) in plan.params.iter().enumerate() {
         let kind = Kind::of(*ty).expect("planned");
         emitter.write(
-            parameter_base + offset as u16,
+            Register::from_raw(parameter_base + offset as u16),
             kind,
             wasm_parameters[offset],
         );

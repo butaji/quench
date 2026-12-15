@@ -3,6 +3,8 @@
 //! target's shape settles without a descriptor wherever it holds the key configurable or not
 //! at all.
 
+use quench_rows::SlotIndex;
+
 use super::super::object::AtomClass;
 use super::super::*;
 use super::PropertyKey;
@@ -188,7 +190,7 @@ impl Vm {
         self.heap.array(target).is_some()
             && self
                 .object_data(target)
-                .is_some_and(|data| data.is_extensible(self.heap.extras_arena()) && !data.has_indexed_descriptors(self.heap.extras_arena()))
+                .is_some_and(|data| data.is_extensible(&self.heap.extras_arena) && !data.has_indexed_descriptors(&self.heap.extras_arena))
             && self.heap.string(key).is_some_and(|text| {
                 super::super::object_static::array_index(text.host_string()).is_some()
             })
@@ -244,8 +246,8 @@ impl Vm {
             .ordinary_object(target)
             .or_else(|| self.heap.ordinary_builtin_object(target))
             .filter(|data| {
-                !data.is_arguments_object(self.heap.extras_arena())
-                    && !data.has_side_descriptors(self.heap.extras_arena())
+                !data.is_arguments_object(&self.heap.extras_arena)
+                    && !data.has_side_descriptors(&self.heap.extras_arena)
                     && self.plain_named_key(atom)
             })
             .and_then(|data| {
@@ -272,7 +274,7 @@ impl Vm {
         let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
-                self.shape_slot_attributes(data.shape(), word.slot())
+                self.shape_slot_attributes(data.shape(), SlotIndex::from_word(word.slot()))
                     .is_some_and(|attributes| attributes.configurable),
             ),
             KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),
@@ -289,14 +291,14 @@ impl Vm {
             .heap
             .array(target)
             .and_then(|_| self.object_data(target))
-            .filter(|array| !array.is_arguments_object(self.heap.extras_arena()))?;
+            .filter(|array| !array.is_arguments_object(&self.heap.extras_arena))?;
         // An array's `length` is non-configurable and writable unless a descriptor says
         // otherwise; its elements are configurable unless a descriptor was recorded.
         if atom == self.atom.length {
-            return Some(!array.has_length_descriptor(self.heap.extras_arena()));
+            return Some(!array.has_length_descriptor(&self.heap.extras_arena));
         }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
-            return Some(array.is_extensible(self.heap.extras_arena()) && !array.has_indexed_descriptors(self.heap.extras_arena()));
+            return Some(array.is_extensible(&self.heap.extras_arena) && !array.has_indexed_descriptors(&self.heap.extras_arena));
         }
         None
     }
@@ -305,7 +307,7 @@ impl Vm {
     /// `shape_property_lookup` excludes and the indices it leaves to the caller.
     fn shape_names_own_keys(&self, target: Value) -> bool {
         match self.heap.ordinary_object(target) {
-            Some(data) => !data.is_arguments_object(self.heap.extras_arena()),
+            Some(data) => !data.is_arguments_object(&self.heap.extras_arena),
             None => {
                 self.heap.array(target).is_some()
                     || self.heap.is_map(target)

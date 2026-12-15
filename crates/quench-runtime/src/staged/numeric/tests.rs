@@ -3,18 +3,19 @@
 use crate::Value;
 use crate::bytecode::Operand;
 use crate::staged::numeric::{
-    ArithmeticOperation, IncDecOperation, RelationOperation, RemainderOperation,
+    ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
+    UnaryOperation,
 };
 use crate::staged::*;
 use crate::staged::test_frame::{Hooks, NumberProof, NumberWords, Numbers, TestFrame};
-use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary};
 mod float_and_relations;
 mod int32_arithmetic;
 
 /// A Number word a concrete frame holds in one of the two representations the staging
 /// names.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum NumberWord {
+pub(crate) enum NumberWord {
     Int(i32),
     Float(f64),
 }
@@ -112,7 +113,7 @@ fn number_frame(left: NumberWord, right: NumberWord) -> TestFrame<'static, Domai
 }
 
 /// The arithmetic result, or `None` where the operation left at its miss edge.
-fn concrete_arithmetic(
+pub(crate) fn concrete_arithmetic(
     left: NumberWord,
     right: NumberWord,
     operation: NumberArithmetic,
@@ -136,7 +137,7 @@ fn concrete_arithmetic_zero(
     (domain, overflow): (Domain, Overflow),
     zero: NegativeZero,
 ) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
         destination: 2,
@@ -155,13 +156,13 @@ fn concrete_arithmetic_zero(
     }
 }
 
-fn concrete_relation(
+pub(crate) fn concrete_relation(
     left: NumberWord,
     right: NumberWord,
     relation: NumberRelation,
     domain: Domain,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Relation(RelationOperation {
         left: Operand::register(0),
@@ -176,8 +177,12 @@ fn concrete_relation(
 }
 
 /// `++`/`--` of an int32 register, or `None` where it left at its miss edge.
-fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+pub(crate) fn concrete_increment(
+    value: i32,
+    decrement: bool,
+    overflow: Overflow,
+) -> Option<NumberWord> {
+    let mut stage = Concrete::new();
     let mut frame = number_frame(NumberWord::Int(value), NumberWord::Int(0));
     let operation = Operation::Number(NumberOperation::IncDec(IncDecOperation {
         destination: 2,
@@ -194,7 +199,7 @@ fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option
 
 /// The remainder result, or `None` where the operation left at its miss edge.
 fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Remainder(RemainderOperation {
         destination: 2,
@@ -209,5 +214,44 @@ fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Op
         Step::Value(_) => Some(number_at(&frame, 2)),
         Step::Unresolved => None,
         Step::Control(_) => panic!("a remainder transfers no control"),
+    }
+}
+
+/// The bitwise result of an int32 pair, or `None` where the operation left at its miss edge.
+pub(crate) fn concrete_bitwise(
+    left: NumberWord,
+    right: NumberWord,
+    operation: NumberBitwise,
+) -> Option<NumberWord> {
+    let mut stage = Concrete::new();
+    let mut frame = number_frame(left, right);
+    let operation = Operation::Number(NumberOperation::Bitwise(BitwiseOperation {
+        destination: 2,
+        left: Operand::register(0),
+        right: Operand::register(1),
+        operation,
+        mode: ArithmeticMode::Canonical,
+    }));
+    match step(&mut stage, &mut frame, operation) {
+        Step::Value(_) => Some(frame.values[2]),
+        Step::Unresolved => None,
+        Step::Control(_) => panic!("a bitwise operation transfers no control"),
+    }
+}
+
+/// The unary result of a Number in binary64, or `None` where the operation left at its miss edge.
+pub(crate) fn concrete_unary(value: NumberWord, operation: NumberUnary) -> Option<NumberWord> {
+    let mut stage = Concrete::new();
+    let mut frame = number_frame(value, NumberWord::Int(0));
+    let operation = Operation::Number(NumberOperation::Unary(UnaryOperation {
+        destination: 2,
+        source: Operand::register(0),
+        operation,
+        domain: Domain::Float64,
+    }));
+    match step(&mut stage, &mut frame, operation) {
+        Step::Value(_) => Some(frame.values[2]),
+        Step::Unresolved => None,
+        Step::Control(_) => panic!("a unary operation transfers no control"),
     }
 }

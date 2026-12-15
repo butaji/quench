@@ -4,6 +4,7 @@
 use super::*;
 use crate::bitset::BitSet;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {
     /// The for-in key snapshot of an ordinary `receiver` (`Vm::object_for_in_keys`), from one walk
@@ -73,9 +74,6 @@ impl Vm {
         let mut current = receiver;
         while !current.is_null() {
             if !self.shape_lists_enumerable_keys(current) {
-                return None;
-            }
-            if self.holds_index_keys(current) {
                 return None;
             }
             let data = self.object_data(current)?;
@@ -160,9 +158,9 @@ impl Vm {
     #[inline(always)]
     fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
-            !visited.insert_growing(atom as usize) && depth > 0
+            !visited.insert_growing(atom.index()) && depth > 0
         } else {
-            depth > 0 && visited.contains(atom as usize)
+            depth > 0 && visited.contains(atom.index())
         }
     }
 
@@ -183,17 +181,20 @@ impl Vm {
             .collect();
         let keys = self.array_of(&names);
         let slot_words = self.enumerated_slot_words(shape, &slots);
-        // The memo holds while the chain past the receiver keeps its cell (`chain_cell_to_end`).
+        // The memo holds while the chain past the receiver keeps its layouts (`hold_chain_to_end`).
         let prototype = chain.get(1).map_or(Value::NULL, |&(object, _)| object);
-        self.shape.for_in.own_keys = self.chain_cell_to_end(prototype).map(|cell| ForInOwnKeys {
+        let listed = ForInOwnKeys {
             shape,
             epoch,
             keys,
             slot_words,
             slots,
             prototype,
-            chain: cell,
-            stepped: None,
+            valid: std::cell::RefCell::new(None),
+            stepped: Default::default(),
+        };
+        self.shape.for_in.own_keys = HeldCache::hold(listed, |dependent| {
+            self.hold_chain_to_end(prototype, dependent)
         });
         if provable {
             self.shape.for_in.walked.record(keys, epoch, &chain[..1]);

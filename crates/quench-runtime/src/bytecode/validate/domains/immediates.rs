@@ -31,13 +31,16 @@ pub(super) fn operator_immediate_in_bounds(
         R::BinaryOperator => {
             instruction.binary_operator() <= crate::vm::operations::LAST_BINARY_OPERATOR
         }
-        role if let Some(code) = role.fixed_binary_operator() => instruction.binary_operator() == code,
+        R::AdditionOperator | R::MultiplicationOperator => role
+            .fixed_binary_operator()
+            .is_some_and(|code| instruction.binary_operator() == code),
         R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
         R::FunctionNamePrefix => {
             instruction.function_name_prefix() <= super::super::super::FUNCTION_NAME_PREFIX_SETTER
         }
         R::PropertyDefinitionMode => instruction.property_definition_mode().is_some(),
-        // Control-flow validation bounds the entries and checks that each is a jump.
+        // Control-flow validation bounds the entries and checks that each is a jump. The
+        // remaining roles are bounded by the site, index and register checks of their callers.
         R::IntCaseMinimum
         | R::BranchTableCases
         | R::FieldLookup
@@ -46,12 +49,47 @@ pub(super) fn operator_immediate_in_bounds(
         | R::LayoutEncoded
         | R::TemplateSiteIndex
         | R::Unused
-        | R::WideInstructionIndex => true,
+        | R::WideInstructionIndex
+        | R::ConstantIndex
+        | R::EnvironmentCloneIndex
+        | R::ClosureFunctionIndex
+        | R::ArrayLength
+        | R::AtomIndex
+        | R::LocalSlot
+        | R::GlobalLexicalIndex
+        | R::ArrayIndex
+        | R::RegExpLiteralSiteIndex
+        | R::LiteralTemplateIndex
+        | R::JumpTarget
+        | R::MethodSiteIndex
+        | R::ObjectSiteIndex
+        | R::SuperinstructionIndex => true,
         // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
         // validated them, and this build runs the image's code, not its module bytes.
+        #[cfg(not(feature = "wasm"))]
+        R::WasmSimdOperator
+        | R::WasmMemoryLoadOperator
+        | R::WasmMemoryStoreOperator
+        | R::WasmMemoryOffset
+        | R::WasmInstanceSlot
+        | R::WasmAtomicOperator
+        | R::WasmI32Immediate
+        | R::WasmI32UnaryOperator
+        | R::WasmI31Operator
+        | R::WasmExternalConversion
+        | R::WasmReferenceTarget
+        | R::WasmNonNullCheck
+        | R::WasmGcTypeIndex
+        | R::WasmGcField
+        | R::WasmExceptionFieldIndex
+        | R::WasmI64BinaryOperator
+        | R::WasmI64UnaryOperator
+        | R::WasmScalarConversionOperator
+        | R::WasmF32BinaryOperator
+        | R::WasmF32UnaryOperator
+        | R::WasmF64BinaryOperator
+        | R::WasmF64UnaryOperator => true,
         #[cfg(feature = "wasm")]
         _ => wasm_immediate_in_bounds(instruction),
-        #[cfg(not(feature = "wasm"))]
-        _ => true,
     }
 }

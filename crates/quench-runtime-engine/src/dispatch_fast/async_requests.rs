@@ -29,7 +29,7 @@ pub(crate) fn async_generator_next_in_lane(
     i: &LaneInstruction,
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
-    let generator = r.get(i.c);
+    let generator = r.get(Register::from_raw(i.c));
     if i.returns_from_frame() || !vm.requests_in_place(generator) {
         return None;
     }
@@ -62,7 +62,7 @@ pub(crate) fn async_generator_throw_in_lane(
     i: &LaneInstruction,
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
-    let generator = r.get(i.c);
+    let generator = r.get(Register::from_raw(i.c));
     if i.returns_from_frame() {
         return None;
     }
@@ -118,7 +118,7 @@ fn resume_request_in_lane(
         r,
         ip,
         generator,
-        r.get(i.b),
+        r.get(Register::from_raw(i.b)),
         sent,
         (
             Completion::AsyncRequest,
@@ -205,7 +205,7 @@ fn request_settled(
         Ok(()) => resume_after_call_in_lane(activation, memory, promise),
         Err(error) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(activation.call()))
+            Resumed::Exit(exit(context_in_lane(), LaneExit::At((activation.call()) as usize)))
         }
     }
 }

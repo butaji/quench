@@ -11,12 +11,12 @@ use super::abstract_objects::{ELEMENTS, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
-use crate::bytecode::{Operand, Register};
+use crate::bytecode::{Atom, Operand, Register};
 use crate::typed_ir::Type;
 
 /// The cell key of what stores of keys the solve does not know wrote: every read of the site
 /// joins it.
-pub const ANY_KEY: u32 = u32::MAX - 1;
+pub const ANY_KEY: Atom = Atom::from_raw(u32::MAX - 1);
 
 /// The keys that name elements: Numbers and BigInts.
 fn index() -> Type {
@@ -30,7 +30,7 @@ fn index() -> Type {
 pub(super) fn string_keys(
     program: &crate::ResidualProgram,
     names: &mut Vec<std::rc::Rc<str>>,
-) -> Vec<Option<u32>> {
+) -> Vec<Option<Atom>> {
     use std::collections::HashMap;
     let mut atoms: HashMap<_, _> = names.iter().cloned().zip(0u32..).collect();
     let mut keys = Vec::new();
@@ -46,7 +46,7 @@ pub(super) fn string_keys(
             (names.len() - 1) as u32
         });
         keys.resize(index + 1, None);
-        keys[index] = Some(*atom);
+        keys[index] = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -55,7 +55,7 @@ impl Abstract {
     /// An unknown spelling requires the general access even if the other
     /// alternatives all name known properties.
     #[cold]
-    fn string_keys(&self, key: Slot) -> Option<smallvec::SmallVec<[u32; 1]>> {
+    fn string_keys(&self, key: Slot) -> Option<smallvec::SmallVec<[Atom; 1]>> {
         if !key.ty.is_subtype(Type::language(crate::ValueType::String)) {
             return None;
         }
@@ -75,7 +75,7 @@ impl Abstract {
     }
 
     /// The one interned name a definition can install without coercing a key.
-    pub(super) fn property_atom(&self, key: Slot) -> Option<u32> {
+    pub(super) fn property_atom(&self, key: Slot) -> Option<Atom> {
         single_atom(&self.string_keys(key)?)
     }
 
@@ -91,7 +91,7 @@ impl Abstract {
         base: Slot,
         key: Slot,
         stored: &[Stored],
-    ) -> (Slot, Option<u32>) {
+    ) -> (Slot, Option<Atom>) {
         let Some(atoms) = self.string_keys(key) else {
             return (self.general_key(base, key, stored), None);
         };
@@ -103,6 +103,9 @@ impl Abstract {
     }
 
     fn general_key(&mut self, base: Slot, key: Slot, stored: &[Stored]) -> Slot {
+        if let Some(read) = self.view_read(base, key) {
+            return read;
+        }
         if !key.ty.is_subtype(index().join(Type::NULLISH)) {
             return self.any_property(base);
         }
@@ -126,7 +129,7 @@ impl Abstract {
     }
 
     /// The atom written on every path, if the key names just one.
-    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> Option<u32> {
+    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> Option<Atom> {
         if let Some(atoms) = self.string_keys(key) {
             for &atom in &atoms {
                 self.named_store(base, atom, value);
@@ -211,7 +214,7 @@ impl Abstract {
 }
 
 /// Several pool constants can still name the same property.
-fn single_atom(atoms: &[u32]) -> Option<u32> {
+fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     match atoms {
         [atom] => Some(*atom),
         _ => None,
@@ -264,7 +267,7 @@ impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
 impl Abstract {
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn field_owner(&mut self, site: Site, atom: u32) -> Option<u32> {
+    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<Atom> {
         use super::abstract_objects::Position;
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
@@ -296,10 +299,10 @@ impl Abstract {
 
     /// A field that can occupy one fixed slot without array or prototype
     /// semantics. This is independent of the number of instances at the site.
-    pub fn data_field(&self, site: Site, atom: u32) -> bool {
+    pub fn data_field(&self, site: Site, atom: Atom) -> bool {
         use super::Allocation;
         let allocation = self.allocation(site);
-        let Some(name) = self.objects.names.get(atom as usize) else {
+        let Some(name) = self.objects.names.get(atom.index()) else {
             return false;
         };
         if self.typed_table(site) {
@@ -328,7 +331,7 @@ impl Abstract {
         &mut self,
         receiver: AbstractValue,
         site: Site,
-        atom: u32,
+        atom: Atom,
         stored: &[Stored],
     ) -> Option<Slot> {
         let unique = stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some();
@@ -350,7 +353,7 @@ impl AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         object: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) {
         if stage.undecided() {
             return;

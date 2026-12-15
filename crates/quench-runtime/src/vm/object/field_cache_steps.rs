@@ -55,7 +55,7 @@ impl Vm {
         if index == NO_FIELD_ADD_SET {
             return Rung::Empty;
         }
-        match usize::from(self.field.add_sets[index as usize].len) {
+        match usize::from(self.field.tables.borrow().add_sets[index as usize].len) {
             0 => Rung::Empty,
             1 => Rung::Mono,
             len if len == FIELD_ADD_CACHE_WAYS => Rung::Mega,

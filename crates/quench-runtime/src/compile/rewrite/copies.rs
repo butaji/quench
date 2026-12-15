@@ -275,7 +275,13 @@ fn apply_forwarding(
         }
     }
     if forwarding.dead && !readers.is_empty() {
-        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[pc] = Instr::new(
+            NOP,
+            0,
+            0,
+            0,
+            0,
+        );
         changed.push(pc);
     }
 }

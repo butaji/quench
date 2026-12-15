@@ -25,11 +25,11 @@ impl Vm {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
         if let Some(object) = self.heap.record_array(target)
-            && !object.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+            && !object.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
             && (!object.has_extras()
-                || (!object.has_sparse_elements(self.heap.extras_arena()) && !object.is_arguments_object(self.heap.extras_arena())))
+                || (!object.has_sparse_elements(&self.heap.extras_arena) && !object.is_arguments_object(&self.heap.extras_arena)))
         {
-            return Some(object.element_len(self.heap.extras_arena(), self.heap.element_arena()));
+            return Some(object.element_len(&self.heap.extras_arena, &self.heap.element_arena));
         }
         self.own_array_length_general(target)
     }
@@ -41,8 +41,8 @@ impl Vm {
             Some(object) => object,
             None => self.heap.array(target)?,
         };
-        let dense_len = object.element_len(self.heap.extras_arena(), self.heap.element_arena());
-        (!object.is_arguments_object(self.heap.extras_arena()) && !object.is_one_based(self.heap.extras_arena(), self.heap.element_arena())).then(|| {
+        let dense_len = object.element_len(&self.heap.extras_arena, &self.heap.element_arena);
+        (!object.is_arguments_object(&self.heap.extras_arena) && !object.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)).then(|| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
@@ -58,14 +58,14 @@ impl Vm {
         let dense = length > 0
             && self.heap.sparse_length(object).is_none()
             && self.heap.array(object).is_some_and(|data| {
-                data.is_extensible(self.heap.extras_arena())
-                    && !data.is_arguments_object(self.heap.extras_arena())
-                    && !data.has_indexed_descriptors(self.heap.extras_arena())
+                data.is_extensible(&self.heap.extras_arena)
+                    && !data.is_arguments_object(&self.heap.extras_arena)
+                    && !data.has_indexed_descriptors(&self.heap.extras_arena)
                     && data
-                        .elements_if_backed(self.heap.extras_arena())
+                        .elements_if_backed(&self.heap.extras_arena)
                         .is_some_and(|elements| {
-                            elements.len(self.heap.element_arena()) == length
-                                && self.holes_unobserved(object, &elements.values_cow(self.heap.element_arena()))
+                            elements.len(&self.heap.element_arena) == length
+                                && self.holes_unobserved(object, &elements.values_cow(&self.heap.element_arena))
                         })
             });
         let writable_length = self
@@ -77,11 +77,11 @@ impl Vm {
         if !dense || !writable_length {
             return None;
         }
-        let (elements, arena) = self
+        let first = self
             .heap
-            .array_elements_mut(object)
-            .expect("dense array guard");
-        let first = super::index::mutable_array_elements(elements, arena).remove(arena, 0);
+            .array_mutation(object)
+            .expect("dense array guard")
+            .remove_element(0);
         Some(if first.is_deleted() {
             Value::UNDEFINED
         } else {
@@ -104,7 +104,7 @@ impl Vm {
     /// The length of a string primitive, in UTF-16 code units: its own `length`, which no
     /// prototype can shadow.
     pub fn string_length(&self, value: Value) -> Option<usize> {
-        self.heap.string(value).map(|string| string.len())
+        crate::staged::string_length::concrete_string_length(&self.heap, value)
     }
 
     /// Whether the object `target` has an own element or indexed descriptor at `index`.
@@ -251,6 +251,7 @@ impl Vm {
 
     /// Finds an existing canonical index atom without allocating. An absent
     /// atom proves that no string-keyed property for this index can exist.
+    #[quench_macros::test_visible]
     pub(super) fn lookup_array_index_atom(&self, index: usize) -> Option<Atom> {
         match u32::try_from(index) {
             Ok(index) if index < u32::MAX => self.atom.array_index.get(index),

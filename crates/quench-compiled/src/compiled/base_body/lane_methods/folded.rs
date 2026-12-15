@@ -16,6 +16,8 @@ pub(super) struct FoldedInputs {
     pub(super) invalidation: Invalidation,
     /// The argument facts the body's callers prove, which its entry need not test (`BodySpec::key`).
     pub(super) key: ArgFacts,
+    /// The frame registers the parameters enter in (`BodySpec::param_registers`).
+    param_registers: Vec<quench_runtime::bytecode::Register>,
 }
 
 #[quench_macros::ext(CompiledFoldedBodyVm)]
@@ -49,7 +51,11 @@ impl Vm {
             body,
         );
         let classes = self.class_prototypes(program, function, region.instructions(), parameters);
+        let param_registers = (0..body.params)
+            .filter_map(|index| crate::compiled::region_facts::parameter_register(body, usize::from(index)))
+            .collect();
         Some(FoldedInputs {
+            param_registers,
             region,
             callees,
             seen,
@@ -115,26 +121,6 @@ impl Vm {
             })
     }
 
-    /// The feedback owners (`SpecializedRegion::site_owner`) of the PCs of `function`'s view, which a body's plan
-    /// subscribes to.
-    fn site_owners(&self, function: u32, pcs: std::ops::RangeInclusive<usize>) -> Box<[u32]> {
-        self.programs
-            .views_in_lane(self.active.program)
-            .and_then(|views| views.get(function as usize))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map(|view| {
-                // SAFETY: the view's first record is its own region's, and every PC of the region is one of its records.
-                pcs.map(|pc| unsafe {
-                    quench_runtime::vm::engine_types::SpecializedRegion::site_owner(
-                        view.records.base(),
-                        pc,
-                    )
-                })
-                .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// The typed array kind each element record in `region`'s header observed (`dispatch_fast::typed_element_kind`).
     fn typed_element_kinds(
         &self,
@@ -170,6 +156,7 @@ impl Vm {
             function,
             pcs.clone(),
         );
+        let observed = crate::compiled::lane_interface::call_argument_observations(self, function, pcs.clone());
         let spec = BodySpec {
             function,
             registers,
@@ -180,6 +167,8 @@ impl Vm {
             seen: &inputs.seen,
             kinds: &specializations,
             typed: &typed,
+            observed_args: &observed,
+            param_registers: &inputs.param_registers,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
         let body = unsafe {
@@ -190,7 +179,8 @@ impl Vm {
                 crate::compiled::process_lane_helpers(),
             )
         };
-        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), ..body })
+        let arguments = observed.iter().map(|(_, spec)| spec.stamp().dependency).collect();
+        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), arguments, ..body })
     }
 
     /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its

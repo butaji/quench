@@ -1,9 +1,12 @@
 //! Dense array writes: element replacement with the backing's count of others kept, appends into
 //! room, and the fills of holes a store may make in place.
 
-use super::backing::{Backing, flagged_backing, resizable_backing};
+use super::backing::{Backing, flagged_backing, writable_backing};
 use super::view::wide_or_double;
 use super::*;
+use crate::heap::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET,
+};
 
 /// Replaces the present element `index` of the dense backing at `values`, which held
 /// `old`, with `value`: the backing's count of values that are no int32 (its others) follows
@@ -29,7 +32,7 @@ pub fn uncount_backing<S: Stage>(stage: &mut S, values: S::Word) {
     stage.store_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
         unknown,
     );
 }
@@ -77,7 +80,7 @@ fn write_counted<S: Stage>(
         |_| {},
         #[inline(always)]
         |stage| {
-            let at = crate::heap::OTHERS_FROM_VALUES;
+            let at = from_values(ELEMENT_RUN_OTHERS_OFFSET);
             let others = stage.load_u32(Region::Elements.mutable(), values, at);
             let others = recount(stage, others, added, removed);
             stage.store_u32(Region::Elements.mutable(), values, at, others);
@@ -90,7 +93,7 @@ fn write_counted<S: Stage>(
 /// (`LEN_FLAGS_MASK`: a 1-based origin) past the count.
 #[inline(always)]
 fn store_flagged_length<S: Stage>(stage: &mut S, values: S::Word, length: S::Word) {
-    let at = crate::heap::LENGTH_FROM_VALUES;
+    let at = from_values(ELEMENT_RUN_LEN_OFFSET);
     let flagged = stage.load_u32(Region::Elements.mutable(), values, at);
     let flags = stage.and_imm(flagged, u64::from(crate::heap::LEN_FLAGS_MASK));
     let word = stage.or(flags, length);
@@ -125,28 +128,27 @@ pub fn append_element<S: Stage>(
 }
 
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
-/// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
+/// (`writable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
-fn fillable_backing<S: super::super::NumericStage>(
+fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(Backing<S::Word>, S::Word, S::Word)> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
-    let flagged = flagged_backing(stage, record_base, base, miss)?;
+    let flagged = flagged_backing(stage, base, miss)?;
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let backing = Backing { length, ..flagged };
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
     let link = super::super::object::proto_link(stage, object);
     let held = stage.ne_imm(chain, 0u32);
     let linked = stage.eq(link, chain);
     let inherited_clear = stage.both(held, linked);
     // A null prototype ends lookup immediately. The empty shape rules out a
-    // metatable, and resizable_backing already excluded extras (including sparse keys).
+    // metatable, and writable_backing already excluded extras (including sparse keys).
     let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
     let shape = super::super::object::exact_shape(stage, object);
     let unnamed = stage.eq_imm(shape, 0u32);
@@ -157,24 +159,23 @@ fn fillable_backing<S: super::super::NumericStage>(
 }
 
 /// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
-/// the array records at `record_base`, whose store the caller proved passes the write barrier
+/// the array records, whose store the caller proved passes the write barrier
 /// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
 /// in place, where the backing is wide or double, the array's own, extensible and plain
-/// (`resizable_backing`) and either unnamed with a null prototype or covered by the held
+/// (`writable_backing`) and either unnamed with a null prototype or covered by the held
 /// index-free chain proof (`chain`, zero while none is held). The element is a hole inside
 /// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
 /// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
 #[inline(always)]
-pub fn store_added<S: super::super::NumericStage>(
+pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
     let index = int32_index(stage, key, miss)?;
-    let (backing, double, origin) = fillable_backing(stage, record_base, chain, base, miss)?;
+    let (backing, double, origin) = fillable_backing(stage, chain, base, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
     let present = stage.either(zero_origin, defined);
@@ -271,7 +272,7 @@ fn admit_double_hole<S: super::super::NumericStage>(
     let holes = stage.load_u32(
         Region::Elements.mutable(),
         backing.values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let counted = stage.ne_imm(holes, u64::from(crate::heap::OTHERS_UNKNOWN));
     let admitted = stage.both(number, counted);
@@ -301,7 +302,7 @@ fn fill_double_hole<S: super::super::NumericStage>(
     stage.store_u32(
         Region::Elements.mutable(),
         backing.values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
         fewer,
     );
     stage.effect_if(
@@ -334,7 +335,7 @@ pub(crate) fn append_in_room<S: Stage>(
     let word = stage.load_u32(
         Region::Elements.mutable(),
         backing.header,
-        ARRAY.header_capacity_offset as i32,
+        ELEMENT_RUN_CAPACITY_OFFSET as i32,
     );
     let capacity = stage.and_imm(word, u64::from(ARRAY.capacity_mask));
     append_element(

@@ -1,18 +1,19 @@
 use super::*;
+use crate::staged::Arenas;
 use crate::bytecode::FieldLookup;
 use crate::staged::{
     ArithFrame, EdgeEvent, ElementFrame, FactEdge, GeneralBinary, KeyedStore, NamedStore,
     NumericFrame,
 };
 
-impl ArithFrame<Concrete> for InterpreterFrame<'_> {
+impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     type Number = quench_edge::Value<quench_edge::Number>;
 
     /// The VM's unary operator of the register `source` at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
     fn general_unary(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         operator: u32,
         source: Register,
     ) -> Option<(u64, InterpreterFact)> {
@@ -28,7 +29,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn general_binary(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binary: GeneralBinary,
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
@@ -42,7 +43,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn general_decision(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binary: GeneralBinary,
     ) -> Option<(u64, InterpreterFact)> {
         let (program, owner) = (self.program, self.site.owner);
@@ -55,7 +56,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn general_update(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         update: crate::staged::NumericUpdate,
         source: Register,
     ) -> Option<(u64, InterpreterFact)> {
@@ -71,7 +72,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn int_operand(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
@@ -82,7 +83,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn number_operand(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
@@ -91,18 +92,13 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn prove_number(
-        &mut self,
-        stage: &mut Concrete,
-        register: Register,
-        _miss: (),
-    ) -> Option<quench_edge::Value<quench_edge::Number>> {
-        let word = self.read(stage, register);
-        quench_edge::Value::<quench_edge::Number>::prove(Value::from_bits(word).edge())
+impl ArithFrame<Concrete> for InterpreterFrame<'_> {
+    type Number = quench_edge::Value<quench_edge::Number>;
+
     }
 
     #[inline(always)]
-    fn int_result(&mut self, _stage: &mut Concrete, word: u64) -> u64 {
+    fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
         Value::integer(word as u32 as i32).to_bits()
     }
 
@@ -135,7 +131,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn store_numeric_local(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         local: Register,
         word: u64,
         fact: InterpreterFact,
@@ -153,7 +149,7 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
     }
 }
 
-impl ElementFrame<Concrete> for InterpreterFrame<'_> {
+impl ElementFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
     #[inline]
     fn general_stores(&self) -> bool {
@@ -170,7 +166,7 @@ impl ElementFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn element_load(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         [base, key]: [Operand; 2],
         destination: Register,
     ) -> Option<(u64, InterpreterFact)> {
@@ -179,19 +175,19 @@ impl ElementFrame<Concrete> for InterpreterFrame<'_> {
 
     /// The VM's keyed store at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
-    fn element_store(&mut self, _stage: &mut Concrete, store: KeyedStore) -> Option<u64> {
+    fn element_store(&mut self, _stage: &mut Concrete<Arenas>, store: KeyedStore) -> Option<u64> {
         let (program, site) = (self.program, self.site);
         let stored = self.vm().keyed_store(program, site, store);
         crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)
     }
 }
 
-impl NumericFrame<Concrete> for InterpreterFrame<'_> {
+impl NumericFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// The VM's named read at the frame's site, a getter running in place where the frame allows it.
     #[inline(always)]
     fn field_load(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         lookup: FieldLookup,
         destination: Register,
     ) -> Option<(u64, InterpreterFact)> {
@@ -200,7 +196,7 @@ impl NumericFrame<Concrete> for InterpreterFrame<'_> {
 
     /// The VM's named store at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
-    fn field_store(&mut self, _stage: &mut Concrete, store: NamedStore) -> Option<u64> {
+    fn field_store(&mut self, _stage: &mut Concrete<Arenas>, store: NamedStore) -> Option<u64> {
         let (program, site) = (self.program, self.site);
         let stored = self.vm().named_store(program, site, store);
         crate::vm::call_out::stash_raise(&mut self.raised, stored).map(|()| 0)

@@ -5,7 +5,7 @@ use super::*;
 impl ArrayElements {
     /// Whether this backing is a young run (`ArrayElements::young`).
     #[inline(always)]
-    pub(crate) fn is_young(&self, arena: &ElementArena) -> bool {
+    pub(crate) fn is_young(&self, arena: &impl ElementRead) -> bool {
         self.owner_count(arena) == 0 && self.capacity(arena) != 0
     }
 
@@ -25,7 +25,7 @@ impl ArrayElements {
 
     /// The bytes the run's allocation takes (zero for the shared empty runs).
     #[inline]
-    pub(crate) fn allocated_bytes(&self, arena: &ElementArena) -> usize {
+    pub(crate) fn allocated_bytes(&self, arena: &impl ElementRead) -> usize {
         arena.run_bytes(self.run)
     }
 
@@ -44,7 +44,7 @@ impl ArrayElements {
     /// `make_mut` of a run already this array's own and wide, which copies nothing; `None`,
     /// which changes nothing, where `make_mut` would copy it.
     #[inline(always)]
-    pub(crate) fn unique_mut(&mut self, arena: &ElementArena) -> Option<&mut UniqueElements> {
+    pub(crate) fn unique_mut(&mut self, arena: &impl ElementRead) -> Option<&mut UniqueElements> {
         // SAFETY: `UniqueElements` is a transparent wrapper; the run is this array's own.
         self.is_unique(arena)
             .then(|| unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() })
@@ -135,8 +135,8 @@ impl ArrayElements {
         }
     }
 
-    /// Gives up this owner of the backing; the last one frees its run. Young and empty runs
-    /// count no owner, so no release frees them (`ElementArena::release`).
+    /// Gives up this owner of the backing; the last one frees its run. A young run's one holder
+    /// frees it, and the shared empty runs are never freed (`ElementArena::release`).
     #[inline]
     pub(crate) fn release(self, arena: &mut ElementArena) {
         arena.release(self.run);

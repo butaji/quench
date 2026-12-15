@@ -18,29 +18,27 @@ impl Vm {
         if value.is_null() {
             return TableTarget::NULL;
         }
-        let Some(FunctionRecord {
-            kind: FunctionKind::User(program, function),
-            env,
-            ..
-        }) = self.heap.function(value)
-        else {
+        let Some(record) = self.heap.function(value) else {
+            return TableTarget::FOREIGN;
+        };
+        let FunctionKind::User(program, function) = record.kind() else {
             return TableTarget::FOREIGN;
         };
         let Some(signature) = self
             .programs
-            .wasm_signatures(*program)
-            .and_then(|pool| pool.defined_canonical(*function))
+            .wasm_signatures(program)
+            .and_then(|pool| pool.defined_canonical(function))
         else {
             return TableTarget::FOREIGN;
         };
-        let Some(instance) = self.wasm_instance_address(*env, *program) else {
+        let Some(instance) = self.wasm_instance_address(record.env, program) else {
             return TableTarget::FOREIGN;
         };
         TableTarget {
             signature,
-            entry: *function,
+            entry: function,
             instance: instance as u64,
-            body: InstanceContext::published_body(instance, *function),
+            body: InstanceContext::published_body(instance, function),
         }
     }
 

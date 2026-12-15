@@ -1,183 +1,82 @@
-//! Inherited field records: recording and proving inherited chains for a site's cache.
+//! Inherited field records: the fill of an inherited entry, and the lookup of a site's entries.
+
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
 
 impl Vm {
-    /// Records `cache` as the site's newest inherited entry. An entry for its receiver shape and
-    /// prototype is replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its
-    /// oldest one's storage, so a site's entries stay bounded however many shapes reach it.
-    /// `shapes` are the entry's chain, which the cache interns (`Dependencies::intern_inherited_chain`).
-    pub(super) fn record_inherited_field(
-        &mut self,
-        site: usize,
-        mut cache: InheritedFieldCache,
-        shapes: &[ShapeId],
-    ) {
-        cache.chain = self.heap.dependencies_mut().intern_inherited_chain(shapes);
+    /// Records the inherited entry `cache`, walked for `site`, as the site's newest entry. It rests on its fact
+    /// (`InheritedFieldCache::fact`), so the entry is recorded only where the fact is subscribed: the fact's dependent
+    /// empties it when the chain or the holder's values change. An entry for its receiver shape and prototype is
+    /// replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its oldest one's storage.
+    pub(super) fn record_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
+        let fact = cache.fact();
+        let key = MruEntry::key(&cache);
+        if self.field_fact_dependent(fact).is_none() {
+            return;
+        }
+        self.note_field_cache_write(site);
         let head = self.field.inherited_indices.get(site);
-        if let Some(slot) = record_mru_entry(
-            self.heap.dependencies_mut(),
-            head,
-            INHERITED_FIELD_CACHE_WAYS,
-            cache,
-        ) {
+        let recorded = {
+            let mut tables = self.field.tables.borrow_mut();
+            record_mru_entry(&mut tables.inherited, head, INHERITED_FIELD_CACHE_WAYS, cache)
+        };
+        if let Some(slot) = recorded {
             self.field.inherited_indices.set(site, slot);
+        }
+        let head = self.field.inherited_indices.get(site);
+        let index = mru_index_of(&self.field.tables.borrow().inherited, head, key);
+        if let Some(index) = index {
+            self.rest_on(fact, FieldRest::Inherited(index as usize));
         }
     }
 
-    /// An inherited data field cached by `inherited_field`: the receiver keeps its shape and
-    /// each prototype up to the holder still has its recorded shape, which an entry whose chain
-    /// proof the subjects of those prototypes still hold (`InheritedFieldCache::proved`) knows
-    /// without the walk. Consulted on the miss path,
-    /// so the inline cache tiers keep their shape. A walk's hit comes with the proof
-    /// `prove_inherited_chain` records.
+    /// The copy of inherited entry `index`, where the tables hold one.
+    pub(in crate::vm) fn inherited_cache(&self, index: u32) -> Option<InheritedFieldCache> {
+        self.field.tables.borrow().inherited.get(index as usize).cloned()
+    }
+
+    /// How many inherited entries the field tables hold.
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn inherited_count(&self) -> usize {
+        self.field.tables.borrow().inherited.len()
+    }
+
+    /// The value an inherited entry of `site` answers for `receiver`, with its index: the live entry for the receiver's
+    /// shape and prototype, which rests on its fact, so it answers with no chain walk. A function receiver needs an
+    /// entry whose chain may hold functions.
     #[inline(always)]
     pub(super) fn cached_inherited_field_value(
         &self,
         site: usize,
         receiver: &Object,
         function_receiver: bool,
-    ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
+    ) -> Option<(Value, u32)> {
         if self.needs_meta_index_fallback(receiver) {
             return None;
         }
         let (index, cache) = self.inherited_entry_for(site, receiver)?;
-        if function_receiver && !cache.function_links {
-            return None;
-        }
-        let hit = |value| FieldCacheHit { value };
-        if cache.proved && cache.proved_prototype == receiver.proto_link() {
-            let value = self.proved_inherited_answer(cache)?;
-            return Some((hit(value), index, None));
-        }
-        self.walked_inherited_hit(receiver, index, cache)
+        (!function_receiver || cache.function_links).then_some((cache.constant, index))
     }
 
-    /// `cached_inherited_field_value`'s walk, where the entry's proof does not hold for the
-    /// receiver: the recorded chain walked from the receiver's prototype, with the proof the walk
-    /// makes for its entry.
-    fn walked_inherited_hit(
-        &self,
-        receiver: &Object,
-        index: u32,
-        cache: &InheritedFieldCache,
-    ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
-        let first = receiver.proto();
-        let (prototype, holder_value, holder) = self.walk_recorded_chain(
-            first,
-            cache.atom,
-            cache.function_links,
-            self.heap.dependencies().inherited_chain(cache),
-        )?;
-        let value = self.walked_inherited_answer(cache.answer, prototype, holder)?;
-        let proof = InheritedChainProof {
-            index,
-            prototype: first,
-            holder: holder_value,
-            depth: cache.depth,
-        };
-        let hit = FieldCacheHit { value };
-        Some((hit, index, Some(proof)))
-    }
-
-    /// The entry of the inherited field cache site `site` recorded for `receiver`'s shape and
-    /// prototype, with its index, following the site's chain of entries.
-    fn inherited_entry_for(
-        &self,
-        site: usize,
-        receiver: &Object,
-    ) -> Option<(u32, &InheritedFieldCache)> {
+    /// The live entry of the inherited field cache site `site` recorded for `receiver`'s shape and prototype, with its
+    /// index, following the site's chain of entries.
+    fn inherited_entry_for(&self, site: usize, receiver: &Object) -> Option<(u32, InheritedFieldCache)> {
         let (shape, prototype) = (receiver.shape(), receiver.proto_link());
-        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
-        // index was installed together with its entry.
+        let tables = self.field.tables.borrow();
+        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other index was installed
+        // together with its entry.
         let mut index = unsafe { self.field.inherited_indices.get_unchecked(site) };
-        loop {
-            if index == NO_INHERITED_FIELD {
-                return None;
-            }
-            // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
-            let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
+        while index != NO_INHERITED_FIELD {
+            let cache = tables.inherited.get(index as usize)?;
             if cache.receiver == shape && cache.prototype == prototype {
-                return Some((index, cache));
+                return Some((index, cache.clone()));
             }
             index = cache.next;
         }
-    }
-
-    /// The value of a proved inherited entry, which holds its answer in the recorded holder.
-    fn proved_inherited_answer(&self, cache: &InheritedFieldCache) -> Option<Value> {
-        match cache.answer {
-            InheritedFieldAnswer::Slot(slot) => {
-                // A holder in the object records, as most prototypes are, without the
-                // out-of-line lookup of one in a slot.
-                let holder = self.heap.object(cache.proved_holder)?;
-                // SAFETY: the proof keeps the holder and its recorded shape.
-                unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }
-            }
-            InheritedFieldAnswer::Absent => Some(Value::UNDEFINED),
-        }
-    }
-
-    /// The value a walked inherited entry answers with, from the holder the walk reached.
-    fn walked_inherited_answer(
-        &self,
-        answer: InheritedFieldAnswer,
-        prototype: Value,
-        holder: Option<&Object>,
-    ) -> Option<Value> {
-        match answer {
-            // SAFETY: the holder's shape was recorded together with this data slot.
-            InheritedFieldAnswer::Slot(slot) => unsafe {
-                self.heap.property_get_shaped(holder?, usize::from(slot))
-            },
-            // Every recorded shape lacks the name, and the chain still ends here.
-            InheritedFieldAnswer::Absent if prototype.is_null() => Some(Value::UNDEFINED),
-            InheritedFieldAnswer::Absent => None,
-        }
-    }
-
-    /// The walk of `cached_inherited_field_value` over the prototypes `chain` recorded from
-    /// `first`, each an ordinary object of its recorded shape: the prototype the walk ends at, the
-    /// last prototype it passed, and that prototype's data object.
-    fn walk_recorded_chain<'a>(
-        &'a self,
-        first: Value,
-        atom: Atom,
-        function_links: bool,
-        chain: &[u32],
-    ) -> Option<(Value, Value, Option<&'a Object>)> {
-        let mut prototype = first;
-        let mut holder = None;
-        let mut holder_value = Value::UNDEFINED;
-        for &shape in chain {
-            let data = self.inherited_chain_link(prototype, atom, function_links)?;
-            if data.ordinary_shape() != shape {
-                return None;
-            }
-            holder_value = prototype;
-            prototype = data.proto();
-            holder = Some(data);
-        }
-        Some((prototype, holder_value, holder))
-    }
-
-    /// Records that a walk proved inherited entry `proof.index`'s chain. Every link becomes
-    /// a watched prototype first, and the proof is held as read from each of them
-    /// (`Dependencies::prove_inherited`), so a later change to any of them retires it.
-    #[cold]
-    #[inline(never)]
-    pub(super) fn prove_inherited_chain(&mut self, proof: InheritedChainProof) {
-        let Some(subjects) = self.heap.chain_subjects(proof.prototype, proof.depth) else {
-            return;
-        };
-        let dependencies = self.heap.dependencies_mut();
-        let cache = dependencies.inherited_mut(proof.index);
-        cache.proved_prototype = crate::heap::ProtoLink::of(proof.prototype);
-        cache.proved_layout = crate::heap::NO_PROVED_LAYOUT;
-        cache.proved_holder = proof.holder;
-        cache.constant_watch = None;
-        dependencies.prove_inherited(proof.index, &subjects);
+        None
     }
 
     /// Whether a function on a prototype chain answers `atom` from its shape as an ordinary
@@ -220,13 +119,13 @@ impl Vm {
         cache: &mut InheritedFieldCache,
         depth: usize,
         data: &Object,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<Value> {
-        if depth == 0 || slot >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
+        if depth == 0 || slot.index() >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
             return None;
         }
-        cache.answer = InheritedFieldAnswer::Slot(slot as u16);
-        self.heap.property_get(data, slot)
+        cache.answer = InheritedFieldAnswer::Slot(slot.word() as u16);
+        self.heap.property_get(data, slot.index())
     }
 
     /// Whether an absence of `atom` down the chain of `object` may be cached: shapes alone prove a
@@ -239,13 +138,11 @@ impl Vm {
         atom: Atom,
     ) -> bool {
         shape_holds_own
-            && !object.is_arguments_object(self.heap.extras_arena())
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && !self.needs_meta_index_fallback(object)
     }
-
-    /// The entry `inherited_field` starts from for `receiver` reading `atom`: no chain and no
-    /// answer yet.
+    /// The entry `inherited_field` starts from for `receiver` reading `atom`: no answer yet, which the walk sets.
     fn inherited_field_entry(
         receiver: &Object,
         atom: Atom,
@@ -256,17 +153,14 @@ impl Vm {
             receiver: receiver.shape(),
             prototype: receiver.proto_link(),
             atom,
-            chain: 0,
             depth: 0,
             function_links,
             builtin_answers,
             answer: InheritedFieldAnswer::Absent,
-            proved: false,
-            proved_prototype: crate::heap::ProtoLink::NULL,
-            proved_layout: crate::heap::NO_PROVED_LAYOUT,
-            proved_holder: Value::UNDEFINED,
+            layout: crate::heap::NO_INHERITED_LAYOUT,
+            holder: Value::UNDEFINED,
             constant: Value::UNDEFINED,
-            constant_watch: None,
+            constant_shape: 0,
             next: NO_INHERITED_FIELD,
         }
     }
@@ -281,11 +175,7 @@ impl Vm {
         object: &Object,
         shape_holds_own: bool,
         atom: Atom,
-    ) -> Option<(
-        InheritedFieldCache,
-        [u32; INHERITED_FIELD_CACHE_MAX_DEPTH],
-        Value,
-    )> {
+    ) -> Option<(InheritedFieldCache, Value)> {
         if self.shape_slot(object.shape(), atom).is_some() {
             return None;
         }
@@ -297,18 +187,12 @@ impl Vm {
             self.builtin_answers_atom(atom),
         );
         let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
-        self.walk_inherited_field(
-            object.proto(),
-            cache,
-            absence_cacheable,
-            atom,
-            function_links,
-        )
+        self.walk_inherited_field(object.proto(), cache, absence_cacheable, atom, function_links)
     }
 
-    /// The walk of `inherited_field` from `first` up the receiver's prototype chain, recording
-    /// the depth it reaches and the shapes it passes: the answer of the first holder of `atom`,
-    /// or `undefined` where the chain ends with the absence cacheable.
+    /// The walk of `inherited_field` from `first` up the receiver's prototype chain, recording the depth it
+    /// reaches: the answer of the first holder of `atom` (its slot's value, with the holder and its shape), or
+    /// `undefined` where the chain ends with the absence cacheable.
     fn walk_inherited_field(
         &self,
         first: Value,
@@ -316,35 +200,29 @@ impl Vm {
         absence_cacheable: bool,
         atom: Atom,
         function_links: bool,
-    ) -> Option<(
-        InheritedFieldCache,
-        [u32; INHERITED_FIELD_CACHE_MAX_DEPTH],
-        Value,
-    )> {
-        // The chain's shapes, which `record_inherited_field` interns as the entry's `chain`.
-        let mut shapes = [NO_FIELD_HOLDER; INHERITED_FIELD_CACHE_MAX_DEPTH];
+    ) -> Option<(InheritedFieldCache, Value)> {
         let mut prototype = first;
         for depth in 0..INHERITED_FIELD_CACHE_MAX_DEPTH {
             if prototype.is_null() {
-                return absence_cacheable.then_some((cache, shapes, Value::UNDEFINED));
+                return absence_cacheable.then_some((cache, Value::UNDEFINED));
             }
             let data = self.inherited_chain_link(prototype, atom, function_links)?;
             let shape = data.shape();
             if data.has_exotic_access() || self.shape_is_dictionary(shape) {
                 return None;
             }
-            shapes[depth] = shape;
             cache.depth = (depth + 1) as u8;
             if let Some(slot) = self.shape_slot(shape, atom) {
                 let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
-                return Some((cache, shapes, value));
+                (cache.holder, cache.constant, cache.constant_shape) = (prototype, value, shape);
+                return Some((cache, value));
             }
             if self.needs_meta_index_fallback(data) {
                 return None;
             }
             prototype = data.proto();
         }
-        (prototype.is_null() && absence_cacheable).then_some((cache, shapes, Value::UNDEFINED))
+        (prototype.is_null() && absence_cacheable).then_some((cache, Value::UNDEFINED))
     }
 
     #[cold]
@@ -354,10 +232,10 @@ impl Vm {
     /// `holder` is no object record, holds no such field, holds it as an accessor, is a module
     /// namespace, or keeps its properties as a dictionary. An ahead
     /// image's guessed prototype read resolves its holder guard by it (`aot_image::symbols`).
-    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(ShapeId, usize)> {
+    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(ShapeId, SlotIndex)> {
         self.heap.object_record(holder)?;
         let record = self.shape_property_lookup(holder, atom)?;
-        if record.is_module_namespace(self.heap.extras_arena()) {
+        if record.is_module_namespace(&self.heap.extras_arena) {
             return None;
         }
         let shape = record.shape();
@@ -373,14 +251,14 @@ impl Vm {
         &self,
         receiver_value: Value,
         atom: Atom,
-    ) -> Option<(u32, u32, usize, Value)> {
+    ) -> Option<(u32, u32, SlotIndex, Value)> {
         let holder_value = self.object_data(receiver_value)?.proto();
         let holder = self.shape_property_lookup(holder_value, atom)?;
         // A module namespace's [[Get]] is exotic: no field cache names it as a holder. A
         // namespace's shape descends from its own dictionary transition
         // (`DictionaryTrigger::ModuleNamespace`), which no other object takes, so a cached
         // holder shape never matches a namespace (`cached_holder_matches`).
-        if holder.is_module_namespace(self.heap.extras_arena()) {
+        if holder.is_module_namespace(&self.heap.extras_arena) {
             return None;
         }
         let holder_shape = holder.shape();
@@ -393,7 +271,8 @@ impl Vm {
             holder_shape,
             holder_id,
             slot,
-            self.heap.property_get(holder, slot)?,
+            self.heap.property_get(holder, slot.index())?,
         ))
     }
 }
+

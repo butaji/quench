@@ -45,20 +45,24 @@ fn handler_home(cx: *mut LaneContext, vm: &Vm) -> (u32, HandlerHome, bool) {
     }
 }
 
-script_handler! {
+/// Raises the thrown value at this record and unwinds from it.
+fn throw_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let value = r.get(Register::from_raw(i.a));
+    let error = vm.thrown_error(value);
+    vm.lane.completion.raise(error);
+    Resumed::Exit(unwind_raised(cx, ip))
+}
+
+miss_projection! {
     /// `throw` (the catalog's raising record, `Op::raises`): the exception of the thrown value,
     /// made as the general step makes it, raised at this record, where a handler of the running
     /// function or of a plain caller takes it in the lane (`catch_raised`). Any other raise
     /// leaves as a body's does (`raised_exit_in_lane`): no frame of the activations is made before
     /// the raise needs one.
     #[inline(never)]
-    pub(crate) fn throw_record<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let value = r.get(i.a);
-        let error = vm.thrown_error(value);
-        vm.lane.completion.raise(error);
-        unwind_raised(cx, ip)
-    }
+    pub(crate) fn throw_record<>(cx, r, ip, i, view)
+        chain [ resume throw_step(cx, r, ip, i) ]
 }
 
 /// The raise in `Vm::lane_raised`, raised at the record `ip` of the running function: recorded

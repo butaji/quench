@@ -57,9 +57,11 @@ impl Vm {
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
             || self
-                .heap
-                .dependencies()
-                .inherited_get(index)
+                .field
+                .tables
+                .borrow()
+                .inherited
+                .get(index as usize)
                 .is_some_and(|cache| cache.builtin_answers)
     }
 
@@ -239,7 +241,7 @@ impl Vm {
             ReceiverKind::Exotic => AtomClass::PRIVATE | AtomClass::VIRTUAL_FIELD,
         };
         if class.intersects(excluded)
-            || object.is_module_namespace(self.heap.extras_arena())
+            || object.is_module_namespace(&self.heap.extras_arena)
             || self.shape_is_dictionary(object.shape())
         {
             return None;
@@ -278,7 +280,7 @@ impl Vm {
             holder.exact_shape(),
         )?;
         (entry.holder != NO_FIELD_HOLDER)
-            .then(|| self.heap.property_get(holder, usize::from(entry.slot)))?
+            .then(|| self.heap.property_get(holder, entry.slot.index()))?
     }
 
     /// Whether the field cache site `site`'s primary entry holds a receiver: a plan-time admission fact for a

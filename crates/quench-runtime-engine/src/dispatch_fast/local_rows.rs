@@ -30,25 +30,25 @@ pub(super) fn binding_step_in_lane(decoded: &[WideInstruction], pc: usize) -> bo
 
 /// Whether `read` is a plain read of the named field of the result register `result` (`reads_named_field`),
 /// stored to another register.
-fn reads_result(read: WideInstruction, result: u16) -> bool {
+fn reads_result(read: WideInstruction, result: Register) -> bool {
     quench_runtime::staged::reads_named_field(read.op())
         && read.result_flags() == 0
-        && read.b() == result
+        && read.b() == result.raw()
 }
 
 /// Whether `flag` moves the `done` register to a register that is neither `done` nor `result`.
-fn moves_done_flag(flag: WideInstruction, done: u16, result: u16) -> bool {
+fn moves_done_flag(flag: WideInstruction, done: Register, result: Register) -> bool {
     flag.op().copies_register()
         && flag.result_flags() == 0
-        && flag.b() == done
-        && flag.a() != done
-        && flag.a() != result
+        && flag.b() == done.raw()
+        && flag.a() != done.raw()
+        && flag.a() != result.raw()
 }
 
 /// Whether `test` jumps when the `done` register is true, past the step's value read (`BINDING_VALUE_READ`).
-fn tests_done_flag(test: WideInstruction, done: u16, pc: usize) -> bool {
+fn tests_done_flag(test: WideInstruction, done: Register, pc: usize) -> bool {
     quench_runtime::staged::truth_jump(test.op()) == Some(true)
-        && test.a() == done
+        && test.a() == done.raw()
         && test.jump_target() as usize > pc + BINDING_VALUE_READ
 }
 
@@ -63,16 +63,16 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     macro_rules! at {
         ($op:expr) => {
             match acc {
-                ACC_NONE => lane_row!(generated_row; $op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT),
-                ACC_B => lane_row!(generated_row; $op, ACC_B, lane_frame::FLAG_LOCAL_RESULT),
-                _ => lane_row!(generated_row; $op, ACC_C, lane_frame::FLAG_LOCAL_RESULT),
+                ACC_NONE => lane_row!(generated_row; $op, ACC_NONE, lane_frame::FLAG_LOCAL_RESULT, false),
+                ACC_B => lane_row!(generated_row; $op, ACC_B, lane_frame::FLAG_LOCAL_RESULT, false),
+                _ => lane_row!(generated_row; $op, ACC_C, lane_frame::FLAG_LOCAL_RESULT, false),
             }
         };
     }
     match instruction.op() as u16 {
-        quench_runtime::staged::BINARY_ROW => Some(at!(quench_runtime::staged::BINARY_ROW)),
-        quench_runtime::staged::NUMERIC_ADD_ROW => {
-            Some(at!(quench_runtime::staged::NUMERIC_ADD_ROW))
+        quench_runtime::bytecode::index::BINARY => Some(at!(quench_runtime::bytecode::index::BINARY)),
+        quench_runtime::bytecode::index::NUMERIC_ADD => {
+            Some(at!(quench_runtime::bytecode::index::NUMERIC_ADD))
         }
         _ => None,
     }
@@ -92,7 +92,7 @@ pub(super) fn returns_in_lane(instruction: WideInstruction) -> bool {
 }
 
 /// Whether a lane run of `instruction` could write `register`.
-pub(super) fn writes_in_lane(instruction: WideInstruction, register: u16) -> bool {
+pub(super) fn writes_in_lane(instruction: WideInstruction, register: Register) -> bool {
     instruction
         .written_registers()
         .any(|written| written == register)
@@ -104,12 +104,12 @@ pub(super) fn returning_handler(kind: u8) -> LaneRow {
     match kind {
         RETURNING_FIELD => lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF),
         RETURNING_UNARY => returning_row_of!(
-            quench_runtime::bytecode::UNARY_ROW,
+            quench_runtime::bytecode::index::UNARY,
             RETURNING_UNARY,
             NOT_LEAF
         ),
         RETURNING_BINARY => returning_row_of!(
-            quench_runtime::bytecode::BINARY_ROW,
+            quench_runtime::bytecode::index::BINARY,
             RETURNING_BINARY,
             NOT_LEAF
         ),

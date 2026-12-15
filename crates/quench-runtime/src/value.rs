@@ -15,6 +15,7 @@ pub use crate::vm::operations::WORD32_SHIFT_MASK;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
+use quench_edge::{Proven, SlotClass, slot_class};
 pub(crate) use number_conversion::{exact_int32, exact_uint32};
 pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
 
@@ -51,6 +52,16 @@ impl Value {
         let code = base + ((self.0 & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as usize;
         (NARROW_UPPER_WORDS[code] == upper && lower >> NARROW_INDEX_BITS == 0)
             .then_some(lower << NARROW_INDEX_SHIFT | (code as u32) << NARROW_CODE_SHIFT)
+    }
+
+    /// `to_narrow` where the value's exact class `class` is proved (`class_of`): an int32 narrows
+    /// from its payload word alone, with no tag test.
+    #[inline(always)]
+    pub(crate) fn to_narrow_of(self, class: &Proven<SlotClass>) -> Option<u32> {
+        if class.fact().0 == slot_class::INT32 {
+            return Self::narrow_integer(self.0 as u32 as i32);
+        }
+        self.to_narrow()
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).
@@ -176,6 +187,8 @@ impl Value {
     pub const DELETED: Self = Self(TAG_DELETED);
     /// The canonical NaN `number` stores every NaN as.
     pub(crate) const NAN: Self = Self(CANONICAL_NAN);
+    /// The Number infinity: a double, which `number` stores as its own bits.
+    pub(crate) const INFINITY: Self = Self(f64::INFINITY.to_bits());
     /// An activation's `arguments` binding whose object does not exist yet
     /// (`CallPlan::forwards_arguments`). Not a heap reference, and distinct from every value a
     /// guest operation produces.
@@ -190,7 +203,7 @@ impl Value {
     }
 
     /// A slot index or length inside a sparse environment's slot storage
-    /// (`EnvironmentSlots`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
+    /// (`EnvironmentRuns`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
     /// which no guest operation produces.
     pub(crate) fn environment_index(index: u32) -> Self {
         Self(TAG_DELETED | ENVIRONMENT_INDEX_BIT | u64::from(index))
@@ -252,12 +265,6 @@ impl Value {
         (Self(edge), edge & TAG_MASK == TAG_HEAP)
     }
 
-    /// Whether this word is a shared environment slot (`shared_environment_slot`).
-    #[inline(always)]
-    pub(crate) fn is_shared_environment_slot(self) -> bool {
-        self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
-            == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT
-    }
     #[inline(always)]
     pub(crate) fn shared_environment_owner(self) -> Option<Self> {
         (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
@@ -311,7 +318,7 @@ impl Value {
             return Some(self.0 as u32 != 0);
         }
         let (undecided, truthy) = crate::staged::value::tagged_truthiness(
-            &mut crate::staged::Concrete::new(std::ptr::null()),
+            &mut crate::staged::Concrete::new(),
             self.0,
         );
         (!undecided).then_some(truthy)

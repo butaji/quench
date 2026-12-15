@@ -2,8 +2,6 @@
 //! import's call facts (`JsImportPlan`, cached on the lane), its converted arguments, and the activation whose
 //! return gives the Wasm caller its result.
 use super::*;
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_entry_of;
 
 /// The arguments' scalar kind of a JavaScript import's plan (`JS_IMPORT_I32`, `_F32`, `_F64`) as
 /// the Wasm type it converts from.
@@ -128,19 +126,8 @@ fn push_import_activation(
     result: Option<quench_runtime::WasmType>,
 ) -> Resumed {
     let instance = unsafe { (*cx).instance };
-    let (registers, start) = step_entry_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<true, false> {
-            cx,
-            r,
-            ip,
-            target,
-            passed: args.as_ptr(),
-            this,
-            constructs: false,
-        },
-        (argc.min(target.params), ()),
-    );
+    let (registers, start) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, args.as_ptr(), (this, false))
+        .enter(argc.min(target.params));
     let view = enter_import_return(cx, instance, memory, result);
     Resumed::At(registers, start, view)
 }

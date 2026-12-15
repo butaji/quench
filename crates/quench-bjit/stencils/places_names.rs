@@ -14,7 +14,7 @@ use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
 use crate::typed_ir::Representation;
-use crate::words::hole64;
+use crate::words::{HOLE_B, hole64, payload, word_at};
 
 impl<V: View> Places<V> {
     /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
@@ -36,7 +36,7 @@ impl<V: View> Places<V> {
     }
 
     /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current
-    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `heap_records`); a state the
+    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `for_in_valid_flags`); a state the
     /// memo does not prove is `None` and leaves the row.
     #[inline(always)]
     pub(crate) fn listed_next_key(
@@ -45,8 +45,8 @@ impl<V: View> Places<V> {
         state: Register,
     ) -> Option<(u64, Representation)> {
         let state = self.tagged(stage, state);
-        let (arrays, objects, epoch) = self.heap_records(stage)?;
-        iteration::for_in_next(stage, (arrays, objects), state, epoch, ())
+        let flags = self.for_in_valid_flags(stage)?;
+        iteration::for_in_next(stage, state, flags, ())
             .map(|key| (key, Representation::Tagged))
     }
 

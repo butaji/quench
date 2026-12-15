@@ -2,18 +2,27 @@
 //! jump, an allocation, a suspension (`suspends`).
 
 use super::completions::return_record_in_lane;
+use quench_runtime::staged::Arenas;
 use super::lane_reads::Reads;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
-use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::bytecode::{Atom, Operand, Register};
 use quench_runtime::staged::{
     Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
     FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
 use quench_runtime::typed_ir::Type;
+
+/// Binds the stage to the lane's heap, whose arenas (the array, object and extras records among them)
+/// the stage's ids resolve against. Bound only when the frame requests records, so a proven span needs
+/// no lookup.
+#[inline(always)]
+fn bind_arenas(stage: &mut Concrete<Arenas>, machine: &Vm) {
+    *stage = Concrete::storing_in(machine);
+}
 
 /// How a by-name load's record reads its name once resolved (`name_resolution`).
 #[derive(Clone, Copy)]
@@ -79,7 +88,8 @@ pub(crate) use literal_frame::{literal_row, literal_step};
 #[path = "lane_frame/operator_frame.rs"]
 mod operator_frame;
 pub(crate) use operator_frame::operator_frame_row;
-use operator_frame::{element_row, operator_frame};
+use operator_frame::element_row;
+pub(crate) use operator_frame::{OperatorFrame, operator_frame};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;
@@ -93,10 +103,10 @@ pub(crate) use jumps::*;
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/compare_flags.rs"]
-mod compare_flags;
+pub(crate) mod compare_flags;
 use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
-mod compare_jumps;
+pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
 #[path = "lane_frame/generated_shards.rs"]
 mod generated_shards;
@@ -225,7 +235,7 @@ pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     decisions: Option<Decisions>,
     /// The slots the running function's captures read from (`capture_reads`), for a staged capture read.
     capture_slots: Option<*const usize>,
-    /// The heap whose records a row reads in place (`Frame::heap_records`), where the row is one
+    /// The heap whose records a row reads in place (`Frame::for_in_valid_flags`), where the row is one
     /// that does (`Decoder::Names`).
     heap: Option<*const Vm>,
     /// The running frame's `this` where the lane's context word does not hold it (`this_in_lane`),
@@ -277,6 +287,8 @@ pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     memories: Option<WasmMemories>,
     /// The lane context for the proof span of a proved element row (`FLAG_SET`, `proof_span`).
     element_span: Option<*mut LaneContext>,
+    /// Whether the row rests on the ordinary-elements proof of its array (`FLAG_ORDINARY`), so it adds elements.
+    rests_ordinary: bool,
     /// The lane context's vector heap callbacks, for a SIMD row (`Decoder::WasmVector`).
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.

@@ -55,13 +55,12 @@ use crate::ic_rows;
 use crate::layout::shared_words::{capture_len, capture_values};
 use crate::layout::words::{DIRECT_ARRAY_TAG, DIRECT_OBJECT_TAG};
 use crate::layout::{
-    CONTEXT_BODY, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
-    JS_STEP_STORES_SPECIALIZED,
+    CONTEXT_BODY, JS_STEP_STORES_SPECIALIZED,
 };
 use crate::layout::{
     JS_STEP_ARRAY_CURSOR, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD,
     JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
-    NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
+    NATIVE_RECORD_CURSOR_LAYOUT,
 };
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
@@ -79,8 +78,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{canonical, hole, hole64, hop, int_bits, string_bases};
-pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 mod element_rows;
@@ -94,8 +92,8 @@ use families::{Family, family};
 #[inline(always)]
 fn this_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_this_of::<{ op_kind::LOAD_THIS }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_this_of::<op_kind::kind_types::LoadThis_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
     );
@@ -106,8 +104,8 @@ fn this_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn load_local_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_load_local_of::<{ op_kind::LOAD_LOCAL_PLAIN }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_load_local_of::<op_kind::kind_types::LoadLocalPlain_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
         hole::<HOLE_A>() as u16,
@@ -120,8 +118,8 @@ fn load_local_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn store_local_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_store_local_of::<{ op_kind::STORE_LOCAL_PLAIN }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_store_local_of::<op_kind::kind_types::StoreLocalPlain_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
         hole::<HOLE_B>() as u16,
@@ -134,8 +132,8 @@ fn store_local_row<const A: u8>(s: S) -> Out {
 #[inline(always)]
 fn load_checked_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_load_checked_of::<{ op_kind::LOAD_LOCAL_CHECKED }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_load_checked_of::<op_kind::kind_types::LoadLocalChecked_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
         hole::<HOLE_A>() as u16,
@@ -148,8 +146,8 @@ fn load_checked_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn store_checked_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_store_checked_of::<{ op_kind::STORE_LOCAL_CHECKED }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_store_checked_of::<op_kind::kind_types::StoreLocalChecked_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
         hole::<HOLE_B>() as u16,
@@ -162,8 +160,8 @@ fn store_checked_row<const A: u8>(s: S) -> Out {
 fn identity_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<HOLE_A>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_identity_of::<{ op_kind::GUARD_IDENTITY }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let held = step_guard_identity_of::<op_kind::kind_types::GuardIdentity_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         hole64::<HOLE_B>(),
@@ -189,7 +187,7 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, c
     s: S,
 ) -> Out {
     let payload = payload(&s);
-    match const { family(KIND) } {
+    dispatch_static! { family(KIND),
         Family::Staged => hop(staged_rows::run::<KIND, D, A, B>(s)),
         Family::Environment => environment_rows::run::<KIND, ENTRY, D, A>(s, payload),
         Family::Site => site_rows::run::<KIND, ENTRY, D, A>(s, payload),

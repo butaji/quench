@@ -1,5 +1,6 @@
 //! Decoding of the name, environment and iteration opcodes into staged operations, and the global
 //! lexical access a record names. Each decoder is a route: an opcode it does not name goes to the next.
+use crate::bytecode::Atom;
 use super::super::{
     protocol_classes, protocol_literals, protocol_owned, protocol_values, protocol_wasm, spread,
 };
@@ -108,6 +109,8 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         Op::GetIterator => register_b_step(Protocol::GetIterator, instruction),
         Op::ForInStart => register_b_step(Protocol::ForInStart, instruction),
         Op::IteratorClose => register_b_step(Protocol::IteratorClose, instruction),
+        Op::IteratorCall => iterator_call_parts(instruction),
+        Op::CloseScope => close_scope_parts(instruction),
         Op::ConstantFieldsHeld => register_b_step(
             Protocol::ConstantFieldsHeld {
                 site: instruction.cache_site_index(),
@@ -125,11 +128,31 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         Op::RestGet => rest_get_parts(instruction),
         _ => return decode_host_protocol(instruction),
     };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
+}
+
+/// `IteratorCall`: the next, state and control of the window from register A, its results written from A+4.
+#[inline(always)]
+fn iterator_call_parts(instruction: WideInstruction) -> ProtocolParts {
+    let step = protocol_values::ValueStep::IteratorCall {
+        base: instruction.register_a(),
+        count: instruction.element_count(),
+    };
+    (Protocol::Value(step), None, [None, None])
+}
+
+/// `CloseScope`: the error in register A, and the window of values it closes.
+#[inline(always)]
+fn close_scope_parts(instruction: WideInstruction) -> ProtocolParts {
+    let step = protocol_values::ValueStep::CloseScope {
+        window: instruction.register_window(),
+    };
+    (Protocol::Value(step), None, [Some(instruction.register_a()), None])
 }
 
 /// `RestGet`: `rest[key]` of the rest view, reading the key and the rest register.
@@ -196,11 +219,12 @@ fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<
         } else {
             return spread::decode(instruction);
         };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
 }
 
 impl<W, P> Operation<W, P> {

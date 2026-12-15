@@ -5,14 +5,19 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Representation, Type};
+#[cfg(stencil_build)]
+use super::super::elements::from_values;
+#[cfg(stencil_build)]
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
+use crate::staged::{ArenaStage};
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and
 /// whose store gate (`Stage::store_gate`) admitted the write: a packed slot takes the value's
 /// narrow form, a flat one the value (`store_slot`); `None` (leaving at `miss`) where its values are
 /// not plain or a packed slot cannot hold the value, nothing written.
 #[inline(always)]
-fn plain_store<S: Stage>(
+fn plain_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     slot: S::Word,
@@ -26,12 +31,15 @@ fn plain_store<S: Stage>(
     );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
+    // The slot is the entry's, read at run time: no shape's recorded type is known to the row, so the
+    // value's fact is `Type::ANY` (the staged row's proof is the entry's, not the slot's type).
     store_slot(
         stage,
         record,
         payload,
         slot,
         Form::Either,
+        Type::ANY,
         (value, Representation::Tagged),
         miss,
     )
@@ -50,7 +58,7 @@ fn store_open<S: Stage>(stage: &mut S, gated: bool, (id, value): (S::Word, S::Wo
 
 /// Guards that the record at `record` has the `shape` a store's proof named.
 #[inline(always)]
-fn proven_shape_matches<S: Stage>(
+fn proven_shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: S::Imm,
@@ -73,16 +81,16 @@ fn proven_shape_matches<S: Stage>(
 /// its slot type unjoined (`ValueArena::join_slot_owner`) under code that trusts it. A gated store
 /// passes `None`: the gate is the barrier's alone (`Stage::store_gate`).
 #[inline(always)]
-pub(crate) fn site_store<S: Stage>(
+pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
-    tables: (S::Word, S::Word),
+    entries: S::Word,
     object: S::Word,
     offset: S::Imm,
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    site_tables(stage, tables, miss)?;
-    let (id, record, entry) = site_record(stage, tables, object, offset, miss)?;
+    site_tables(stage, entries, miss)?;
+    let (id, record, entry) = site_record(stage, entries, object, offset, miss)?;
     let own = own_entry(stage, entry);
     stage.guard(own, miss)?;
     receiver_matches(stage, record, entry, miss)?;
@@ -109,13 +117,12 @@ pub(crate) fn entry_backing<S: Stage>(
     entry: S::Word,
     offset: S::Imm,
 ) -> (S::Word, S::Word) {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let address = stage.add_imm(entry, offset);
     let values = stage.load_table(Region::LoopEntry.readonly(), address);
     let length = stage.load_u32(
         Region::Elements.mutable(),
         values,
-        ARRAY.header_length_offset as i32 - ARRAY.header_values_offset as i32,
+        from_values(ELEMENT_RUN_LEN_OFFSET),
     );
     // The entry proved a wide backing; one the VM's store has since turned double in place
     // (`ArrayElements::replace_in_place`) flags its length word (`ENCODED_LEN`), and its words

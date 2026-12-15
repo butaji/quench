@@ -6,10 +6,9 @@
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use quench_runtime::bytecode::Register;
-use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::protocol::fill_call;
 use quench_runtime::staged::{
-    Arguments, Callee, Concrete, DecodeContext, FunctionId, Invocation, Passed, Receiver,
+    Arguments, Callee, DecodeContext, FunctionId, Invocation, Passed, Receiver,
 };
 use quench_runtime::vm::field_cache::FieldCacheProbe;
 
@@ -147,7 +146,7 @@ impl<'a> BodyCall<'a> {
         #[inline(always)]
         move |parameter| match self.site.arguments {
             Arguments::Window { first, count } if parameter < count => {
-                self.registers.get(first + parameter)
+                self.registers.get(first.offset(parameter))
             }
             Arguments::Window { .. } => Value::UNDEFINED,
             Arguments::List(_) => self
@@ -166,7 +165,7 @@ impl<'a> BodyCall<'a> {
             // SAFETY: the window is registers of the running function.
             Arguments::Window { first, count } => Values::Window(unsafe {
                 std::slice::from_raw_parts(
-                    self.registers.0.add(usize::from(first)),
+                    self.registers.0.add(first.index()),
                     usize::from(count),
                 )
             }),
@@ -207,20 +206,9 @@ impl<'a> BodyCall<'a> {
         match self.site.arguments {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
-                let passed = unsafe { self.registers.0.add(usize::from(first)).cast_const() };
-                step_entry_of(
-                    &mut Concrete::new(std::ptr::null()),
-                    &mut LanePlainEntry::<false, false> {
-                        cx,
-                        r: self.registers,
-                        ip: self.ip,
-                        target,
-                        passed,
-                        this,
-                        constructs,
-                    },
-                    (count, ()),
-                )
+                let passed = unsafe { self.registers.0.add(first.index()).cast_const() };
+                LanePlainEntry::<false, false>::new(cx, (self.registers, self.ip), target, passed, (this, constructs))
+                    .enter(count)
             }
             Arguments::List(_) => self.push_listed(cx, target, this, constructs),
         }
@@ -263,7 +251,7 @@ impl<'a> BodyCall<'a> {
                 registers: self.list,
             };
             fill_call(
-                &mut Concrete::new(std::ptr::null()),
+                &mut read_stage(cx),
                 top as u64,
                 &[],
                 listed,

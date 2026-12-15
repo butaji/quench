@@ -50,7 +50,7 @@ pub(super) fn fill_callee_window(
         while offset < passed {
             registers
                 .add(usize::from(shape.parameters + offset))
-                .write(r.get(arguments + offset));
+                .write(r.get(arguments.offset(offset)));
             offset += 1;
         }
         stack.values.set_len(window + count + lane_values::CONTEXT);

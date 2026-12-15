@@ -122,7 +122,7 @@ fn under_ahead_every_opcode_lowers_as_under_the_process_helpers() {
 /// The opcodes whose only lowering is the generic helper step, each for the reason beside it:
 /// no fast arm a register's word, a shape or a backing the row can read decides, so the helper
 /// is their whole operation, not a slow arm.
-const RESIDUAL: [Op; 20] = [
+const RESIDUAL: [Op; 21] = [
     // Reads the frame's `this` binding, a VM-held dynamic binding of the derived constructor's environment.
     Op::SuperCallCheck,
     // The define adds a property: where its site recorded the transition (`Known::adds`) its staged row (`staged::add`) is the fast arm (`adds`) and this helper its slow arm; with none recorded, the helper is the whole operation.
@@ -157,6 +157,8 @@ const RESIDUAL: [Op; 20] = [
     Op::ForInNext,
     // Calls `return` on the iterator: guest code.
     Op::IteratorClose,
+    // Calls the iterator's `next` with its state and control, and writes its results over a window of registers: guest code, a call-out row.
+    Op::IteratorCall,
     // Pushes onto the frame's VM-held active-iterator stack.
     Op::IteratorCleanupPush,
     // Pops the frame's VM-held active-iterator stack.
@@ -295,7 +297,7 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
             WideInstruction::new(
                 Op::AppendArray,
                 1,
-                encode_optional_register(element),
+                encode_optional_register(element).raw(),
                 spread,
                 elisions,
             ),
@@ -309,7 +311,7 @@ fn a_one_element_append_has_a_fast_row_and_a_spread_the_helper_alone() {
     assert_eq!(append(None, 0, 2), Step::Helper);
     let row = decode_step(
         0,
-        WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)), 0, 0),
+        WideInstruction::new(Op::AppendArray, 1, encode_optional_register(Some(2)).raw(), 0, 0),
         known(&program),
         (process, false),
     );

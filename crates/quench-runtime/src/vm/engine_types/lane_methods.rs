@@ -271,9 +271,9 @@ pub struct LaneBodyHistory {
     pub runs: u32,
 }
 
-/// A view's lane-body counters, which only a diagnostics run keeps
+/// A view's lane-body report facts, which only a diagnostics run keeps
 /// (`ProgramStore::js_jit_diagnostics_enabled`): its function, its compiles and the frames the
-/// last inlined, and its runs by how they ended (`LaneExit`), in that order.
+/// last inlined, and why its body declined.
 #[derive(Default)]
 pub struct LaneBodyStats {
     pub function: std::cell::Cell<u32>,
@@ -283,16 +283,6 @@ pub struct LaneBodyStats {
     pub shape: std::cell::RefCell<String>,
     /// Wall-clock milliseconds since the epoch of each compile's publication.
     pub compiled_at: std::cell::RefCell<Vec<u64>>,
-    /// Completed, left at a caller PC, inside an inlined callee, in a native call's callee,
-    /// or irreversibly terminated.
-    pub ends: [std::cell::Cell<u32>; super::tier_events::Event::END_COUNT],
-    /// The PCs it left at, and inside inlined frames as `frame:pc`, with their counts.
-    pub leaves: std::cell::RefCell<Vec<(String, u32)>>,
-    /// Entries of the specialized body that ran in the lane instead (`body_admits_in_lane`).
-    pub refused: std::cell::Cell<u32>,
-    /// The leaves into a callee that only lacked a body while warming toward one, which count
-    /// toward nothing (`dispatch_fast::leave_counts_in_lane`).
-    pub warming_leaves: std::cell::Cell<u32>,
     /// Why its body declined (`decline`).
     pub declined: std::cell::Cell<&'static str>,
 }
@@ -339,38 +329,12 @@ impl LaneArrayStep {
 }
 
 impl LaneBodyStats {
-    /// Runs of the body, however they ended (`ends`): the tier census's entries.
-    #[inline]
-    pub fn runs(&self) -> u64 {
-        self.ends.iter().map(|end| u64::from(end.get())).sum()
-    }
-
-    /// The report line of a view that compiled a body, `QUENCH_LANE_BODY {...}`, with the
-    /// state its body ended the run in.
-    pub fn report(
-        &self,
-        program: usize,
-        state: &str,
-        op_at: &dyn Fn(u32, u32) -> Option<String>,
-    ) -> Option<String> {
+    /// The report line of a view that compiled a body, `QUENCH_LANE_BODY {...}`.
+    pub fn report(&self, program: usize, state: &str) -> Option<String> {
         (self.compiles.get() != 0).then(|| {
-            let function = self.function.get();
-            let [completed, at, inlined, callee, terminated] = self.ends.each_ref().map(std::cell::Cell::get);
-            // A leave names the instruction it left at, in the function it left in. Places are
-            // generated compile, line and PC numbers and opcode names, never guest text.
-            let leaves = self.leaves.borrow().iter().map(|(at, count)| {
-                let place = match at.split_once('#') {
-                    Some((place, site)) => {
-                        let op = site.split_once('@').and_then(|(function, pc)| op_at(function.parse().ok()?, pc.parse().ok()?));
-                        format!("{place} f{site} {}", op.unwrap_or_default())
-                    }
-                    None => at.clone(),
-                };
-                format!("[\"{place}\",{count}]")
-            }).collect::<Vec<_>>().join(",");
             format!(
-                "QUENCH_LANE_BODY {{\"program\":{program},\"function\":{function},\"compiles\":{},\"frames\":{},\"shape\":\"{}\",\"compiled_at\":{:?},\"state\":\"{state}\",\"refused\":{},\"completed\":{completed},\"left_at\":{at},\"left_inlined\":{inlined},\"left_in_callee\":{callee},\"terminated\":{terminated},\"leaves\":[{leaves}]}}",
-                self.compiles.get(), self.frames.get(), self.shape.borrow(), self.compiled_at.borrow(), self.refused.get(),
+                "QUENCH_LANE_BODY {{\"program\":{program},\"function\":{},\"compiles\":{},\"frames\":{},\"shape\":\"{}\",\"compiled_at\":{:?},\"state\":\"{state}\"}}",
+                self.function.get(), self.compiles.get(), self.frames.get(), self.shape.borrow(), self.compiled_at.borrow(),
             )
         })
     }

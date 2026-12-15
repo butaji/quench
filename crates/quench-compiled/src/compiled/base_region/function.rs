@@ -111,6 +111,28 @@ pub struct Body {
     pub proven_entry: Option<usize>,
     /// The exit census of the body's classified residual (`link::certify_exits`): the exits the installed code keeps.
     pub certificate: quench_rows::residual::Certificate,
+    /// The Dep of each call site observation its plans keyed by, which its publication subscribes: a widened
+    /// observation retires the body (`StableFacts::arguments`).
+    pub arguments: Box<[quench_rows::Dep]>,
+}
+
+impl Body {
+    /// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
+    pub(crate) fn take_stable(&mut self) -> quench_runtime::vm::engine_types::StableFacts {
+        use quench_runtime::vm::engine_types::StableFacts;
+        StableFacts {
+            globals: std::mem::take(&mut self.stable),
+            holders: std::mem::take(&mut self.holders),
+            chains: std::mem::take(&mut self.chains),
+            instanceofs: std::mem::take(&mut self.instanceofs),
+            layouts: std::mem::take(&mut self.layouts),
+            slots: std::mem::take(&mut self.slot_types),
+            shapes: std::mem::take(&mut self.shapes),
+            sites: std::mem::take(&mut self.sites),
+            arguments: std::mem::take(&mut self.arguments),
+            ..Default::default()
+        }
+    }
 }
 
 #[path = "function/body_facts.rs"]
@@ -169,6 +191,11 @@ pub struct BodySpec<'a> {
     /// The typed array kind each spanned instruction's interpreter record observed, from the header
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
+    /// The argument observations of the function's call sites, by PC, read through the registry (`Vm::observed_calls`).
+    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    /// The frame register each parameter enters in, by parameter index (`parameter_register`); the argument `k` of a
+    /// call is the parameter `k`'s, so `ArgFacts`' positions name these registers.
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 /// A class-typed parameter's prototype as the entry observed it: the parameter's register, the receiver's exact shape

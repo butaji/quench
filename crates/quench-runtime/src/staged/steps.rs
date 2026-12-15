@@ -19,26 +19,26 @@ macro_rules! arm_frame {
     };
 }
 
-/// The arm of an operation a dispatcher for `KIND` admits (`op_kind::admits` over `kinds`): `$body`, and
-/// `unreachable` for any other kind, which the match never sends it.
+/// The arm of the operations of group `$group` that a dispatcher for `$KIND` admits (`op_kind::admits`): `$body`,
+/// and `Unresolved` for a dispatcher that admits none of them: an operation of another kind is not this arm's.
 macro_rules! admitted_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::admits($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::admits::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
-            unreachable!()
+            Step::Unresolved
         }
     };
 }
 
-/// The catch-all arm of a dispatcher for `KIND` (`op_kind::outside` over `kinds`): `$body` for the kinds
-/// that do not run the arms `kinds` names, and `unreachable` for those that do.
+/// The catch-all arm of a dispatcher for `$KIND` (`op_kind::outside` over group `$group`): `$body` for the kinds
+/// that do not run the arms `$group` names, and `Unresolved` for those that do.
 macro_rules! excluded_arm {
-    ($KIND:ident, $kinds:expr, $body:expr) => {
-        if const { super::op_kind::outside($KIND, $kinds) } {
+    ($KIND:ident, $group:ty, $body:expr) => {
+        if const { super::op_kind::outside::<$KIND, $group>() } {
             arm_frame!($body)
         } else {
-            unreachable!()
+            Step::Unresolved
         }
     };
 }
@@ -93,7 +93,7 @@ const SHARD_TWO: u8 = 2;
 /// share one codegen unit, and four lane frame instances of ~110 KB each in one unit were one thread for 74 s at
 /// the end of a hot numeric edit.
 #[inline(always)]
-pub fn step_out_of_line<S: NumericStage, F: NumericFrame<S>>(
+pub fn step_out_of_line<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -114,7 +114,7 @@ mod out_of_line {
     macro_rules! shards { ($($shard:ident)*) => { $(pub(super) mod $shard {
         use super::*;
         #[inline(never)]
-        pub(in super::super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+        pub(in super::super) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
             super::super::step(stage, frame, operation)
         }
     })* }; }

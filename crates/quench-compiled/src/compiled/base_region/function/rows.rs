@@ -13,7 +13,7 @@ fn method_call(
     instruction: WideInstruction,
     returning: bool,
 ) -> Option<CallShape> {
-    let scratch = Register::try_from(sites.scratch).ok()?;
+    let scratch = Register::from_raw(u16::try_from(sites.scratch).ok()?);
     super::super::call_plan::method_shape(sites.known.program, instruction, pc, scratch, returning)
 }
 
@@ -303,11 +303,11 @@ pub fn row_kinds(
         .map(|origin| match origin {
             Origin::Caller(pc) => specializations
                 .get((*pc - region.header) as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
             Origin::Inlined { frame, pc } => frames[*frame]
                 .kinds
                 .get(*pc as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
         })
         .collect()
 }

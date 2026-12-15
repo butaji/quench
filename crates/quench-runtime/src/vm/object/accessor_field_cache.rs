@@ -1,5 +1,8 @@
 //! Accessor field cache: recording getters and setters for a site and answering them.
 
+use quench_rows::SlotIndex;
+use quench_edge::ShapeId;
+
 use super::*;
 
 use super::super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
@@ -12,9 +15,9 @@ const SLOT_ACCESSOR_KINDS: [u64; 3] = [KIND_GETTER_SLOT, KIND_GETTER_PAIR, KIND_
 impl Vm {
     /// Whether `receiver`'s own slot `slot` holds the accessor (`debug`'s `enabled` on each logger
     /// function): every receiver of the shape then holds its own getter there, read at each hit.
-    fn own_accessor_holds(&self, receiver: &Object, slot: usize, stores: bool) -> bool {
-        slot < FIELD_CACHE_SLOT_CAPACITY
-            && !receiver.has_side_descriptors(self.heap.extras_arena())
+    fn own_accessor_holds(&self, receiver: &Object, slot: SlotIndex, stores: bool) -> bool {
+        slot.index() < FIELD_CACHE_SLOT_CAPACITY
+            && !receiver.has_side_descriptors(&self.heap.extras_arena)
             && self.slot_holds_accessor_part(receiver, slot, stores)
     }
 
@@ -22,7 +25,7 @@ impl Vm {
     /// when shapes answer every lookup from `object` to the holder. An own accessor's entry
     /// names no holder (`OWN_ACCESSOR`): a receiver of its shape holds its own accessor in
     /// that slot. Every prototype passed becomes a prototype first, and the entry keeps their
-    /// chain's cell, so a later change to one retires the entry (`Vm::chain_cell`).
+    /// chain's fact, so a later change to one retires the entry (`Vm::field_fact_dependent`).
     pub fn record_accessor_field_cache(
         &mut self,
         object: Value,
@@ -62,7 +65,7 @@ impl Vm {
         object: Value,
         atom: Atom,
         receiver: (u32, u32, Value),
-        holder: (Value, usize, u8),
+        holder: (Value, SlotIndex, u8),
         stores: bool,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
@@ -70,37 +73,39 @@ impl Vm {
         let Some(holder_object) = self.heap.ordinary_object(holder) else {
             return;
         };
-        if slot >= FIELD_CACHE_SLOT_CAPACITY
+        if slot.index() >= FIELD_CACHE_SLOT_CAPACITY
             || !self.slot_holds_accessor_part(holder_object, slot, stores)
+            || self.shape_is_dictionary(holder_object.shape())
         {
             return;
         }
-        let slot_accessor = self.slot_accessor(holder_object.shape(), slot);
+        let (holder_shape, slot_accessor) = (holder_object.exact_shape(), self.slot_accessor(holder_object.shape(), slot));
         // Marking a link that was no prototype yet changes no layout, so the walk's answer
-        // holds under the cell made after it.
-        let Some(cell) = self.chain_cell(prototype, depth) else {
+        // holds under the subscription made after it.
+        let key = FieldKey::holder(holder_shape, ProtoLink::of(prototype), depth);
+        if self.field_fact_dependent(key).is_none() {
             return;
-        };
+        }
         self.record_accessor_fact(object, atom, receiver_layout, depth, slot, holder);
         let entry = Self::accessor_entry(
             (receiver_shape, receiver_layout, prototype),
             holder,
             slot,
             slot_accessor,
-            cell,
+            Some(key),
         );
         self.record_accessor_entry(site, entry);
     }
 
     /// The accessor cache entry for the receiver `(shape, layout, prototype)` whose accessor at `slot`
-    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the chain's cell.
+    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the entry's fact.
     /// Its getter is not read yet.
     fn accessor_entry(
         receiver: (u32, u32, Value),
         holder: Value,
-        slot: usize,
+        slot: SlotIndex,
         slot_accessor: super::super::SlotAccessor,
-        cell: crate::heap::ChainCell,
+        fact: Option<FieldKey>,
     ) -> AccessorFieldCache {
         let (receiver_shape, layout, prototype) = receiver;
         AccessorFieldCache {
@@ -108,9 +113,9 @@ impl Vm {
             layout,
             prototype,
             holder,
-            slot: slot as u16,
+            slot,
             slot_accessor,
-            cell,
+            fact,
             next: NO_ACCESSOR_FIELD,
             getter: Value::UNDEFINED,
             answer: super::super::AccessorForward::None,
@@ -125,12 +130,9 @@ impl Vm {
         object: Value,
         atom: Atom,
         receiver: (u32, u32, Value),
-        slot: usize,
+        slot: SlotIndex,
     ) {
         let (receiver_shape, receiver_layout, prototype) = receiver;
-        let Some(cell) = self.chain_cell(prototype, 0) else {
-            return;
-        };
         let slot_accessor = self.slot_accessor(receiver_shape, slot);
         self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
         let entry = Self::accessor_entry(
@@ -138,7 +140,7 @@ impl Vm {
             OWN_ACCESSOR,
             slot,
             slot_accessor,
-            cell,
+            None,
         );
         self.record_accessor_entry(site, entry);
     }
@@ -147,12 +149,12 @@ impl Vm {
     /// the first ordinary prototype whose shape holds the name, with its slot and how many links
     /// above the receiver it is. `None` where the walk meets an arguments object, a prototype
     /// without an ordinary shape that answers the name, or more links than a `u8` counts.
-    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, usize, u8)> {
+    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, SlotIndex, u8)> {
         let mut link = prototype;
         let mut depth = 0u8;
         loop {
             let data = self.heap.ordinary_object(link)?;
-            if data.is_arguments_object(self.heap.extras_arena()) || self.shape_property_lookup(link, atom).is_none() {
+            if data.is_arguments_object(&self.heap.extras_arena) || self.shape_property_lookup(link, atom).is_none() {
                 return None;
             }
             depth = depth.checked_add(1)?;
@@ -173,7 +175,7 @@ impl Vm {
         atom: Atom,
         layout: LayoutId,
         hops: u8,
-        slot: usize,
+        slot: SlotIndex,
         holder: Value,
     ) {
         let key = PropertyKey::string(atom);
@@ -209,7 +211,7 @@ impl Vm {
         object: Value,
         key: PropertyKey,
         hops: u8,
-        slot: usize,
+        slot: SlotIndex,
         holder: Value,
     ) -> Option<(&Object, &Object, u32, u32)> {
         let receiver = self.proved_read_receiver(object, key)?;
@@ -218,7 +220,7 @@ impl Vm {
         } else {
             self.heap.object_record(holder)?
         };
-        let (key32, slot32) = (key.key32()?, u32::try_from(slot).ok()?);
+        let (key32, slot32) = (key.key32()?, slot.word());
         if self.shape_is_dictionary(receiver.shape())
             || self.shape_is_dictionary(holder_object.shape())
         {
@@ -244,7 +246,7 @@ impl Vm {
         let layout = receiver.layout_id();
         let word = self.proof.symbol_load.word(layout, key32)?;
         let kind = word.kind();
-        if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors(self.heap.extras_arena()) {
+        if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors(&self.heap.extras_arena) {
             return None;
         }
         let holder = if word.hops() == 0 {
@@ -255,7 +257,7 @@ impl Vm {
                 _ => self.proof_holder(receiver, word.hops())?,
             }
         };
-        let slot = word.slot();
+        let slot = SlotIndex::from_word(word.slot());
         self.fact_accessor_answer(kind, holder, slot, setter)
     }
 
@@ -265,13 +267,13 @@ impl Vm {
         &self,
         kind: u64,
         holder: &Object,
-        slot: usize,
+        slot: SlotIndex,
         setter: bool,
     ) -> Option<Option<Value>> {
         use super::super::symbol_load_proof::{KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         // SAFETY: the fact names `slot` of the holder's shape: the layout fixes an own holder's,
         // and the subjects that hold the entry an inherited one's.
-        let stored = || unsafe { self.heap.property_get_shaped(holder, slot) };
+        let stored = || unsafe { self.heap.property_get_shaped(holder, slot.index()) };
         Some(match kind {
             KIND_GETTER_SLOT => {
                 if setter {
@@ -302,7 +304,7 @@ impl Vm {
     pub(in crate::vm) fn slot_accessor(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {
             _ if self.shape_is_dictionary(shape) => super::super::SlotAccessor::Attributes,
@@ -313,18 +315,30 @@ impl Vm {
     }
 
     /// Records `entry` among the site's accessor entries: one for its receiver shape is
-    /// replaced, and a full site drops its oldest.
+    /// replaced, and a full site drops its oldest. An entry with a fact rests on it at its place.
     fn record_accessor_entry(&mut self, site: usize, entry: AccessorFieldCache) {
         let head = self.field.accessor_indices.get(site);
-        if let Some(slot) = record_mru_entry(
-            &mut self.field.accessors,
-            head,
-            ACCESSOR_FIELD_CACHE_WAYS,
-            entry,
-        ) {
+        let (fact, layout) = (entry.fact, entry.layout);
+        let recorded = {
+            let mut tables = self.field.tables.borrow_mut();
+            record_mru_entry(&mut tables.accessors, head, ACCESSOR_FIELD_CACHE_WAYS, entry)
+        };
+        if let Some(slot) = recorded {
             self.field.accessor_indices.set(site, slot);
             self.note_field_cache_write(site);
         }
+        if let Some(key) = fact
+            && let Some(index) = self.accessor_index_of(site, layout)
+        {
+            self.rest_on(key, FieldRest::Accessor(index as usize));
+        }
+    }
+
+    /// The newest accessor entry of `site` whose layout is `layout`: the place a just-recorded entry sits at, whichever
+    /// way `record_mru_entry` recorded it.
+    fn accessor_index_of(&self, site: usize, layout: u32) -> Option<u32> {
+        let tables = self.field.tables.borrow();
+        mru_index_of(&tables.accessors, self.field.accessor_indices.get(site), u64::from(layout))
     }
 
     /// What native accessor `getter` returns for `this` where its call is a read of the
@@ -340,11 +354,8 @@ impl Vm {
     /// The native of `getter` where `pure_native_value` answers it: a function's native is
     /// fixed for its life, so a proof that names the getter may keep its native instead.
     pub(in crate::vm) fn pure_native_getter(&self, getter: Value) -> Option<Native> {
-        match self.heap.function(getter) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => Some(*native),
+        match self.heap.function(getter)?.kind() {
+            FunctionKind::Native(native) => Some(native),
             _ => None,
         }
     }

@@ -5,7 +5,7 @@ use super::scope::{
     HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
 };
 use crate::ast::{CallExpr, Expr};
-use quench_runtime::bytecode::{CallResult, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
+use quench_runtime::bytecode::{CallResult, Pc, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 /// A call's result: the caller's own return for a tail call, else `dst`.
@@ -65,9 +65,9 @@ impl Compiler {
 
     /// The explicit arguments fill the suffix after any implicit receiver.
     fn emit_arguments(&mut self, window: Window, args: &[Expr]) {
-        let first = window.base + window.count - args.len() as u16;
-        for (reg, arg) in (first..).zip(args) {
-            self.compile_expr_single(arg, reg);
+        let first = window.base.offset(window.count - args.len() as u16);
+        for (index, arg) in args.iter().enumerate() {
+            self.compile_expr_single(arg, first.offset(index as u16));
         }
     }
 
@@ -86,7 +86,7 @@ impl Compiler {
             ..window
         };
         self.emit_arguments(fixed, prefix);
-        let tail = fixed.base + fixed.count;
+        let tail = fixed.base.offset(fixed.count);
         let helper = self.fn_mut().alloc_reg();
         let (spread, call_tail) = match result {
             CallResult::To(_) => (HELPER_PACK_SPREAD, HELPER_PACK_TAIL),
@@ -132,7 +132,7 @@ impl Compiler {
             self.fn_mut().code.emit_return(this, RETURN_NO_VALUES);
             return;
         }
-        let result = CallResult::Returned(0);
+        let result = CallResult::Returned(Register::from_raw(0));
         let open = has_trailing_multival(values);
         let window = self.argument_window(values.len());
         if open && close.is_empty() {

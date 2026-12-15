@@ -2,10 +2,24 @@
 //! a use reads one fuse bit; the first use for a realm's holder, and the first after a layout
 //! change of it, proves the fuse by one lookup.
 
+use quench_rows::SlotIndex;
+
 use super::property_key::PropertyKey;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::HeldCache;
+
+/// The iteration memos (`Vm::iteration_fuses_intact`): one per kind of iteration a use may take.
+pub(crate) const ITERATION_MEMOS: usize = 4;
+/// The memo of an ordinary array's fresh iteration (`Vm::fresh_array_iteration_intact`).
+pub(crate) const ARRAY_ITERATION_MEMO: usize = 0;
+/// The memo of a primitive string's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const STRING_ITERATION_MEMO: usize = 1;
+/// The memo of a Set's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const SET_ITERATION_MEMO: usize = 2;
+/// The memo of a Map's iteration (`Vm::intact_iteration_kind`).
+pub(crate) const MAP_ITERATION_MEMO: usize = 3;
 
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
@@ -17,9 +31,8 @@ impl Vm {
     }
 
     /// `fuse_intact` of `holder`, an object that may keep `fuse`'s method as the realm's own
-    /// holder does: another realm's prototype, such as the `Set.prototype` of a realm whose
-    /// prototypes the VM's fields do not follow (`REALM_FOLLOWING_PROTOTYPES`). It holds only
-    /// while `holder` keeps the intrinsic as an own data property (`fuse_slot`).
+    /// holder does. A foreign holder can still prove the fuse while it keeps the
+    /// intrinsic as an own data property (`fuse_slot`).
     pub(super) fn fuse_intact_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         match self.heap.dependencies().fuses().intact(fuse, holder) {
             Some(intact) => intact,
@@ -27,9 +40,49 @@ impl Vm {
         }
     }
 
+    /// `fuse_intact_at` of `holder`, where the proof is recorded: a break of the fuse reaches
+    /// whatever subscribes to it (`HeldCache`). An unwatched holder proves without a record.
+    pub(super) fn fuse_recorded_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
+        self.fuse_intact_at(fuse, holder)
+            && self.heap.dependencies().fuses().intact(fuse, holder) == Some(true)
+    }
+
+    /// `fuse_recorded_at` of the current realm's holder of `fuse`.
+    pub(super) fn fuse_recorded_intact(&mut self, fuse: IntactFuse) -> bool {
+        let holder = self.fuse_holder(fuse);
+        self.fuse_recorded_at(fuse, holder)
+    }
+
+    /// Whether each `(fuse, holder)` of `pair` is intact at its holder, the iteration of one kind
+    /// (`ITERATION_MEMOS`'s `memo` slot). The answer for the pair of holders is kept under the
+    /// two fuses (`HeldCache`), so a use reads the memo and no fuse.
+    pub(super) fn iteration_fuses_intact(&mut self, memo: usize, pair: [(IntactFuse, Value); 2]) -> bool {
+        let key = (pair[0].1, pair[1].1);
+        if self.shape.iteration_fuses[memo]
+            .as_ref()
+            .is_some_and(|held| held.with(|held| *held == key) == Some(true))
+        {
+            return true;
+        }
+        self.prove_iteration_fuses(memo, pair)
+    }
+
+    /// `iteration_fuses_intact` past its memo: the proof, memoized where each fuse is recorded for its holder.
+    #[cold]
+    #[inline(never)]
+    fn prove_iteration_fuses(&mut self, memo: usize, pair: [(IntactFuse, Value); 2]) -> bool {
+        let intact = pair.iter().all(|&(fuse, holder)| self.fuse_intact_at(fuse, holder));
+        if intact && pair.iter().all(|&(fuse, holder)| self.fuse_recorded_at(fuse, holder)) {
+            let key = (pair[0].1, pair[1].1);
+            self.shape.iteration_fuses[memo] =
+                HeldCache::fuses(key, &[pair[0].0, pair[1].0]);
+        }
+        intact
+    }
+
     /// The current realm's object that holds `fuse`'s method.
     #[inline(always)]
-    fn fuse_holder(&self, fuse: IntactFuse) -> Value {
+    pub(super) fn fuse_holder(&self, fuse: IntactFuse) -> Value {
         match fuse {
             // `ArraySpecies` is proved for the constructor `Array.prototype.constructor` holds
             // (`Vm::array_species_is_array_create`, through `fuse_intact_at`); proved for the
@@ -87,19 +140,23 @@ impl Vm {
         if let Some(subject) = self
             .heap
             .object(holder)
-            .and_then(|data| data.watched_subject(self.heap.extras_arena()))
+            .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
-            let slot = slot.and_then(|slot| u32::try_from(slot).ok());
-            self.heap
+            let slot = slot.map(SlotIndex::word);
+            let breaks = self
+                .heap
                 .dependencies_mut()
                 .fuses_mut()
                 .prove(fuse, holder, subject, slot);
+            if breaks {
+                crate::code_dependencies::retire_fuse(fuse);
+            }
         }
         slot.is_some()
     }
 
     /// The slot where `holder` keeps `fuse`'s intrinsic as an own data property, if it does.
-    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<usize> {
+    fn fuse_slot(&self, fuse: IntactFuse, holder: Value) -> Option<SlotIndex> {
         let (key, native) = self.fuse_property(fuse)?;
         let data = self.object_data(holder)?;
         let slot = self.property_shape_slot(data.shape(), key)?;
@@ -117,7 +174,7 @@ impl Vm {
         if !holds {
             return None;
         }
-        let value = self.heap.property_get(data, slot)?;
+        let value = self.heap.property_get(data, slot.index())?;
         self.is_current_realm_native(value, native).then_some(slot)
     }
 
@@ -130,8 +187,8 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object(self.heap.extras_arena())
-            || array.has_side_descriptors(self.heap.extras_arena())
+        if array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return false;
@@ -140,22 +197,43 @@ impl Vm {
         self.shape_iteration_intact(shape)
     }
 
-    /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
-    /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
-    /// iterator and its `next` are intact.
+    /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
+    /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
+    /// is kept under those two fuses (`HeldCache`), so a use reads the memo and no fuse.
     fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
-        (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
-            && self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+        let memoized = self
+            .shape
+            .array_iteration
+            .as_ref()
+            .and_then(|memo| memo.with(|memo| *memo));
+        memoized == Some(shape) || self.prove_shape_iteration(shape)
+    }
+
+    /// `shape_iteration_intact` past its memo: the proof, memoized where the shape keeps its
+    /// properties (no dictionary) and both fuses are recorded.
+    #[cold]
+    #[inline(never)]
+    fn prove_shape_iteration(&mut self, shape: ShapeId) -> bool {
+        const FUSES: [IntactFuse; 2] = [IntactFuse::ArrayIterator, IntactFuse::ArrayIteratorNext];
+        if !self.array_shape_lacks_iterator(shape) || !self.fresh_array_iteration_intact() {
+            return false;
+        }
+        if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
+            self.shape.array_iteration = HeldCache::fuses(shape, &FUSES);
+        }
+        true
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on
     /// the realm's `Array.prototype`, no own `@@iterator`) yields its elements without running
-    /// guest code: the realm's array iterator and its `next` are intact.
+    /// guest code: the realm's array iterator and its `next` are intact (`iteration_fuses_intact`).
     #[inline]
     pub fn fresh_array_iteration_intact(&mut self) -> bool {
-        self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+        let pair = [
+            (IntactFuse::ArrayIterator, self.fuse_holder(IntactFuse::ArrayIterator)),
+            (IntactFuse::ArrayIteratorNext, self.fuse_holder(IntactFuse::ArrayIteratorNext)),
+        ];
+        self.iteration_fuses_intact(ARRAY_ITERATION_MEMO, pair)
     }
 
     /// The length of `list` when spreading it yields its stored elements without running
@@ -178,9 +256,9 @@ impl Vm {
     fn intact_elements_length(&mut self, list: Value, scanned: usize) -> Option<usize> {
         let array = self.heap.array(list)?;
         if array.is_inline_elements()
-            || array.is_arguments_object(self.heap.extras_arena())
-            || array.has_side_descriptors(self.heap.extras_arena())
-            || array.has_indexed_descriptors(self.heap.extras_arena())
+            || array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
+            || array.has_indexed_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return None;
@@ -188,12 +266,12 @@ impl Vm {
         let shape = array.shape();
         // Only an array that ever held sparse elements may have them (`mark_sparse_elements`,
         // which each sparse write makes and nothing clears): any other skips the table's probe.
-        let ever_sparse = array.has_sparse_elements(self.heap.extras_arena());
-        let elements = array.elements(self.heap.extras_arena());
-        let length = elements.len(self.heap.element_arena());
+        let ever_sparse = array.has_sparse_elements(&self.heap.extras_arena);
+        let elements = array.elements(&self.heap.extras_arena);
+        let length = elements.len(&self.heap.element_arena);
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements.wide_values(self.heap.element_arena()).is_some_and(|values| {
+        if elements.wide_values(&self.heap.element_arena).is_some_and(|values| {
             values[..scanned.min(length)]
                 .iter()
                 .any(|value| value.is_deleted())
@@ -212,13 +290,8 @@ impl Vm {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };
-        let lacks = self
-            .property_shape_slot(shape, PropertyKey::symbol(symbol))
-            .is_none();
-        if lacks && !self.shape_is_dictionary(shape) {
-            self.shape.array_iteration = Some(shape);
-        }
-        lacks
+        self.property_shape_slot(shape, PropertyKey::symbol(symbol))
+            .is_none()
     }
 
     /// Whether each of `builtins` is this realm's own method, an own data property of the

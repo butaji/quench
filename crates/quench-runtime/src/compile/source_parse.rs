@@ -2,6 +2,7 @@
 //! The semantic analysis (`source_analysis`) and the code generator's program (`source_emit`)
 //! take the parse up.
 
+use quench_regexp::RegExpError;
 use super::source_analysis::{Analysis, analyze_program};
 use super::source_emit::{Emission, emit_program};
 use super::*;
@@ -384,8 +385,8 @@ fn reject_findings(
     }
     if let Some(error) = early::regexp_early_error(parsed) {
         return Err(vec![match error {
-            early::RegExpEarlyError::StackExhausted => Diagnostic::stack_exhausted(name),
-            early::RegExpEarlyError::Syntax(message) => {
+            RegExpError::StackExhausted => Diagnostic::stack_exhausted(name),
+            RegExpError::Syntax(message) => {
                 syntax_diagnostic(name, message, Span::default())
             }
         }]);

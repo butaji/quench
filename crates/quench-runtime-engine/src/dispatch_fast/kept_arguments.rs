@@ -128,7 +128,7 @@ unsafe fn keeping_activation_arguments_object(
     let body = unsafe { &*(*cx).code }.function(function as usize);
     // A keeping activation's values follow its registers (`activate_keeping_in_lane`).
     let kept = (0..script.argc)
-        .map(|index| r.get(body.registers + index))
+        .map(|index| r.get(Register::from_raw(body.registers + index)))
         .collect::<SmallVec<[Value; INLINE_ARGUMENTS]>>();
     let context = CallOrigin::user_function(function, script.callee);
     let arguments = vm.activation_arguments_object(body, context, &kept).ok()?;

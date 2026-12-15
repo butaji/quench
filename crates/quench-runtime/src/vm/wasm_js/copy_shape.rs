@@ -3,6 +3,7 @@
 //! binding, proved on its bytecode, so any spelling of the helper is recognized and no source
 //! text or name decides it.
 
+use crate::heap::EnvironmentRead;
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use crate::bytecode::OperandRef;
 use super::*;
@@ -30,6 +31,7 @@ enum BodyValue {
 /// The parameter the body's `copyWithin` reads its source from, and the one its byte count comes from.
 const SOURCE_PARAMETER: usize = 1;
 const COUNT_PARAMETER: usize = 2;
+const NO_FLAGS: Register = Register::from_raw(0);
 
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
@@ -62,13 +64,13 @@ struct CopyWithinBody {
 impl CopyWithinBody {
     fn value(&self, register: Register) -> BodyValue {
         self.registers
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(BodyValue::Other)
     }
 
     fn define(&mut self, register: Register, value: BodyValue) {
-        let index = usize::from(register);
+        let index = register.index();
         if index >= self.registers.len() {
             self.registers.resize(index + 1, BodyValue::Other);
         }
@@ -98,8 +100,8 @@ impl CopyWithinBody {
         }
         match step {
             ValueStep::Call(call) => self.invoke(call, flags),
-            ValueStep::Return(source) if flags == 0 => self.ret(source),
-            _ => flags == 0 && self.data(step),
+            ValueStep::Return(source) if flags == NO_FLAGS => self.ret(source),
+            _ => flags == NO_FLAGS && self.data(step),
         }
     }
 
@@ -196,7 +198,8 @@ impl CopyWithinBody {
             .all(|(index, expected)| {
                 u16::try_from(index)
                     .ok()
-                    .and_then(|offset| first.checked_add(offset))
+                    .and_then(|offset| first.raw().checked_add(offset))
+                    .map(Register::from_raw)
                     .is_some_and(|register| self.value(register) == *expected)
             });
         if self.call.is_some()
@@ -204,12 +207,12 @@ impl CopyWithinBody {
             || usize::from(count) != COPY_WITHIN_ARGUMENTS.len()
             || !on_method
             || !arguments
-            || !matches!(flags, 0 | RETURN_REGISTER)
+            || !matches!(flags, NO_FLAGS | RETURN_REGISTER)
         {
             return false;
         }
         self.call = Some(call.result);
-        self.returned = flags != 0;
+        self.returned = flags != NO_FLAGS;
         self.define(call.result, BodyValue::CallResult);
         true
     }
@@ -291,16 +294,13 @@ impl Vm {
         if signature.params.as_slice() != [I32, I32, I32] {
             return None;
         }
-        let FunctionRecord {
-            kind: FunctionKind::User(program_id, function_id),
-            env,
-            ..
-        } = self.heap.function(function)?
-        else {
+        let record = self.heap.function(function)?;
+        let FunctionKind::User(program_id, function_id) = record.kind() else {
             return None;
         };
-        let program = self.programs.get(*program_id)?;
-        let metadata = program.function_get(*function_id as usize)?;
+        let env = &record.env;
+        let program = self.programs.get(program_id)?;
+        let metadata = program.function_get(function_id as usize)?;
         if usize::from(metadata.params) != EMSCRIPTEN_MEMCPY_ARITY
             || metadata.inherited_with_scope
             || !metadata.binding_sites.is_empty()
@@ -332,16 +332,18 @@ impl Vm {
                 slots,
                 scope,
             } = self.heap.environment(environment)?;
-            if self.scope_shadows_capture(environment, scope, view_atom)? {
+            if self.scope_shadows_capture(environment, self.heap.scope_view(*scope), view_atom)? {
                 return None;
             }
             if environment == owner_environment {
-                let owner_program_id = super::program_store::ProgramId::from_raw(scope.program()?);
+                let owner_program_id = super::program_store::ProgramId::from_raw(
+                    self.heap.scope_view(*scope).program()?,
+                );
                 let owner_program = self.programs.get(owner_program_id)?;
                 if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
                         != usize::from(slot)
-                    || usize::from(slot) >= slots.len()
+                    || usize::from(slot) >= self.heap.environment_runs.len(*slots)
                 {
                     return None;
                 }
@@ -356,7 +358,7 @@ impl Vm {
     fn scope_shadows_capture(
         &self,
         environment: Value,
-        scope: &crate::heap::EnvironmentScopeRef,
+        scope: crate::heap::ScopeView<'_>,
         view_atom: Atom,
     ) -> Option<bool> {
         Some(
@@ -397,7 +399,9 @@ impl Vm {
         } = self.heap.environment(environment)?;
         let program = self
             .programs
-            .get(super::program_store::ProgramId::from_raw(scope.program()?))?;
+            .get(super::program_store::ProgramId::from_raw(
+                self.heap.scope_view(*scope).program()?,
+            ))?;
         program
             .function_get(*function as usize)?
             .local_atoms

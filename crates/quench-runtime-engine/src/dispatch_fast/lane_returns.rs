@@ -50,19 +50,13 @@ pub(crate) enum LaneBodyLeft {
 /// Lane-stack room a frameless call's growth reserves at least: a common window.
 pub(super) const LANE_SCRIPT_WINDOW: usize = 4 * ACTIVATION_FILL_BLOCK;
 
-lane_handler! {
+miss_projection! { @lane @raw
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
-    pub(super) fn lane_return_wasm<>(cx, r, ip, i, view) {
+    pub(super) fn lane_return_wasm<>(cx, r, ip, i, view)
         let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
-        if let Some(resumed) =
-            quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a))
-        {
-            resume!(cx, resumed)
-        }
-        sibling!(return_general_in_lane, r, ip, view)
-    }
+        => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(Register::from_raw(i.a))), resume, else sibling!(return_general_in_lane)
 }
 
 struct ConstantReturnStage<const LEAF: u8> {
@@ -114,31 +108,33 @@ impl<const LEAF: u8> quench_runtime::staged::call_return::ConstantReturn
     }
 }
 
-return_handler! {
+/// The constant's return, or the `LoadConst`'s own record taken as the completion past the common one.
+fn constant_return_step<const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+    unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
+    let value = i.constant();
+    let mut stage = ConstantReturnStage {
+        script: completions::LaneScriptReturn::<LEAF>::running(cx),
+        next: following(ip),
+    };
+    if let Some(resumed) = quench_runtime::staged::call_return::step_constant_return_of(&mut stage, value) {
+        return resumed;
+    }
+    // The `LoadConst`, then its `Return` record (`specialize_constant_returns` pairs them on
+    // one register), which completes every other activation in the lane: a general step
+    // left the lane for the rest of the activation (semver-ranges: a constructor's
+    // implicit `return;`, 184K general steps; 1.7% of its steady instructions).
+    r.set(Register::from_raw(i.a), value);
+    Resumed::At(r, following(ip), view)
+}
+
+miss_projection! { @return @raw
     /// `LoadConst` of the register the next record, a `Return`, returns
     /// (`specialize_constant_returns`): the constant's return in one record (`step_constant_return_of`).
     /// Any return past the common one completes as the `Return` record after it does: a
     /// constructor's implicit `return;` substitutes its receiver in the lane.
-    pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view) {
-        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
-        let value = i.constant();
-        let mut stage = ConstantReturnStage {
-            script: completions::LaneScriptReturn::<LEAF>::running(cx),
-            next: following(ip),
-        };
-        if let Some(resumed) =
-            quench_runtime::staged::call_return::step_constant_return_of(&mut stage, value)
-        {
-            resume!(cx, resumed)
-        }
-        // The `LoadConst`, then its `Return` record (`specialize_constant_returns` pairs them on
-        // one register), which completes every other activation in the lane: a general step
-        // left the lane for the rest of the activation (semver-ranges: a constructor's
-        // implicit `return;`, 184K general steps; 1.7% of its steady instructions).
-        r.set(i.a, value);
-        next!(cx, r, following(ip), view)
-    }
+    pub(super) fn return_constant_miss<LEAF: u8>(cx, r, ip, i, view)
+        chain [ resume constant_return_step::<LEAF>(cx, r, ip, i, view) ]
 }
 
 /// `return_record_in_lane` of a record whose value count is settled (`Vm::settle_return_count`).
@@ -158,65 +154,60 @@ pub(crate) fn return_counted_in_lane<const LEAF: u8>(
     }
 }
 
-return_handler! {
+miss_projection! { @return @raw
     /// A `Return` record's miss: a record of no values, which the staged decoder refuses
     /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
     /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
-    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
-        if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
+    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view)
+        => let Some(resumed) = if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
             unsafe { (*(*cx).vm).settle_return_count(true) };
-            if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
-                resume!(cx, resumed)
-            }
-        }
-        sibling!(return_general_in_lane, r, ip, view)
-    }
+            return_counted_in_lane::<LEAF>(cx, r, r.get(Register::from_raw(i.a)))
+        } else {
+            None
+        }, resume, else sibling!(return_general_in_lane)
 }
 
-lane_handler! {
+/// The completion of a return past the common one, or `None` where `return_other_in_lane` takes it.
+fn return_general_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<Resumed> {
+    let no_values = i.b == quench_runtime::bytecode::RETURN_NO_VALUES;
+    // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+    unsafe { (*(*cx).vm).settle_return_count(no_values) };
+    let value = r.get(Register::from_raw(i.a));
+    if let Some(resumed) = complete_native_step_in_lane(cx, value) {
+        return Some(resumed);
+    }
+    if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
+        return Some(resumed);
+    }
+    if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
+        &mut completions::LaneChain { cx },
+        value,
+    ) {
+        return Some(resumed);
+    }
+    quench_runtime::staged::call_return::step_returning_chain_of(
+        &mut completions::LaneChain { cx },
+        value,
+    )
+}
+
+miss_projection! { @lane @raw
     /// The return past the common one (`complete_past_op_in_lane`): another
     /// program's activation, which a program that calls across programs returns from as
     /// often as the common return; any other completion takes `return_other_in_lane`. Out of
     /// line, so the lane's return row keeps its registers.
     #[inline(never)]
-    pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
-        let no_values = i.b == quench_runtime::bytecode::RETURN_NO_VALUES;
-        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).settle_return_count(no_values) };
-        let value = r.get(i.a);
-        if let Some(resumed) = complete_native_step_in_lane(cx, value) {
-            resume!(cx, resumed)
-        }
-        if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
-            resume!(cx, resumed)
-        }
-        if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
-            &mut completions::LaneChain { cx },
-            value,
-        ) {
-            resume!(cx, resumed)
-        }
-        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
-            &mut completions::LaneChain { cx },
-            value,
-        ) {
-            resume!(cx, resumed)
-        }
-        sibling!(return_other_in_lane, r, ip, view)
-    }
+    pub(super) fn return_general_in_lane<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = return_general_step(cx, r, i), else sibling!(return_other_in_lane); resume resumed ]
 }
 
-lane_handler! {
+miss_projection! { @lane @raw
     /// `return_general_in_lane` of any other activation's completion; a frame's return is the
     /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
-    pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
-        if let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)) {
-            resume!(cx, resumed)
-        }
-        resume!(cx, general_step(cx, r, ip, view))
-    }
+    pub(super) fn return_other_in_lane<>(cx, r, ip, i, view)
+        => let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(Register::from_raw(i.a))), resume
 }
 
 /// The lane's primitives of a Wasm activation's and a JavaScript import's return (`WasmReturn`):

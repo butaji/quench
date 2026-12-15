@@ -153,10 +153,7 @@ impl Vm {
         if self.lane.native.is_none()
             || !matches!(
                 self.heap.function(callee),
-                Some(FunctionRecord {
-                    kind: FunctionKind::User(..),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::User(..))
             )
         {
             return None;
@@ -261,10 +258,7 @@ impl Vm {
         }
         if matches!(
             self.heap.function(callee),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) && let Some(result) = self.deferred_callback_in_lane(callee, this, args)
         {
             return Some(result);
@@ -321,7 +315,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let uncallable_class = program
             .function_get(id as usize)
-            .is_some_and(|function| function.is_class_constructor)
+            .is_some_and(|function| function.kind.is_class_constructor())
             && !self
                 .call
                 .construct_target
@@ -374,7 +368,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<(Value, Value), JsError> {
         let (program_id, id, env, realm) = match self.heap.function(callee) {
-            Some(record) => match record.kind {
+            Some(record) => match record.kind() {
                 FunctionKind::User(program_id, id) => {
                     (program_id, id, record.env, self.record_realm(record))
                 }

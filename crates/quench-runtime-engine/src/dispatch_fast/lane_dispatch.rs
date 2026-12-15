@@ -21,7 +21,7 @@ pub(crate) fn dispatch_in_lane(cx: *mut LaneContext, mut ip: Ip) -> Ip {
             quench_runtime::value::IntegerEncoding::TAG,
             acc,
         );
-        let (ip_next, left) = exited(next);
+        let (ip_next, left) = exited(cx, next);
         if left {
             // A record of an inlined view leaves it first: the general path runs the function's own
             // record, in the frames an inlined callee's makes (`inlined_views::leave`).

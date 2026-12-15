@@ -26,7 +26,7 @@ impl Vm {
         if program
             .functions
             .first()
-            .is_some_and(|function| function.is_async)
+            .is_some_and(|function| function.kind.is_async())
         {
             return Ok(true);
         }

@@ -1,6 +1,7 @@
 //! Lane view operations: activation shapes, lane recovery space and the lane view state.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
@@ -156,25 +157,27 @@ impl LaneView {
     /// A specialized body whose publication a lifecycle edge retired
     /// (`ProgramStore::retire_dead_native_calls`) warms again: its prologue takes back the
     /// tier's handler.
-    fn settle_retired_body(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) {
-        let Some(live) = self.installed() else {
-            return;
-        };
-        if !live.method.is_published() {
-            let tier_prologue = live.tier_prologue;
+    fn settle_retired_body(&self) {
+        // SAFETY: as `lane_body`; settling runs no lane body.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        if let LaneBody::Specialized {
+            method,
+            tier_prologue,
+            ..
+        } = body
+            && !method.is_published()
+        {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), tier_prologue, rewrite::UNCONDITIONAL) };
-            self.drop_body(codes);
+            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, Why::RETIRE.rule()) };
+            self.drop_body(body);
         }
     }
 
-    /// Whether its body specializes again at its next entry: it left too often, or its quick body (an ahead
-    /// image's included) repaid the optimizing compile (`optimize_due`).
+    /// Whether the quick body has paid for optimization at the next entry.
     #[inline(always)]
     pub(crate) fn respecializes(&self) -> bool {
-        // SAFETY: as `lane_body`; read only.
-        let recompiles = unsafe { &*self.tier().tier_lane.get() }.recompiles;
-        (recompiles > 0 && self.warming()) || self.optimize_due()
+        // SAFETY: as `lane_body`.
+        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. } if self.optimize_due())
     }
 
     /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_layout`)
@@ -188,7 +191,7 @@ impl LaneView {
         }
         // SAFETY: each listed record's operand is `field` (`holds_field_hint`).
         let shape = unsafe { (*self.records[pc as usize].get()).operand.field.shape };
-        (shape < HOLDER_HINT).then_some(shape)
+        (shape < FIRST_HINT_SHAPE).then_some(shape)
     }
 
     /// How many of its records hold an own-field hint. Profiled builds derive no lane views,

@@ -19,7 +19,7 @@ pub fn lookup<'a>(
     move |operand| {
         operand_type(constants, operand, |register| {
             types
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Type::ANY)
         })

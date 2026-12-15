@@ -17,6 +17,7 @@
 //! control arriving inside the run runs it as before.
 
 use super::*;
+use quench_runtime::staged::Arenas;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, Register};
@@ -72,71 +73,55 @@ struct RegionFrame<'a> {
     integers: quench_runtime::value::IntegerEncoding,
 }
 
-impl staged::Slots for RegionFrame<'_> {
-    type Fact = ();
-
-    fn load(&mut self, register: Register) -> Value {
-        self.registers.get(register)
-    }
-
-    fn store(&mut self, register: Register, value: Value) {
-        self.registers.set(register, value);
-    }
-
-    fn value_of(&self, _fact: (), word: u64) -> Value {
-        Value::from_bits(word)
-    }
-}
-
-impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
+impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     type Fact = ();
     type Control = Infallible;
 
     fn fact(&self, _register: Register) {}
 
-    fn read(&mut self, _stage: &mut staged::Concrete, register: Register) -> u64 {
-        staged::slot_read(self, register)
+    fn read(&mut self, _stage: &mut staged::Concrete<Arenas>, register: Register) -> u64 {
+        self.registers.get(register).to_bits()
     }
 
-    fn write(&mut self, _stage: &mut staged::Concrete, register: Register, value: u64, _fact: ()) {
-        staged::slot_write(self, register, value, ());
+    fn write(&mut self, _stage: &mut staged::Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
+        self.registers.set(register, Value::from_bits(value));
     }
 
     /// The region's activation holds no `this` of its own: a run has no `LoadThis`.
-    fn this(&mut self, _stage: &mut staged::Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut staged::Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
 
-    fn define_this(&mut self, _stage: &mut staged::Concrete, destination: Register, this: u64) {
-        staged::slot_define_this(self, destination, this);
+    fn define_this(&mut self, _stage: &mut staged::Concrete<Arenas>, destination: Register, this: u64) {
+        self.registers.set(destination, Value::from_bits(this));
     }
 
-    fn constant(&mut self, _stage: &mut staged::Concrete, constant: staged::Constant) -> (u64, ()) {
+    fn constant(&mut self, _stage: &mut staged::Concrete<Arenas>, constant: staged::Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
     }
 
     /// A run holds no truth test: its rows decide no condition from a heap value.
-    fn truthiness(&mut self, _stage: &mut staged::Concrete, _register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut staged::Concrete<Arenas>, _register: Register) -> Option<bool> {
         None
     }
 
-    fn branch(&mut self, _stage: &mut staged::Concrete, _condition: bool) -> Infallible {
+    fn branch(&mut self, _stage: &mut staged::Concrete<Arenas>, _condition: bool) -> Infallible {
         unreachable!("a run holds no conditional jump")
     }
 
-    fn jump(&mut self, _stage: &mut staged::Concrete) -> Infallible {
+    fn jump(&mut self, _stage: &mut staged::Concrete<Arenas>) -> Infallible {
         unreachable!("a run holds no jump")
     }
 
-    fn boolean(&mut self, _stage: &mut staged::Concrete, condition: bool) -> (u64, ()) {
+    fn boolean(&mut self, _stage: &mut staged::Concrete<Arenas>, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
 }
 
-impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
+impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     fn wasm_read(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         register: Register,
         rep: staged::WasmRep,
     ) -> Option<u64> {
@@ -150,7 +135,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
 
     fn wasm_write(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         register: Register,
         word: u64,
         rep: staged::WasmRep,
@@ -168,7 +153,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     /// the row reads it.
     fn vector(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         register: Register,
     ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         // SAFETY: the builder enters every register a row reads as a vector before the row runs.
@@ -178,7 +163,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     /// The 16 bytes of the v128 constant `constant` names.
     fn vector_constant(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         constant: staged::Constant,
     ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         self.reads.v128(constant.value)
@@ -188,7 +173,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     /// reads the vector from the bank, so the word the row answers is a placeholder.
     fn set_vector(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         register: Register,
         bytes: [u8; quench_runtime::wasm::V128_BYTES],
     ) -> Option<u64> {
@@ -200,7 +185,7 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     /// (`admit`). Its bytes are the view's bytes; the register names the same memory.
     fn wasm_memory(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         _register: Register,
     ) -> Option<(&mut [u8], bool)> {
         // SAFETY: the view was resolved in this lane run, and this frame holds no other borrow of it.
@@ -216,14 +201,16 @@ impl staged::WasmFrame<staged::Concrete> for RegionFrame<'_> {
     }
 }
 
-impl staged::EnvironmentFrame<staged::Concrete> for RegionFrame<'_> {}
-impl staged::HostStepFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::EnvironmentFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
+impl staged::HostStepFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
-impl staged::GlobalFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::GlobalFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
-impl staged::CallFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::CallFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
+    const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
+}
 
-impl staged::PropertyFrame<staged::Concrete> for RegionFrame<'_> {
+impl staged::PropertyFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     type Plans = staged::NoPlans;
 
     fn plans(&self) -> staged::NoPlans {
@@ -231,17 +218,16 @@ impl staged::PropertyFrame<staged::Concrete> for RegionFrame<'_> {
     }
 }
 
-impl staged::ElementFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::ElementFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
 /// The numeric operands of a run: its rows read none, since a run's numeric work is its Wasm
 /// rows and its moves, which read the register file through `Frame`.
-impl staged::AllocationFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::AllocationFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
-impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
-    type Number = quench_edge::Value<quench_edge::Number>;
+impl staged::ArithFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     fn int_operand(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<staged::Int32<u64>> {
@@ -249,7 +235,7 @@ impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
     }
     fn number_operand(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<staged::Float64<u64>> {
@@ -257,7 +243,7 @@ impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
     }
     fn prove_number(
         &mut self,
-        _stage: &mut staged::Concrete,
+        _stage: &mut staged::Concrete<Arenas>,
         _register: Register,
         _miss: (),
     ) -> Option<quench_edge::Value<quench_edge::Number>> {
@@ -268,14 +254,14 @@ impl staged::ArithFrame<staged::Concrete> for RegionFrame<'_> {
     fn number_fact(&self) {}
 }
 
-impl staged::NumericFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::NumericFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {}
 
 /// The staged row of `operation` on the run's frame: the Wasm vector, integer and access rows by
 /// their own entries, every other row out of line (`staged::step_out_of_line`), so the region
 /// loop does not inline the interpreter's whole row dispatch.
 #[inline(always)]
 fn run_row(
-    stage: &mut staged::Concrete,
+    stage: &mut staged::Concrete<Arenas>,
     frame: &mut RegionFrame<'_>,
     operation: Row,
 ) -> staged::Step<u64, Infallible> {

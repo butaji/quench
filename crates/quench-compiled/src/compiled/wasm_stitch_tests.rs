@@ -1,6 +1,7 @@
 //! Stitched functions against the interpreter: the same results and the same traps.
 
 use crate::compiled_ext_traits::*;
+use quench_runtime::bytecode::Register;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
@@ -162,8 +163,8 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
     let no_table = |_: usize| None;
     let no_vector = |_: usize| None;
     let no_move = |_: usize| false;
-    let no_references = |_: usize| -> Vec<u16> { Vec::new() };
-    let no_reads = |_: usize| -> Vec<(u16, u64)> { Vec::new() };
+    let no_references = |_: usize| -> Vec<Register> { Vec::new() };
+    let no_reads = |_: usize| -> Vec<(Register, u64)> { Vec::new() };
     let world = World {
         constant: &constant,
         memory_slot,

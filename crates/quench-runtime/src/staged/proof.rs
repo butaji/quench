@@ -10,6 +10,8 @@
 //!   No test runs here, and none is needed: the held word is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
+use quench_rows::ShapeId;
+
 use super::machine::{Machine, Staged};
 use super::{FactEdge, NumericStage, Stage};
 use quench_edge as edge;

@@ -22,14 +22,14 @@
 //! whose base register holds the proved value needs no other guard. Retirement zeroes the
 //! bounds, so a retired slot proves nothing and its accesses take their generic records,
 //! which are exact. Native loop code appends within capacity without retiring
-//! (`LENGTH_FROM_VALUES`): a proof then bounds fewer elements than the array has, which
+//! (the header's length field): a proof then bounds fewer elements than the array has, which
 //! only declines more accesses. The lane retires its proofs itself where its own state
 //! could carry one past a change: entering a nested run, ending its own, and restoring a
 //! context a native's callback copied.
 
 use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
-use super::{ArrayElements, Heap, Object};
+use super::{ArrayObject, Heap, Object};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -62,10 +62,12 @@ impl ArrayStorageProofs {
     /// Replaces the present element `base[index]` with `value` through the proof in
     /// `register`'s slot, as `Vm::try_replace_record_element` would; `false` stores nothing:
     /// a slot that does not prove `base` writable, an index past the length, a hole, or a
-    /// value the write barrier might log.
+    /// value the write barrier might log. The store is `ArrayElements::replace_in_place`, which
+    /// keeps the backing's count of non-int32 values.
     #[inline(always)]
     pub(crate) fn replace(
         &mut self,
+        heap: &mut Heap,
         register: u16,
         base: Value,
         index: usize,
@@ -81,9 +83,11 @@ impl ArrayStorageProofs {
         if unsafe { *values.as_ptr().add(index) }.is_deleted() {
             return false;
         }
-        // SAFETY: as above.
-        unsafe { ArrayElements::replace_through(values, index, value) };
-        true
+        let array = base.direct_array_index().is_some();
+        let Some((object, _, extras, arena)) = heap.object_arenas_mut(base) else {
+            return false;
+        };
+        object.replace_element_in_place_where(array, index, value, extras, arena)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -219,7 +223,7 @@ impl ArrayStorageProofs {
 
 impl Heap {
     /// Whether a store of `stored` into the indexed store of the record array or record object
-    /// `base` logs nothing in the write barrier, as `record_array_store_mut_unlogged` admits it:
+    /// `base` logs nothing in the write barrier, as `unlogged_array_mutation` admits it:
     /// the gate of a proved heap-value replacement (`ElementFrame::array_store_gate`).
     #[inline(always)]
     pub fn array_store_unlogged(&self, base: Value, stored: Value) -> bool {
@@ -230,64 +234,36 @@ impl Heap {
             .is_some_and(|record_id| !self.object_records.store_logs(record_id, stored))
     }
 
-    /// Proves the storage of `base` in `register`'s slot of `proofs` when `base` names a
-    /// record array; `false` for any other value.
+    /// The record `base` names, with the arenas its elements live in, borrowed apart: the
+    /// record array or record object, and whether it is an array. `None` for any other value.
+    /// Proving and widening write no reference into the record, so no barrier applies.
+    fn record_subject_of(
+        &mut self,
+        base: Value,
+    ) -> Option<(&mut Object, &mut ExtrasArena, &mut ElementArena, bool)> {
+        let extras = &mut self.extras_arena;
+        let arena = &mut self.element_arena;
+        if let Some(record_id) = base.direct_array_index() {
+            // SAFETY: a direct-array Value names a live record; `&mut self` is exclusive.
+            let array: &mut ArrayObject =
+                unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+            let object: &mut Object = array;
+            return Some((object, extras, arena, true));
+        }
+        let record_id = base.direct_object_index()?;
+        // SAFETY: a direct-object Value names a live record; `&mut self` is exclusive.
+        let object: &mut Object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
+        Some((object, extras, arena, false))
+    }
+
     /// Widens the encoded backing of the indexed store of the record array or record object
     /// `base` (`ArrayElements::widen`), as a loop entry that reads it in place needs; any other
     /// value is left as it is.
     pub fn widen_array_elements(&mut self, base: Value) {
-        let Self {
-            array_records,
-            object_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = self;
-        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
-        // exclusive; widening writes no reference into the record, so no barrier applies.
-        let (object, array): (&mut Object, bool) =
-            if let Some(record_id) = base.direct_array_index() {
-                (
-                    unsafe { array_records.get_live_mut_unbarriered(record_id) },
-                    true,
-                )
-            } else if let Some(record_id) = base.direct_object_index() {
-                (
-                    unsafe { object_records.get_live_mut_unbarriered(record_id) },
-                    false,
-                )
-            } else {
-                return;
-            };
-        if !(array && object.is_inline_array_elements())
-            && object.elements_where(array, extras_arena).is_encoded(element_arena)
-        {
-            retire_array_storage_proofs();
-            object.elements_raw_mut_where(array, extras_arena, element_arena).widen(element_arena);
-        }
-    }
-
-    /// The store `base` names to prove, with whether it is an array; `None` if none or element-less.
-    fn proof_subject(&mut self, base: Value) -> Option<ProofSubject<'_>> {
-        let Self {
-            array_records,
-            object_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = self;
-        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
-        // exclusive; proving writes nothing into the record, so no barrier applies.
-        if let Some(record_id) = base.direct_array_index() {
-            let object = unsafe { array_records.get_live_mut_unbarriered(record_id) };
-            return Some((object, extras_arena, element_arena, true));
-        }
-        let record_id = base.direct_object_index()?;
-        let object = unsafe { object_records.get_live_mut_unbarriered(record_id) };
-        if object.elements_where(false, extras_arena).is_empty(element_arena) {
-            return None;
-        }
-        Some((object, extras_arena, element_arena, false))
+        let Some((object, extras, arena, array)) = self.record_subject_of(base) else {
+            return;
+        };
+        object.mutation(extras, arena).widen_elements(array);
     }
 
     pub fn prove_array_storage(
@@ -296,9 +272,12 @@ impl Heap {
         register: u16,
         base: Value,
     ) -> bool {
-        let Some((object, extras, arena, array)) = self.proof_subject(base) else {
+        let Some((object, extras, arena, array)) = self.record_subject_of(base) else {
             return false;
         };
+        if !array && object.elements_where(false, extras).is_empty(arena) {
+            return false;
+        }
         let inline = array && object.is_inline_array_elements();
         widen_for_proof(object, extras, arena, array, inline);
         let armed: *mut ArrayStorageProofs = proofs;
@@ -311,9 +290,6 @@ impl Heap {
     }
 }
 
-/// The object a proof subject names, with the extras and element arenas its elements read.
-type ProofSubject<'a> = (&'a mut Object, &'a mut ExtrasArena, &'a mut ElementArena, bool);
-
 /// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one,
 /// which keeps no backing to read.
 fn widen_for_proof(
@@ -323,11 +299,9 @@ fn widen_for_proof(
     array: bool,
     inline: bool,
 ) {
-    let narrow = |elements: &ArrayElements, arena: &ElementArena| {
-        elements.is_encoded(arena) && !elements.is_double(arena)
-    };
-    if !inline && narrow(object.elements_where(array, extras), arena) {
-        object.elements_raw_mut_where(array, extras, arena).widen(arena);
+    let double = object.elements_where(array, extras).is_double(arena);
+    if !inline && !double {
+        object.mutation(extras, arena).widen_elements(array);
     }
 }
 
@@ -339,24 +313,17 @@ impl Heap {
     /// the span's reader tests for. A tagged backing is no span here, and this widens none.
     /// Valid until the next change that retires proofs, as `array_storage_span` is.
     pub fn array_double_span(&mut self, base: Value) -> Option<(NonNull<u64>, usize, usize, i64)> {
-        let Self {
-            array_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = self;
-        let record_id = base.direct_array_index()?;
-        // SAFETY: as in `prove_array_storage`.
-        let array = unsafe { array_records.get_live_mut_unbarriered(record_id) };
-        if array.is_inline_elements() {
+        base.direct_array_index()?;
+        let (array, extras, arena, _) = self.record_subject_of(base)?;
+        if array.is_inline_array_elements() {
             return None;
         }
-        let origin = i64::from(array.is_one_based(extras_arena, element_arena));
-        let elements = array.elements(extras_arena);
-        let length = elements.len(element_arena).min(i32::MAX as usize);
-        let values = elements.double_values(element_arena)?;
-        let replaces = ArrayStorageProofs::replaces(array, extras_arena)
-            && elements.owns_double_words(element_arena);
+        let origin = i64::from(array.is_one_based_array(extras, arena));
+        let elements = array.elements_where(true, extras);
+        let length = elements.len(arena).min(i32::MAX as usize);
+        let values = elements.double_values(arena)?;
+        let replaces =
+            ArrayStorageProofs::replaces(array, extras) && elements.owns_double_words(arena);
         // SAFETY: a slice's pointer is never null.
         let words = unsafe { NonNull::new_unchecked(values.as_ptr().cast_mut().cast::<u64>()) };
         Some((words, length, if replaces { length } else { 0 }, origin))
@@ -372,23 +339,16 @@ impl Heap {
         &mut self,
         base: Value,
     ) -> Option<(NonNull<Value>, usize, usize, i64)> {
-        let Self {
-            array_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = self;
-        let record_id = base.direct_array_index()?;
-        // SAFETY: as in `prove_array_storage`.
-        let array = unsafe { array_records.get_live_mut_unbarriered(record_id) };
+        base.direct_array_index()?;
+        let (array, extras, arena, _) = self.record_subject_of(base)?;
         // The span is read and written as wide values: a double backing is no span (its words
         // are Numbers), and taking one would widen it for good.
-        if array.is_inline_elements() || array.elements(extras_arena).is_double(element_arena) {
+        if array.is_inline_array_elements() || array.elements_where(true, extras).is_double(arena)
+        {
             return None;
         }
-        array.widen_elements(extras_arena, element_arena);
-        let (values, bound, origin) =
-            ArrayStorageProofs::wide_span(array, extras_arena, element_arena, true);
+        array.mutation(extras, arena).widen_elements(true);
+        let (values, bound, origin) = ArrayStorageProofs::wide_span(array, extras, arena, true);
         let writable = if bound.admits(true) {
             bound.length()
         } else {
@@ -441,9 +401,23 @@ pub fn index_free_chain_link_address() -> usize {
 }
 
 /// Sets the index-free chain link word to `link`, an encoded prototype link, or to
-/// `NO_INDEX_FREE_CHAIN_LINK`.
+/// `NO_INDEX_FREE_CHAIN_LINK`. The word mirrors the held proof of `Array.prototype`'s chain
+/// only: `Dependencies` writes it with that proof and clears it with every chain proof.
 pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
+}
+
+impl Heap {
+    /// Whether the array or object `value` names keeps ordinary elements (`Object::holds_ordinary_elements`):
+    /// the proof an element store row is made on, at its miss edge.
+    #[inline(always)]
+    pub fn holds_ordinary_elements(&self, value: Value) -> bool {
+        self.record_array(value)
+            .is_some_and(|array| array.holds_ordinary_elements(&self.extras_arena))
+            || self
+                .object_record(value)
+                .is_some_and(|object| object.holds_ordinary_elements(&self.extras_arena))
+    }
 }
 
 /// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to

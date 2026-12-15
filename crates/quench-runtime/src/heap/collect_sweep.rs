@@ -3,6 +3,7 @@
 //! and pacing phases in `collect_finish`.
 
 use super::collect_mark::Cycle;
+use super::environment_scopes::release_scope;
 use super::stopped_records::{StoppedRecordSweep, SweepFlags, SweepLists};
 use super::*;
 
@@ -136,8 +137,9 @@ impl Heap {
         let string_worker = self.string_sweep_worker(full);
         let (mut string_out, records_live) =
             self.sweep_beside_strings(string_worker, flags, lists, live_payload_bytes);
-        // The small strings that share an `Rc` die on the collector thread.
-        drop(std::mem::take(&mut string_out.rc_small));
+        for text in std::mem::take(&mut string_out.dead_texts) {
+            self.string_arenas.release(text);
+        }
         self.payload_bytes = self.payload_bytes.saturating_sub(string_out.dead_bytes);
         *live_payload_bytes += string_out.live_bytes;
         let side_live = self.sweep_side_records(full, age);
@@ -177,7 +179,6 @@ impl Heap {
     ) -> (StringSweepOutput, usize) {
         let strings = StoppedStringSweep {
             records: &mut self.string_records,
-            arenas: &mut self.string_arenas,
             parts: self.string_parts.get_mut(),
             small: &mut self.small_strings,
             atoms: &mut self.string_atoms,
@@ -193,15 +194,18 @@ impl Heap {
             await_records: &mut self.await_records,
             v128_records: &mut self.v128_records,
             iterator_records: &mut self.iterator_records,
+            iterator_helpers: &mut self.iterator_helpers,
+            generators: &mut self.generators,
             collection_records: &mut self.collection_records,
             collection_arenas: &mut self.collection_arenas,
             array_records: &mut self.array_records,
             properties: &mut self.properties,
             extras: &mut self.extras_arena,
-            element_arena: &mut self.element_arena,
+            elements: &mut self.element_arena,
             payload_bytes: &mut self.payload_bytes,
             live_payload_bytes: &mut *live_payload_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,
+            promise_rare: &mut self.promise_rare,
             lists,
         };
         let swept = sweep_on_worker(string_worker, strings, &mut string_out, &mut records);
@@ -211,17 +215,29 @@ impl Heap {
     /// The environment, symbol and Wasm GC record sweeps, and the external bytes the dead symbols
     /// and Wasm GC objects release. Returns their live count.
     fn sweep_side_records(&mut self, full: bool, age: PromotionAge) -> usize {
-        // An environment owns no arena storage; dropping a dead one frees its slots.
-        let (environment_live, _) = self.environment_records.sweep(full, age, false, |_| {});
-        // A symbol owns no arena storage; a dead one releases its description, which
-        // `alloc_symbol` charged as external bytes.
+        // A dead environment frees the owned scope it names and releases its slots' run
+        // (`environment_arena`): the record's two arena-side owners.
+        let scopes = &mut self.environment_scopes;
+        let runs = &self.environment_runs;
+        let (environment_live, _) = self.environment_records.sweep_disposing(
+            full,
+            age,
+            false,
+            |_, record| {
+                release_scope(scopes, record.scope);
+                runs.release(record.slots);
+                true
+            },
+            |_| {},
+        );
+        // A dead symbol releases its description's run and the external bytes `alloc_symbol`
+        // charged for it.
+        let arenas = &self.string_arenas;
         let mut dead_description_bytes = 0;
         let (symbol_live, _) = self.symbol_records.sweep(full, age, false, |record| {
             if let RecordSweep::Dead(_record_id, symbol) = record {
-                dead_description_bytes += symbol
-                    .description
-                    .as_ref()
-                    .map_or(0, |description| description.len());
+                dead_description_bytes += symbol.description_units();
+                arenas.release(symbol.description);
             }
         });
         self.external_bytes = self.external_bytes.saturating_sub(dead_description_bytes);
@@ -249,11 +265,11 @@ fn sweep_on_worker(
     match string_worker {
         Some(pool) => pool.in_place_scope(|scope| {
             let out = &mut *string_out;
-            scope.spawn(move |_| *out = strings.run(true));
+            scope.spawn(move |_| *out = strings.run());
             records.sweep_all()
         }),
         None => {
-            *string_out = strings.run(false);
+            *string_out = strings.run();
             records.sweep_all()
         }
     }

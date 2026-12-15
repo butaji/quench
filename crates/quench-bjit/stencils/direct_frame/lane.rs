@@ -2,6 +2,7 @@
 //! room and the plain depth bound, the callee's native frame and context words, the body's entry,
 //! the pop, and how the call ended (`CallOutcome`).
 
+use crate::stage::StencilStage;
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
@@ -175,32 +176,13 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         );
     }
 
-    /// Whether the caller of the pushed callee was retired during the call: the invalidation word the caller's
-    /// frame names (`LaneStack::invalidation_table`, left below the callee at `index - 1`) is set. Zero where
-    /// the slot names no body, so a plain caller never reads as retired.
-    #[inline(always)]
-    fn caller_retired(a: &DirectAdmission) -> bool {
-        let caller = (a.frames.saturating_sub(1) as usize) * core::mem::size_of::<usize>();
-        let invalidations = word_at(a.payload, JS_STEP_INVALIDATION_TABLE) as usize;
-        let word = word_at(invalidations, caller) as usize;
-        word != 0 && word_at(word, 0) != 0
-    }
-
     /// How the call ended, after the staged call (`returned`: whether it completed; its word is the call's
-    /// value, stored by the settle). A completed call whose caller was retired during it is `Retired`, else
-    /// `Next`. Not entered pops; an exception pops, is counted in the callee's cell and raises in the caller;
+    /// value, stored by the settle). Not entered pops; an exception pops, is counted in the callee's cell and raises in the caller;
     /// any other status keeps the frames (the lane links them).
     #[inline(always)]
     pub(crate) fn ended(&self, returned: bool) -> CallOutcome<Word> {
         if returned {
-            let value = self.returned.map_or(0, |body| body.value);
-            let retired = self.admitted.as_ref().is_some_and(Self::caller_retired);
-            // The row names the call's record itself (`step_leave_of`), so the pc here is not read.
-            return if retired {
-                CallOutcome::Retired { pc: 0, value }
-            } else {
-                CallOutcome::Next(value)
-            };
+            return CallOutcome::Next(self.returned.map_or(0, |body| body.value));
         }
         let (Some(a), Some(body)) = (self.admitted, self.returned) else {
             return CallOutcome::NotEntered;

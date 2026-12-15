@@ -25,7 +25,7 @@ mod lane;
 use crate::Value;
 use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
-use crate::heap_rows::{payload, set_context_word, word_at};
+use crate::words::{payload, set_context_word, word_at};
 use crate::layout::call_record::{
     CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
 };
@@ -134,8 +134,11 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// record lives on the lane stack).
     #[inline(always)]
     fn register(&self, at: usize) -> Register {
-        StencilStage::from_hole(0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32)
-            as Register
+        Register::from_raw(StencilStage::from_hole(0).load_u16(
+            Region::Frame.mutable(),
+            self.record as u64,
+            at as i32,
+        ) as u16)
     }
 
     /// The call the record makes: its callee register, receiver register and window of `ARGC` arguments.
@@ -175,15 +178,15 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
             };
             *word = match place {
                 PIN..=LAST_INT_PIN => {
-                    value::int_word(&mut stage, s.p[usize::from(place - PIN)] as u32 as u64)
+                    value::int_word(&mut stage, s.p[usize::from(place - PIN) % s.p.len()] as u32 as u64)
                 }
                 PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(
-                    Held::pinned(s.f[usize::from(place - PINF)].to_bits(), Pinned::float64()),
+                    Held::pinned(s.f[usize::from(place - PINF) % s.f.len()].to_bits(), Pinned::float64()),
                 )),
                 _ => stage.load_u64(
                     Region::Frame.mutable(),
                     s.frame as u64,
-                    word_offset(window + k as u16),
+                    word_offset(window.offset(k as u16)),
                 ),
             };
         }
@@ -202,9 +205,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     }
 
     /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
-    const NATIVE_CALLEES: bool = false;
-    const THIS_PATHS: bool = false;
-    const METHOD_CALLEES: bool = false;
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
 
     /// The record's plan: a script callee whose identity and global are the record's words (`call_identity`,
     /// `call_global`; the plan's constants stand for them), checked unless a Stable fact holds the callee; an

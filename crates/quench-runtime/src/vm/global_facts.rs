@@ -1,6 +1,8 @@
 //! The global scope's values as Stable facts (`heap::global_value_fact`): the cell a by-name
 //! read of the global scope resolves to now, which a lane body folds under a dependency, and
 //! the global lexical assignments and declarations that retire the code holding one.
+use quench_rows::SlotIndex;
+
 use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
@@ -67,7 +69,7 @@ pub enum ReceiverLink {
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlobalRead {
-    /// An immutable global's value (`builtins::immutable_globals`), which no binding changes.
+    /// An immutable global's value (`builtins::IMMUTABLE_GLOBALS`), which no binding changes.
     Constant(Value),
     /// A global cell's value, of type `ty`, held under `fact` by code that runs while the realm
     /// of global object `global` is active: the one the VM's field at `realm_offset` names.
@@ -249,7 +251,7 @@ impl Vm {
     ) -> Option<(Value, GlobalCell)> {
         match self.global_name_read(code, atom, site) {
             super::field_cache::GlobalNameRead::Value(value, Some(hint)) => {
-                Some((value, GlobalCell::Slot(u32::from(hint.slot))))
+                Some((value, GlobalCell::Slot(hint.slot.word())))
             }
             // A lexical binding's value, or a cached field (which names no cell of the scope).
             super::field_cache::GlobalNameRead::Value(value, None) => {
@@ -290,7 +292,7 @@ impl Vm {
             .heap
             .object_mutation(globals)
             .map(|mut edge| edge.observe_global_values())?;
-        let cell = GlobalCell::Slot(u32::from(hint.slot));
+        let cell = GlobalCell::Slot(hint.slot.word());
         note_slot_store(table, cell, store);
         self.heap.object(globals)?;
         let inherited = self.heap.object_was_used_as_prototype(globals);
@@ -312,8 +314,8 @@ impl Vm {
 
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
-    fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
-        let observed = self.heap.slot_facts(receiver, usize::from(slot));
+    fn observed_slot_type(&self, receiver: u32, slot: SlotIndex) -> (Type, Option<SlotDependency>) {
+        let observed = self.heap.slot_facts(receiver, slot.index());
         let ty = observed.ty();
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,

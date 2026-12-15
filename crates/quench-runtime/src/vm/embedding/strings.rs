@@ -53,7 +53,7 @@ impl Vm {
         if let Some(text) = self.heap.string(value) {
             return text.host_string().to_owned();
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_description(value) {
             return Self::detail_symbol(description.as_deref());
         }
         self.cell_detail(value)
@@ -139,7 +139,7 @@ impl Vm {
         {
             return None;
         }
-        let value = self.heap.property_get(data, index)?;
+        let value = self.heap.property_get(data, index.index())?;
         self.heap
             .string(value)
             .map(|text| text.host_string().to_owned())

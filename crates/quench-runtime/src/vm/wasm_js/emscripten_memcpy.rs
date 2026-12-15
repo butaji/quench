@@ -1,6 +1,7 @@
 //! WebAssembly JS API: emscripten memcpy.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// The arguments of an Emscripten `memcpy`: destination, source and byte count.
 pub(super) const EMSCRIPTEN_MEMCPY_ARITY: usize = 3;
@@ -105,13 +106,14 @@ impl Vm {
         }
 
         let buffer_bytes = match self.heap.get(view_buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared: false,
-                detached: false,
-                immutable: false,
-                ..
-            }) if bytes.is_wasm_view_of(memory_bytes) => bytes,
+            Some(Cell::ArrayBuffer { bytes, state, .. })
+                if !state.shared()
+                    && !state.detached()
+                    && !state.immutable()
+                    && bytes.is_wasm_view_of(memory_bytes) =>
+            {
+                bytes
+            }
             _ => return false,
         };
         self.typed_array_length(view) == Some(memory_length) && buffer_bytes.len() == memory_length
@@ -134,7 +136,7 @@ impl Vm {
             || matches!(
                 self.heap.get(*buffer),
                 Some(Cell::ArrayBuffer {
-                    immutable: true,
+                    state: BufferState::Immutable,
                     ..
                 })
             )
@@ -145,10 +147,7 @@ impl Vm {
             .is_some_and(|method| {
                 matches!(
                     self.heap.function(method),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::Uint8ArrayCopyWithin),
-                        ..
-                    })
+                    Some(record) if matches!(record.kind(), FunctionKind::Native(Native::Uint8ArrayCopyWithin))
                 )
             })
     }

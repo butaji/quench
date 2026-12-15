@@ -5,6 +5,37 @@ use super::view::*;
 use super::write::*;
 use super::*;
 use crate::Value;
+use crate::heap::ElementArena;
+
+#[test]
+fn replacing_a_present_number_updates_the_backing_count() {
+    let mut arena = ElementArena::default();
+    let mut backing = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
+    let elements = backing.make_mut(&mut arena);
+    let values = elements.as_mut_ptr(&mut arena);
+    // SAFETY: make_mut gives us a unique backing containing the first element.
+    unsafe { concrete_replace_element(values, 0, Value::number(0.5)) };
+    assert_eq!(others_of(&mut arena, elements), 1);
+    assert_eq!(backing.get(&arena, 0), Some(Value::number(0.5)));
+}
+
+#[test]
+fn dense_headers_keep_origin_independent_of_length_and_encoding() {
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
+
+    let mut stage = Concrete::new();
+    for origin in [Origin::Zero, Origin::One] {
+        for encoding in [0, NARROW_LEN, DOUBLE_LEN] {
+            for length in [0, 1, !LEN_FLAGS_MASK] {
+                let header = length | encoding | origin.header_bits();
+                assert_eq!(
+                    length_and_origin(&mut stage, u64::from(header)),
+                    (u64::from(length), origin.base() as u64)
+                );
+            }
+        }
+    }
+}
 
 fn span_keys() -> [Value; 14] {
     [
@@ -28,7 +59,7 @@ fn span_keys() -> [Value; 14] {
 #[test]
 fn a_span_checks_the_full_key_before_addressing_either_origin() {
     let values = [Value::TRUE, Value::FALSE];
-    let mut stage = Concrete::new(core::ptr::null());
+    let mut stage = Concrete::new();
     for origin in [0, 1] {
         let view = DenseView {
             values: values.as_ptr() as u64,
@@ -75,7 +106,7 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
     };
     let read = |packed, index| {
         read_element(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             view(packed),
             index,
             (),
@@ -107,7 +138,7 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
 fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
     let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
     let view = double_view(&mut words);
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     assert_eq!(
         read_element(&mut stage, view, 0, ()),
         Some(Value::integer(3).to_bits()),
@@ -141,11 +172,16 @@ fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
 }
 
 /// `append_element` on `Concrete` over `elements`' own backing, with its room.
-fn append(elements: &mut crate::heap::UniqueElements, index: usize, value: Value) -> Option<u64> {
-    let (length, capacity) = (elements.len() as u64, elements.capacity() as u64);
-    let values = elements.as_mut_ptr() as u64;
+fn append(
+    arena: &mut ElementArena,
+    elements: &mut crate::heap::UniqueElements,
+    index: usize,
+    value: Value,
+) -> Option<u64> {
+    let (length, capacity) = (elements.len(&*arena) as u64, elements.capacity(&*arena) as u64);
+    let values = elements.as_mut_ptr(arena) as u64;
     append_element(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         values,
         length,
         capacity,
@@ -156,90 +192,105 @@ fn append(elements: &mut crate::heap::UniqueElements, index: usize, value: Value
 }
 
 /// The count of others `elements`' own backing holds.
-fn others_of(elements: &mut crate::heap::UniqueElements) -> u64 {
-    Concrete::new(std::ptr::null()).load_u32(
+fn others_of(arena: &mut ElementArena, elements: &mut crate::heap::UniqueElements) -> u64 {
+    Concrete::new().load_u32(
         crate::staged::Region::Elements.mutable(),
-        elements.as_mut_ptr() as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        elements.as_mut_ptr(arena) as u64,
+        crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
     )
 }
 
 #[test]
 fn an_append_writes_the_slot_past_the_length_within_room_and_counts_it() {
-    let mut backing =
-        crate::heap::ArrayElements::from_slice(&[Value::integer(1), Value::number(0.5)]);
-    let elements = backing.make_mut();
-    elements.reserve(2);
-    assert_eq!(others_of(elements), 1);
+    let mut arena = ElementArena::default();
+    let mut backing = crate::heap::ArrayElements::from_slice(
+        &mut arena,
+        &[Value::integer(1), Value::number(0.5)],
+    );
+    let elements = backing.make_mut(&mut arena);
+    elements.reserve(&mut arena, 2);
+    assert_eq!(others_of(&mut arena, elements), 1);
     assert_eq!(
-        append(elements, 3, Value::integer(7)),
+        append(&mut arena, elements, 3, Value::integer(7)),
         None,
         "past the length leaves"
     );
     assert_eq!(
-        append(elements, 1, Value::integer(7)),
+        append(&mut arena, elements, 1, Value::integer(7)),
         None,
         "below the length leaves"
     );
-    assert_eq!(append(elements, 2, Value::integer(7)), Some(3));
-    assert_eq!(append(elements, 3, Value::number(2.5)), Some(4));
-    assert_eq!(elements.len(), 4);
+    assert_eq!(append(&mut arena, elements, 2, Value::integer(7)), Some(3));
+    assert_eq!(append(&mut arena, elements, 3, Value::number(2.5)), Some(4));
+    assert_eq!(elements.len(&arena), 4);
     assert_eq!(
-        others_of(elements),
+        others_of(&mut arena, elements),
         2,
         "the double counts, the int32 does not"
     );
-    let read = |index| concrete_dense_element(elements, index).map(Value::to_bits);
-    assert_eq!(read(2), Some(Value::integer(7).to_bits()));
-    assert_eq!(read(3), Some(Value::number(2.5).to_bits()));
-    a_full_backing_leaves_until_its_count_is_unknown(elements);
+    let values = elements.values(&arena);
+    assert_eq!(
+        concrete_dense_element(values, 2).map(Value::to_bits),
+        Some(Value::integer(7).to_bits())
+    );
+    assert_eq!(
+        concrete_dense_element(values, 3).map(Value::to_bits),
+        Some(Value::number(2.5).to_bits())
+    );
+    a_full_backing_leaves_until_its_count_is_unknown(&mut arena, elements);
 }
 
 /// The tail of `an_append_writes_the_slot_past_the_length_within_room_and_counts_it`: a full
 /// backing leaves, and an unknown count stays unknown across an append.
-fn a_full_backing_leaves_until_its_count_is_unknown(elements: &mut crate::heap::UniqueElements) {
-    while elements.len() < elements.capacity() {
-        elements.push(Value::integer(0));
+fn a_full_backing_leaves_until_its_count_is_unknown(
+    arena: &mut ElementArena,
+    elements: &mut crate::heap::UniqueElements,
+) {
+    while elements.len(&*arena) < elements.capacity(&*arena) {
+        elements.push(arena, Value::integer(0));
     }
-    let full = elements.len();
+    let full = elements.len(&*arena);
     assert_eq!(
-        append(elements, full, Value::integer(7)),
+        append(arena, elements, full, Value::integer(7)),
         None,
         "a full backing leaves"
     );
     crate::staged::Stage::store_u32(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         crate::staged::Region::Elements.mutable(),
-        elements.as_mut_ptr() as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        elements.as_mut_ptr(arena) as u64,
+        crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
         u64::from(crate::heap::OTHERS_UNKNOWN),
     );
-    elements.reserve(1);
+    elements.reserve(arena, 1);
     assert_eq!(
-        append(elements, full, Value::number(0.25)),
+        append(arena, elements, full, Value::number(0.25)),
         Some(full as u64 + 1)
     );
     assert_eq!(
-        others_of(elements),
+        others_of(arena, elements),
         u64::from(crate::heap::OTHERS_UNKNOWN),
         "an unknown count stays unknown"
     );
 }
 
 /// `append_in_room` on `Concrete` over `elements`' own backing, whose header sits
-/// `header_values_offset` before its values.
-fn append_in_room_of(elements: &mut crate::heap::UniqueElements, value: Value) -> Option<u64> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let values = elements.as_mut_ptr() as u64;
-    let header = values - ARRAY.header_values_offset as u64;
+/// `ELEMENT_RUN_HEADER_BYTES` before its values.
+fn append_in_room_of(
+    arena: &mut ElementArena,
+    elements: &mut crate::heap::UniqueElements,
+    value: Value,
+) -> Option<u64> {
+    let values = elements.as_mut_ptr(arena) as u64;
+    let header = values - crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
     let backing = Backing {
         record: 0,
         header,
         values,
-        length: elements.len() as u64,
+        length: elements.len(&*arena) as u64,
     };
     append_in_room(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         backing,
         value.to_bits(),
         (),
@@ -248,56 +299,67 @@ fn append_in_room_of(elements: &mut crate::heap::UniqueElements, value: Value) -
 
 #[test]
 fn an_append_in_room_reads_the_capacity_word_and_leaves_where_the_backing_is_full() {
-    let mut backing = crate::heap::ArrayElements::from_slice(&[Value::integer(1)]);
-    let elements = backing.make_mut();
-    elements.reserve(2);
-    let room = (elements.capacity() - elements.len()) as u64;
+    let mut arena = ElementArena::default();
+    let mut backing = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
+    let elements = backing.make_mut(&mut arena);
+    elements.reserve(&mut arena, 2);
+    let room = (elements.capacity(&arena) - elements.len(&arena)) as u64;
     assert!(room >= 2);
     for grown in 2..2 + room {
-        assert_eq!(append_in_room_of(elements, Value::integer(0)), Some(grown));
+        assert_eq!(
+            append_in_room_of(&mut arena, elements, Value::integer(0)),
+            Some(grown)
+        );
     }
-    assert_eq!(elements.len(), elements.capacity());
+    assert_eq!(elements.len(&arena), elements.capacity(&arena));
     assert_eq!(
-        append_in_room_of(elements, Value::integer(0)),
+        append_in_room_of(&mut arena, elements, Value::integer(0)),
         None,
         "a full backing leaves for the VM to grow it"
     );
     assert_eq!(
-        elements.len(),
-        elements.capacity(),
+        elements.len(&arena),
+        elements.capacity(&arena),
         "the leave wrote nothing"
     );
 }
 
 #[test]
 fn the_interpreter_appends_in_room_and_leaves_references_holes_and_full_backings() {
-    use crate::heap::{ArrayElements, ArrayObject, Heap};
+    use crate::heap::{ArrayElements, Heap};
     let mut heap = Heap::new();
-    let mut backing = ArrayElements::from_slice(&[Value::integer(1)]);
-    backing.make_mut().reserve(2);
-    let array = heap.alloc_array(ArrayObject::fresh(Value::NULL, backing));
-    let records = heap.array_record_base().expect("an array record");
-    assert!(concrete_append_in_room(records, array, Value::number(2.5)));
+    let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::integer(1)]);
+    backing
+        .make_mut(&mut heap.element_arena)
+        .reserve(&mut heap.element_arena, 2);
+    let array = heap.alloc_fresh_array(Value::NULL, backing);
+    assert!(concrete_append_in_room(&mut heap, array, Value::number(2.5)));
     assert!(
-        !concrete_append_in_room(records, array, array),
+        !concrete_append_in_room(&mut heap, array, array),
         "a reference passes the write barrier"
     );
     assert!(
-        !concrete_append_in_room(records, array, Value::DELETED),
+        !concrete_append_in_room(&mut heap, array, Value::DELETED),
         "a hole is no element"
     );
     assert!(
-        !concrete_append_in_room(records, Value::NULL, Value::integer(1)),
+        !concrete_append_in_room(&mut heap, Value::NULL, Value::integer(1)),
         "no array"
     );
     let mut length = 2;
-    while concrete_append_in_room(records, array, Value::integer(0)) {
+    while concrete_append_in_room(&mut heap, array, Value::integer(0)) {
         length += 1;
         assert!(length < 64, "the room is the capacity word's");
     }
-    let elements = heap.array(array).expect("the array").elements();
+    let elements = heap
+        .array(array)
+        .expect("the array")
+        .elements(&heap.extras_arena);
     assert_eq!(
-        (elements.len(), elements.as_slice()[1]),
-        (length, Value::number(2.5))
+        (
+            elements.len(&heap.element_arena),
+            elements.get(&heap.element_arena, 1)
+        ),
+        (length, Some(Value::number(2.5)))
     );
 }

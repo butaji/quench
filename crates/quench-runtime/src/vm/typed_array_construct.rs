@@ -1,6 +1,7 @@
 use super::*;
+use crate::heap::BufferState;
 
-mod buffer_views;
+pub(crate) mod buffer_views;
 mod species;
 
 const BYTE_OFFSET_ARGUMENT: usize = 1;
@@ -41,7 +42,7 @@ impl Vm {
         let immutable = matches!(
             self.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         );
@@ -188,29 +189,67 @@ impl Vm {
         backing: &mut Option<RootId>,
         target: &mut Option<RootId>,
     ) -> Result<Value, JsError> {
-        let width = kind.width();
-        if initialization.is_none() {
-            *initialization = Some(self.typed_array_initialization(p, source_root)?);
-        }
-        let length = initialization_length(initialization.as_ref().unwrap());
-        let byte_length = length
-            .checked_mul(width)
-            .ok_or_else(|| self.range_error(p, "typed array byte length is out of range".into()))?;
-        let copied = self.same_kind_source_bytes(source_root, kind, byte_length, initialization);
+        let (length, byte_length, copied) =
+            self.initial_elements(p, source_root, kind, initialization)?;
         let source_copied = copied.is_some();
         let (buffer_root, target_root) =
             self.new_constructed_view(p, kind, prototype_root, length, byte_length, copied)?;
         *backing = Some(buffer_root);
         *target = Some(target_root);
-        self.fill_constructed_elements(
-            p,
-            source_root,
-            target_root,
-            length,
-            source_copied,
-            initialization,
-        )?;
+        if !source_copied {
+            self.fill_constructed_elements(p, source_root, target_root, length, initialization)?;
+        }
         Ok(self.heap.root_value(target_root).unwrap())
+    }
+
+    /// Read an iterable completely before any effectful conversion. A dense
+    /// Number list has neither observable steps nor effectful conversions.
+    fn initial_elements(
+        &mut self,
+        p: &ResidualProgram,
+        source: RootId,
+        kind: TypedArrayKind,
+        initialization: &mut Option<TypedArrayInitialization>,
+    ) -> Result<(usize, usize, Option<Vec<u8>>), JsError> {
+        if initialization.is_none() {
+            let object = self.heap.root_value(source).unwrap();
+            if let Some((length, bytes)) = self.dense_number_bytes(object, kind) {
+                return Ok((length, bytes.len(), Some(bytes)));
+            }
+            *initialization = Some(self.typed_array_initialization(p, source)?);
+        }
+        let length = initialization_length(initialization.as_ref().unwrap());
+        let byte_length = kind
+            .byte_length(length)
+            .ok_or_else(|| self.range_error(p, "typed array byte length is out of range".into()))?;
+        let copied = self.same_kind_source_bytes(source, kind, byte_length, initialization);
+        Ok((length, byte_length, copied))
+    }
+
+    /// Speculative bytes stay private. On the first non-number discard
+    /// them and let the iterator snapshot the whole input before coercion.
+    fn dense_number_bytes(
+        &mut self,
+        source: Value,
+        kind: TypedArrayKind,
+    ) -> Option<(usize, Vec<u8>)> {
+        if kind.is_bigint() {
+            return None;
+        }
+        let length = self.intact_spread_length(source)?;
+        let array = self.heap.array(source)?;
+        let extras = self.heap.extras_arena();
+        let arena = self.heap.element_arena();
+        if array.origin(extras, arena) != 0 {
+            return None;
+        }
+        let values = array.elements(extras).iter(arena);
+        let mut bytes = super::array_buffer::zeroed_byte_vec(kind.byte_length(length)?)?;
+        for (field, value) in bytes.chunks_exact_mut(kind.width()).zip(values) {
+            let word = crate::staged::typed_elements::element_word(kind, value.as_number()?);
+            field.copy_from_slice(&word[..field.len()]);
+        }
+        Some((length, bytes))
     }
 
     /// The bytes of a same-kind typed array source, copied straight into a new backing store
@@ -266,19 +305,15 @@ impl Vm {
         source_root: RootId,
         target_root: RootId,
         length: usize,
-        source_copied: bool,
         initialization: &Option<TypedArrayInitialization>,
     ) -> Result<(), JsError> {
         if matches!(
             initialization,
             Some(TypedArrayInitialization::TypedArray(_))
         ) {
-            if !source_copied {
-                let source = self.heap.root_value(source_root).unwrap();
-                let target = self.heap.root_value(target_root).unwrap();
-                self.typed_array_copy_elements(p, source, target, 0, length)?;
-            }
-            return Ok(());
+            let source = self.heap.root_value(source_root).unwrap();
+            let target = self.heap.root_value(target_root).unwrap();
+            return self.typed_array_copy_elements(p, source, target, 0, length);
         }
         self.fill_listed_or_array_like(p, source_root, target_root, length, initialization)
     }

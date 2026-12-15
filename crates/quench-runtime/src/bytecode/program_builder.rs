@@ -105,7 +105,7 @@ impl ProgramBuilder {
         if let Some(&id) = self.atom_ids.get(name) {
             return id;
         }
-        let id = u32::try_from(self.atoms.len()).expect("atom table capacity exceeded");
+        let id = Atom::from_raw(u32::try_from(self.atoms.len()).expect("atom table capacity exceeded"));
         self.atoms.push(Rc::from(name));
         self.atom_ids.insert(name.to_owned(), id);
         id

@@ -1,7 +1,7 @@
 //! The callees a lane body calls by their entries, and the native frames of those calls.
 
 use super::*;
-use quench_runtime::tier_surface::EnvironmentSlots;
+use quench_runtime::tier_surface::EnvironmentRuns;
 
 use crate::compiled::lane_interface::{
     LaneView, ScriptCallTarget, SkippedForwarder,
@@ -88,7 +88,7 @@ pub fn frames_window(
     caller_registers: u16,
 ) -> usize {
     frames
-        .map(|(base, registers)| usize::from(base - caller_registers) + usize::from(registers))
+        .map(|(base, registers)| usize::from(base.raw() - caller_registers) + usize::from(registers))
         .max()
         .unwrap_or(0)
 }
@@ -171,7 +171,7 @@ pub fn direct_argc(
     program: &quench_runtime::bytecode::ResidualProgram,
     instruction: WideInstruction,
 ) -> Option<u16> {
-    if instruction.op() as u16 == quench_runtime::staged::METHOD_CALL_ROW {
+    if instruction.op() as u16 == quench_runtime::bytecode::index::CALL_METHOD {
         quench_runtime::staged::DecodeContext::of(program)
             .method_site(instruction.method_site_index())
             .map(|site| site.argument_count)
@@ -263,7 +263,7 @@ fn admitted_callee(
     let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, target.function == function);
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
     let (capture_values, capture_len) =
-        unsafe { EnvironmentSlots::native_storage_view(capture_reads(target.capture)) }
+        unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }
             .unwrap_or((std::ptr::null(), 0));
     let stores = capture_stores(target.capture).is_some();
     crate::compiled::DirectCallee {

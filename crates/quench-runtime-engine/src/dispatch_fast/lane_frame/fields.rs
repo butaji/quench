@@ -1,5 +1,6 @@
 //! A lane record's decoder fields (`LaneFields`), and the flag constants the record's instances fix.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// A lane record read as the staged decoder's fields (`staged::Fields`), its opcode the
@@ -147,10 +148,18 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
+/// `FLAG`s of an object allocation record whose site is placed in the running activation's region
+/// (`Placement::ActivationFrame`) or in static data (`Placement::StaticData`): the forms `allocation_forms` derives.
+/// Past every own-site value (at most 120) and below the comparison flags (200).
+pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
+pub(crate) const FLAG_STATIC_DATA: u8 = 151;
+/// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
+/// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
+pub(crate) const FLAG_ORDINARY: u8 = 152;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
-        && (op == quench_runtime::staged::BINARY_ROW
-            || op == quench_runtime::staged::NUMERIC_ADD_ROW)
+        && (op == quench_runtime::bytecode::index::BINARY
+            || op == quench_runtime::bytecode::index::NUMERIC_ADD)
 }
 
 /// Whether opcode `op`'s lane handler is its staged row (`generated_row`): a row that falls through,
@@ -314,7 +323,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 /// Keep the general fallback out of line across all handler instances.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_row<const OP: u16, const ACC: u8>(
-    stage: &mut Concrete,
+    stage: &mut Concrete<Arenas>,
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {

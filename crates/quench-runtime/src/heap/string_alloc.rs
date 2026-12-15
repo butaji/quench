@@ -1,6 +1,8 @@
 //! String records: a one-unit ASCII string's single record, any other string's own.
 use super::string_record::StringRecord;
 use super::*;
+use crate::vm::wtf16::Units;
+use std::ops::Range;
 
 impl Heap {
     /// Allocates a string record. Strings have no legacy-slot form, so their space holds as
@@ -17,8 +19,8 @@ impl Heap {
     /// `alloc_string` of the string of `units` (`JsString::from_unit_run`): a one-unit ASCII
     /// run that has its record is answered without building the string.
     #[inline]
-    pub fn alloc_unit_run(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
-        if let crate::vm::wtf16::Units::Ascii(&[unit]) = units
+    pub fn alloc_unit_run(&mut self, units: Units<'_>) -> Value {
+        if let Units::Ascii(&[unit]) = units
             && let Some(strings) = &self.ascii_unit_strings
             && !strings[usize::from(unit)].is_undefined()
         {
@@ -33,9 +35,34 @@ impl Heap {
     #[inline]
     pub(crate) fn alloc_ascii_run(&mut self, bytes: &[u8]) -> Value {
         if bytes.len() == 1 {
-            return self.alloc_unit_run(crate::vm::wtf16::Units::Ascii(bytes));
+            return self.alloc_unit_run(Units::Ascii(bytes));
         }
-        self.alloc_flat_record(crate::vm::wtf16::Units::Ascii(bytes))
+        self.alloc_flat_record(Units::Ascii(bytes))
+    }
+
+    /// Run the caller's range rule on borrowed units. A full range keeps the
+    /// source, and a proper slice owns only the selected units. Canonicalize
+    /// non-ASCII cuts because their result may fit a narrower representation.
+    pub(crate) fn alloc_string_slice(
+        &mut self,
+        source: Value,
+        select: impl FnOnce(Units<'_>) -> Option<Range<usize>>,
+    ) -> Option<Value> {
+        let text = self.flat_text(source)?;
+        let units = text.units();
+        let range = select(units)?;
+        if range == (0..units.len()) {
+            return Some(source);
+        }
+        let part = units.get_range(range)?;
+        Some(match part {
+            Units::Ascii(&[unit]) => self.alloc_ascii_run(&[unit]),
+            Units::Ascii(_) => {
+                let record = self.store_flat_string(part);
+                self.insert_string_record(record)
+            }
+            Units::Latin1(_) | Units::Wide(_) => self.alloc_string(JsString::from_unit_run(part)),
+        })
     }
 
     /// `alloc_ascii_run` of the `len` ASCII bytes that `fill` writes, given the flat ASCII bytes
@@ -58,7 +85,7 @@ impl Heap {
         }
         let mut out = vec![0u8; len];
         self.with_ascii_sources(sources, |bytes| fill(&mut out, bytes))?;
-        Some(self.alloc_flat_record(crate::vm::wtf16::Units::Ascii(&out)))
+        Some(self.alloc_flat_record(Units::Ascii(&out)))
     }
 
     /// `build` run on the flat ASCII bytes of `sources`, each read in place from its record or
@@ -73,7 +100,7 @@ impl Heap {
         let texts = sources.map(|source| self.flat_text(source));
         let mut bytes: [&[u8]; N] = [&[]; N];
         for (slot, text) in bytes.iter_mut().zip(&texts) {
-            let crate::vm::wtf16::Units::Ascii(units) = text.as_ref()?.units() else {
+            let Units::Ascii(units) = text.as_ref()?.units() else {
                 return None;
             };
             *slot = units;
@@ -141,10 +168,15 @@ impl Heap {
 
     /// The record of the flat `units`, copied into the string arenas.
     #[inline]
-    pub(crate) fn alloc_flat_record(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
-        let ascii = matches!(units, crate::vm::wtf16::Units::Ascii(_));
-        let text = self.string_arenas.store(units);
-        self.insert_string_record(StringRecord::flat(text, ascii))
+    pub(crate) fn alloc_flat_record(&mut self, units: Units<'_>) -> Value {
+        self.insert_string_record(self.store_flat_string(units))
+    }
+
+    /// Only the finished record needs exclusive access to the heap. A fresh
+    /// run can be populated while its source is still borrowed from the arena.
+    fn store_flat_string(&self, units: Units<'_>) -> StringRecord {
+        let ascii = matches!(units, Units::Ascii(_));
+        StringRecord::flat(self.string_arenas.store(units), ascii)
     }
 
     /// Whether the record `record_id` holds ASCII units, as just inserted.

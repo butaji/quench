@@ -1,25 +1,28 @@
 //! The inline-cache reads through `Concrete` (the interpreter's `GetField` and call-site hits, and the
 //! heap's stores): the entry points the VM and the heap call, each the proved read a stencil runs too.
 
+use quench_rows::ShapeId;
+
 use super::super::object::proved_own_layout;
 use super::super::{Concrete, Shaped, entry};
 use super::*;
+use crate::staged::{ArenaStage};
 
 /// The own field a site's hint proved: the value at `slot` of `object` where its exact shape
 /// is `shape`, else `None` (the interpreter's `GetField` hit: `GuardShape` then `LoadSlot`, the
-/// ops `run` interprets, through `Concrete`), through the arena whose values start at `property_values`.
+/// ops `run` interprets, through `Concrete`), through the property tables of the owning heap.
 ///
 /// # Safety
-/// `object` is a live record, and `property_values` is the base of the arena that holds its
+/// `object` is a live record, and `heap` is the heap that holds its
 /// run; a hint's slot is one its shape covers.
 #[inline(always)]
 pub unsafe fn concrete_own_field_hit(
     object: &crate::heap::Object,
-    property_values: *const crate::Value,
-    shape: u32,
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
+    let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
     own_field(&mut stage, record, shape, slot, ()).map(crate::Value::from_bits)
 }
@@ -33,11 +36,11 @@ pub unsafe fn concrete_own_field_hit(
 #[inline(always)]
 pub unsafe fn concrete_global_field_hit(
     object: &crate::heap::Object,
-    property_values: *const crate::Value,
-    shape: u32,
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
+    let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
     let word = auxiliary_word(&mut stage, record);
     let shaped = Shaped::of_guard(record);
@@ -52,7 +55,7 @@ pub unsafe fn concrete_global_field_hit(
             usize::from(slot) + 1,
         )
     } else {
-        return unsafe { global_field_fallback(object, property_values, shape, slot) };
+        return unsafe { global_field_fallback(object, heap, shape, slot) };
     }?;
     Some(crate::Value::from_bits(read_slot(
         &mut stage,
@@ -70,17 +73,17 @@ pub unsafe fn concrete_global_field_hit(
 #[cfg_attr(stencil_build, inline(always))]
 unsafe fn global_field_fallback(
     object: &crate::heap::Object,
-    property_values: *const crate::Value,
-    shape: u32,
+    heap: &crate::heap::Heap,
+    shape: ShapeId,
     slot: u16,
 ) -> Option<crate::Value> {
-    unsafe { concrete_own_field_hit(object, property_values, shape, slot) }
+    unsafe { concrete_own_field_hit(object, heap, shape, slot) }
 }
 
 /// The word at `slot` of the record `hint` names: the layout `hint` proves at `word` (`guard_layout`), read in the
 /// storage form `form` (`HINTED_FORM`: the hint's own bits).
 #[inline(always)]
-fn hinted_slot_word<S: Stage>(
+fn hinted_slot_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     word: S::Word,
@@ -131,11 +134,11 @@ fn hinted_slot_word<S: Stage>(
 #[inline(always)]
 pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
     object: &crate::heap::Object,
-    property_values: *const crate::Value,
+    heap: &crate::heap::Heap,
     hint: u32,
     slot: u16,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
+    let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
     let word = layout_id(&mut stage, record);
     // A fixed form's hint names it (the caller's contract), so equality proves that form
@@ -153,23 +156,22 @@ pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
 
 /// The own data value the field cache entry of the site `offset` bytes into `entries` (the
 /// running program's table, `Vm::active_field_entries`) names in `object`, which the object
-/// record table at `records` holds: the interpreter's primary read of a site, `site_own_read`
+/// object record table holds: the interpreter's primary read of a site, `site_own_read`
 /// through `Concrete`, the own arm of the row the stencil build compiles from `site_read`. `None`
 /// where it misses, or the entry names a prototype holder.
 ///
 /// # Safety
-/// `entries` is the table of the running program and `offset` a site's byte offset in it,
-/// `records` the object record reservation and `property_values` the base of the arena that
-/// holds the record's run; none outlives the call.
+/// `entries` is the table of the running program and `offset` a site's byte offset in it, and
+/// `heap` the heap that holds the record's run; none outlives the call.
 #[inline(always)]
 pub unsafe fn concrete_site_own_read(
-    property_values: *const crate::Value,
-    (entries, records): (u64, u64),
+    heap: &crate::heap::Heap,
+    entries: u64,
     object: crate::Value,
     offset: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
-    entry::site_own_read(&mut stage, (entries, records), object.to_bits(), offset, ())
+    let mut stage = Concrete::reading(heap);
+    entry::site_own_read(&mut stage, entries, object.to_bits(), offset, ())
         .map(crate::Value::from_bits)
 }
 
@@ -177,17 +179,17 @@ pub unsafe fn concrete_site_own_read(
 ///
 /// # Safety
 /// As `concrete_site_own_read`.
-#[cfg(test)]
-pub(crate) unsafe fn concrete_site_read(
-    property_values: *const crate::Value,
-    (entries, records): (u64, u64),
+#[cfg(not(stencil_build))]
+pub unsafe fn concrete_site_read(
+    heap: &crate::heap::Heap,
+    entries: u64,
     object: crate::Value,
     offset: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
+    let mut stage = Concrete::reading(heap);
     entry::site_read(
         &mut stage,
-        (entries, records, 0),
+        (entries, 0),
         object.to_bits(),
         offset,
         (),
@@ -203,13 +205,13 @@ pub(crate) unsafe fn concrete_site_read(
 /// As `concrete_site_own_read`, for both offsets.
 #[inline(always)]
 pub unsafe fn concrete_site_own_chain(
-    property_values: *const crate::Value,
-    tables: (u64, u64),
+    heap: &crate::heap::Heap,
+    entries: u64,
     object: crate::Value,
     offsets: (u64, u64),
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(property_values);
-    entry::site_own_chain(&mut stage, tables, object.to_bits(), offsets, ())
+    let mut stage = Concrete::reading(heap);
+    entry::site_own_chain(&mut stage, entries, object.to_bits(), offsets, ())
         .map(crate::Value::from_bits)
 }
 
@@ -218,12 +220,12 @@ pub unsafe fn concrete_site_own_chain(
 /// write barrier needs no log. False changes nothing.
 ///
 /// # Safety
-/// As `concrete_site_read`, with `heap` the heap whose tables `entries` and `records` are.
+/// As `concrete_site_read`, with `heap` the heap whose tables `entries` is.
 #[inline(always)]
 #[cfg(not(stencil_build))]
 pub unsafe fn concrete_site_store(
     heap: &crate::heap::Heap,
-    (entries, records): (u64, u64),
+    entries: u64,
     object: crate::Value,
     offset: u64,
     value: crate::Value,
@@ -231,7 +233,7 @@ pub unsafe fn concrete_site_store(
     let mut stage = Concrete::storing(heap);
     entry::site_store(
         &mut stage,
-        (entries, records),
+        entries,
         object.to_bits(),
         offset,
         (value.to_bits(), true, None),

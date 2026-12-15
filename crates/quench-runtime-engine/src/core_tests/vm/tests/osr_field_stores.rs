@@ -83,7 +83,7 @@ fn assert_store_loop_native(compiled: &Vm, function: usize, label: &str) {
         "{label} did not compile: {osr:?}"
     );
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "{label} never ran natively: {osr:?}"
     );
 }
@@ -156,7 +156,7 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "update")
+                .is_some_and(|atom| &program.atoms[atom.index()] == "update")
         })
         .unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
@@ -180,7 +180,7 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
         .unwrap()
         .osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "mutable field stayed in the lane: {diagnostics:?}"
     );
 }
@@ -236,7 +236,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         }
         let osr = main_osr(&compiled, function_id);
         assert!(
-            osr.native_region_runs > 0,
+            osr.runs > 0,
             "no native walk under {policy:?}: {osr:?}"
         );
     }

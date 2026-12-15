@@ -76,8 +76,8 @@ impl Relations {
             .flat_map(|rows| rows.iter().flatten())
         {
             held = true;
-            if usize::from(register) < RegisterSet::BITS as usize {
-                named.insert(usize::from(register));
+            if register.index() < RegisterSet::BITS as usize {
+                named.insert(register.index());
             } else {
                 wide = true;
             }
@@ -107,8 +107,8 @@ impl Relations {
 
     /// Notes that a relation names `register`.
     fn name(&mut self, register: Register) {
-        if usize::from(register) < RegisterSet::BITS as usize {
-            self.named.insert(usize::from(register));
+        if register.index() < RegisterSet::BITS as usize {
+            self.named.insert(register.index());
         } else {
             self.wide = true;
         }
@@ -119,7 +119,7 @@ impl Relations {
         if !self.held {
             return;
         }
-        if self.wide || self.named.contains(usize::from(register)) {
+        if self.wide || self.named.contains(register.index()) {
             for table in self.tables_mut() {
                 for slot in table.iter_mut() {
                     if *slot == Some(register) {
@@ -129,7 +129,7 @@ impl Relations {
             }
         }
         for table in self.tables_mut() {
-            if let Some(slot) = table.get_mut(usize::from(register)) {
+            if let Some(slot) = table.get_mut(register.index()) {
                 *slot = None;
             }
         }
@@ -155,7 +155,7 @@ impl Relations {
             &self.atmost,
             &self.twice,
         ]
-        .map(|table| table.get(usize::from(from)).copied().flatten());
+        .map(|table| table.get(from.index()).copied().flatten());
         // A register at most the length of an array is at most that length, as a register below one is.
         let at_most = atmost.or(length).or(below);
         self.kill(to);
@@ -166,11 +166,11 @@ impl Relations {
             (&mut self.atmost, at_most),
             (&mut self.twice, twice),
         ] {
-            if let Some(slot) = table.get_mut(usize::from(to)) {
+            if let Some(slot) = table.get_mut(to.index()) {
                 *slot = array.filter(|array| *array != to);
             }
         }
-        if usize::from(to) < self.length_of.len() {
+        if to.index() < self.length_of.len() {
             for array in [length, below, under, at_most, twice]
                 .into_iter()
                 .flatten()
@@ -274,7 +274,7 @@ impl Relations {
             let non_negative = lookup(Operand::register(small)).is_some_and(|range| range.min >= 0);
             if below
                 && non_negative
-                && let Some(slot) = self.twice.get_mut(usize::from(result))
+                && let Some(slot) = self.twice.get_mut(result.index())
             {
                 *slot = Some(big);
                 self.name(big);
@@ -315,17 +315,17 @@ impl Relations {
     /// a bound (`relate_sum_of`): the result is below the bound, and at most the length of the array
     /// the bound is at most the length of.
     pub fn relate_shift_of(&mut self, result: Register, source: Register) {
-        let Some(bound) = self.twice.get(usize::from(source)).copied().flatten() else {
+        let Some(bound) = self.twice.get(source.index()).copied().flatten() else {
             return;
         };
-        if let Some(slot) = self.under.get_mut(usize::from(result)) {
+        if let Some(slot) = self.under.get_mut(result.index()) {
             *slot = Some(bound);
         }
         self.name(bound);
         let array = self.atmost.get(usize::from(bound)).copied().flatten();
         if let Some(array) = array
             && array != result
-            && let Some(slot) = self.atmost.get_mut(usize::from(result))
+            && let Some(slot) = self.atmost.get_mut(result.index())
         {
             *slot = Some(array);
             self.name(array);
@@ -356,7 +356,7 @@ impl Relations {
         if step.is_none() || first == result {
             return;
         }
-        if let Some(slot) = self.under.get_mut(usize::from(result)) {
+        if let Some(slot) = self.under.get_mut(result.index()) {
             *slot = Some(first);
             self.name(first);
         }
@@ -366,7 +366,7 @@ impl Relations {
     /// below a bound is below it once lowered), but a relation another register holds to its value (a
     /// bound it is below) does not, so only those are dropped. Its length is no longer its array's.
     fn decrement(&mut self, register: Register) {
-        let index = usize::from(register);
+        let index = register.index();
         let kept = [&self.below, &self.under, &self.atmost, &self.twice]
             .map(|table| table.get(index).copied().flatten());
         self.kill(register);
@@ -443,6 +443,7 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
+                        | Staged::CountedLoop { .. }
                         | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(
                             IncDecOperation { .. }
                         ))

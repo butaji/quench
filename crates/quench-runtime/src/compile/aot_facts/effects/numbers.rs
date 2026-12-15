@@ -1,8 +1,8 @@
 //! The facts of the Numbers and of the `Binary` operators an instruction defines.
 
 use super::*;
-use crate::bytecode::OperandRef;
 use crate::bytecode::Operand;
+use crate::bytecode::OperandRef;
 use crate::staged::NumberOperation;
 use crate::staged::numeric::{
     ArithmeticMode, ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation,
@@ -19,7 +19,7 @@ fn is_numeric(fact: AotSlot) -> bool {
 /// The fact of a numeric operand: its register's, or the Number of its constant.
 pub(super) fn operand_fact(scope: &Scope, state: &[AotSlot], operand: Operand) -> AotSlot {
     match operand.decode() {
-        Some(OperandRef::Register(register)) => state[usize::from(register)],
+        Some(OperandRef::Register(register)) => state[register.index()],
         Some(OperandRef::Constant(index)) => scope
             .constants
             .get(usize::from(index))
@@ -58,7 +58,7 @@ fn number_operands(scope: &Scope, state: &[AotSlot], number: NumberOperation) ->
         | NumberOperation::BitwiseNot(BitwiseNotOperation { source, .. }) => vec![fact(source)],
         NumberOperation::IncDec(IncDecOperation { source, .. })
         | NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => {
-            vec![state[usize::from(source)]]
+            vec![state[source.index()]]
         }
         _ => Vec::new(),
     }
@@ -85,7 +85,7 @@ fn number_result(state: &[AotSlot], number: NumberOperation, operands: &[AotSlot
         NumberOperation::Bitwise(BitwiseOperation { .. })
         | NumberOperation::Imul(ImulOperation { .. })
         | NumberOperation::BitwiseNot(BitwiseNotOperation { .. }) => AotSlot::of(Type::INT32),
-        NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => state[usize::from(source)],
+        NumberOperation::ToNumeric(ToNumericOperation { source, .. }) => state[source.index()],
         _ => AotSlot::UNKNOWN,
     }
 }

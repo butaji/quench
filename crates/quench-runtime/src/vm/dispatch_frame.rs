@@ -3,6 +3,8 @@ mod interpreter_frame;
 mod loop_stack;
 pub(super) use interpreter_frame::{InterpreterFrame, RowRun};
 mod materialized_stops;
+mod frame_handle;
+pub use frame_handle::{FrameHandle, Live};
 
 /// Values a pooled frame's buffers keep across activations; larger buffers are shrunk.
 const RETAINED_FRAME_VALUES: usize = 256;
@@ -23,14 +25,13 @@ pub struct GeneralCodeCursor {
     back_edges: Option<HotLoop>,
 }
 
-/// A view-less JavaScript activation's loops so far (`Vm::note_back_edge`).
+/// A view-less JavaScript activation's loop work so far (`Vm::note_back_edge`). Its back edges are
+/// counted per loop in the program's `loop_runs`; the work is a budget, not a count.
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 struct HotLoop {
-    /// Its back edges taken.
-    taken: u16,
-    /// The instructions those back edges spanned, and the span at which the loop has repaid
-    /// a view of the whole function (`LANE_VIEW_LOOP_PAYBACK` per instruction).
+    /// The instructions this activation's back edges spanned, and the span at which the loop has
+    /// repaid a view of the whole function (`LANE_VIEW_LOOP_PAYBACK` per instruction).
     work: u32,
     due: u32,
 }
@@ -39,14 +40,13 @@ impl HotLoop {
     fn of(function: &crate::bytecode::Function) -> Self {
         let instructions = u32::try_from(function.code.len()).unwrap_or(u32::MAX);
         Self {
-            taken: 0,
             work: 0,
             due: instructions.saturating_mul(LANE_VIEW_LOOP_PAYBACK),
         }
     }
 }
 
-use crate::vm::tier_policy::{HOT_LOOP_BACK_EDGES, LANE_VIEW_LOOP_PAYBACK};
+use crate::vm::tier_policy::LANE_VIEW_LOOP_PAYBACK;
 
 mod frame_activation;
 mod frame_arguments;
@@ -58,8 +58,36 @@ mod general_loop_returns;
 mod general_loop_unwind;
 use general_loop::{Flow, GeneralLoop};
 mod lane_exit_frames;
-/// A caller suspended by an in-loop frame push, resumed when its callee completes.
+/// A caller suspended by an in-loop frame push, resumed when its callee completes. The callee's frame is held by
+/// its live handle, which the callee's return or unwind consumes; the record is what the caller resumes from.
 pub struct PendingGeneralCall {
+    pub callee: FrameHandle<Live>,
+    pub record: CallRecord,
+}
+
+impl PendingGeneralCall {
+    /// Splits the pending call into its callee's handle, consumed by the callee's retirement, and its record.
+    pub fn split(self) -> (FrameHandle<Live>, CallRecord) {
+        (self.callee, self.record)
+    }
+}
+
+impl std::ops::Deref for PendingGeneralCall {
+    type Target = CallRecord;
+
+    fn deref(&self) -> &CallRecord {
+        &self.record
+    }
+}
+
+impl std::ops::DerefMut for PendingGeneralCall {
+    fn deref_mut(&mut self) -> &mut CallRecord {
+        &mut self.record
+    }
+}
+
+/// The caller side of a pending call: where it resumes and what its return stores.
+pub struct CallRecord {
     pub caller: usize,
     /// The caller's cursor, still valid on resume: the residual outlives the loop and a hot
     /// decoding, once built, never moves; a cold caller simply keeps reading packed code.
@@ -121,7 +149,7 @@ impl Frame {
     /// Sets the fields every activation places: its function, program, entry PC, environment,
     /// receiver and `with` base. The caller sets its context and `fixed_this`.
     #[inline(always)]
-    fn place(&mut self, id: u32, program: ProgramId, env: Value, this: Value, with_base: usize) {
+    fn place(&mut self, id: u32, program: ProgramId, env: Value, this: Value, with_base: usize, region_base: usize) {
         self.function = id;
         self.program = program;
         self.pc = 0;
@@ -131,6 +159,7 @@ impl Frame {
         self.this = this;
         self.captured = false;
         self.with_base = with_base;
+        self.region_base = region_base;
     }
 }
 
@@ -262,15 +291,16 @@ impl Vm {
 fn captured_slots(
     locals: &mut Vec<Value>,
     selective: Option<&[u16]>,
-) -> crate::heap::EnvironmentSlots {
+    runs: &mut crate::heap::EnvironmentRuns,
+) -> crate::heap::EnvironmentRun {
     let Some(captured) = selective else {
-        let slots = crate::heap::EnvironmentSlots::from_values(locals.iter().copied());
+        let slots = runs.from_values(locals.iter().copied());
         locals.clear();
         return slots;
     };
     // `captured` is sorted, so one merge pass over the locals finds its slots.
     let mut pending = captured.iter().copied().peekable();
-    crate::heap::EnvironmentSlots::from_values(locals.iter_mut().enumerate().map(
+    runs.from_values(locals.iter_mut().enumerate().map(
         |(slot, value)| {
             while pending
                 .next_if(|captured| usize::from(*captured) < slot)

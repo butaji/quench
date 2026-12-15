@@ -1,7 +1,7 @@
 //! The lane's operator capability (`ArithFrame`) over its operands, written once (`lane_arith_frame!`) for each
-//! frame that holds the lane's operand reads: the lane frame in every row mode (`MODE`).
+//! frame that holds the lane's operand reads: the lane frame and an operator row's own (`OperatorFrame`).
 
-use quench_edge::{Held, Pinned};
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// `ArithFrame` for the lane frame type `$frame<ACC>`, which holds the register file (`registers`, `read_value`),
@@ -10,7 +10,7 @@ use super::*;
 /// (`decisions()`).
 macro_rules! lane_arith_frame {
     ($frame:ident) => {
-        impl<const ACC: u8, const MODE: u8> $frame<ACC, MODE> {
+        impl<const ACC: u8> $frame<ACC> {
             /// The truth of the lane's binary operator of its operands (`ArithFrame::general_decision`): the lane's
             /// steady decision where the row carries it, else the pure operator's boolean (a relation's, an
             /// equality's). A value that is no boolean leaves the row, whose ToBoolean is the interpreter's. The
@@ -19,7 +19,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn frame_general_decision(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 binary: GeneralBinary,
             ) -> Option<(u64, Boxing)> {
                 let Some(decisions) = self.decisions() else {
@@ -37,7 +37,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn binary_operands(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 GeneralBinary { left, right, .. }: GeneralBinary,
             ) -> Option<[Value; 2]> {
                 Some([
@@ -47,15 +47,13 @@ macro_rules! lane_arith_frame {
             }
         }
 
-        impl<const ACC: u8, const MODE: u8> ArithFrame<Concrete> for $frame<ACC, MODE> {
-            type Number = quench_edge::Value<quench_edge::Number>;
-
+        impl<const ACC: u8> ArithFrame<Concrete<Arenas>> for $frame<ACC> {
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
             #[inline(always)]
             fn general_unary(
                 &mut self,
-                _stage: &mut Concrete,
+                _stage: &mut Concrete<Arenas>,
                 operator: u32,
                 source: Register,
             ) -> Option<(u64, Boxing)> {
@@ -70,7 +68,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn general_binary(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 binary: GeneralBinary,
             ) -> Option<(u64, Boxing)> {
                 let cx = self.operators()?;
@@ -83,7 +81,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn general_decision(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 binary: GeneralBinary,
             ) -> Option<(u64, Boxing)> {
                 self.frame_general_decision(stage, binary)
@@ -91,7 +89,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn observe_operands(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 [left, right]: [Operand; 2],
                 fact: quench_runtime::staged::OperandObservation,
             ) {
@@ -114,7 +112,7 @@ macro_rules! lane_arith_frame {
             }
             /// A register's word, or the constant or local the record names.
             #[inline(always)]
-            fn operand_word(&mut self, stage: &mut Concrete, operand: Operand) -> Option<u64> {
+            fn operand_word(&mut self, stage: &mut Concrete<Arenas>, operand: Operand) -> Option<u64> {
                 match operand.register_index() {
                     Some(register) => Some(self.read(stage, register)),
                     None => self.reads.word(operand).map(Value::to_bits),
@@ -124,7 +122,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn int_operand(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 operand: Operand,
                 _miss: (),
             ) -> Option<Int32<u64>> {
@@ -135,10 +133,10 @@ macro_rules! lane_arith_frame {
                     && let Some(register) = operand.register_index()
                 {
                     if self.operands_int() {
-                        return Some(Int32::by_fact(Held::pinned(
+                        return Some(Int32::by_fact(
                             u64::from(self.registers.get(register).to_bits() as u32),
-                            Pinned::int32(),
-                        ))); // The operand form fixed int32 homes.
+                            IntFact::int32_home(),
+                        )); // The operand form fixed int32 homes.
                     }
                     return self.registers.int(register, &edge); // The staged guard, lowered to the register's two dwords.
                 }
@@ -159,7 +157,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn number_operand(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 operand: Operand,
                 _miss: (),
             ) -> Option<Float64<u64>> {
@@ -172,7 +170,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn stable_prototype(
                 &mut self,
-                _stage: &mut Concrete,
+                _stage: &mut Concrete<Arenas>,
                 constructor: Register,
             ) -> Option<u64> {
                 self.decisions()?
@@ -185,7 +183,7 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn int32_operand(
                 &mut self,
-                stage: &mut Concrete,
+                stage: &mut Concrete<Arenas>,
                 operand: Operand,
                 miss: (),
             ) -> Option<Int32<u64>> {
@@ -196,15 +194,15 @@ macro_rules! lane_arith_frame {
             #[inline(always)]
             fn prove_number(
                 &mut self,
-                _stage: &mut Concrete,
+                _stage: &mut Concrete<Arenas>,
                 register: Register,
                 _miss: (),
-            ) -> Option<quench_edge::Value<quench_edge::Number>> {
-                quench_edge::Value::<quench_edge::Number>::prove(self.read_value(register).edge())
+            ) -> Option<()> {
+                self.read_value(register).as_number().map(|_| ())
             }
 
             #[inline(always)]
-            fn int_result(&mut self, _stage: &mut Concrete, word: u64) -> u64 {
+            fn int_result(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> u64 {
                 Value::integer(word as u32 as i32).to_bits()
             }
 
@@ -235,6 +233,6 @@ macro_rules! lane_arith_frame {
 
 lane_arith_frame!(LaneFrame);
 
-impl<const ACC: u8, const MODE: u8> NumericFrame<Concrete> for LaneFrame<ACC, MODE> {
+impl<const ACC: u8> NumericFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     const STEP_SHARD: u8 = ACC;
 }

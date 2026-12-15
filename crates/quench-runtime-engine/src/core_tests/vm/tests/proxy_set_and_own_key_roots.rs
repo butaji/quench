@@ -360,7 +360,7 @@ fn assert_captured_keys(
     assert_eq!(keys.len(), 2);
     assert_eq!(vm.to_string(program, keys[0]).unwrap(), "first");
     assert!(
-        matches!(vm.heap.symbol_data(keys[1]),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
+        matches!(vm.heap.symbol_description(keys[1]).flatten(), Some(name) if name == "entry")
     );
     for (handle, value) in handles.iter().zip([proxy, target, handler]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{label}");

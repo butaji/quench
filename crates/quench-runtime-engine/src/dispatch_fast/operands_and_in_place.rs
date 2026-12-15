@@ -123,17 +123,17 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
 pub(super) unsafe fn clone_environment_of(
     cx: *mut LaneContext,
     r: Registers,
-    window: u16,
+    window: Register,
     plan: u32,
 ) -> bool {
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
-    if window == 0 || !env_set {
+    if window.raw() == 0 || !env_set {
         return unsafe { clone_frame_environment_of(cx, vm, plan) };
     }
     // An environment activation's window, which starts `window` registers into the file.
     // SAFETY: the running environment activation's window starts at `r + window`.
-    let entries = unsafe { r.0.add(usize::from(window)) };
+    let entries = unsafe { r.0.add(window.index()) };
     let source = unsafe { *entries.add(usize::from(WINDOW_ENVIRONMENT)) };
     if source.is_deleted() {
         return true;
@@ -229,12 +229,9 @@ unsafe fn iteration_copy(
 /// # Safety
 /// `entries` is the window's first register, and the window's slots are writable.
 unsafe fn write_iteration_window(vm: &Vm, entries: *mut Value, environment: Value) {
-    let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-        vm.heap_reads().environment(environment)
-    else {
+    let Some(storage) = vm.heap_reads().environment_storage(environment) else {
         unreachable!("an iteration copy is an environment");
     };
-    let storage = std::ptr::from_ref(slots);
     // SAFETY: as above; the copy's slot storage never moves while it lives.
     unsafe {
         entries
@@ -284,7 +281,7 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, ip: Ip) -> R
         .top_frame()
         .map(|activation| activation.function())
     else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // innermost activation's view.
@@ -317,7 +314,7 @@ fn beside_call_out(
 ) -> Result<Registers, Ip> {
     // A record that returns its result completes its activation (`general_step_in_lane`).
     if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let step = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
@@ -329,7 +326,7 @@ fn beside_call_out(
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
     // job's, the general path makes the activations frames first.
     if step.names_activation && unsafe { vm(cx) }.lane.deferred.is_none() {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     unwound_in_place(cx, ip, |vm, code| {
         vm.call_out_row(code, (function, pc + 1), instruction, LaneRegisters(cx))
@@ -412,7 +409,7 @@ pub(super) fn raised_in_place(
     if unwinds {
         handler_edges::unwind_raised(cx, ip)
     } else {
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 

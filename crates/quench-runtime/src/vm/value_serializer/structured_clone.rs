@@ -22,7 +22,7 @@ fn shorten(text: String, head: usize, tail: usize) -> String {
 /// The `Native` brand check shared by the description and class-name paths.
 fn native_function_is(vm: &Vm, function: Option<Value>, native: Native) -> bool {
     function.is_some_and(|function| {
-        matches!(vm.heap.function(function), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+        matches!(vm.heap.function(function), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
     })
 }
 
@@ -39,6 +39,7 @@ fn boxed_class_name(brand: crate::BuiltinBrand) -> &'static str {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_structured_clone(
         &mut self,
         source: RootId,
@@ -62,7 +63,7 @@ impl Vm {
         while let Some((target, _)) = self.proxy_parts(value) {
             value = target;
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_description(value) {
             let description = description
                 .as_deref()
                 .map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));

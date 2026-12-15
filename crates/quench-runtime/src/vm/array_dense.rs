@@ -2,8 +2,9 @@
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::ClearOnRetire;
 
-/// The prototype links from `Array.prototype` to `Object.prototype`, whose cell the proof holds.
+/// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
 
 impl Vm {
@@ -56,11 +57,11 @@ impl Vm {
         }
         let elements = self
             .array_search_elements(source)
-            .filter(|elements| range.end <= elements.len(self.heap.element_arena()))?;
-        if let Some(values) = elements.wide_values(self.heap.element_arena()) {
+            .filter(|elements| range.end <= elements.len(&self.heap.element_arena))?;
+        if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
             // A backing whose every value is an int32 holds no hole: the count proves it.
-            if !elements.holds_only_int32(self.heap.element_arena()) && values.iter().any(|value| value.is_deleted()) {
+            if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
                 return None;
             }
             let (base, len) = (values.as_ptr(), values.len());
@@ -73,7 +74,7 @@ impl Vm {
                     .alloc_literal_array_from_parts(self.proto.array, &[part]),
             );
         }
-        if let Some(words) = elements.narrow_words(self.heap.element_arena()) {
+        if let Some(words) = elements.narrow_words(&self.heap.element_arena) {
             let words = &words[range];
             // SAFETY: as for a wide backing.
             return Some(unsafe { self.array_of_narrow_words(words.as_ptr(), words.len()) });
@@ -152,22 +153,22 @@ impl Vm {
     fn concat_segment(&mut self, item: Value, symbol: Value) -> Option<ConcatSegment> {
         let array = self.heap.array(item)?;
         if array.has_extras()
-            || array.is_arguments_object(self.heap.extras_arena())
-            || array.has_indexed_descriptors(self.heap.extras_arena())
-            || array.has_side_descriptors(self.heap.extras_arena())
+            || array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return None;
         }
         let shape = array.shape();
-        let elements = array.elements_if_backed(self.heap.extras_arena())?;
-        let segment = if let Some(values) = elements.wide_values(self.heap.element_arena()) {
-            if !elements.holds_only_int32(self.heap.element_arena()) && values.iter().any(|value| value.is_deleted()) {
+        let elements = array.elements_if_backed(&self.heap.extras_arena)?;
+        let segment = if let Some(values) = elements.wide_values(&self.heap.element_arena) {
+            if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
                 return None;
             }
             ConcatSegment::Wide(values.as_ptr(), values.len())
         } else {
-            let words = elements.narrow_words(self.heap.element_arena())?;
+            let words = elements.narrow_words(&self.heap.element_arena)?;
             ConcatSegment::Narrow(words.as_ptr(), words.len())
         };
         self.concat_spreadable_absent_shape(shape, symbol)
@@ -215,24 +216,24 @@ impl Vm {
         }
         let Some(elements) = self
             .array_search_elements(this)
-            .filter(|elements| range.end <= elements.len(self.heap.element_arena()))
+            .filter(|elements| range.end <= elements.len(&self.heap.element_arena))
         else {
             return false;
         };
         // A wide backing is copied and a narrow one decoded word by word, which holds no
         // hole; only another form reads value by value.
-        if let Some(values) = elements.wide_values(self.heap.element_arena()) {
+        if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
             append_values(out, values.len(), |index| values[index]);
-            return elements.holds_only_int32(self.heap.element_arena()) || !values.iter().any(|value| value.is_deleted());
+            return elements.holds_only_int32(&self.heap.element_arena) || !values.iter().any(|value| value.is_deleted());
         }
-        if let Some(words) = elements.narrow_words(self.heap.element_arena()) {
+        if let Some(words) = elements.narrow_words(&self.heap.element_arena) {
             let words = &words[range];
             append_values(out, words.len(), |index| Value::from_narrow(words[index]));
             return true;
         }
         let start = out.len();
-        out.extend(elements.range(self.heap.element_arena(), range));
+        out.extend(elements.range(&self.heap.element_arena, range));
         !out[start..].iter().any(|value| value.is_deleted())
     }
 
@@ -245,8 +246,8 @@ impl Vm {
         let Some(array) = self.heap.array(item) else {
             return false;
         };
-        if array.is_arguments_object(self.heap.extras_arena())
-            || array.has_side_descriptors(self.heap.extras_arena())
+        if array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return false;
@@ -256,13 +257,16 @@ impl Vm {
     }
 
     /// `concat_spreadable_absent` for an ordinary Array of `shape`: the recorded proof for that
-    /// shape (`concat_spreadable_proof`) answers while its cell holds, else the proof is made.
+    /// shape answers while it is not cleared (its dependent holds), else the proof is made.
     #[inline(always)]
     fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
-        self.proof
+        let proved = self
+            .proof
             .concat_spreadable
-            .is_some_and(|(proved, cell)| proved == shape && cell.holds())
-            || self.prove_concat_spreadable_absent(shape, symbol)
+            .borrow()
+            .as_ref()
+            .is_some_and(|(proved, _)| *proved == shape);
+        proved || self.prove_concat_spreadable_absent(shape, symbol)
     }
 
     #[cold]
@@ -283,11 +287,13 @@ impl Vm {
         if !lacks(self, array_proto, object_proto) || !lacks(self, object_proto, Value::NULL) {
             return false;
         }
-        // Marking an object that was no prototype yet changes no layout, so the finding holds
-        // under the cell of the two made after it: `Array.prototype`, then `Object.prototype`,
-        // its prototype.
-        if let Some(cell) = self.chain_cell(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH) {
-            self.proof.concat_spreadable = Some((shape, cell));
+        // The finding rests on the layouts of `Array.prototype` and `Object.prototype`, its
+        // prototype: the dependent clears the proof when one of them changes.
+        let dependent = ClearOnRetire::clearing(&self.proof.concat_spreadable, |slot| {
+            slot.take();
+        });
+        if self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, &dependent) {
+            *self.proof.concat_spreadable.borrow_mut() = Some((shape, dependent));
         }
         true
     }
@@ -296,7 +302,7 @@ impl Vm {
     pub fn realm_array_constructor(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Array), .. }) if self.record_realm(record) == self.realm.globals
+            Some(record) if record.kind() == FunctionKind::Native(Native::Array) && self.record_realm(record) == self.realm.globals
         )
     }
 }

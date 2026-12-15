@@ -197,7 +197,7 @@ pub fn concrete_typed_access(
         relocations: relocations.addr() as u64,
     };
     prove_typed_view(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         records,
         base.to_bits(),
         access,
@@ -210,7 +210,7 @@ pub fn concrete_typed_access(
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) fn concrete_typed_read(view: TypedView<u64>, index: usize) -> Option<u64> {
-    typed_read(&mut Concrete::new(std::ptr::null()), view, index as u64, ())
+    typed_read(&mut Concrete::new(), view, index as u64, ())
 }
 
 /// The Number of the DataView element `kind` at byte `index` of `bytes` (a view's bytes), in

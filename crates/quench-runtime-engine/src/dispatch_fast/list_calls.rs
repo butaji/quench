@@ -49,7 +49,7 @@ pub(crate) fn apply_binding_in_lane<'a>(
     let args = unsafe { call_window_in_lane(r, i) };
     let argument = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
     let (callee, receiver, list) = match native {
-        Native::FunctionApply => (r.get(i.c), argument(0), argument(1)),
+        Native::FunctionApply => (r.get(Register::from_raw(i.c)), argument(0), argument(1)),
         _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());
@@ -101,10 +101,7 @@ pub(crate) fn list_binding_in_lane<'a>(
 fn forwards_list(vm: &Vm, callee: Value) -> bool {
     matches!(
         vm.function_record(callee),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall))
     )
 }
 
@@ -173,7 +170,7 @@ fn forwarded_list_binding_in_lane<'a>(
         ))));
     };
     let Some(this) = call_this_in_lane(vm, &activated, receiver) else {
-        return Some(Err(Err(exit(ip))));
+        return Some(Err(Err(exit(cx, LaneExit::At((ip) as usize)))));
     };
     Some(Ok(ListedActivation {
         target: activated,
@@ -194,13 +191,10 @@ fn resolved_list_binding_in_lane<'a>(
 ) -> Option<ListedCall<'a>> {
     let vm = unsafe { vm(cx) };
     let Some(this) = call_this_in_lane(vm, &target, receiver) else {
-        return Some(Err(Err(exit(ip))));
+        return Some(Err(Err(exit(cx, LaneExit::At((ip) as usize)))));
     };
     let values = match listed {
-        Some(length) => Listed::Held(
-            vm.heap_reads().array_elements(list)?.values_cow(vm.heap_reads().element_arena()),
-            length,
-        ),
+        Some(length) => Listed::Held(vm.heap_reads().array_values_cow(list)?, length),
         None => Listed::Held(std::borrow::Cow::Borrowed(&[][..]), 0),
     };
     Some(Ok(ListedActivation {
@@ -227,7 +221,7 @@ pub(crate) fn spread_native_call_in_lane(
     let vm = unsafe { vm(cx) };
     let native = spread_native_in_lane(vm, callee)?;
     if i.returns_from_frame() && !returning_call_admitted(cx) {
-        return Some(Resumed::Exit(exit(ip)));
+        return Some(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     }
     let args = vm
         .heap_reads()
@@ -275,7 +269,7 @@ pub(crate) fn spread_set_native_call_in_lane(
         return None;
     }
     if i.returns_from_frame() && !returning_call_admitted(cx) {
-        return Some(Resumed::Exit(exit(ip)));
+        return Some(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     }
     let args: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> =
         vm.heap_reads().set_entries(list)?.iter().collect();

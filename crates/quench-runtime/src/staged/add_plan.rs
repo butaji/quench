@@ -5,8 +5,10 @@ use super::Concrete;
 use super::add::{Edge, add_property};
 use super::naming::{name_form, set_function_name};
 use super::object::Form;
+use super::store::recorded_fact;
 use crate::heap::{Heap, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::value_vec::range_has_room;
+use quench_edge::class_of;
 
 #[quench_macros::test_visible]
 /// One resolved shape transition as an add site records it: objects of `before` take the value at
@@ -114,13 +116,15 @@ unsafe fn concrete_add<const HELD: bool>(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
+    // The added slot's recorded type of the after-shape, where the value's class is within it.
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(value.to_bits()));
     let mut stage = Concrete::storing(heap);
     add_property::<_, HELD>(
         &mut stage,
         record,
         u64::from(record_id),
         transition.edge(),
-        form,
+        (form, fact),
         value.to_bits(),
         (),
     )
@@ -144,13 +148,14 @@ pub unsafe fn concrete_set_function_name(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_function_object(record_id) } as u64;
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(name.to_bits()));
     let mut stage = Concrete::storing(heap);
     set_function_name(
         &mut stage,
         record,
         u64::from(record_id),
         (transition.edge(), empty),
-        name_form(transition.slot),
+        (name_form(transition.slot), fact),
         name.to_bits(),
         (),
     )
@@ -168,7 +173,7 @@ mod tests {
     fn heap_of(shapes: u32) -> (Heap, Value) {
         let mut heap = Heap::new();
         for shape in 1..=shapes {
-            heap.register_property_shape(shape, shape as usize, None);
+            heap.register_property_shape(shape, shape.index(), None);
         }
         let object = heap.alloc_object(Object::new(Value::NULL));
         (heap, object)
@@ -225,7 +230,7 @@ mod tests {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 heap.object(object).expect("an object"),
-                heap.arena_values_base(),
+                heap,
                 shape,
                 slot,
             )
@@ -238,7 +243,6 @@ mod tests {
     fn a_site_add_tests_the_object_word_and_the_prototype_link() {
         use super::super::add::site_add;
         let (mut heap, object) = heap_of(2);
-        let records = heap.object_record_base().expect("a record table") as u64;
         let link = u64::from(heap.object(object).expect("an object").proto_link().bits());
         let before = heap.object(object).expect("an object").layout_id();
         let edge = Edge {
@@ -250,7 +254,6 @@ mod tests {
             let mut stage = Concrete::storing(heap);
             site_add(
                 &mut stage,
-                records,
                 word.to_bits(),
                 (edge, link),
                 Form::Packed,

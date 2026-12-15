@@ -12,6 +12,12 @@ use crate::wasm_kinds::*;
 mod const_text;
 use const_text::same_text;
 
+#[path = "../../quench-runtime/src/staged/wasm_scalar_lists.rs"]
+mod wasm_scalar_lists;
+use wasm_scalar_lists::{
+    float_binary_list, float_unary_list, i64_binary_list, i64_unary_list, scalar_conversion_list,
+};
+
 /// A SIMD operator's family, the list's column: the row kind its operator runs in.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -127,7 +133,7 @@ const fn position_of(names: &[&str], name: &str) -> u32 {
     panic!("the named operator is not in its list")
 }
 
-// The counts and bounds of the operator lists (`wasm_lists.rs`), counted from the list's entries:
+// The counts and bounds of the operator lists (`wasm_scalar_lists.rs`), counted from the list's entries:
 // the runtime's families expand the same lists, and `wasm_codes_check.rs` asserts each count equals
 // its family's.
 macro_rules! i64_binary_counts {

@@ -1,7 +1,7 @@
 //! Integer rules have one declaration; width-specific selectors and execution
 //! are macro-derived. Selector order is the residual ABI, not a Wasm opcode.
 
-use crate::staged::wasm_simd_lanes::wasm_lists::{i64_binary_list, i64_unary_list};
+use crate::staged::wasm_scalar_lists::{i64_binary_list, i64_unary_list};
 
 use super::WasmTrap;
 #[cfg(not(stencil_build))]
@@ -50,7 +50,7 @@ macro_rules! binary_family {
 }
 
 /// Each operator is declared once, with its rule and, in brackets, the machine row it is
-/// (`staged::machine::MachineOperator`), in `i64_binary_list!` (`staged/wasm_lists.rs`): the Cranelift
+/// (`staged::machine::MachineOperator`), in `i64_binary_list!` (`staged/wasm_scalar_lists.rs`): the Cranelift
 /// tier's operator rows are generated from these declarations (`I64BinaryOperator::machine`).
 macro_rules! integer_binary_operators {
     ($aliases:tt, $arguments:tt; $($name:ident, $i32:ident, $i64:ident [$($machine:tt)+] => $body:expr;)+
@@ -151,7 +151,7 @@ impl super::Lowering<'_> {
         let right = self.pop()?;
         let left = self.pop()?;
         let depth = self.depth;
-        self.depth = right + 1;
+        self.depth = right.raw() + 1;
         let high = self.push()?;
         self.emit_emission(wasm_emit::i64_binary(product_high, high, left, right))?;
         self.emit_emission(wasm_emit::i64_binary(arithmetic, left, left, right))?;
@@ -169,7 +169,7 @@ impl super::Lowering<'_> {
         let left_high = self.pop()?;
         let left_low = self.pop()?;
         let depth = self.depth;
-        self.depth = right_high + 1;
+        self.depth = right_high.raw() + 1;
         let low = self.push()?;
         let carry = self.push()?;
         let high = self.push()?;

@@ -135,8 +135,8 @@ impl<'b> Body<'b> {
     }
 
     /// The register's views.
-    pub(super) fn views(&mut self, register: u16) -> [Variable; VIEW_TYPES.len()] {
-        let index = usize::from(register);
+    pub(super) fn views(&mut self, register: Register) -> [Variable; VIEW_TYPES.len()] {
+        let index = register.index();
         if self.variables.len() <= index {
             self.variables.resize(index + 1, None);
         }
@@ -150,7 +150,7 @@ impl<'b> Body<'b> {
     }
 
     /// The register's value viewed as `ty`.
-    pub(super) fn read(&mut self, register: u16, ty: quench_runtime::WasmType) -> ir::Value {
+    pub(super) fn read(&mut self, register: Register, ty: quench_runtime::WasmType) -> ir::Value {
         use quench_runtime::staged::machine::{Lane, Unary};
         let variable = self.views(register)[view(ty)];
         let stored = self.builder.use_var(variable);
@@ -199,7 +199,7 @@ impl<'b> Body<'b> {
     }
 
     /// Define the register as `value` of type `ty`, in both views of its bits.
-    pub(super) fn write(&mut self, register: u16, ty: quench_runtime::WasmType, value: ir::Value) {
+    pub(super) fn write(&mut self, register: Register, ty: quench_runtime::WasmType, value: ir::Value) {
         use quench_runtime::staged::machine::Unary;
         let other = counterpart(ty);
         let converted = emitted_words::unary(

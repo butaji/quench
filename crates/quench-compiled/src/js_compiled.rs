@@ -28,12 +28,12 @@ fn scanned_function_candidate(function: &Function, program: &ResidualProgram) ->
 fn unsupported_kind(function: &Function) -> bool {
     // An arrow's `this` is its environment's, which this tier does not bind.
     function.parent.is_none()
-        || function.is_arrow
-        || function.is_async
-        || function.is_generator
-        || function.is_class_constructor
-        || function.derived_constructor
-        || function.class_initializer
+        || function.kind.is_arrow()
+        || function.kind.is_async()
+        || function.kind.is_generator()
+        || function.kind.is_class_constructor()
+        || function.kind.derived()
+        || function.kind.in_class_initializer()
         || unsupported_members(function)
 }
 
@@ -45,10 +45,7 @@ fn unsupported_members(function: &Function) -> bool {
         || !function.handlers.is_empty()
 }
 
-pub fn eligible(
-    function: &Function,
-    program: &quench_runtime::bytecode::ResidualProgram,
-) -> bool {
+pub fn eligible(function: &Function, program: &quench_runtime::bytecode::ResidualProgram) -> bool {
     if unsupported_kind(function)
         || (!function.plain_activation(program) && !activation_is_irrelevant(function))
     {
@@ -83,4 +80,3 @@ fn activation_is_irrelevant(function: &Function) -> bool {
             .iter()
             .all(|packed| packed.as_wide().op().traits().has(Traits::ACTIVATION_FREE))
 }
-

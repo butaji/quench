@@ -47,7 +47,7 @@ fn unfollowed_writes(
     events: &mut Events,
 ) {
     let traits = instruction.op().traits();
-    let global_store = matches!(operation, Some(Operation::GlobalWrite { .. }));
+    let global_store = operation.is_some_and(|op| op.as_global_write().is_some());
     if traits.has(Traits::NAME_OPERATION)
         && !traits.has(Traits::NAME_LOAD)
         && !traits.has(Traits::ENVIRONMENT_CLONE)
@@ -56,14 +56,13 @@ fn unfollowed_writes(
         events.wild_global = true;
         events.wild_owner = true;
     }
-    match operation {
-        Some(
-            Operation::ElementWrite { .. }
-            | Operation::IndexWrite { .. }
-            | Operation::IndexSetHelper { .. }
-            | Operation::Delete { .. },
-        ) => events.wild_global = true,
-        Some(Operation::LoadThis { .. }) if ctx.is_root => events.wild_global = true,
+    let Some(op) = operation else { return };
+    match op {
+        Operation::ElementWrite { .. }
+        | Operation::IndexWrite { .. }
+        | Operation::IndexSetHelper { .. }
+        | Operation::Delete { .. } => events.wild_global = true,
+        Operation::LoadThis { .. } if ctx.is_root => events.wild_global = true,
         _ => {}
     }
 }
@@ -74,28 +73,28 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], 
     match operation {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
-        Some(Operation::StoreEnvLocal { source, slot, .. }) => write(
+        Operation::StoreEnvLocal { source, slot, .. } => write(
             ctx,
             pc,
             true,
             events,
             ctx.scope.binding(ctx.id, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
-        Some(Operation::StoreLocalPlain { source, slot, .. }) => write(
+        Operation::StoreLocalPlain { source, slot, .. } => write(
             ctx,
             pc,
             false,
             events,
             ctx.scope.binding(ctx.id, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
-        Some(Operation::StoreCapture {
+        Operation::StoreCapture {
             source,
             depth,
             slot,
-        }) => capture_store(ctx, pc, (source, depth, slot), state, events),
-        Some(Operation::IncDecLocal { local, .. }) => write(
+        } => capture_store(ctx, pc, (source, depth, slot), state, events),
+        Operation::IncDecLocal { local, .. } => write(
             ctx,
             pc,
             true,
@@ -123,7 +122,7 @@ fn capture_store(
             true,
             events,
             ctx.scope.binding(owner, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         None => {
             events.wild_global = true;
@@ -140,14 +139,15 @@ fn global_stores(
     state: &[AotSlot],
     events: &mut Events,
 ) {
-    match operation {
-        Some(Operation::GlobalWrite { source, atom, .. }) => write(
+    let Some(op) = operation else { return };
+    match op {
+        Operation::GlobalWrite { source, atom, .. } => write(
             ctx,
             pc,
             true,
             events,
             Key::Global(atom),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         Some(
             Operation::SetField { atom, .. }
@@ -171,7 +171,21 @@ fn member_stores(
     class_definition_store(instruction, operation, state, events);
     element_store(instruction, state, events);
     match operation {
-        Some(Operation::SetField {
+        Some(op) => operation_member_stores(ctx, instruction, op, state, events),
+        None => unnamed_member_store(instruction, events),
+    }
+}
+
+/// The named property stores of an operation that decodes to one (`member_stores`).
+fn operation_member_stores(
+    ctx: &Ctx<'_>,
+    instruction: WideInstruction,
+    op: Operation<(), ()>,
+    state: &[Fact],
+    events: &mut Events,
+) {
+    match op {
+        Operation::SetField {
             value, base, atom, ..
         }) => set_field_store(ctx, value, base, atom, state, events),
         Some(
@@ -206,13 +220,12 @@ fn class_definition_store(
     state: &[AotSlot],
     events: &mut Events,
 ) {
-    if let Some(Operation::Protocol {
-        step: Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. }),
-        ..
-    }) = operation
+    if let Some(Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. })) = operation
+        .and_then(Operation::as_protocol)
+        .map(|protocol| protocol.step)
     {
-        let target = state[usize::from(instruction.register_b())];
-        let key = state[usize::from(instruction.register_c())];
+        let target = state[instruction.register_b().index()];
+        let key = state[instruction.register_c().index()];
         if let (Some(atom), Some((class, instance, false))) = (key.atom_key(), target.class_site())
         {
             events.writes.push((
@@ -221,7 +234,7 @@ fn class_definition_store(
                     instance,
                     atom,
                 },
-                state[usize::from(value)],
+                state[value.index()],
             ));
         }
     }
@@ -232,12 +245,11 @@ fn class_definition_store(
 fn element_store(instruction: WideInstruction, state: &[AotSlot], events: &mut Events) {
     if instruction.op() == crate::bytecode::Op::SetIndex
         && let Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) =
-            state[usize::from(instruction.register_b())].origin
+            state[instruction.register_b().index()].origin
     {
-        events.writes.push((
-            Key::Element(atom),
-            state[usize::from(instruction.register_a())],
-        ));
+        events
+            .writes
+            .push((Key::Element(atom), state[instruction.register_a().index()]));
     }
 }
 
@@ -253,9 +265,9 @@ fn set_field_store(
 ) {
     events
         .writes
-        .push((Key::Member(atom), state[usize::from(value)]));
+        .push((Key::Member(atom), state[value.index()]));
     let owner = match base {
-        Some(base) => state[usize::from(base)],
+        Some(base) => state[base.index()],
         None if !ctx.is_root => this_fact(ctx),
         None => AotSlot::UNKNOWN,
     };
@@ -272,7 +284,7 @@ fn set_field_store(
                 instance: true,
                 atom,
             },
-            state[usize::from(value)],
+            state[value.index()],
         ));
     }
 }

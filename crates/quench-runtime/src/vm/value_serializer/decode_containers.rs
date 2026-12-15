@@ -1,6 +1,7 @@
 //! value serializer: decode containers.
 
 use super::*;
+use crate::heap::BufferState;
 use crate::api::DescriptorFields;
 
 impl Vm {
@@ -118,10 +119,7 @@ impl Vm {
 
     pub(super) fn new_wire_array(&mut self) -> Value {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            Vec::new(),
-        )
+        self.heap.alloc_array_of(prototype, &[])
     }
 
     pub(super) fn wire_read_array_trailer(
@@ -243,16 +241,10 @@ impl Vm {
         deserializer: &mut ValueDeserializer,
         buffer: Value,
     ) -> Read<Value> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            shared,
-            resizable,
-            ..
-        }) = self.heap.get(buffer)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer) else {
             return Err(ReadFailure::Invalid);
         };
-        let (buffer_length, shared, resizable) = (bytes.len(), *shared, *resizable);
+        let (buffer_length, shared, resizable) = (bytes.len(), state.shared(), state.resizable());
         let mut input = deserializer.input.borrow_mut();
         let subtag = valid(input.read_byte_varint())?;
         let offset = valid(input.read_uint32())? as usize;

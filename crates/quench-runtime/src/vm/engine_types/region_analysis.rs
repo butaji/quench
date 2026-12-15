@@ -99,6 +99,9 @@ pub struct StableFacts {
     /// Whether its fast array appends hold the array-integrity fact: a break of it retires the code
     /// (`code_dependencies::integrity_stamp`).
     pub integrity: bool,
+    /// The argument observations of the call sites its plans read (`Specializations::observed_calls`): a widened
+    /// observation retires it (`code_dependencies::subscribe_argument_observation`).
+    pub arguments: Box<[quench_rows::Dep]>,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.

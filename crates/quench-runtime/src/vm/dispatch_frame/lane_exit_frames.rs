@@ -13,8 +13,8 @@ impl Vm {
         id: u32,
     ) -> *const crate::vm::engine_types::LaneView {
         let program = self.active.program;
-        let runs_in_lane = Self::FRAME_ENTRY_LANE_RUNS
-            || self.programs.ahead_images(program, p).is_some();
+        let runs_in_lane =
+            Self::FRAME_ENTRY_LANE_RUNS || self.programs.ahead_images(program, p).is_some();
         if !runs_in_lane
             || !self.call.coroutines.active.is_empty()
             || p.kind == crate::bytecode::ProgramKind::Wasm
@@ -200,6 +200,7 @@ impl Vm {
                 true,
             )
         };
+        self.publish_placements();
         self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
     }
 
@@ -224,8 +225,13 @@ impl Vm {
             && !self.lane.completion.is_raised()
             && pc < body.code.len();
         if stops_here
-            && let Some(outcome) =
-                self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+            && let Some(outcome) = self.stop_outcome_in_lane(
+                p,
+                frame,
+                cursor.instruction(pc),
+                pc,
+                body.kind.is_async(),
+            )
         {
             return Ok(outcome);
         }
@@ -337,8 +343,8 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         frame: usize,
-        awaited: u16,
-        destination: u16,
+        awaited: Register,
+        destination: Register,
         pc: usize,
     ) -> Option<Value> {
         let _ = destination;

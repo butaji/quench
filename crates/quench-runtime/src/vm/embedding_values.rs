@@ -1,6 +1,7 @@
 //! Embedding reads and writes of primitive and builtin values (Node-API's BigInt, Date and
 //! ArrayBuffer detach calls); none of them runs guest code.
 use super::*;
+use crate::heap::BufferState;
 
 /// What `detach_array_buffer_embedding` did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,12 +56,9 @@ impl Vm {
     /// DetachArrayBuffer with an undefined key: shared, Wasm memory and keyed buffers refuse.
     pub(crate) fn detach_array_buffer_embedding(&mut self, value: Value) -> Detach {
         let (shared, detached, wasm_view) = match self.heap.get(value) {
-            Some(Cell::ArrayBuffer {
-                shared,
-                bytes,
-                detached,
-                ..
-            }) => (*shared, *detached, bytes.is_wasm_view()),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => {
+                (state.shared(), state.detached(), bytes.is_wasm_view())
+            }
             _ => return Detach::NotArrayBuffer,
         };
         let keyed = self

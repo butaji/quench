@@ -5,6 +5,7 @@ use super::*;
 use super::frame_handle::{Frame, Live, Retired};
 use quench_rows::call_facts::ArgFact;
 use quench_rows::optics::Lens;
+use crate::bytecode::Register;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,7 +46,7 @@ impl Resume {
 /// other register.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FrameMap {
-    pub live: Box<[(u16, Home)]>,
+    pub live: Box<[(Register, Home)]>,
 }
 
 /// What a frame's registers are proved to hold where it meets code: one `ArgFact` per interpreter register, the fact type a
@@ -110,7 +111,7 @@ pub struct FrameHead {
 pub fn put(map: &FrameMap, read: impl Fn(Home) -> Option<Value>, registers: &mut [Value]) {
     for &(register, home) in map.live.iter() {
         if let Some(value) = read(home) {
-            registers[usize::from(register)] = value;
+            registers[register.index()] = value;
         }
     }
 }

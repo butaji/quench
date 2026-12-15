@@ -6,7 +6,7 @@ impl Object {
     /// The property storage descriptor, assembled from the header and, without inline
     /// storage, the payload.
     #[inline(always)]
-    pub(crate) fn properties(&self, extras: &ExtrasArena) -> ValueVec {
+    pub(crate) fn properties(&self, extras: &impl ExtrasRead) -> ValueVec {
         self.properties_in(|| self.storage_position(extras))
     }
 
@@ -47,6 +47,7 @@ impl Object {
         let next = properties.shape();
         if previous != next {
             arena.note_shape_transition(previous, next);
+            self.note_shape_layout_change();
         } else if self.is_array() || self.properties(extras).into_parts() != properties.into_parts() {
             // Even an identical named-property descriptor can materialize inline array elements.
             self.note_shape_layout_change();

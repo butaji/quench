@@ -5,6 +5,7 @@
 //! definition every tier runs (`HostStepFrame::gathered_call`).
 
 use crate::staged::CallKind;
+use crate::staged::op_kind::KindGroup;
 use super::callout::defining;
 use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
@@ -186,7 +187,7 @@ fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

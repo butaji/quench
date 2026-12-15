@@ -120,7 +120,7 @@ pub fn admit_room<S: Stage>(
 #[inline(always)]
 pub fn concrete_fits(limit: u64, needed: u64) -> bool {
     admit_room(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         limit,
         needed,
         (),
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_native_admission_is_the_room_rule() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         // The values stack holds `free` words past its top, with nothing reserved past the room and
         // the activations the call's own frame needs admitted.
         let mut admit = |cell: EntryCellLayoutWords, free: u64| {

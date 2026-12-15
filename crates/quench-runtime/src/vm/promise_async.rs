@@ -1,4 +1,4 @@
-use super::activation::{Resumption, Continuation};
+use super::activation::{Continuation, Resumption};
 use super::promise::PromiseState;
 use super::*;
 use crate::heap::{AwaitKind, AwaitRole, AwaitState};
@@ -23,7 +23,7 @@ impl Vm {
         &self,
         frame: Box<super::Frame>,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<Register>,
         promise: Value,
     ) -> Continuation {
         let live = self.suspension_registers(frame.program, frame.function, frame.pc);
@@ -35,7 +35,12 @@ impl Vm {
         // suspended at once, 9 MB of that room.
         let registers = frame.registers.len();
         frame.registers.shrink_to(registers);
-        let mut continuation = Continuation::suspend(frame, completion, resume_register, promise);
+        let mut continuation = Continuation::suspend(
+            frame,
+            completion,
+            resume_register,
+            promise,
+        );
         continuation.frame.suspend_registers(live);
         continuation
     }
@@ -70,10 +75,10 @@ impl Vm {
         args: &[Value],
         context: CallOrigin,
     ) -> Result<Value, JsError> {
-        if p.function(id as usize).is_generator {
+        if p.function(id as usize).kind.is_generator() {
             return self.call_generator(p, id, env, this, args, context);
         }
-        if !p.function(id as usize).is_async {
+        if !p.function(id as usize).kind.is_async() {
             return self.call_user(p, id, env, this, args, context);
         }
         // Init observers run before the async frame exists. Keep its incoming
@@ -294,10 +299,12 @@ impl Vm {
         match pushed {
             Some(Ok(StepResult::PushFrame {
                 destination,
+                callee,
                 call_guard,
                 ..
             })) => Some(Ok(StepResult::PushFrame {
                 destination,
+                callee,
                 call_guard,
                 completion: CallCompletion::Promise(root),
             })),

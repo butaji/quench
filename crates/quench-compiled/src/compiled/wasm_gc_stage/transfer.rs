@@ -32,17 +32,17 @@ pub fn field_registers(
     instruction: WideInstruction,
     write: bool,
     structure: bool,
-) -> (u16, Option<u16>, u16) {
+) -> (Register, Option<Register>, Register) {
     match (structure, write) {
-        (true, true) => (instruction.a(), None, instruction.b()),
-        (true, false) => (instruction.b(), None, instruction.a()),
-        (false, true) => (instruction.a(), Some(instruction.b()), instruction.c()),
-        (false, false) => (instruction.b(), Some(instruction.c()), instruction.a()),
+        (true, true) => (instruction.register_a(), None, instruction.register_b()),
+        (true, false) => (instruction.register_b(), None, instruction.register_a()),
+        (false, true) => (instruction.register_a(), Some(instruction.register_b()), instruction.register_c()),
+        (false, false) => (instruction.register_b(), Some(instruction.register_c()), instruction.register_a()),
     }
 }
 
 /// Whether `register` holds a word of `kind`: the operand check of a GC step.
-fn operand(state: &AnalysisState, registers: u16, register: u16, kind: Kind) -> Option<()> {
+fn operand(state: &AnalysisState, registers: u16, register: Register, kind: Kind) -> Option<()> {
     (value_kind(state.get(register, registers)?)? == kind).then_some(())
 }
 
@@ -83,26 +83,26 @@ impl Analysis<'_> {
     ) -> Option<()> {
         self.callouts.then_some(())?;
         let registers = function.registers;
-        let reference = |state: &AnalysisState, register: u16| {
+        let reference = |state: &AnalysisState, register: Register| {
             operand(state, registers, register, Kind::Reference)
         };
         match op {
             GcOp::Field => transfer_field(registers, instruction, state),
             GcOp::ArrayLength => {
-                reference(state, instruction.b())?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
+                reference(state, instruction.register_b())?;
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             GcOp::Null => transfer_null(registers, instruction, state),
             GcOp::Equal => {
-                reference(state, instruction.b())?;
-                reference(state, instruction.c())?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
+                reference(state, instruction.register_b())?;
+                reference(state, instruction.register_c())?;
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             GcOp::Test => {
                 self.vm.programs.wasm_signatures(self.program)?;
-                reference(state, instruction.b())?;
+                reference(state, instruction.register_b())?;
                 state.set(
-                    instruction.a(),
+                    instruction.register_a(),
                     registers,
                     Slot::Value(Self::test_result(instruction)),
                 )
@@ -118,7 +118,7 @@ fn transfer_null(
     instruction: WideInstruction,
     state: &mut AnalysisState,
 ) -> Option<()> {
-    operand(state, registers, instruction.b(), Kind::Reference)?;
+    operand(state, registers, instruction.register_b(), Kind::Reference)?;
     if GcStep::of(instruction.op()) == Some(GcStep::AsNonNull) {
         NonNullCheck::from_tag(instruction.imm())?;
     }
@@ -127,5 +127,5 @@ fn transfer_null(
     } else {
         Kind::Reference
     };
-    state.set(instruction.a(), registers, Slot::Value(result))
+    state.set(instruction.register_a(), registers, Slot::Value(result))
 }

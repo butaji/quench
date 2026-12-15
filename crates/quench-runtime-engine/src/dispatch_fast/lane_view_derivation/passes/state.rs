@@ -14,8 +14,10 @@ pub(super) struct FunctionFacts<'a, 'live> {
     pub(super) plan: crate::compiled::admission::RecordPlan,
     pub(super) resolves_names: bool,
     pub(super) admits_returns: bool,
-    pub(super) memory_register: Option<u16>,
+    pub(super) memory_register: Option<quench_runtime::bytecode::Register>,
     pub(super) entered: InstructionSet,
+    /// The program keys its tables by value (`KeyRule::TypedValue`): the row each record installs.
+    pub(super) typed: bool,
 }
 
 /// What the specialization passes fill in, empty until each one runs.
@@ -24,9 +26,9 @@ pub(super) struct Specialized {
     pub(super) vector_regions: Box<[vector_region::VectorRegion]>,
     pub(super) environment_window: Option<EnvironmentWindow>,
     pub(super) loops: Box<[LoopSite]>,
-    pub(super) osr_rejections: Vec<(crate::compiled::RegionRejection, usize)>,
     pub(super) int_kinds: Option<int_kinds::IntKinds>,
     pub(super) int_speculating: Vec<(u32, LaneRow, LaneRow)>,
+    pub(super) allocations: Vec<(u32, [LaneRow; quench_runtime::vm::allocation_forms::ALLOCATION_FORMS])>,
     pub(super) entries: Box<[u64]>,
     pub(super) returns_from_entry: bool,
 }
@@ -42,6 +44,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
         proper_tail_calls: bool,
+        typed: bool,
     ) -> Self {
         // A returning call is admitted by its function and host (`returning_call_admitted`), both fixed here.
         let admits_returns = quench_runtime::staged::call_complete::concrete_admits_returning_call(
@@ -65,6 +68,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
             admits_returns,
             memory_register,
             entered,
+            typed,
         }
     }
 
@@ -83,6 +87,7 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
             wasm: self.wasm,
             resolves_names: self.resolves_names,
             kept_arguments,
+            typed: self.typed,
         }
     }
 }

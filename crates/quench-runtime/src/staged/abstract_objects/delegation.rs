@@ -1,12 +1,13 @@
 //! A pure index descriptor makes the same link as Vm::attach_descriptor.
 //! Only a proven, immutable table redirect can disappear. An ordinary
 //! property read still needs its own proof that the link was installed.
+use crate::bytecode::Atom;
 use super::super::Invocation;
 use super::super::abstract_frame::Effect;
 use super::*;
 
 /// The receiver's must fact. The actual parent is joined across all installs.
-const LINK: u32 = u32::MAX - 3;
+const LINK: Atom = Atom::from_raw(u32::MAX - 3);
 
 impl AbstractFrame {
     #[cold]
@@ -45,12 +46,12 @@ impl AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         register: Register,
-        atom: u32,
+        atom: Atom,
     ) {
-        stage.mark_field(&mut self.slots[usize::from(register)].value, atom);
+        stage.mark_field(&mut self.slots[register.index()].value, atom);
         for &copy in self.copies.group(&register) {
             if copy != register {
-                stage.mark_field(&mut self.slots[usize::from(copy)].value, atom);
+                stage.mark_field(&mut self.slots[copy.index()].value, atom);
             }
         }
     }
@@ -128,7 +129,7 @@ impl Abstract {
         let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
             return None;
         };
-        let &[key] = self.objects.literals.get(shape as usize)?.as_slice() else {
+        let &[key] = self.objects.literals.get(shape.index())?.as_slice() else {
             return None;
         };
         if self.objects.modified.contains(site as usize)
@@ -175,7 +176,7 @@ impl Abstract {
         &mut self,
         base: Slot,
         site: Site,
-        atom: u32,
+        atom: Atom,
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
@@ -199,7 +200,7 @@ impl Abstract {
         &mut self,
         own: Slot,
         parent: Slot,
-        atom: u32,
+        atom: Atom,
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {

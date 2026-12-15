@@ -1,6 +1,5 @@
 //! dispatch_fast: this trust.
-#![allow(unused_imports)]
-pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word, entry_fill};
+pub(crate) use crate::compiled::lane_words::entry_fill;
 use super::*;
 use crate::dispatch_fast::rewrite;
 
@@ -151,12 +150,12 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
-    rewrite::every_view::<rewrite::Retire>(&vm.programs, &|kind| {
+    rewrite::every_view(&vm.programs, &|kind| {
         TRUSTED_THIS_ROWS
             .iter()
             .find(|(_, trusted)| trusted.kind() == kind)
             .map(|(plain, _)| *plain)
-    }, rewrite::UNCONDITIONAL);
+    }, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
 }
 const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 

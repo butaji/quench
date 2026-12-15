@@ -10,11 +10,11 @@
 //! whole. No reader reads the value of a program root's projection slot: reads of a global
 //! var or module import go through it, and stores check only that it is initialized.
 //!
-//! Once marking ends, every slot that no edge read is cleared (`EnvironmentSlots::
+//! Once marking ends, every slot that no edge read is cleared (`EnvironmentRuns::
 //! clear_unread`): no code can read it, and its old value may be swept. An environment read
 //! whole that holds no projection is marked and traced as any other cell, without an entry.
 
-use super::{EnvironmentBindings, EnvironmentRecord, FunctionKind, Heap, SlotUse};
+use super::{EnvironmentBindings, EnvironmentRecord, EnvironmentScope, FunctionKind, Heap, SlotUse};
 use crate::bytecode::{Atom, ClosureReads};
 use crate::value::Value;
 use smallvec::SmallVec;
@@ -292,23 +292,24 @@ impl Heap {
             // writes no reference.
             let EnvironmentRecord { slots, scope, .. } =
                 unsafe { self.environment_records.get_live_mut_unbarriered(index) };
-            slots.clear_unread(|slot| partial.use_of(slot));
+            self.environment_runs.clear_unread(*slots, |slot| partial.use_of(slot));
             if partial.lexical_this {
                 continue;
             }
-            let unread_this = matches!(
-                scope.dynamic_bindings(),
-                EnvironmentBindings::Owned(bindings)
-                    if bindings.iter().any(|(atom, value)| Some(*atom) == lexical_this && !value.is_undefined())
-            );
-            if unread_this
-                && let EnvironmentBindings::Owned(bindings) = &mut scope.make_mut().dynamic_bindings
-            {
-                for (atom, value) in bindings.iter_mut() {
-                    if Some(*atom) == lexical_this {
-                        *value = Value::UNDEFINED;
-                    }
-                }
+            // A shared scope holds no dynamic bindings, so only an owned one has a `this` to clear.
+            if let Some(scope) = scope.owned_id().and_then(|id| self.environment_scopes.get_mut(id)) {
+                clear_lexical_this(scope, lexical_this);
+            }
+        }
+    }
+}
+
+/// Clears the lexical `this` binding of an owned scope, whose slot no edge read.
+fn clear_lexical_this(scope: &mut EnvironmentScope, lexical_this: Option<Atom>) {
+    if let EnvironmentBindings::Owned(bindings) = &mut scope.dynamic_bindings {
+        for (atom, value) in bindings.iter_mut() {
+            if Some(*atom) == lexical_this {
+                *value = Value::UNDEFINED;
             }
         }
     }

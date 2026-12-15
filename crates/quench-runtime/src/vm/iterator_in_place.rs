@@ -28,11 +28,7 @@ impl Vm {
     #[inline(always)]
     pub fn array_values_next(&mut self, iterator: Value, method: Value) -> Option<Value> {
         let next = self.native.table.get(Native::ArrayIteratorNext)?;
-        let bases = (
-            self.heap.iterator_record_base().unwrap_or(std::ptr::null()),
-            self.heap.array_record_base().unwrap_or(std::ptr::null()),
-        );
-        crate::staged::iteration_steps::concrete_array_values_next(bases, (iterator, method, next))
+        crate::staged::iteration_steps::concrete_array_values_next(&self.heap, (iterator, method, next))
     }
 
     /// The step calling `method` of `iterator`, made where it runs no guest code
@@ -43,9 +39,9 @@ impl Vm {
         let Some(record) = self.heap.iterator(iterator) else {
             return InPlaceStep::Call;
         };
-        if record.kind.is_array_values_iterator() {
+        if record.kind().is_array_values_iterator() {
             let (done, source, position) = (
-                record.done,
+                record.is_done(),
                 record.source,
                 record.ext.position(record.index),
             );
@@ -79,14 +75,14 @@ impl Vm {
         position: usize,
     ) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors(self.heap.extras_arena())
-            || array.is_arguments_object(self.heap.extras_arena())
+        if array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let value = if position < array.element_len(self.heap.extras_arena(), self.heap.element_arena()) {
-            array.element_at(position, self.heap.extras_arena(), self.heap.element_arena())
+        let value = if position < array.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
+            array.element_at(position, &self.heap.extras_arena, &self.heap.element_arena)
         } else {
             None
         };

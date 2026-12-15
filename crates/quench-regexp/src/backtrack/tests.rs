@@ -1,5 +1,5 @@
 //! The VM against the answers recorded from the retired reference matcher, on every text form.
-use super::super::{units_from_str, Flags, Regex};
+use super::super::{units_from_str, RegExpFlags, Regex};
 use super::{Beyond, ASCII_UNITS};
 mod ascii_masks;
 mod text_forms;
@@ -230,10 +230,10 @@ fn golden_check() {
     let mut lines = Vec::new();
     for flags in ["", "i", "m", "s", "u", "im", "iu", "v", "iv"] {
         for pattern in PATTERNS {
-            let Ok(regex) = Regex::with_flags(pattern, Flags::from(flags)) else {
+            let Ok(regex) = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()) else {
                 continue;
             };
-            let unicode = regex.flags.unicode || regex.flags.unicode_sets;
+            let unicode = regex.flags.contains(RegExpFlags::UNICODE) || regex.flags.contains(RegExpFlags::UNICODE_SETS);
             let mut hash = 0xcbf2_9ce4_8422_2325u64;
             for subject in SUBJECTS {
                 let units = units_from_str(subject, unicode);
@@ -278,7 +278,7 @@ fn check_text_forms(
 ) {
     let program = &regex.complete().backtracking;
     let decoded = raw(program.find(units, first, false, true));
-    if !(regex.flags.unicode || regex.flags.unicode_sets) {
+    if !(regex.flags.contains(RegExpFlags::UNICODE) || regex.flags.contains(RegExpFlags::UNICODE_SETS)) {
         let code_units = subject.encode_utf16().collect::<Vec<_>>();
         assert_eq!(
             raw(program.find(&code_units[..], first, false, true)),
@@ -323,7 +323,7 @@ fn possessive_repeats_keep_their_answers() {
         (r"[a-c]+(d)", "abcd", Some((0, 4)), true),
     ];
     for &(pattern, subject, expected, atomic) in cases {
-        let regex = Regex::with_flags(pattern, Flags::default()).unwrap();
+        let regex = Regex::with_flags(pattern, RegExpFlags::default()).unwrap();
         let program = &regex.complete().backtracking;
         let marked = program.instructions.iter().find_map(|inst| match inst {
             super::Inst::UnitRepeat { atomic, .. } => Some(*atomic),
@@ -340,7 +340,7 @@ fn possessive_repeats_keep_their_answers() {
 
 #[test]
 fn backtracking_past_the_stack_bound_is_exhausted() {
-    let regex = Regex::with_flags("(?:a|ab)*c", Flags::default()).unwrap();
+    let regex = Regex::with_flags("(?:a|ab)*c", RegExpFlags::default()).unwrap();
     let deep = "a".repeat(super::MAXIMUM_STACK_FRAMES + 1) + "c";
     assert!(!super::take_backtrack_exhausted());
     assert!(

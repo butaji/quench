@@ -38,7 +38,7 @@ impl StringArenas {
     }
 
     /// The base addresses of the two arenas, which native code adds a run's id times the unit
-    /// size to (`staged::string_layout::StringBases`).
+    /// size to (`Table::LatinUnits`, `Table::WideUnits`).
     pub(crate) fn unit_bases(&self) -> (usize, usize) {
         (self.latin1.base_addr(), self.wide.base_addr())
     }
@@ -71,6 +71,22 @@ impl StringArenas {
         let id = self.wide.alloc(len).expect("string arena exhausted");
         self.wide.write_fresh(id, units);
         StringText::flat(KIND_WIDE, len, id.raw())
+    }
+
+    /// Copies `text` into the arenas: ASCII narrow, anything else as UTF-16 units. Used for text
+    /// that Rust holds as `str` (symbol descriptions).
+    pub(crate) fn store_text(&self, text: &str) -> StringText {
+        if text.is_ascii() {
+            return self.store(Units::Ascii(text.as_bytes()));
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        self.store(Units::Wide(&wide))
+    }
+
+    /// The text of a flat run as a Rust string. The arenas hold only text that was valid Unicode
+    /// when stored (`store_text`), so nothing is lost.
+    pub(crate) fn text_string(&self, t: StringText) -> String {
+        String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
     }
 
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
@@ -106,24 +122,33 @@ impl StringArenas {
         }
     }
 
-    /// The flat text of rope `rope` once its halves `left` and `right` are flat: both halves in
-    /// one new run, as wide when either half is wide, else narrow (ASCII only when both are).
-    /// `rope` is not released; its caller releases it. Panics as `store` does.
-    pub(crate) fn flatten(&self, rope: StringText, left: StringText, right: StringText) -> StringText {
-        debug_assert!(rope.is_rope() && !left.is_rope() && !right.is_rope());
-        let total = rope.len as usize;
-        if left.kind == KIND_WIDE || right.kind == KIND_WIDE {
+    /// Read the leaf widths before allocating, then copy the leaves in string order.
+    /// The width pass reads descriptors only and stops at the first wide leaf.
+    pub(crate) fn flatten(
+        &self,
+        rope: super::string_record::StringRecord,
+        leaves: impl Iterator<Item = StringText> + Clone,
+    ) -> StringText {
+        debug_assert!(rope.is_rope());
+        let total = rope.text().len as usize;
+        if !rope.ascii() && leaves.clone().any(|leaf| leaf.kind == KIND_WIDE) {
             let mut units = Vec::with_capacity(total);
-            extend_units(&mut units, self.text(left));
-            extend_units(&mut units, self.text(right));
-            return self.store(Units::Wide(&units));
+            for text in leaves {
+                self.text(text).extend_into(&mut units);
+            }
+            debug_assert_eq!(units.len(), total);
+            return self.store_wide(&units);
         }
+        let kind = if rope.ascii() { KIND_ASCII } else { KIND_LATIN1 };
         let mut bytes = Vec::with_capacity(total);
-        bytes.extend_from_slice(narrow_bytes(self.text(left)));
-        bytes.extend_from_slice(narrow_bytes(self.text(right)));
-        let both_ascii = left.kind == KIND_ASCII && right.kind == KIND_ASCII;
-        let units = if both_ascii { Units::Ascii(&bytes) } else { Units::Latin1(&bytes) };
-        self.store(units)
+        for text in leaves {
+            match self.text(text) {
+                Units::Ascii(run) | Units::Latin1(run) => bytes.extend_from_slice(run),
+                Units::Wide(_) => unreachable!("the width pass selects wide storage"),
+            }
+        }
+        debug_assert_eq!(bytes.len(), total);
+        self.store_narrow(kind, &bytes)
     }
 }
 
@@ -140,21 +165,5 @@ fn wide_run(arena: &SideArena<u16>, t: StringText) -> &[u16] {
     match ArenaId::from_raw(t.run) {
         Some(id) => arena.run(id, t.len),
         None => &[],
-    }
-}
-
-/// The bytes of narrow units; empty for wide units, which `flatten` never asks for.
-fn narrow_bytes(units: Units<'_>) -> &[u8] {
-    match units {
-        Units::Ascii(bytes) | Units::Latin1(bytes) => bytes,
-        Units::Wide(_) => &[],
-    }
-}
-
-/// Appends the units of `units` to `out`, widening narrow units.
-fn extend_units(out: &mut Vec<u16>, units: Units<'_>) {
-    match units {
-        Units::Ascii(bytes) | Units::Latin1(bytes) => out.extend(bytes.iter().map(|b| u16::from(*b))),
-        Units::Wide(wide) => out.extend_from_slice(wide),
     }
 }

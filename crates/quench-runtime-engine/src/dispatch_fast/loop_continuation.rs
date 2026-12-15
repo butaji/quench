@@ -4,19 +4,18 @@ use super::*;
 
 #[quench_macros::ext(DispatchFastVm)]
 impl Vm {
-    /// `LaneStack::unprove_view_entries` on every lane stack that may run again: the live one,
-    /// the parked runs' (`nested_lane_run`) and the spares, whose entries a later run of the
+    /// `LaneStack::retire_view_targets` on every lane stack that may run again: the live one,
+    /// the parked runs' (`nested_lane_run`) and the spares, whose targets a later run of the
     /// same generation admits.
     #[cold]
     #[inline(never)]
-    fn unprove_view_entries(&mut self, view: &LaneView) {
-        let view = std::ptr::from_ref(view);
-        self.lane_stack.unprove_view_entries(view);
+    fn retire_view_targets(&mut self) {
+        self.lane_stack.retire_view_targets();
         for parked in &mut self.lane.roots {
-            parked.stack.unprove_view_entries(view);
+            parked.stack.retire_view_targets();
         }
         for spare in &mut self.lane.spare_stacks {
-            spare.unprove_view_entries(view);
+            spare.retire_view_targets();
         }
     }
 }
@@ -39,12 +38,18 @@ pub(crate) enum LoopContinuation {
     Exit(crate::compiled::LaneExit),
 }
 
-script_handler! {
+/// The square root of the operand, written to the result register and carried as the accumulator.
+fn f64_sqrt_step<const ACC: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
+    let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
+    let value = Value::from_float_bits64(root.to_bits());
+    r.set(Register::from_raw(i.a), value);
+    Resumed::At(r, following(ip), Carried { acc: Slot::of(value), ..view })
+}
+
+miss_projection! {
     /// f64 square root: an arithmetic operator, so a NaN operand matters
     /// only as a NaN (see `float_bits64`), and its result is held in place.
-    pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view) {
-        let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
-        let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
-        produce!(cx, r, ip, i.a, Value::from_float_bits64(root.to_bits()), view)
-    }
+    pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view)
+        chain [ resume f64_sqrt_step::<ACC>(r, ip, i, view) ]
 }

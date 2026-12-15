@@ -17,7 +17,7 @@ impl Vm {
     }
 
     pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             // Both are UTF-8 text, whose UTF-16 forms are equal exactly when they are.
             &self.atom.text[index] == text
@@ -88,7 +88,7 @@ impl Vm {
 
     /// The text of `atom` as it is held: a host string, or the units of an atom added later.
     pub(super) fn atom_text(&self, atom: Atom) -> AtomText<'_> {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             AtomText::Host(&self.atom.text[index])
         } else {
@@ -98,7 +98,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             JsString::from_text(&self.atom.text[index])
         } else {
@@ -107,7 +107,7 @@ impl Vm {
     }
 
     pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
-        let index = atom as usize;
+        let index = atom.index();
         if index < self.atom.text.len() {
             match units {
                 Units::Ascii(bytes) => self.atom.text[index].as_bytes() == bytes,

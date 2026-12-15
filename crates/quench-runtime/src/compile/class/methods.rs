@@ -172,22 +172,26 @@ impl Compiler<'_> {
         home_atom: Atom,
         with_depth: u16,
     ) -> FunctionOptions<'a> {
-        let constructor = method.kind == MethodDefinitionKind::Constructor;
+        let kind = if method.kind == MethodDefinitionKind::Constructor {
+            FunctionKind::Constructor(if derived_constructor {
+                Heritage::Derived
+            } else {
+                Heritage::Base
+            })
+        } else {
+            FunctionKind::Method(Body::of(method.value.r#async, method.value.generator))
+        };
         FunctionOptions {
             defaults: Some(&method.value.params),
             source_span: self.method_source_span(source_span, method),
-            async_function: method.value.r#async,
-            generator: method.value.generator,
-            class_constructor: constructor,
-            derived_constructor: constructor && derived_constructor,
-            non_constructible: !constructor,
+            kind,
             instance_fields,
             instance_private_methods,
             super_static: method.r#static,
             super_home: true,
             super_home_atom: Some(home_atom),
             with_depth,
-            strict: true,
+            strictness: Strictness::Strict,
             ..FunctionOptions::default()
         }
     }
@@ -219,12 +223,12 @@ impl Compiler<'_> {
             scopes,
             parent,
             FunctionOptions {
-                class_initializer: true,
+                kind: FunctionKind::ClassInitializer,
                 super_static: true,
                 super_home: true,
                 super_home_atom: Some(home_atom),
                 with_depth,
-                strict: true,
+                strictness: Strictness::Strict,
                 ..FunctionOptions::default()
             },
         )

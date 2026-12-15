@@ -11,10 +11,13 @@
 //! the merge apply to both without further edits. A row that contains a `call` or a `ret` is a
 //! build error: rows chain by `become` only, and only the `leave_*` rows return. Other targets
 //! get an empty table.
+#[path = "../build_mode.rs"]
+mod build_mode;
 #[path = "build/bytes.rs"]
 mod bytes;
 #[path = "build/cache.rs"]
 mod cache;
+use cache::EnvFile;
 #[path = "build/call_rows.rs"]
 mod call_rows;
 #[path = "build/checks.rs"]
@@ -34,8 +37,6 @@ mod elf;
 mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
-#[path = "../build_mode.rs"]
-mod build_mode;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
 mod projection;
@@ -231,24 +232,23 @@ fn declare_build_cfg(manifest: &Path) {
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
 }
 
-/// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
-/// units into shards on their own, so no unit or shard mixes two families.
+/// Pack compatible rows first. Only then select the smallest source family covering every
+/// step in the shard, so adding a heap dependency does not shift the other shards.
 fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
-    let mut parts: Vec<(Family, Vec<&[Instance]>)> = vec![(Family::Fixed, vec![])];
-    for family in [Family::Js, Family::Wasm, Family::Regexp, Family::Call] {
-        let start = instances.iter().position(|row| row.2 == family);
-        let Some(start) = start else { continue };
-        let end = instances.iter().rposition(|row| row.2 == family).unwrap() + 1;
-        assert!(
-            instances[start..end].iter().all(|row| row.2 == family),
-            "the {family:?} rows are contiguous"
-        );
-        let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
-        parts.extend(
-            shards::split(&units, |(_, (weight, _), _)| *weight)
-                .into_iter()
-                .map(|part| (family, part)),
-        );
+    let mut parts = vec![(Family::Fixed, vec![])];
+    let mut seen = std::collections::BTreeSet::new();
+    for group in instances.chunk_by(|a, b| a.2.group() == b.2.group()) {
+        assert!(seen.insert(group[0].2.group()), "row groups must be contiguous");
+        let units = shards::units(group, |(_, (_, unit), _)| *unit);
+        for part in shards::split(&units, |(_, (weight, _), _)| *weight) {
+            let family = part
+                .iter()
+                .flat_map(|unit| unit.iter())
+                .map(|row| row.2)
+                .reduce(Family::join)
+                .expect("a generated shard has at least one row");
+            parts.push((family, part));
+        }
     }
     parts
 }
@@ -274,7 +274,7 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
         } else {
             (String::new(), rows)
         };
-        let [(_, instances), (_, call_rows)] = generated_files(out, shard);
+        let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
         fs::write(instances, generated).unwrap();
         fs::write(call_rows, calls).unwrap();
     }
@@ -308,7 +308,7 @@ fn shard_inputs(
         .enumerate()
         .map(|(shard, (family, part))| {
             let mut digest = inputs[family];
-            for (_, path) in generated_files(out, shard) {
+            for EnvFile(_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
             ShardPlan::new(*family, digest, part)
@@ -346,10 +346,16 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
 /// and the weights beside them), and its family.
 type Instance = (String, (usize, usize), Family);
 
-fn generated_files(out: &Path, shard: usize) -> [(&'static str, PathBuf); 2] {
+type GeneratedFiles = [EnvFile<'static>; 2];
+
+fn bindings(files: &GeneratedFiles) -> impl Iterator<Item = (&'static str, &PathBuf)> {
+    files.iter().map(|EnvFile(name, path)| (*name, path))
+}
+
+fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
     [
-        (INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
-        (CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
+        EnvFile(INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
+        EnvFile(CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
     ]
 }
 

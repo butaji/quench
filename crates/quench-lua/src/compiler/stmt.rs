@@ -4,7 +4,7 @@ use super::Compiler;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _};
-use quench_runtime::bytecode::Register;
+use quench_runtime::bytecode::{Pc, Register};
 
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
@@ -134,7 +134,7 @@ impl Compiler {
             let branch_term = self.compile_scoped_block(body)?;
             all_terminated &= branch_term;
             if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
-                exit_jumps.push(self.fn_mut().code.jump(0));
+                exit_jumps.push(self.fn_mut().code.jump(Pc::UNPATCHED));
             }
             self.patch_exits(&j_false);
         }
@@ -172,7 +172,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(regs[idx], 0, 0, u32::from(slot));
+                    .emit_store_local(regs[idx], Register::from_raw(0), 0, u32::from(slot));
                 if is_close {
                     self.fn_mut().mark_close_slot(slot);
                 }
@@ -203,7 +203,7 @@ impl Compiler {
             if let VarStorage::Slot(slot) = storage {
                 self.fn_mut()
                     .code
-                    .emit_store_local(reg, 0, 0, u32::from(slot));
+                    .emit_store_local(reg, Register::from_raw(0), 0, u32::from(slot));
             }
         }
         self.fn_mut().next_reg = saved;
@@ -223,7 +223,7 @@ impl Compiler {
                 self.fn_mut().code.emit_make_closure(tmp, fid);
                 self.fn_mut()
                     .code
-                    .emit_store_local(tmp, 0, 0, u32::from(slot));
+                    .emit_store_local(tmp, Register::from_raw(0), 0, u32::from(slot));
                 self.fn_mut().next_reg = tmp;
             }
         }

@@ -36,17 +36,6 @@ impl JsString {
         Self::from_text(text)
     }
 
-    /// The shared storage of this flat ASCII string's text: its own, or a copy of inline text.
-    pub(crate) fn into_shared_ascii(self) -> Rc<str> {
-        if let Repr::Flat(FlatUnits::Ascii(text)) = self.repr {
-            return text;
-        }
-        match self.units() {
-            Units::Ascii(bytes) => Rc::from(std::str::from_utf8(bytes).expect("ASCII is UTF-8")),
-            Units::Latin1(_) | Units::Wide(_) => unreachable!("an ASCII string's units are bytes"),
-        }
-    }
-
     /// Whether this is a rope of ASCII units not made flat yet.
     pub(crate) fn is_unflattened_ascii_rope(&self) -> bool {
         matches!(&self.repr, Repr::Shared(inner) if inner.ascii && inner.flat.get().is_none() && inner.unflattened_host().is_none())

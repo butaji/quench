@@ -26,7 +26,7 @@ pub struct WindowPlan {
     pub capture: *const usize,
     /// The window's locals (`locals`): their captured-slot mask and own slot storage.
     pub locals_captured: u64,
-    pub own_slots: *const crate::heap::EnvironmentSlots,
+    pub own_slots: *const usize,
     pub key_captured: bool,
     pub has_locals: bool,
     pub has_own_slots: bool,
@@ -105,9 +105,6 @@ pub struct JsStepDispatch {
     /// A lane body's scratch window (`BodyRunContext::scratch`), where a leave inside an inlined
     /// callee writes the callee's registers.
     pub inlined: usize,
-    /// The lowering line of the guard a lane body last left at, where its code was compiled
-    /// for diagnostics (`VmFacts::diagnostics`); zero otherwise.
-    pub exit_line: u64,
     /// The element read past a present dense element (`general_elements`).
     pub element_get: usize,
     pub layout_seen: u64, // `Heap::native_layout_epoch` at the last reread of the bases (`refresh_object_bases`); `u64::MAX`: never
@@ -298,15 +295,13 @@ miss_reasons! {
     NativeNotCompleted => "native:not-completed",
 }
 
-/// A lane's immutable record-range binding and its owning Host's resume operation.
-/// Every context starts with this prefix, so nested runs can resume a different Host safely.
+/// A lane's retirement operation for its owning Host. Every context starts with this prefix, so a
+/// nested run can retire a different Host's context safely.
 #[repr(C)]
 pub struct LaneBinding {
-    pub resume: unsafe fn(*mut ()),
     /// Drops what the context resolved under the collection epoch before
     /// (`retire_lane_binding`), for its owning Host.
     pub retire: unsafe fn(*mut ()),
-    pub object_base: *const Object,
 }
 
 /// What a lane run starts from.

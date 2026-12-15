@@ -5,7 +5,6 @@ extern crate quench_layers;
 pub mod ast;
 pub mod compiler;
 pub mod lexer;
-mod numeric_for;
 pub mod parser;
 pub mod stdlib;
 

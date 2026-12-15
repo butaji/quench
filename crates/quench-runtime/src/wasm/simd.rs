@@ -22,7 +22,7 @@ macro_rules! wasm_operators {
         }
     };
 }
-crate::staged::wasm_simd_lanes::simd_operator_list!(wasm_operators);
+crate::staged::wasm_lists::simd_operator_list!(wasm_operators);
 
 /// The bytes a shuffle selects from: both operands'.
 const SHUFFLE_SOURCE_BYTES: usize = V128_BYTES * 2;
@@ -161,7 +161,7 @@ impl super::Lowering<'_> {
         let right = self.pop()?;
         let left = self.pop()?;
         let depth = self.depth;
-        self.depth = third + 1;
+        self.depth = third.raw() + 1;
         let first = self.push()?;
         self.emit_ternary(composition, [left, right, third, first])?;
         self.depth = depth;

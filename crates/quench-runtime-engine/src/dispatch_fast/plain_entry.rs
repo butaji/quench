@@ -1,5 +1,6 @@
 //! dispatch_fast: plain window entry and activation, as staged steps.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{
@@ -40,11 +41,11 @@ impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, S
 
     /// The staged entry (`step_entry_of`) of the `argc` passed values.
     pub(super) fn enter(mut self, argc: u16) -> (Registers, Ip) {
-        step_entry_of(&mut Concrete::new(std::ptr::null()), &mut self, (argc, ()))
+        step_entry_of(&mut read_stage(self.cx), &mut self, (argc, ()))
     }
 }
 
-impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
+impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete<Arenas>>
     for LanePlainEntry<'_, GENERAL, SETTLES>
 {
     type Out = (Registers, Ip);
@@ -52,7 +53,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
     type Window = PlainWindow<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, PlainWindow<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, PlainWindow<u64>) {
         // Only `script_call_settles_miss` activates a settling target, and it says so statically,
         // so the other call forms decide the completion without reading the target's entry.
         debug_assert_eq!(
@@ -79,7 +80,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         (argc, ()): (u16, ()),
     ) -> (Registers, Ip) {
@@ -114,7 +115,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
 /// parameters takes the keeping form.
 pub(super) struct LanePlainActivation<'a> {
     pub(super) entry: LanePlainEntry<'a, true, false>,
-    pub(super) arguments: u16,
+    pub(super) arguments: Register,
 }
 
 impl<'a> LanePlainActivation<'a> {
@@ -123,11 +124,11 @@ impl<'a> LanePlainActivation<'a> {
         r: Registers,
         ip: Ip,
         target: &'a ScriptCallTarget,
-        arguments: u16,
+        arguments: Register,
         (this, constructs): (Value, bool),
     ) -> Self {
         // SAFETY: the call's window of `r` holds its values.
-        let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+        let passed = unsafe { r.0.add(arguments.index()).cast_const() };
         Self {
             entry: LanePlainEntry::new(cx, (r, ip), target, passed, (this, constructs)),
             arguments,
@@ -135,7 +136,7 @@ impl<'a> LanePlainActivation<'a> {
     }
 }
 
-impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
+impl<'a> ActivationCall<Concrete<Arenas>> for LanePlainActivation<'a> {
     type Entry = LanePlainEntry<'a, true, false>;
     type Declined = Ip;
 
@@ -152,7 +153,7 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
         // SAFETY: `ip` is a record of the running view.
         let argc = ImmediateLayout::argument_count(unsafe { (*ip).imm() });
         if plain_activation_refused(cx, ip) {
-            return Err(Err(exit(ip)));
+            return Err(Err(exit(cx, LaneExit::At((ip) as usize))));
         }
         if keeps_passed_values(target, argc) {
             return Err(keeping_form_entry_in_lane(
@@ -168,7 +169,7 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
         Ok((argc.min(target.params), ()))
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(
             unsafe { vm(self.entry.cx) },
             usize::from(self.entry.target.room),

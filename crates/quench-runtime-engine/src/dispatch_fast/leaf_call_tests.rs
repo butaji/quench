@@ -1,4 +1,5 @@
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 use crate::dispatch_fast::rewrite;
@@ -92,13 +93,13 @@ fn leaf_plan_follows_record_changes() {
         let rejected = LeafReadClass::None;
         let accepted = LeafReadClass::ForwardOwnHolder;
         assert_eq!(records.leaf_class(|| rejected), rejected);
-        rewrite::region::<rewrite::Install>(&records, 2, LaneRow::NONE, rewrite::UNCONDITIONAL);
+        rewrite::region(&records, 2, LaneRow::NONE, Why::INSTALL.rule());
         assert_eq!(records.leaf_class(|| panic!("unrelated change")), rejected);
-        rewrite::region::<rewrite::Install>(&records, 1, LaneRow::NONE, rewrite::UNCONDITIONAL);
+        rewrite::region(&records, 1, LaneRow::NONE, Why::INSTALL.rule());
         assert_eq!(records.leaf_class(|| accepted), accepted);
         assert_eq!(records.leaf_class(|| panic!("unchanged plan")), accepted);
         // SAFETY: the first record belongs to this view and has no live handler references.
-        unsafe { rewrite::live::<rewrite::Install>(records.base(), records.base(), LaneRow::NONE, rewrite::UNCONDITIONAL) };
+        unsafe { rewrite::live(records.base(), records.base(), LaneRow::NONE, Why::INSTALL.rule()) };
         assert_eq!(records.leaf_class(|| rejected), rejected);
     }
 }
@@ -115,7 +116,7 @@ fn region_feedback_and_entry_plan_are_disjoint() {
     first.set(OperandKinds::DENSE);
     second.set(OperandKinds::TYPED);
     records.leaf_class(|| LeafReadClass::None);
-    rewrite::region::<rewrite::Install>(&records, 0, LaneRow::NONE, rewrite::UNCONDITIONAL);
+    rewrite::region(&records, 0, LaneRow::NONE, Why::INSTALL.rule());
     assert_eq!(first.get(), OperandKinds::DENSE);
     assert_eq!(second.get(), OperandKinds::TYPED);
     assert!(records.operands(records.len()).is_none());

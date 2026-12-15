@@ -1,5 +1,7 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -11,6 +13,7 @@ impl Heap {
     /// The length an object's sparse elements give it, if it has any: one past their highest
     /// index, or an array's length past its dense part.
     #[inline(always)]
+    #[quench_macros::test_visible]
     pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
         self.object(object)?.sparse(&self.extras_arena).map(|sparse| sparse.length)
     }
@@ -106,7 +109,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, &self.properties, slot) }
+        unsafe { read_exact_slot(object, crate::staged::Concrete::reading(self), slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
@@ -122,7 +125,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 object,
-                self.properties.values_base(),
+                self,
                 shape,
                 slot,
             )
@@ -142,7 +145,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_global_field_hit(
                 object,
-                self.properties.values_base(),
+                self,
                 shape,
                 slot,
             )
@@ -162,7 +165,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_hinted_own_field_hit::<FORM>(
                 object,
-                self.properties.values_base(),
+                self,
                 hint,
                 slot,
             )

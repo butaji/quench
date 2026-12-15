@@ -86,6 +86,7 @@ impl ShapeTransitionIndex {
         if last == NO_LAST_CHILD {
             return None;
         }
+        let last = ShapeId::from_raw(last);
         if is_transition(shapes, last, parent, key) {
             return Some(last);
         }
@@ -132,6 +133,7 @@ impl ShapeTransitionIndex {
             entry.facts = entry.facts.with_children(1);
             return;
         }
+        let previous = ShapeId::from_raw(previous);
         if children == 1 {
             entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
             let first = origin(shapes, &shapes[previous.index()]);

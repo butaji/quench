@@ -111,56 +111,18 @@ impl RowFacts {
 /// operation or a coercibility check, and a binary's left operand otherwise.
 #[inline]
 fn reads_of(instruction: WideInstruction) -> Reads {
-    match meaning::performed(instruction) {
-        Some(Operation::Void { .. }) => Reads::None,
-        Some(
-            Operation::Unary { .. }
-            | Operation::RequireObjectCoercible { .. }
-            | Operation::Number(NumberOperation::BitwiseNot(_)),
-        ) => Reads::B,
-        None | Some(Operation::Move { .. }) | Some(Operation::LoadConst { .. }) |
-        Some(Operation::LoadLocalPlain { .. }) | Some(Operation::StoreLocalPlain { .. }) |
-        Some(Operation::LoadLocalChecked { .. }) | Some(Operation::StoreLocalChecked { .. }) |
-        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) |
-        Some(Operation::JumpIf { .. }) | Some(Operation::LoadThis { .. }) |
-        Some(Operation::LoadCallee { .. }) | Some(Operation::Number { .. }) |
-        Some(Operation::RequireIteratorResult { .. }) | Some(Operation::LogicalNot { .. }) |
-        Some(Operation::TypeofIndex { .. }) | Some(Operation::TypeofTest { .. }) |
-        Some(Operation::TypeofString { .. }) | Some(Operation::IndexWrite { .. }) |
-        Some(Operation::AddSite { .. }) | Some(Operation::NamingSite { .. }) |
-        Some(Operation::InstanceOf { .. }) | Some(Operation::DirectArray { .. }) |
-        Some(Operation::ArrayLength { .. }) | Some(Operation::TypedLength { .. }) |
-        Some(Operation::ArrayAppend { .. }) | Some(Operation::Allocate { .. }) |
-        Some(Operation::SuperConstArrayObject2 { .. }) | Some(Operation::DefineElement { .. }) |
-        Some(Operation::Safepoint { .. }) | Some(Operation::GuardIdentity { .. }) |
-        Some(Operation::GuardRealm { .. }) | Some(Operation::GuardDeclared { .. }) |
-        Some(Operation::GuardPrototype { .. }) | Some(Operation::GuardShape { .. }) |
-        Some(Operation::GuardStores { .. }) | Some(Operation::BackEdge { .. }) |
-        Some(Operation::IndexSetHelper { .. }) | Some(Operation::LoadName { .. }) |
-        Some(Operation::PropertyKey { .. }) | Some(Operation::Equality { .. }) |
-        Some(Operation::Binary { .. }) | Some(Operation::LoadEnvLocal { .. }) |
-        Some(Operation::StoreEnvLocal { .. }) | Some(Operation::ArgumentsLength { .. }) |
-        Some(Operation::ArgumentGet { .. }) | Some(Operation::CloneEnv { .. }) |
-        Some(Operation::GlobalTypeof { .. }) | Some(Operation::SetFunctionName { .. }) |
-        Some(Operation::GlobalWrite { .. }) | Some(Operation::GlobalLexicalLoad { .. }) |
-        Some(Operation::GlobalLexicalStore { .. }) | Some(Operation::Protocol { .. }) |
-        Some(Operation::ForInNext { .. }) | Some(Operation::EnumeratedGet { .. }) |
-        Some(Operation::FieldStoreMiss { .. }) | Some(Operation::IteratorCleanupPush { .. }) |
-        Some(Operation::IteratorCleanupPop { .. }) | Some(Operation::StringCaseIndex { .. }) |
-        Some(Operation::Suspend { .. }) | Some(Operation::Nop { .. }) |
-        Some(Operation::GetField { .. }) | Some(Operation::SetField { .. }) |
-        Some(Operation::StoreField { .. }) | Some(Operation::FieldGetHost { .. }) |
-        Some(Operation::FieldAdd { .. }) | Some(Operation::Delete { .. }) |
-        Some(Operation::IndexGetHost { .. }) | Some(Operation::Call { .. }) |
-        Some(Operation::SpreadCall { .. }) | Some(Operation::SuperCall { .. }) |
-        Some(Operation::Return { .. }) | Some(Operation::Throw { .. }) |
-        Some(Operation::ElementRead { .. }) | Some(Operation::ElementReadOperand { .. }) |
-        Some(Operation::IncDecLocal { .. }) | Some(Operation::ElementWrite { .. }) |
-        Some(Operation::LoadCapture { .. }) | Some(Operation::StoreCapture { .. }) |
-        Some(Operation::CompareJump { .. }) | Some(Operation::WasmFloat { .. }) |
-        Some(Operation::WasmInt { .. }) | Some(Operation::WasmJump { .. }) |
-        Some(Operation::BranchTable { .. }) | Some(Operation::WasmState { .. }) |
-        Some(Operation::WasmAccess { .. }) | Some(Operation::WasmVector { .. }) |
-        Some(Operation::Prologue { .. }) | Some(Operation::BodyEntry { .. }) => Reads::Left,
+    let Some(op) = meaning::performed(instruction) else {
+        return Reads::Left;
+    };
+    match op {
+        Operation::Void { .. } => Reads::None,
+        Operation::Unary { .. } | Operation::RequireObjectCoercible { .. } => Reads::B,
+        _ if op
+            .as_number()
+            .is_some_and(|number| matches!(number.0, NumberOperation::BitwiseNot(_))) =>
+        {
+            Reads::B
+        }
+        _ => Reads::Left,
     }
 }

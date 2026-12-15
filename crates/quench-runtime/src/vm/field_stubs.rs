@@ -10,6 +10,7 @@
 //! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
 //! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
 //! on it; any other retirement, and a program reset, clears the whole table.
+
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
@@ -37,7 +38,7 @@ struct FieldStub {
 impl FieldStub {
     /// No object's exact shape is `NO_FIELD_RECEIVER` (`EMPTY_CACHE`), so no read matches it.
     const EMPTY: Self = Self {
-        atom: 0,
+        atom: Atom::from_raw(0),
         entry: EMPTY_CACHE,
     };
 }
@@ -69,7 +70,7 @@ impl FieldStubs {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -83,7 +84,7 @@ impl FieldStubs {
         }
         // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
         let shape = ShapeId::from_raw(entry.receiver);
-        let slot = shape_key_index(shape, atom, FIELD_STUB_BITS) as u32;
+        let slot = shape_key_index(shape, atom.raw(), FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
@@ -205,7 +206,7 @@ impl Vm {
             // holds, as for `cached_field_hit`.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(entry.slot))
+                    .property_get_flat(receiver, entry.slot.index())
             };
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
@@ -218,7 +219,7 @@ impl Vm {
         // property at the slot.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(entry.slot))
+                .holder_property_get_flat(holder, entry.slot.index())
         };
         Some((value, PolymorphicHit::Holder(entry)))
     }

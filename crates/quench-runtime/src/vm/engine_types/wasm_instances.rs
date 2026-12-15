@@ -118,7 +118,7 @@ pub enum ElementViews {
 /// The right operand of an i32 comparison: a register or an immediate.
 #[derive(Clone, Copy, Debug)]
 pub enum I32Right {
-    Register(u16),
+    Register(Register),
     Immediate(i32),
 }
 

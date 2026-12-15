@@ -368,7 +368,7 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, R
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
     let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
         .then(|| {
-            call_plan::spill_part(place, layout.homes.orig[usize::from(web)]).map(Planned::of_part)
+            call_plan::spill_part(place, layout.homes.orig[web.index()]).map(Planned::of_part)
         })
         .transpose()?;
     let stop = Planned {
@@ -424,6 +424,8 @@ fn plan_call(
     key: ArgFacts,
     helpers: LaneHelpers,
 ) -> Result<Planned, Refusal> {
+    // The kinds the call's arguments were observed to hold join its key, so a keyed callee drops the tests they settle.
+    let key = key.with_seen(layout.observed(pc));
     let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),

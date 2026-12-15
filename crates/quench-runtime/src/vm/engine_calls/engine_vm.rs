@@ -117,7 +117,6 @@ pub trait EngineVm {
         pending: &mut Vec<PendingGeneralCall>,
     ) -> Result<JobEnd, JobResume>;
     fn report_lane_plan(&mut self) -> ();
-    fn rebind_lane_field_entries(&self) -> ();
     fn finish_lane_callback(&mut self, prepared: PreparedLaneCallback) -> ();
     fn call_prepared_lane(
         &mut self,

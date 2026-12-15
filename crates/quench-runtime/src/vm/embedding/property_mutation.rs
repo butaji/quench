@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use crate::staged::{Strict, Sloppy};
 
 impl Vm {
     /// The checks of `ToPropertyDescriptor` that a descriptor object would have passed, for a descriptor `record` given as fields.
@@ -118,10 +119,10 @@ impl Vm {
         let program = self.embedding_program()?;
         if super::super::object_static::array_index(name).is_some() {
             let key = self.heap.alloc_string(JsString::from_text(name));
-            return self.set_index_mode(&program, object, key, value, true);
+            return self.set_index_mode::<Strict>(&program, object, key, value);
         }
         let atom = self.intern_atom(name);
-        self.set_property_with_program_mode(&program, object, atom, value, true)
+        self.set_property_with_program_mode::<Strict>(&program, object, atom, value)
     }
 
     /// Strict-mode `object[key] = value` for a string or symbol key, as the guest's
@@ -136,7 +137,7 @@ impl Vm {
         let key = self.embedding_value(key)?;
         let value = self.embedding_value(value)?;
         let program = self.embedding_program()?;
-        self.set_index_mode(&program, object, key, value, true)
+        self.set_index_mode::<Strict>(&program, object, key, value)
     }
 
     pub(crate) fn delete_property_strict_rooted(
@@ -147,7 +148,7 @@ impl Vm {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, true)
+        self.delete_reference_property_mode::<Strict>(&program, object, key)
             .map(|_| ())
     }
 
@@ -159,7 +160,7 @@ impl Vm {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, false)
+        self.delete_reference_property_mode::<Sloppy>(&program, object, key)
             .map(|value| value == Value::TRUE)
     }
 
@@ -281,8 +282,8 @@ impl Vm {
         self.plain_named_key(atom)
             && !self.descriptors.contains_key(&(object, key))
             && self.heap.ordinary_object(object).is_some_and(|data| {
-                data.is_extensible(self.heap.extras_arena())
-                    && !data.is_module_namespace(self.heap.extras_arena())
+                data.is_extensible(&self.heap.extras_arena)
+                    && !data.is_module_namespace(&self.heap.extras_arena)
                     && self.heap.object_deferred_module(object).is_none()
                     && self.property_shape_slot(data.shape(), key).is_none()
             })

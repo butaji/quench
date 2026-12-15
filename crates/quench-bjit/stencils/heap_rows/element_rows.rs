@@ -1,14 +1,15 @@
 //! The element rows of the heap rows: dense and typed array reads and stores, the array and typed-array lengths, the
 //! array append, and the dispatch of the element family (`heap_rows.rs`).
 
+use crate::stage::{StencilStage, bound_stage};
 use super::*;
 
 /// `DirectArray`: continues where the register at hole 1 holds a direct array.
 #[inline(always)]
 fn array_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let done = step_direct_array_of::<{ op_kind::DIRECT_ARRAY }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let done = step_direct_array_of::<op_kind::kind_types::DirectArray_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
     );
@@ -23,7 +24,7 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
     if ENTRY {
         let view = entry_dense::<HOLE_A>(payload);
         let mut frame = Places::new::<D, MEM, B>(s).with_view(Viewed::new(LEFT, view));
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -35,8 +36,8 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
         }
     } else {
         let mut frame = Places::new::<D, MEM, B>(s);
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
-            &mut StencilStage::from_hole(ELEMENT_SITES),
+        match step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
+            &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
             RIGHT,
@@ -55,7 +56,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
     if ENTRY {
         let view = entry_dense::<0>(payload);
         let mut frame = Places::new::<MEM, A, B>(s).with_view(Viewed::new(DEST, view));
-        match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        match step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
             &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -67,8 +68,8 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
         }
     } else {
         let mut frame = Places::new::<MEM, A, B>(s);
-        let done = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
-            &mut StencilStage::from_hole(ELEMENT_SITES),
+        let done = step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
+            &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
             DEST,
@@ -103,7 +104,7 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
         };
     };
     let mut frame = places.with_view(Viewed::new(LEFT, view));
-    let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+    let word = step_element_read_of::<op_kind::kind_types::ElementRead_, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
@@ -145,7 +146,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
         };
     };
     let mut frame = places.with_view(Viewed::new(DEST, view));
-    let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+    let written = step_element_write_of::<op_kind::kind_types::ElementWrite_, _, _>(
         &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
@@ -164,8 +165,8 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
 #[inline(always)]
 fn typed_length_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_typed_length_of::<{ op_kind::TYPED_LENGTH }, _, _>(
-        &mut StencilStage::from_hole(HOLE_A),
+    let done = step_typed_length_of::<op_kind::kind_types::TypedLength_, _, _>(
+        &mut bound_stage(&s, HOLE_A),
         &mut frame,
         DEST,
         LEFT,
@@ -178,36 +179,32 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    if step_array_length_of::<{ op_kind::ARRAY_LENGTH }, _, _>(
-        &mut StencilStage::from_hole(0),
+    if step_array_length_of::<op_kind::kind_types::ArrayLength_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
         LEFT,
     ) {
         return finish(frame, true);
     }
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = StencilStage::with_payload(0, payload as u64);
     let base = frame.read(&mut stage, LEFT);
-    let records = (
-        word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-        string_bases(payload),
-    );
     deliver::<D>(
         frame.s,
         need!(
             frame.s,
-            string_length::length_of(&mut stage, records, base, ())
+            string_length::length_of(&mut stage, base, ())
         ),
     )
 }
 
-/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable
-/// and its capacity word has room (`Places::heap_array_append`); a hit continues at TAKEN.
+/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable and has room
+/// (`Places::heap_array_append`, the staged `store_added` path); a hit continues at TAKEN.
 #[inline(always)]
 fn append_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_array_append_of::<{ op_kind::ARRAY_APPEND }, _, _>(
-        &mut StencilStage::from_hole(ELEMENT_SITES),
+    let done = step_array_append_of::<op_kind::kind_types::ArrayAppend_, _, _>(
+        &mut bound_stage(&s, ELEMENT_SITES),
         &mut frame,
         DEST,
         LEFT,

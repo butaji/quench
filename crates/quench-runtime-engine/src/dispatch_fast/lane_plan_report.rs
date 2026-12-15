@@ -81,7 +81,7 @@ impl Vm {
             };
             let name = code
                 .name
-                .map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
+                .map_or("<anonymous>", |atom| residual.atoms[atom.index()].as_ref());
             let Some((fresh, settled)) = self.planned_lane_view(id, function) else {
                 continue;
             };
@@ -105,7 +105,7 @@ impl Vm {
     )> {
         let proper_tail_calls = self.execution.proper_tail_calls;
         self.programs
-            .plan_lane_view(id, function, |code, constants, kind, live, sites| {
+            .plan_lane_view(id, function, |code, constants, kind, typed, live, sites| {
                 derive_lane_view(
                     function,
                     code,
@@ -115,9 +115,11 @@ impl Vm {
                     live,
                     sites,
                     crate::compiled::admission::record_plan(self, kind),
-                    false,
                     proper_tail_calls,
+                    typed,
                     self.programs.tiers(),
+                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                    &|_| {},
                 )
             })
     }

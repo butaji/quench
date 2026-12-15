@@ -49,9 +49,9 @@ pub fn instructions(source: &str) -> Vec<Vec<(Op, u16, u16, u16, u32)>> {
                     let instruction = packed.as_wide();
                     (
                         instruction.op(),
-                        instruction.a(),
-                        instruction.b(),
-                        instruction.c(),
+                        Register::from_raw(instruction.a()),
+                        Register::from_raw(instruction.b()),
+                        Register::from_raw(instruction.c()),
                         instruction.imm(),
                     )
                 })

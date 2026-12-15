@@ -18,7 +18,7 @@ pub(crate) use call_outs::vm_operation_step;
 
 /// `step` with the context of the running body, `context` the running lane's (`native_frames::in_innermost_frame`), then the
 /// heap bases its rows and the loop region the lane runs read through their payloads reloaded: the step may have allocated or run guest code.
-unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u64 {
+pub(super) unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u64 {
     let cx = context as usize as *mut LaneContext;
     let status = native_frames::in_innermost_frame(cx, || step(cx));
     unsafe {

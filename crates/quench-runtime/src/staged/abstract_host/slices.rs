@@ -1,13 +1,14 @@
 //! A dense input slice is a fresh array. With nonnegative bounds its
 //! element i is input[start + i] whenever start + i is below end.
 //! An input shorter than that already answers undefined at that index.
+use crate::bytecode::Atom;
 use super::*;
 use crate::Value;
 use crate::heap::Native;
 use crate::staged::abstract_stage::Site;
 use crate::vm::native_rows::Holder;
 
-pub(super) fn fixed_index(key: Slot) -> Option<u32> {
+pub(super) fn fixed_index(key: Slot) -> Option<Atom> {
     let range = key.ty.int_range()?;
     (range.min == range.max).then(|| u32::try_from(range.min).ok())?
 }
@@ -22,10 +23,11 @@ fn bound(arg: Option<&Slot>) -> Option<Value> {
 
 impl Abstract {
     /// Recheck every dependency when a later write or release reaches it.
-    fn pristine(&mut self, site: Site) -> bool {
+    pub(in crate::staged) fn pristine(&mut self, site: Site) -> bool {
         self.watch(Location::Object(site));
         !self.escaped()
             && !self.objects.released.contains(site as usize)
+            && !self.objects.modified.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && self.objects.fields(site).next().is_none()
     }

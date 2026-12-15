@@ -34,8 +34,21 @@ pub(super) fn emit_js_property_values(
     (values, length)
 }
 
-/// The extras arena's record base, which a staged read of an object's extras addresses (`JS_STEP_EXTRAS_RECORD_BASE`).
-pub(super) fn emit_js_extras_record_base(builder: &mut Builder<'_>, payload: ir::Value) -> ir::Value {
+/// Both arenas are fixed for the heap’s lifetime.
+pub(super) fn emit_js_arena_base(builder: &mut Builder<'_>, payload: ir::Value, table: quench_runtime::staged::Table) -> ir::Value {
+    use quench_runtime::staged::Table;
+    let offset = match table {
+        Table::ObjectRecords => std::mem::offset_of!(JsStepDispatch, head.object_record_base),
+        Table::ArrayRecords => std::mem::offset_of!(JsStepDispatch, head.array_record_base),
+        Table::ExtrasRecords => std::mem::offset_of!(JsStepDispatch, head.extras_record_base),
+        Table::FunctionRecords => std::mem::offset_of!(JsStepDispatch, head.function_record_base),
+        Table::StringRecords => std::mem::offset_of!(JsStepDispatch, head.string_record_base),
+        Table::IteratorRecords => std::mem::offset_of!(JsStepDispatch, head.iterator_record_base),
+        Table::CollectionRecords => std::mem::offset_of!(JsStepDispatch, head.collection_record_base),
+        Table::LatinUnits => std::mem::offset_of!(JsStepDispatch, head.string_latin1_base),
+        Table::WideUnits => std::mem::offset_of!(JsStepDispatch, head.string_wide_base),
+        _ => unreachable!("only heap arena bases live in the dispatch head"),
+    };
     use quench_runtime::staged::{emitted_words, machine::Lane};
     let mut stage = object_slots::emit(builder);
     emitted_words::load(
@@ -43,7 +56,33 @@ pub(super) fn emit_js_extras_record_base(builder: &mut Builder<'_>, payload: ir:
         Lane::I64,
         invariant(),
         payload,
-        std::mem::offset_of!(JsStepDispatch, head.extras_record_base) as i32,
+        offset as i32,
+    )
+}
+
+/// The element arena's run base, which a staged read of an array's header addresses (`JS_STEP_ELEMENT_RUN_BASE`).
+pub(super) fn emit_js_element_run_base(builder: &mut Builder<'_>, payload: ir::Value) -> ir::Value {
+    use quench_runtime::staged::{emitted_words, machine::Lane};
+    let mut stage = object_slots::emit(builder);
+    emitted_words::load(
+        stage.machine(),
+        Lane::I64,
+        invariant(),
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.element_run_base) as i32,
+    )
+}
+
+/// The environment arena's run base, which a staged read of an environment's run addresses (`JS_STEP_ENVIRONMENT_RUN_BASE`).
+pub(super) fn emit_js_environment_run_base(builder: &mut Builder<'_>, payload: ir::Value) -> ir::Value {
+    use quench_runtime::staged::{emitted_words, machine::Lane};
+    let mut stage = object_slots::emit(builder);
+    emitted_words::load(
+        stage.machine(),
+        Lane::I64,
+        invariant(),
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.environment_run_base) as i32,
     )
 }
 

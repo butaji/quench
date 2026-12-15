@@ -1,6 +1,7 @@
 //! The alias region and mutability of a memory access, as data. Its own file, so the b-jit
 //! stencil build (`quench-bjit/stencils`) includes the same vocabulary the interpreter and the
 //! specializers use: a specializer tags each access with it, the interpreter ignores it.
+use crate::bytecode::Atom;
 
 /// An alias region of memory: an access to one never aliases an access to another, so two
 /// regions own disjoint words. A word has one region wherever it is read or written.
@@ -65,13 +66,13 @@ pub struct Access {
     pub mutability: Mutability,
     /// The property atom a field word holds (`Region::Fields`): a sealed object's class is fixed at
     /// its allocation and holds one property per word, so words of two properties never alias.
-    pub property: Option<u32>,
+    pub property: Option<Atom>,
 }
 
 impl Access {
     /// This access, of the word that holds `property` (`Access::property`).
     #[inline]
-    pub const fn holding(self, property: Option<u32>) -> Access {
+    pub const fn holding(self, property: Option<Atom>) -> Access {
         Access { property, ..self }
     }
 }

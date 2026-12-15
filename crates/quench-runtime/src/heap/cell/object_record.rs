@@ -1,5 +1,7 @@
 //! Ordinary object and array records: their header, storage forms and native layout facts.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -113,6 +115,12 @@ pub struct Object {
     pub(super) head: ObjectHead,
 }
 
+// SAFETY: an `Object` is its `ObjectHead`, two integers with no address: the payload word (an inline
+// value word, a storage position, or `EXTRAS_TAG` and an extras arena id) and the layout id, whose row
+// the snapshot keeps (`layouts::snapshot_rows`). `packed(4)` leaves no padding, every bit pattern is a
+// valid head, and the record has no drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for Object {}
+
 impl std::ops::Deref for Object {
     type Target = ObjectHead;
     #[inline]
@@ -199,6 +207,33 @@ pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_BASE: u32 = PROTO_OBJECT_RE
 pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_END: u32 = PROTO_ARRAY_RECORD_BASE;
 
 impl Object {
+    /// The object of stored `words` (`stored_words`): a bitwise copy that shares its record's
+    /// extras and owns nothing, for a copy to `duplicate` (`Heap::object_copy`).
+    pub(crate) fn from_stored_words(payload: u64, layout: u32) -> Self {
+        Self {
+            head: ObjectHead { payload, layout },
+        }
+    }
+
+    /// A copy of this object: the word copies bit for bit, and a copy with extras owns a new
+    /// record and rare slot (`ExtrasArena::duplicate`). Objects own their extras, so there is no
+    /// `Clone` for them, and no `Drop`: a dead object's record is released by its sweep
+    /// (`release_storage`).
+    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena) -> Self {
+        let payload = match self.extras_id() {
+            Some(id) => Self::tag_extras(extras.duplicate(id).expect("the object extras arena's range")),
+            // An array's word is its element backing, which the object alone does not own
+            // (`ArrayObject::duplicate` copies it).
+            None if self.meta() & OBJECT_ARRAY != 0 => u64::from(EMPTY_POSITION),
+            None => self.payload,
+        };
+        Self {
+            head: ObjectHead {
+                payload,
+                layout: self.layout,
+            },
+        }
+    }
 }
 /// An array: its object, which keeps named properties in the arena, and its dense element
 /// backing. The backing has no field of its own: without extras, the object's payload word
@@ -208,6 +243,16 @@ impl Object {
 #[repr(C)]
 pub struct ArrayObject {
     pub(super) object: Object,
+}
+
+// SAFETY: an `ArrayObject` is its `Object` alone (`repr(C)`, no other field), which holds no address.
+unsafe impl crate::heap::side_arena::Relocatable for ArrayObject {}
+
+impl ArrayObject {
+    /// Whether the record carries the array flag a restore checks (`validate_restored_codes`).
+    pub(crate) fn has_array_flag(&self) -> bool {
+        self.object.is_array()
+    }
 }
 
 /// Native read-only layout facts for `ArrayObject`, kept beside its field declarations.

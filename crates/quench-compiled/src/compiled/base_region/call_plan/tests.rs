@@ -34,11 +34,11 @@ use quench_bjit::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
-    callee: 1,
-    this: 2,
-    window: 3,
+    callee: Register::from_raw(1),
+    this: Register::from_raw(2),
+    window: Register::from_raw(3),
     argc: 2,
-    result: 6,
+    result: Register::from_raw(6),
     returning: false,
     form: CallForm::Plain,
     method: None,
@@ -100,6 +100,11 @@ fn each_call_opcode_has_its_form() {
         "the Wasm compiler's call is no JavaScript call form"
     );
     assert_eq!(form(Op::Move), None);
+    assert_eq!(
+        form(Op::IteratorCall),
+        None,
+        "a call-out row over a window of results, not a call form"
+    );
     assert_eq!(
         CallForm::of(WideInstruction::new(Op::Call, 1 | RETURN_REGISTER, 2, 3, 0)),
         None

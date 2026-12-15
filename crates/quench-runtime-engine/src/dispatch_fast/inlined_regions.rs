@@ -93,7 +93,7 @@ fn captures_in_lane(
             // SAFETY: the context's dense slots remain live until the next collection.
             // A cache miss follows the same non-effectful lookup as LoadCapture.
             let stored = unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+                quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot)
             };
             stored
                 .or_else(|| capture_read_value(cx, 0, slot))
@@ -421,7 +421,7 @@ pub(super) fn inlined_activation_in_lane(
     let receiver = call_this_in_lane(unsafe { vm(cx) }, target, receiver)
         .expect("entry checked the receiver's effect-free binding");
     let (registers, _) =
-        push_activation_in_lane::<false>(cx, r, call, target, arguments, receiver, false);
+        push_activation_in_lane::<false, false>(cx, r, call, target, arguments, receiver, false);
     // The admitted target is the function the region compiled for this callee (`frame.function`,
     // fixed at analysis): the guard named the same callee, which holds one function.
     debug_assert_eq!(
@@ -450,17 +450,18 @@ fn seed_inlined_registers(
     let live = unsafe { &*(*cx).code }
         .register_root_masks(target.function)
         .expect("an inlined callee has its register roots (`inlining_region_in_lane`)");
-    for register in 0..frame.registers {
+    for offset in 0..frame.registers {
+        let register = Register::from_raw(offset);
         let bound = frame
             .bound
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .flatten()
             .map(|source| r.get(source));
         // SAFETY: native code wrote back the registers live where it left.
         let held = || {
             live.is_live(callee_pc as usize, register)
-                .then(|| unsafe { entry.scratch_value(inlining, frame.base + register) })
+                .then(|| unsafe { entry.scratch_value(inlining, frame.base.offset(offset)) })
         };
         registers.set(register, bound.or_else(held).unwrap_or(Value::UNDEFINED));
     }

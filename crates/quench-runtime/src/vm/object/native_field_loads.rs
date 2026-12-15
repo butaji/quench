@@ -1,5 +1,6 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
+
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
@@ -41,7 +42,7 @@ impl Vm {
         atom: Atom,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
         let shape = self.heap.object_record(object)?.shape();
-        let slot = u16::try_from(self.shape_slot(shape, atom)?).ok()?;
+        let slot = u16::try_from(self.shape_slot(shape, atom)?.index()).ok()?;
         self.native_field_entry(
             site,
             FieldCache {
@@ -88,11 +89,11 @@ impl Vm {
         loads
     }
 
-    /// The reads a site's proved inherited entries answer (`proved_inherited_field_hit`), as
-    /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
-    /// the value stays (`heap::record_prototype_values`) and so do the `depth` prototypes the
-    /// proof read (`Heap::record_prototype_chain`), reads what the proved holder held when the
-    /// code was compiled, `undefined` for an absent name.
+    /// The reads a site's live inherited entries answer (`proved_inherited_field_hit`), as
+    /// constants: a receiver of the entry's shape whose prototype link is the entry's, while the
+    /// entry's fact holds: the holder's values (`heap::record_prototype_values`) and the `depth`
+    /// prototypes (`Heap::record_prototype_chain`, `FieldFactTables`). It reads what the holder held
+    /// when the entry was recorded, `undefined` for an absent name.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
@@ -100,12 +101,14 @@ impl Vm {
             .inherited_indices
             .get(self.field_cache_index(site));
         while index != NO_INHERITED_FIELD {
-            let cache = self.heap.dependencies().inherited(index);
+            let Some(cache) = self.inherited_cache(index) else {
+                break;
+            };
             index = cache.next;
-            if !cache.proved || cache.receiver == NO_FIELD_RECEIVER {
+            if cache.receiver == NO_FIELD_RECEIVER {
                 continue;
             }
-            let Some(holder) = self.heap.object_record(cache.proved_holder) else {
+            let Some(holder) = self.heap.object_record(cache.holder) else {
                 continue;
             };
             let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
@@ -165,7 +168,7 @@ impl Vm {
             ty: crate::typed_ir::Type::ANY,
             slot_layout: None,
             inherited: crate::vm::engine_types::InheritedConstant::of([(
-                cache.proved_prototype.bits(),
+                cache.prototype.bits(),
                 value,
                 cache.depth,
             )]),
@@ -252,22 +255,22 @@ impl Vm {
         let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
         let owner = holder.unwrap_or(entry.receiver);
         let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
-        if usize::from(entry.slot) >= storage_len {
+        if entry.slot.index() >= storage_len {
             return None;
         }
         let specialization = self.field_shape_specialization(site, entry.receiver)?;
-        let observed = self.heap.slot_facts(owner, usize::from(entry.slot));
+        let observed = self.heap.slot_facts(owner, entry.slot.index());
         let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
             cache: self.field_cache_index(site) as u32,
             holder,
-            slot: entry.slot,
+            slot: entry.staged_slot(),
             storage_len,
             storage: None,
             ty: observed.ty(),
             slot_layout: if holder.is_none() { observed.layout() } else { None },
-            inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.slot)),
+            inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.staged_slot())),
             function_shape: false,
             formed: layout.filter(|_| holder.is_none()),
             holder_id: layout.filter(|_| holder.is_some()),

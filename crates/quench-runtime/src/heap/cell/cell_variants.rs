@@ -8,11 +8,7 @@ pub enum Cell {
     ArrayBuffer {
         object: Box<Object>,
         bytes: super::BufferBytes,
-        shared: bool,
-        detached: bool,
-        max_byte_length: usize,
-        resizable: bool,
-        immutable: bool,
+        state: BufferState,
     },
     TypedArray {
         object: Box<BufferViewObject>,
@@ -206,7 +202,7 @@ impl Cell {
     /// own spec-required exceptions in front of this table.
     pub(crate) fn class_name(&self) -> Option<&'static str> {
         Some(match self {
-            Self::ArrayBuffer { shared: true, .. } => "SharedArrayBuffer",
+            Self::ArrayBuffer { state, .. } if state.shared() => "SharedArrayBuffer",
             Self::ArrayBuffer { .. } => "ArrayBuffer",
             Self::TypedArray { object, .. } => object.native.kind().name(),
             Self::DataView { .. } => "DataView",
@@ -331,7 +327,7 @@ impl Cell {
 }
 
 /// The union of two ascending index sequences, ascending and without repeats.
-pub(super) fn merge_ascending(
+pub(crate) fn merge_ascending(
     left: impl Iterator<Item = usize>,
     right: impl Iterator<Item = usize>,
 ) -> Vec<usize> {

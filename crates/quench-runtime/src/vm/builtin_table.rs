@@ -113,8 +113,7 @@ fn install_date(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
 }
 
 fn install_json(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {
-    let global = vm.realm.globals;
-    vm.install_json_for_realm(program, global)
+    vm.install_lazy_builtin_namespace(program, "JSON", Native::JsonInitialize)
 }
 
 fn install_promise(vm: &mut Vm, program: &ResidualProgram) -> Result<(), JsError> {

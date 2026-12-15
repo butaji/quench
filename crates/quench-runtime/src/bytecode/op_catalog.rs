@@ -103,6 +103,7 @@ pub enum Class {
     CallArray,
     CallForwardingArguments,
     CallSpread,
+    IteratorCall,
     CallRest,
     RestGet,
     RestLength,
@@ -119,6 +120,7 @@ pub enum Class {
     InitializeTdz,
     GetIterator,
     IteratorClose,
+    CloseScope,
     IteratorCleanupPop,
     IteratorCleanupPush,
     LoadCallee,
@@ -164,6 +166,7 @@ pub enum Class {
     WasmSegmentDrop,
     TierPrologue,
     BodyEntry,
+    CountedLoop,
 }
 
 /// The spread or super call row an opcode is (`staged::spread`): how its window passes the arguments,
@@ -220,6 +223,8 @@ pub enum Decoder {
     Local,
     /// A value step the words decide (`Binary`, `ToPropertyKey`, `JumpBinaryFalse`).
     Generic,
+    /// A counted numeric `for` loop's preparation or step over its window (`staged::counted_loop`).
+    CountedLoop,
     /// A value, `this` or capture operation.
     Value,
     /// A named field read, a named field store or `delete`.
@@ -328,7 +333,7 @@ op_predicates! {
     is_binary => Binary,
     is_move => Move,
     is_get_index => GetIndex,
-    is_set_index => SetIndex,
+    is_set_index => SetIndex | SetIndexStrict,
     is_for_in_start => ForInStart,
     is_for_in_next => ForInNext,
     is_get_enumerated => GetEnumerated,

@@ -198,7 +198,7 @@ const HEADER: &str = "# Static u-jit instruction prediction per staged Number ro
 # `row - reason`. Generated from the code: QUENCH_IR_PREDICT_WRITE=1 cargo test -p quench-runtime-engine --lib\n\
 # ir_predict. Read by quench-gate (step ir-predict; ir-budget section c-bound). Never edit by hand.\n";
 /// The register a row defines; its operands are registers 0 and 1.
-const DESTINATION: Register = 2;
+const DESTINATION: Register = Register::from_raw(2);
 
 /// The predictions file's text on `isa`.
 fn render(isa: &dyn cranelift_codegen::isa::TargetIsa) -> String {

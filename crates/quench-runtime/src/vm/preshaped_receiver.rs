@@ -65,6 +65,8 @@
 //! whichever `new.target` a `super()` passes, every object is exactly the one the unlearned
 //! construction makes. A wrong count costs only memory (unused reserved words) or the moves it
 //! would have saved.
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -139,7 +141,7 @@ const LEARNED_SLOTS_MAX: usize = 32;
 /// over arena storage, which a reserved receiver takes. Kept across collections, which only
 /// forget `last` and restart the sampling (`forget_learned_receiver_samples`): `new_target` and
 /// the layouts only key a hint, and any count is sound. Its allocation edge (`allocation_edge`)
-/// is `template` and `header`, under the watch `CallState::receiver_edges` holds at its index.
+/// is `template` and `header`, under the edge `CallState::receiver_edges` holds at its index.
 #[derive(Clone, Copy)]
 pub(super) struct LearnedReceiver {
     new_target: Value,
@@ -147,6 +149,8 @@ pub(super) struct LearnedReceiver {
     template: u32,
     header: InlineObjectHeader,
     slots: u8,
+    /// The receivers sampled this young cycle. A collection restarts it, so it is a sampling
+    /// window over the slack a receiver reserves, not a run count, and it decides no tier.
     samples: u8,
 }
 

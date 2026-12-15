@@ -1,12 +1,15 @@
 //! RegExp builtins: last index access.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
+use crate::staged::Strict;
 
 impl Vm {
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
     #[inline(always)]
-    pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<usize> {
+    pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<SlotIndex> {
         let shape = self.object_data(receiver)?.shape();
         if let Some(&(_, slot)) = self
             .regexp
@@ -14,7 +17,7 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            return Some(slot as usize);
+            return Some(slot);
         }
         self.regexp_last_index_slot_miss(receiver, shape)
     }
@@ -22,7 +25,7 @@ impl Vm {
     /// The own writable data `lastIndex` of the RegExp `receiver`: its slot
     /// (`regexp_last_index_slot`) and value, read through one lookup of the RegExp's cell.
     #[inline(always)]
-    pub(super) fn regexp_last_index_value(&mut self, receiver: Value) -> Option<(usize, Value)> {
+    pub(super) fn regexp_last_index_value(&mut self, receiver: Value) -> Option<(SlotIndex, Value)> {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(receiver) else {
             return None;
         };
@@ -33,15 +36,12 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            return Some((
-                slot as usize,
-                self.heap.property_get(object, slot as usize)?,
-            ));
+            return Some((slot, self.heap.property_get(object, slot.index())?));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
         Some((
             slot,
-            self.heap.property_get(self.object_data(receiver)?, slot)?,
+            self.heap.property_get(self.object_data(receiver)?, slot.index())?,
         ))
     }
 
@@ -53,7 +53,7 @@ impl Vm {
         &mut self,
         receiver: Value,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;
@@ -63,7 +63,7 @@ impl Vm {
         remember_shape_proof(
             &mut self.regexp.last_index_layouts,
             REGEXP_RECEIVER_SHAPES,
-            (shape, slot as u32),
+            (shape, slot),
         );
         Some(slot)
     }
@@ -77,7 +77,7 @@ impl Vm {
         if let Some(slot) = self.regexp_last_index_slot(receiver)
             && let Some(value) = self
                 .object_data(receiver)
-                .and_then(|object| self.heap.property_get(object, slot))
+                .and_then(|object| self.heap.property_get(object, slot.index()))
         {
             return Ok(value);
         }
@@ -93,9 +93,9 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         if let Some(slot) = self.regexp_last_index_slot(receiver) {
-            self.heap.property_set(receiver, slot, value);
+            self.heap.property_set(receiver, slot.index(), value);
             return Ok(());
         }
-        self.set_property_with_program_mode(p, receiver, self.atom.runtime.last_index, value, true)
+        self.set_property_with_program_mode::<Strict>(p, receiver, self.atom.runtime.last_index, value)
     }
 }

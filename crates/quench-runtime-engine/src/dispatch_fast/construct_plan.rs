@@ -1,4 +1,6 @@
 //! Construct plans: a constructor's receiver allocated finished, its initializer stores made at once.
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
 use quench_edge::ShapeId;
@@ -21,15 +23,9 @@ pub(crate) use quench_runtime::vm::engine_types::ConstructPlanKind;
 
 #[quench_macros::ext(ConstructPlanOps1)]
 impl ConstructPlan {
-    /// This plan, with its receiver header derived from its prototype and shape; it holds
-    /// under the dependency `watch_construct_plan` then gives it.
+    /// Derive the receiver layout and field classes together whenever a plan acquires
+    /// its final shape, including a previously empty forwarding plan.
     pub(crate) fn finish(self, vm: &mut Vm) -> Self {
-        self.derive_header(vm)
-    }
-
-    /// This plan with the header its receiver starts with, of its prototype and shape: inline
-    /// storage when its fields fit the inline slots, else an arena run.
-    pub(crate) fn derive_header(self, vm: &mut Vm) -> Self {
         let header = if usize::from(self.fields) <= INLINE_PROPERTY_COUNT {
             InlineObjectHeader::of(self.prototype, self.shape)
         } else {
@@ -113,7 +109,7 @@ impl ConstructPlan {
             self.passed_values(vm, values, argument);
             return Some(());
         }
-        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+        let mut stage = vm.heap_reads().reading_stage();
         for (field, value) in values.iter_mut().enumerate().take(usize::from(self.fields)) {
             let class = self.classes[field];
             let staged = field_value(
@@ -171,24 +167,24 @@ impl ConstructPlan {
     /// This plan holding the fields `fields` that a forwarded initializer's adds gave a receiver
     /// of `shape` (`record_forwarded_fields_in_lane`), forwarding as `forwarded`.
     pub(crate) fn with_recorded(
-        &self,
+        self,
+        vm: &mut Vm,
         fields: &Self,
         shape: ShapeId,
         forwarded: ForwardedResolution,
     ) -> Self {
+        // The wrapper owns the receiver identity. The initializer owns all field recipes.
         Self {
+            callee: self.callee,
+            callee_layout: self.callee_layout,
+            prototype: self.prototype,
+            kind: self.kind,
+            super_parent: self.super_parent,
             shape,
-            fields: fields.fields,
-            parameters: fields.parameters,
-            defaulted: fields.defaulted,
-            constant: fields.constant,
-            computed: fields.computed,
-            operators: fields.operators,
-            fallbacks: fields.fallbacks,
-            nested: fields.nested,
             forwarded: Some(forwarded),
-            ..*self
+            ..*fields
         }
+        .finish(vm)
     }
 
     /// This plan extended by the field `store` adds, `None` once it names all it can.
@@ -395,7 +391,7 @@ fn publish_added_plan(
 fn initial_construct_plan(callee: Value, prototype: Value, source_shape: ShapeId) -> ConstructPlan {
     ConstructPlan {
         callee,
-        callee_layout: (0, 0),
+        callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
         prototype,
         shape: source_shape,
         ..EMPTY_CONSTRUCT_PLAN
@@ -411,7 +407,7 @@ fn publish_construct_plan(
     mut plan: ConstructPlan,
     this: Value,
     source_shape: ShapeId,
-    layout: (ShapeId, usize),
+    layout: (ShapeId, SlotIndex),
 ) {
     plan.callee_layout = layout;
     plan.shape = vm

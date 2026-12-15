@@ -1,6 +1,7 @@
 //! TypedArray builtins: sorting.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(in crate::vm) fn typed_array_sort_native(
@@ -22,7 +23,7 @@ impl Vm {
         let immutable = matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         );

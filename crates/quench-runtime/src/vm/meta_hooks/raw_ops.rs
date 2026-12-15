@@ -1,5 +1,7 @@
 //! Raw value-keyed table reads, writes, deletions, and stateless next-entry iteration.
 
+use quench_rows::{ShapeId, SlotIndex};
+
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use crate::bytecode::{KeyClass, KeyRule, KeyType};
@@ -61,12 +63,12 @@ impl Vm {
 
     fn raw_get_dense_element(&self, target: Value, key: Value) -> Option<Value> {
         let array = self.heap.array(target)?;
-        let slot = if array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()) {
+        let slot = if array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) {
             self.value_to_one_based_slot(key)?
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        array.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).filter(|v| !v.is_deleted())
+        array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted())
     }
 
     pub(in crate::vm) fn raw_get_string(&self, target: Value, key: Value) -> Option<Value> {
@@ -164,7 +166,7 @@ impl Vm {
         key: Value,
     ) -> Option<(bool, usize, usize, bool)> {
         let array = self.heap.array(target)?;
-        let one_based = array.is_one_based(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena);
         let slot = if one_based {
             self.value_to_one_based_slot(key)?
         } else {
@@ -172,7 +174,7 @@ impl Vm {
         };
         let in_map = self.heap.object_has_value_keys(target)
             && self.heap.object_value_key_get(target, norm).is_some();
-        Some((one_based, slot, array.element_len(self.heap.extras_arena(), self.heap.element_arena()), in_map))
+        Some((one_based, slot, array.element_len(&self.heap.extras_arena, &self.heap.element_arena), in_map))
     }
 
     fn try_raw_set_dense(
@@ -248,8 +250,8 @@ impl Vm {
         let slot = self.value_to_one_based_slot(key)?;
         let norm = self.normalize_table_key(key)?;
         let array = self.heap.array(target)?;
-        (array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
-            && slot < array.element_len(self.heap.extras_arena(), self.heap.element_arena())
+        (array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
+            && slot < array.element_len(&self.heap.extras_arena, &self.heap.element_arena)
             && (!self.heap.object_has_value_keys(target)
                 || self.heap.object_value_key_get(target, norm).is_none()))
         .then_some(slot)
@@ -264,11 +266,11 @@ impl Vm {
 
     fn next_from_dense(&mut self, target: Value, start_slot: usize) -> Option<(Value, Value)> {
         if let Some(array) = self.heap.array(target)
-            && array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+            && array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
         {
-            let dense_len = array.element_len(self.heap.extras_arena(), self.heap.element_arena());
+            let dense_len = array.element_len(&self.heap.extras_arena, &self.heap.element_arena);
             for slot in start_slot..dense_len {
-                if let Some(val) = array.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).filter(|v| !v.is_deleted()) {
+                if let Some(val) = array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted()) {
                     let key_val = self.exact_int64((slot + 1) as i64);
                     return Some((key_val, val));
                 }
@@ -320,7 +322,7 @@ impl Vm {
                 continue;
             }
             if let Some(val) = self
-                .slot_data_value(data, slot as usize)
+                .slot_data_value(data, SlotIndex::from_word(slot))
                 .filter(|v| !v.is_undefined())
             {
                 return Some((atom, val));
@@ -392,7 +394,7 @@ impl Vm {
                     slot,
                     ..
                 } if !self.is_internal_property_name(next_atom) => {
-                    live_after.push((next_atom, slot as usize));
+                    live_after.push((next_atom, SlotIndex::from_word(slot)));
                 }
                 _ => {}
             }

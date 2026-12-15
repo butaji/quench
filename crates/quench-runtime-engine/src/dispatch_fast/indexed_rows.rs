@@ -1,8 +1,6 @@
 //! dispatch_fast: indexed rows.
-#![allow(unused_imports)]
 use super::*;
 use super::quickening::field_site_at;
-use super::operand_feedback::{note_element, OperandKinds};
 
 /// `plain_keyed_get` at lane site `ip`, recording the own slot a symbol or index key's proof
 /// gives for the site's next read (`Vm::site_keyed_own_read`). Out of line: the site's hits
@@ -37,7 +35,7 @@ pub(super) fn allocated_element_in_lane(
 /// absent array element, a keyed read this site recorded, a typed array's element (`typed`) or a
 /// string's element.
 #[inline(always)]
-fn index_read(
+fn index_read<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -46,7 +44,7 @@ fn index_read(
     typed: TypedRead,
 ) -> Option<Value> {
     // A metatable miss must keep the original key for its hook.
-    if typed_keys(cx) {
+    if TYPED {
         return vm.typed_read_without_meta(base, key);
     }
     if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
@@ -54,9 +52,10 @@ fn index_read(
     }
     let key = vm.canonical_index_key(key);
     if quench_runtime::staged::value::is_kind(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         base.to_bits(),
-    , quench_runtime::staged::value::Kind::DirectArray) {
+        quench_runtime::value::Kind::DirectArray,
+    ) {
         direct_array_element(vm, ip, base, key)
     } else {
         ordinary_element(cx, vm, ip, base, key, typed)
@@ -117,7 +116,7 @@ fn operand_typed_element(
 }
 
 /// Reads `base[key]` via `index_read`, choosing `row_typed_element` only when both operands are registers.
-pub(super) fn read_indexed_element(
+pub(super) fn read_indexed_element<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -133,28 +132,18 @@ pub(super) fn read_indexed_element(
     } else {
         operand_typed_element
     };
-    index_read(cx, vm, ip, base, key, typed)
+    index_read::<TYPED>(cx, vm, ip, base, key, typed)
 }
 
-script_handler! {
+miss_projection! {
     /// `GetIndex` past the element row's dense arm (`protocol_misses::element::GET_INDEX`): the site's
     /// host read (`read_indexed_element`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
     /// convert, a nullish base) takes the general step; the row keeps no host call so its dense read
     /// makes none.
-    pub(crate) fn get_index_miss<>(cx, r, ip, i, view) {
-        let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        let machine = unsafe { vm(cx) };
-        let Some(value) = read_indexed_element(cx, machine, ip, i, base, key) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        let element = if machine.typed_array_kind_of(base).is_some() { OperandKinds::TYPED } else { OperandKinds::DENSE };
-        // SAFETY: the record is this element record of the running view.
-        unsafe { note_element(cx, ip, element, value) };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(crate) fn get_index_miss<TYPED: bool>(cx, r, ip, i, view)
+        let base = operand_value_in_lane(cx, r, i.b);
+        let key = operand_value_in_lane(cx, r, i.c);
+        => let Some(value) = base.zip(key).and_then(|(base, key)| read_indexed_element::<TYPED>(cx, unsafe { vm(cx) }, ip, i, base, key))
 }
 
 /// A typed array's element at an index key (`Vm::plain_typed_element`), which no dense array
@@ -182,21 +171,20 @@ pub(super) fn requicken_typed(
     read: bool,
     kind: Option<TypedArrayKind>,
 ) {
-    let Some(index) = kind.and_then(quench_runtime::staged::typed_elements::native_kind_index)
-    else {
+    let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_typed_kind(kind) else {
         return;
     };
     // SAFETY: `ip` is a live element record of the view; an element record's operand holds no
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
     let handler = element_typed_row(field_site_at(cx, ip), read, index);
-    requicken(cx, ip, handler);
+    requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
 /// a plain string key or an index property; `false` stores nothing, which the general step takes.
-fn index_write(
+fn index_write<const TYPED: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
@@ -204,7 +192,7 @@ fn index_write(
     key: Value,
     value: Value,
 ) -> bool {
-    let stored = if typed_keys(cx) {
+    let stored = if TYPED {
         vm.typed_store_without_meta(object, key, value)
     } else {
         symbol_or_element_store(cx, vm, ip, object, key, value)
@@ -218,24 +206,62 @@ fn index_write(
     true
 }
 
-script_handler! {
+miss_projection! {
     /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
-    /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
+    /// host store (`store_indexed`), which runs no guest code. A store it refuses takes the general step;
     /// the row keeps no host call so its dense store makes none.
-    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) {
-        if !index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
-        // SAFETY: the record is this element record of the running view.
-        unsafe { note_element(cx, ip, OperandKinds::DENSE, r.get(i.a)) };
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(crate) fn set_index_miss<TYPED: bool>(cx, r, ip, i, view) => store_indexed::<TYPED>(cx, r, ip, i)
 }
 
-/// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).
-pub(super) fn typed_keys(cx: *mut LaneContext) -> bool {
-    // SAFETY: the context's program outlives the lane run.
-    unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+/// `index_write` of the `SetIndex` record `i` at `ip`, which then quickens the record to its proved row when
+/// the receiver keeps ordinary elements (`quicken_ordinary_store`).
+fn store_indexed<const TYPED: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> bool {
+    let (object, key) = (r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)));
+    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(Register::from_raw(i.a)));
+    if stored {
+        quicken_ordinary_store::<TYPED>(cx, ip, i, object);
+    }
+    stored
+}
+
+/// Quickens the `SetIndex` record at `ip` to its proved row once `object`, its receiver, proves ordinary
+/// elements (`prove_ordinary_elements`). The row rests on the fact: the record subscribes to it
+/// (`subscribe_integrity`), and each edge that breaks the fact returns the record to its protocol row.
+fn quicken_ordinary_store<const TYPED: bool>(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    object: Value,
+) {
+    let registers = [i.b, i.c]
+        .iter()
+        .all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
+    if !registers {
+        return;
+    }
+    // SAFETY: `cx` is the running lane's context, whose views live for the run.
+    let (vm, views) = unsafe { (vm(cx), &*(*cx).views) };
+    let Some(proof) = crate::dispatch_fast::proof::sites::prove_ordinary_elements(vm, object) else {
+        return;
+    };
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
+        return;
+    };
+    // SAFETY: `ip` is a record of the running view.
+    let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
+    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
+        view.retiring_hint(pc, element_protocol_row(false, TYPED));
+    if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
+        return;
+    }
+    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);
+    requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
 /// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in

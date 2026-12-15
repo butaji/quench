@@ -1,6 +1,23 @@
 //! TypedArray builtins: accessors.
 
 use super::*;
+use crate::heap::BufferState;
+
+/// The accessor identities installed on %TypedArray%.prototype.
+pub(crate) const GEOMETRY_GETTERS: [(&str, Native); 4] = [
+    ("buffer", Native::TypedArrayBufferGetter),
+    ("byteLength", Native::TypedArrayByteLengthGetter),
+    ("byteOffset", Native::TypedArrayByteOffsetGetter),
+    ("length", Native::TypedArrayLengthGetter),
+];
+
+#[cold]
+pub(crate) fn geometry_getter(name: &str) -> Option<Native> {
+    GEOMETRY_GETTERS
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|&(_, native)| native)
+}
 
 impl Vm {
     pub(in crate::vm) fn typed_array_to_string_tag_native(&mut self, this: Value) -> Value {
@@ -21,13 +38,10 @@ impl Vm {
             return Ok(value);
         }
         {
-            let property = match native {
-                Native::TypedArrayBufferGetter => "buffer",
-                Native::TypedArrayByteLengthGetter => "byteLength",
-                Native::TypedArrayByteOffsetGetter => "byteOffset",
-                Native::TypedArrayLengthGetter => "length",
-                _ => unreachable!(),
-            };
+            let (property, _) = GEOMETRY_GETTERS
+                .iter()
+                .find(|(_, getter)| *getter == native)
+                .expect("typed array getter");
             let receiver = self.typed_array_receiver_diagnostic(p, this)?;
             Err(self.type_error(p, format!("Method get TypedArray.prototype.{property} called on incompatible receiver {receiver}")))
         }
@@ -52,41 +66,40 @@ impl Vm {
         let (buffer, offset, length, kind) =
             (*buffer, object.offset, *length, object.native.kind());
         let view_length = match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => length.within(offset, kind.width(), bytes.len()),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => length.within(offset, kind.width(), bytes.len()),
             _ => None,
         };
-        Some(self.typed_array_getter_result(native, this, buffer, kind, view_length))
+        geometry_value(
+            native,
+            kind,
+            offset,
+            view_length,
+            || buffer,
+            std::convert::identity,
+        )
     }
+}
 
-    /// The value of accessor `native` over typed array `this`, whose backing `buffer` and element
-    /// `kind` are read and whose view holds `view_length` elements (`None` when out of bounds).
-    fn typed_array_getter_result(
-        &self,
-        native: Native,
-        this: Value,
-        buffer: Value,
-        kind: TypedArrayKind,
-        view_length: Option<usize>,
-    ) -> Value {
-        let out_of_bounds = view_length.is_none();
-        let view_length = view_length.unwrap_or(0);
-        match native {
-            Native::TypedArrayBufferGetter => buffer,
-            Native::TypedArrayByteOffsetGetter if !out_of_bounds => {
-                Value::number(self.typed_array_byte_offset(this).unwrap_or_default() as f64)
-            }
-            Native::TypedArrayLengthGetter if !out_of_bounds => Value::length(view_length),
-            Native::TypedArrayByteLengthGetter if !out_of_bounds => {
-                Value::number((view_length * kind.width()) as f64)
-            }
+/// Detached and out-of-bounds views retain buffer identity and report zero dimensions.
+pub(crate) fn geometry_value<T>(
+    native: Native,
+    kind: TypedArrayKind,
+    offset: usize,
+    length: Option<usize>,
+    buffer: impl FnOnce() -> T,
+    number: impl FnOnce(Value) -> T,
+) -> Option<T> {
+    Some(number(match (native, length) {
+        (Native::TypedArrayBufferGetter, _) => return Some(buffer()),
+        (Native::TypedArrayByteOffsetGetter, Some(_)) => Value::number(offset as f64),
+        (Native::TypedArrayLengthGetter, Some(n)) => Value::length(n),
+        (Native::TypedArrayByteLengthGetter, Some(n)) => Value::number((n * kind.width()) as f64),
+        (
             Native::TypedArrayByteOffsetGetter
             | Native::TypedArrayLengthGetter
-            | Native::TypedArrayByteLengthGetter => Value::number(0.0),
-            _ => unreachable!(),
-        }
-    }
+            | Native::TypedArrayByteLengthGetter,
+            None,
+        ) => Value::number(0.0),
+        _ => return None,
+    }))
 }

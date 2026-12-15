@@ -12,11 +12,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if !matches!(
             self.heap.iterator(receiver),
-            Some(IteratorRecord {
-                kind: IteratorKind::AsyncGenerator,
-                ext,
-                ..
-            }) if ext.generator.is_some()
+            Some(record) if record.kind() == IteratorKind::AsyncGenerator && record.ext.has_generator()
         ) {
             let name = match native {
                 Native::AsyncGeneratorNext => "next",
@@ -292,7 +288,7 @@ impl Vm {
         promise: Value,
         frame: Box<Frame>,
         value: Value,
-        destination: u16,
+        destination: Register,
         delegated: bool,
     ) -> Result<(), JsError> {
         let continuation = self.suspend_activation(

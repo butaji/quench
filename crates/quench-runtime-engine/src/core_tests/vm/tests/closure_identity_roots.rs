@@ -19,7 +19,7 @@ fn repeated_normal_closures_reuse_function_descriptor_shapes() {
             function.parent.is_some()
                 && function
                     .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == "plainName")
+                    .is_some_and(|atom| &program.atoms[atom.index()] == "plainName")
         })
         .unwrap() as u32;
     let mut vm = Vm::new(TestHost::default());

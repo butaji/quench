@@ -21,8 +21,8 @@ mod effects;
 use quench_rows::call_facts::ReturnFact;
 use quench_rows::effects::CallEffects;
 use quench_runtime::bytecode::Function;
-use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
 use std::rc::Rc;
@@ -65,7 +65,7 @@ impl InlineBody {
         let home = |argument: u16| {
             function
                 .parameter_registers
-                .map(|base| base + argument)
+                .map(|base| Register::from_raw(base + argument))
                 .or_else(|| function.promoted_register(argument))
         };
         let homes = (0..function.params)
@@ -114,9 +114,8 @@ fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::valu
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
         .map(|(_, index)| index);
-    let operand = |operand: quench_runtime::bytecode::Operand| {
-        operand.constant_index().map(usize::from)
-    };
+    let operand =
+        |operand: quench_runtime::bytecode::Operand| operand.constant_index().map(usize::from);
     let binary = RowFacts::of(instruction).binary_arithmetic
         || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
             crate::compiled::decoded(instruction).as_ref(),
@@ -204,8 +203,8 @@ impl ThisForm {
     /// (`Vm::bind_ahead_calls`): the one derivation of both.
     pub fn of(callee: &Function) -> Self {
         Self {
-            sloppy: !callee.strict && !callee.is_arrow,
-            lexical: callee.is_arrow,
+            sloppy: !callee.strict && !callee.kind.is_arrow(),
+            lexical: callee.kind.is_arrow(),
         }
     }
 }
@@ -224,29 +223,12 @@ pub fn is_method_call(instruction: WideInstruction) -> bool {
     RowFacts::of(instruction).method_call && CallForm::of(instruction) == Some(CallForm::Stepped)
 }
 
-/// The callee the call site `instruction` makes calls, if its body's call chain makes it: the
-/// latest its site reached.
-fn called(instruction: WideInstruction, site: &DirectCandidates) -> Option<&DirectCallee> {
-    site.first().filter(|_| chains(instruction))
-}
-
 /// Every callee the call site `instruction` reached, latest first, if its body's call chain makes it.
 fn reached(instruction: WideInstruction, site: &DirectCandidates) -> &[DirectCallee] {
     if chains(instruction) { site } else { &[] }
 }
 
 impl Callees {
-    /// The function each call site of `code` was recorded calling (`candidates`, by PC).
-    pub fn recorded(
-        code: &[WideInstruction],
-        candidates: &[DirectCandidates],
-    ) -> Vec<Option<quench_runtime::value::Value>> {
-        code.iter()
-            .zip(candidates)
-            .map(|(instruction, site)| called(*instruction, site).map(|callee| callee.callee))
-            .collect()
-    }
-
     /// The callee each call site of `code` calls (`candidates`, by PC), `body_of` the function it
     /// runs, and `stable` the Stable fact holding it by PC.
     pub fn of(

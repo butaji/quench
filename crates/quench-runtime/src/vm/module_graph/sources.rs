@@ -1,6 +1,7 @@
 //! Module sources: registering native modules, a module's source value and tag, dynamic and synthetic module evaluation, and its local exports.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     #[cfg(feature = "native-execution")]
@@ -79,11 +80,7 @@ impl Vm {
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(self.proto.array_buffer)),
             bytes: bytes.into(),
-            shared: false,
-            detached: false,
-            max_byte_length: length,
-            resizable: false,
-            immutable: true,
+            state: BufferState::Immutable,
         });
 
         self.heap.alloc(Cell::TypedArray {

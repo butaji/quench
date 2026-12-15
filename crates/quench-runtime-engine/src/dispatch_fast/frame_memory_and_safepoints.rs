@@ -58,7 +58,7 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     {
         // SAFETY: as above.
         unsafe { (*cx).fuel = 0 };
-        return exit(ip);
+        return exit(context_in_lane(), LaneExit::At((ip) as usize));
     }
     // A crediting run counts every backward jump here; any other run takes a batch of
     // jumps before its next visit, and credits the work clock with the batch it spent.
@@ -85,7 +85,7 @@ pub(super) fn safepoint_writing(
     ip: Ip,
     target: Ip,
     acc: Slot<Value>,
-    register: u16,
+    register: Register,
     value: Value,
 ) -> Ip {
     let next = safepoint_at(ip, target, acc);
@@ -162,9 +162,11 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
         .is_some_and(|code| vm.holds_ahead_image(program, code));
     let Some(view_in_lane) =
         vm.programs
-            .view_in_lane(program, function, |code, constants, kind, live, sites| {
+            .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
                 crate::ahead_runner::view_in_lane(
-                    vm, function, code, constants, kind, live, sites, image,
+                    vm, function, code, constants, kind, typed, live, sites, image,
+                    &|pc| vm.site_placement(program, function, pc),
+                    &|columns| vm.queue_placements(program, function, columns),
                 )
             })
     else {

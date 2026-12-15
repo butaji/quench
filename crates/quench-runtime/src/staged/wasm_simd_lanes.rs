@@ -385,12 +385,6 @@ fn convert_lanes(bits: u128, operator: Conversion, source: u32, result: u32) -> 
     out
 }
 
-/// The operator list is `wasm_lists.rs`'s `simd_operator_list!`, which the runtime and the b-jit both expand;
-/// this module expands it into the enum below.
-#[path = "wasm_lists.rs"]
-pub(crate) mod wasm_lists;
-pub(crate) use wasm_lists::simd_operator_list;
-
 /// The enum and its tag lookup, generated from the operator list: the discriminants are the list's
 /// order, from zero.
 macro_rules! define_simd_operators {
@@ -432,4 +426,4 @@ macro_rules! define_simd_operators {
         }
     };
 }
-simd_operator_list!(define_simd_operators);
+super::wasm_lists::simd_operator_list!(define_simd_operators);

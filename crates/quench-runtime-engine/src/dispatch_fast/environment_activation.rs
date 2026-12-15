@@ -1,5 +1,6 @@
 //! dispatch_fast: environment activation.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{ActivationCall, EntersCall};
@@ -38,7 +39,7 @@ impl LaneEnvironmentCall<'_> {
     }
 }
 
-impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
+impl ActivationCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -53,7 +54,7 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
         Ok((argc, arguments))
     }
 
-    fn room(&mut self, _stage: &mut Concrete, argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, environment_room(self.target, argc))
     }
 
@@ -66,12 +67,12 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
     }
 }
 
-impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
+impl EntersCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Out = (Registers, Ip);
     type Bound = Option<(u16, Value)>;
     type Window = environment_row::EnvironmentEntry<u64>;
 
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, Self::Window) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, Self::Window) {
         let vm = unsafe { vm(self.cx) };
         let (target, layout) = (self.target, self.layout());
         let kept = &self.passed[..usize::from(argc)];
@@ -97,7 +98,7 @@ impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
 
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         (argc, arguments): (u16, Self::Bound),
     ) -> Self::Out {
@@ -147,13 +148,13 @@ fn environment_arguments<'a>(
     passed: &'a [Value],
 ) -> Result<(&'a [Value], u16), Ip> {
     let Ok(argc) = u16::try_from(passed.len()) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     // SAFETY: `ip` is a record of the running view.
     let i = unsafe { &*ip };
     let returns = i.returns_from_frame();
     if returns && !returning_call_admitted(cx) {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let extra = extra_arguments_kept(vm, ip, target, argc, rest)?;
     Ok(if extra {
@@ -192,7 +193,7 @@ fn arguments_object_local(
     every_passed: &[Value],
 ) -> Result<Option<(u16, Value)>, Ip> {
     let Some(code) = vm.programs.residual(target.program()) else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     let context = CallOrigin::user_function(target.function, target.callee);
     // The program store outlives the entry; the record is borrowed only for the object's make.
@@ -200,7 +201,7 @@ fn arguments_object_local(
     // SAFETY: as above.
     let Ok(object) = vm.activation_arguments_object(unsafe { &*body }, context, every_passed)
     else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     note_allocation(vm);
     Ok(Some((slot, object)))
@@ -221,11 +222,11 @@ fn extra_arguments_kept(
         return Ok(false);
     }
     let Some(code) = vm.programs.residual(target.program()) else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     let plan = code.function(target.function as usize).call_plan(code);
     if !plan.reads_passed_arguments && plan.legacy_reflection {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     }
     Ok(!plan.reads_passed_arguments)
 }

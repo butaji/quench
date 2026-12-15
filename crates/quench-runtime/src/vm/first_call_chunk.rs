@@ -40,7 +40,7 @@ impl Vm {
             .callable()
             .ok_or_else(|| JsError::validation("a first-call stub runs without a callee".into()))?;
         let args = self.array_values(self.stub_arguments(f, i))?;
-        if self.heap.function(callee).is_some_and(|record| matches!(record.kind, FunctionKind::User(program, function) if (program, function) == stub)) {
+        if self.heap.function(callee).is_some_and(|record| record.kind() == FunctionKind::User(stub.0, stub.1)) {
             if !context.is_constructor()
                 && let Some(value) = self.call_streamed_runs(p, stub, callee, this, &args)?
             {
@@ -49,7 +49,7 @@ impl Vm {
             }
             let chunk = self.compile_first_chunk(p, stub)?;
             if let Some(record) = self.heap.function_mut(callee) {
-                record.kind = chunk;
+                record.set_kind(chunk);
             }
         }
         let value = self.invoke_first_chunk_callee(p, (f, i), context, callee, this, &args)?;
@@ -198,7 +198,7 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.remember_first_chunk(stub, kind);
         if let Some(record) = self.heap.function_mut(callee) {
-            record.kind = kind;
+            record.set_kind(kind);
         }
         Ok(None)
     }
@@ -227,11 +227,7 @@ impl Vm {
         kind: FunctionKind,
     ) -> Value {
         self.alloc_function_in(
-            crate::heap::FunctionRecord {
-                object: Self::empty_object(proto),
-                env,
-                kind,
-            },
+            crate::heap::FunctionRecord::new(Self::empty_object(proto), kind, env),
             realm,
         )
     }

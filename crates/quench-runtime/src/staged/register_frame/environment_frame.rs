@@ -1,6 +1,7 @@
 //! The environment part of a register frame: its environment slots, `arguments` binding and
 //! the window activation's scope chain.
 
+use crate::bytecode::Atom;
 use super::{Frame, Stage};
 use crate::bytecode::Register;
 
@@ -75,7 +76,7 @@ pub trait EnvironmentFrame<S: Stage>: Frame<S> {
         _stage: &mut S,
         _destination: Register,
         _receiver: Option<Register>,
-        _atom: u32,
+        _atom: Atom,
     ) -> Option<()> {
         None
     }
@@ -83,7 +84,7 @@ pub trait EnvironmentFrame<S: Stage>: Frame<S> {
     /// Store `value` to `atom` through the running window activation's scope chain: the `with` object
     /// that has the name takes it. `None` where no object does, or the frame cannot decide it.
     #[inline]
-    fn scoped_store(&mut self, _stage: &mut S, _atom: u32, _value: S::Word) -> Option<()> {
+    fn scoped_store(&mut self, _stage: &mut S, _atom: Atom, _value: S::Word) -> Option<()> {
         None
     }
 

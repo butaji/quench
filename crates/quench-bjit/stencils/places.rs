@@ -8,25 +8,38 @@
 //! result's (an int32 into a pinned double, a Number into a tagged word or a pinned int32).
 //! Only representation is decided here; what an operation computes never is.
 
-use crate::bytecode::{Operand, Register};
+use crate::bytecode::{Atom, Operand, Register};
 use crate::codes::*;
-use crate::heap_rows::{context_word, payload, word_at};
-use crate::layout::{
-    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
-    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE,
-};
+use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
     Step, strings, value,
 };
+use crate::staged::op_kind::KindGroup;
+use crate::staged::{NumberOperation, numeric};
+use std::marker::PhantomData;
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
 
-pub(crate) const DEST: Register = 0;
-pub(crate) const LEFT: Register = HOLE_A as Register;
-pub(crate) const RIGHT: Register = HOLE_B as Register;
+pub(crate) const DEST: Register = Register::from_raw(0);
+pub(crate) const LEFT: Register = Register::from_raw(HOLE_A as u16);
+pub(crate) const RIGHT: Register = Register::from_raw(HOLE_B as u16);
+
+
+/// The staged Number operation over the row's places: its word, `None` where it left.
+#[inline(always)]
+pub(crate) fn number_step<KIND: KindGroup>(
+    frame: &mut Places,
+    operation: NumberOperation,
+    _: PhantomData<KIND>,
+) -> Option<u64> {
+    match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
+        Step::Value(word) => Some(word),
+        _ => None,
+    }
+}
 
 /// The representation of a place.
 pub(crate) const fn rep_of(place: u8) -> Representation {
@@ -249,8 +262,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
     let mut stage = stage();
-    let bases = string_bases(payload(s));
-    let string = strings::flat_string(&mut stage, bases, word, ())?;
+    let string = strings::flat_string(&mut stage, word, ())?;
     Some(string.length != 0)
 }
 
@@ -301,6 +313,11 @@ pub(crate) use view::{Plain, View};
 impl Places {
     #[inline(always)]
     pub(crate) fn new<const D: u8, const A: u8, const B: u8>(s: S) -> Self {
+        Self::at(s, D, A, B)
+    }
+
+    #[inline(always)]
+    pub(crate) fn at(s: S, d: u8, a: u8, b: u8) -> Self {
         Self {
             s,
             ints: None,
@@ -403,7 +420,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         miss: (),
     ) -> Option<u64> {
@@ -415,7 +432,7 @@ impl<V: View> crate::staged::PropertyFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         value: u64,
         miss: (),

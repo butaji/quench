@@ -1,6 +1,6 @@
 use super::{
     ArrayObject, AwaitState, Cell, EnvironmentBindings, EnvironmentRecord, EnvironmentSlotState,
-    EnvironmentSlots, FunctionRecord, Heap, IteratorRecord, Object, PromiseCell,
+    FunctionRecord, Heap, IteratorRecord, Object, PromiseCell,
 };
 use crate::bytecode::Atom;
 use crate::value::{HeapReference, Value};

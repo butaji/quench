@@ -64,6 +64,7 @@ fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Valu
     let mut frame = Box::new(super::super::Frame::empty(
         super::super::program_store::ProgramId::MAIN,
         0,
+        0,
     ));
     frame.original_arguments = vec![original];
     frame.with_objects = vec![scope];
@@ -121,19 +122,11 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
 /// An environment record with no slots, no scope bindings and no parent.
 fn empty_environment(vm: &mut Vm) -> Value {
     vm.heap
-        .alloc_environment(
+        .alloc_environment_values(
             Value::NULL,
             u32::MAX,
-            Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(
-                quench_runtime::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: vec![].into(),
-                    with_objects: Box::default(),
-                },
-            ),
+            Vec::<Value>::new().into_iter(),
+            quench_runtime::heap::EnvironmentScopeRef::shared(None),
         )
         .0
 }
@@ -270,26 +263,26 @@ fn generator_owner_value(vm: &mut Vm, objects: &OwnerObjects, continuation: Cont
     use super::super::activation::{
         AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
     };
-    vm.heap
-        .alloc_iterator(quench_runtime::heap::IteratorRecord {
-            object: Vm::empty_object(Value::NULL),
-            source: Value::NULL,
-            kind: super::super::IteratorKind::AsyncGenerator,
-            index: 0,
-            done: false,
-            ext: quench_runtime::heap::IteratorExt {
-                generator: Some(Box::new(GeneratorRecord {
-                    requests: [AsyncGeneratorRequest {
-                        operation: AsyncGeneratorOperation::Next,
-                        promise: objects.request_promise,
-                        value: objects.request_value,
-                    }]
-                    .into(),
-                    ..GeneratorRecord::new(continuation, objects.realm)
-                })),
-                ..Default::default()
-            },
-        })
+    let generator = vm.heap.alloc_generator(GeneratorRecord {
+        requests: [AsyncGeneratorRequest {
+            operation: AsyncGeneratorOperation::Next,
+            promise: objects.request_promise,
+            value: objects.request_value,
+        }]
+        .into(),
+        ..GeneratorRecord::new(continuation, objects.realm)
+    });
+    vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
+        object: Vm::empty_object(Value::NULL),
+        source: Value::NULL,
+        kind: super::super::IteratorKind::AsyncGenerator.code(),
+        index: 0,
+        done: false,
+        ext: quench_runtime::heap::IteratorExt {
+            generator,
+            ..Default::default()
+        },
+    })
 }
 
 /// Suspends a frame over the owner objects and roots the owner that holds it.
@@ -304,7 +297,7 @@ fn suspend_owner(
     let continuation = Continuation::suspend(
         Box::new(frame),
         completion(objects.completion_value),
-        Some(0),
+        Some(quench_runtime::bytecode::Register::from_raw(0)),
         objects.promise,
     );
     let value = suspended_owner_value(vm, objects, generator, continuation);
@@ -316,15 +309,11 @@ fn take_owner_continuation(vm: &mut Vm, value: Value) -> Continuation {
     if let Some(state) = vm.heap.await_state_mut(value) {
         state.take_function_continuation().unwrap()
     } else {
-        match vm.heap.iterator_mut(value) {
-            Some(quench_runtime::heap::IteratorRecord { ext, .. }) => ext
-                .generator
-                .as_mut()
-                .expect("generator owner")
-                .take_suspended()
-                .unwrap(),
-            _ => panic!("suspended owner"),
-        }
+        vm.heap
+            .iterator_generator_mut(value)
+            .expect("generator owner")
+            .take_suspended()
+            .unwrap()
     }
 }
 
@@ -334,7 +323,7 @@ fn assert_resumed_owner_frame(
     atom: quench_runtime::bytecode::Atom,
     objects: &OwnerObjects,
 ) {
-    let resumed = resumed.frame.into_frame(0);
+    let resumed = resumed.frame.into_frame(0, 0);
     assert_eq!(resumed.locals, [objects.local]);
     assert_eq!(resumed.dynamic_bindings, [(atom, objects.binding)]);
     assert_eq!(
@@ -344,8 +333,8 @@ fn assert_resumed_owner_frame(
     assert_eq!(
         resumed.active_iterators,
         [super::super::ActiveIterator {
-            iterator: 1,
-            done: 2
+            iterator: quench_runtime::bytecode::Register::from_raw(1),
+            done: quench_runtime::bytecode::Register::from_raw(2),
         }]
     );
 }
@@ -413,6 +402,7 @@ fn suspended_frame(
         with_objects: Vec::new(),
         with_base: 0,
         fixed_this: false,
+        region_base: 0,
     }
 }
 
@@ -427,8 +417,8 @@ fn suspended_registers(
 /// The one active iterator of the suspended frame, held in register 1 and done at register 2.
 fn suspended_iterators() -> Vec<super::super::ActiveIterator> {
     vec![super::super::ActiveIterator {
-        iterator: 1,
-        done: 2,
+        iterator: quench_runtime::bytecode::Register::from_raw(1),
+        done: quench_runtime::bytecode::Register::from_raw(2),
     }]
 }
 

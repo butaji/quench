@@ -7,8 +7,10 @@
 
 mod readers;
 mod scalarize;
+mod views;
 pub(super) use readers::{Location, Readers};
 
+use crate::bytecode::Atom;
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
@@ -23,7 +25,7 @@ use crate::typed_ir::Type;
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.
 #[cold]
-pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
+pub fn closure(stage: &Abstract, slot: Slot) -> Option<Atom> {
     if slot.ty == Type::NEVER
         || !slot
             .ty
@@ -52,32 +54,41 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .then_some(first)
 }
 
-/// One literal argument partitions a function's incoming frames. Choosing
+/// One static argument partitions a function's incoming frames. Choosing
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Argument {
-    position: usize,
-    literal: u32,
+enum Argument {
+    Text { position: usize, literal: u32 },
+    View { position: usize, site: super::abstract_stage::Site },
 }
 
 impl Argument {
     #[cold]
     fn of(stage: &Abstract, args: &[Slot]) -> Option<Self> {
         let string = Type::language(crate::ValueType::String);
-        args.iter().enumerate().find_map(|(position, slot)| {
-            if slot.ty != string {
-                return None;
+        let object = Type::language(crate::ValueType::Object);
+        let mut view = None;
+        for (position, slot) in args.iter().enumerate() {
+            if slot.ty == string
+                && let Some(&[literal]) = stage.string_indices(&slot.value)
+            {
+                return Some(Self::Text { position, literal });
             }
-            let &[literal] = stage.string_indices(&slot.value)? else {
-                return None;
-            };
-            Some(Self { position, literal })
-        })
+            // Preserve the correlation between a view and its other arguments.
+            // Key by allocation site, never by a runtime object or index.
+            if view.is_none() && slot.ty == object && !stage.objects.views.is_empty()
+                && let &[site] = stage.sites(slot.value)
+                && stage.objects.views.contains_key(&site)
+            {
+                view = Some(Self::View { position, site });
+            }
+        }
+        view
     }
 }
 
 /// Bound residual code growth for a function consuming many different
-/// strings. Overflow joins the ordinary summary, as dynamic calls do.
+/// static inputs. Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
@@ -101,7 +112,7 @@ pub struct Calls {
     prefix: Vec<Option<Vec<u32>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
-    /// Whether calls enter a version keyed by their literal argument (`project`). Without it,
+    /// Whether calls enter a version keyed by their static argument (`project`). Without it,
     /// every call of a source enters the source's one summary (`solve`).
     versioned: bool,
     versions: Vec<Vec<(Argument, u32)>>,
@@ -150,7 +161,7 @@ impl Calls {
     }
 
     /// The summary a call of `source` with `args` enters: a version keyed by
-    /// the literal argument when versioned, else the source's own summary.
+    /// the static argument when versioned, else the source's own summary.
     fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
         match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
             Some(key) => self.target(stage, source, key),
@@ -191,7 +202,7 @@ impl Calls {
         &mut self,
         program: &ResidualProgram,
         context: DecodeContext<'_>,
-        callees: &[u32],
+        callees: &[Atom],
     ) -> Vec<u32> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
@@ -224,7 +235,7 @@ impl Calls {
         let function = program.function(self.source(callee) as usize);
         if function.initial_register == crate::bytecode::InitialRegister::Undefined
             && let Some(register) = function.undefined_register
-            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+            && let Some(slot) = frame.slots.get_mut(register.index())
         {
             *slot = super::abstract_objects::undefined();
         }
@@ -342,6 +353,7 @@ pub fn project(
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(program.functions.len(), true);
     let mut solved = propagate(stage, program, context, entry, calls);
+    views::scalarize(stage, program, &mut solved);
     scalarize::time_values(stage, program, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
     if stage.scalar_calls {
@@ -358,14 +370,18 @@ pub fn project(
 fn scalar_calls(solved: &[Option<Solved>]) -> bool {
     solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
         .filter_map(|row| row.effect)
-        .all(|effect| match effect {
-            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
-            Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-            Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
-            | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-            | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-            | Effect::Environment { .. } | Effect::Field { .. } => true,
-        })
+        .all(scalar_effect)
+}
+
+fn scalar_effect(effect: Effect) -> bool {
+    match effect {
+        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
+        Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
+        Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
+        | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
+        | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
+        | Effect::Environment { .. } | Effect::Field { .. } => true,
+    }
 }
 
 #[cold]

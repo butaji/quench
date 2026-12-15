@@ -128,10 +128,10 @@ impl Vm {
     /// pending call applies the derived return rules (`CallCompletion::DerivedConstructor`).
     pub fn inline_constructible(function: &crate::bytecode::Function) -> bool {
         function.dispatch == DispatchClass::General
-            && function.constructible
-            && !function.is_async
-            && !function.is_generator
-            && !function.class_initializer
+            && function.kind.constructible()
+            && !function.kind.is_async()
+            && !function.kind.is_generator()
+            && !function.kind.in_class_initializer()
     }
 
     /// The receiver an in-place [[Construct]] of `callee` allocates: an ordinary object

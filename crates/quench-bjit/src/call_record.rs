@@ -11,8 +11,6 @@
 mod call_outcome;
 #[path = "../../quench-runtime/src/staged/lane_protocol.rs"]
 mod lane_protocol;
-// The runtime mounts this file by path inside private modules, where only some names are read.
-#[allow(unused_imports)]
 pub use call_outcome::{
     CallOutcome, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
     LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED,

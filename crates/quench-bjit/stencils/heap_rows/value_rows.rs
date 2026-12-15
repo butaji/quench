@@ -1,22 +1,25 @@
 //! The value rows of the heap rows: a string's code unit and integer parse, and an empty object or array taken from
 //! its cursor's run (`heap_rows.rs`).
 
+use crate::stage::{StencilStage, bound_stage};
+use crate::staged::Family;
+use crate::staged::elements::ArrayRecords;
+use crate::staged::object::ObjectRecords;
 use super::*;
 
 
 /// `charCodeAt` of the flat string in the frame slot at hole 1, at the int32 index at hole 2 where it is in range: the code unit
 /// (`code_units::code_unit`), an int32. Any other receiver, form, index or unit leaves with nothing written.
 #[inline(always)]
-fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
+fn char_code_at_row<const D: u8, const B: u8>(s: S) -> Out {
     let index = need!(s, index_of::<B, HOLE_B>(&s));
     let mut frame = Places::new::<D, MEM, B>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = string_bases(payload);
     let index = index as i64 as u64;
     let unit = need!(
         frame.s,
-        step_char_code_at_of(&mut stage, (strings, base), index, ())
+        step_char_code_at_of(&mut stage, base, index, ())
     );
     deliver::<D>(frame.s, int_bits(unit as u32 as i32))
 }
@@ -24,12 +27,11 @@ fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
 /// `parseInt` of the flat string in the frame slot at hole 1, in radix 10: the int32 `parse_int::decimal_int32_row` answers over its
 /// code units. Any other text leaves with nothing written.
 #[inline(always)]
-fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
+fn parse_int_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = string_bases(payload);
-    let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));
+    let value = need!(frame.s, step_parse_int_of(&mut stage, base, ()));
     deliver::<D>(frame.s, int_bits(value))
 }
 
@@ -38,35 +40,24 @@ fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
 /// words name for the kind (the record table, layout and words): the direct reference it makes, if its run holds.
 #[inline(always)]
 fn empty_allocation<const KIND: u8>(payload: usize) -> Option<u64> {
-    let (cursor_at, records_at, record_size, tag, layout_at, words_at) = if KIND == EMPTY_OBJECT_ROW
-    {
-        (
-            JS_STEP_OBJECT_CURSOR,
-            JS_STEP_OBJECT_RECORD_BASE,
-            NATIVE_OBJECT_LAYOUT.record_size,
-            DIRECT_OBJECT_TAG,
-            JS_STEP_EMPTY_OBJECT_LAYOUT,
-            JS_STEP_EMPTY_OBJECT_PAYLOAD,
-        )
+    if KIND == EMPTY_OBJECT_ROW {
+        empty_allocation_of::<ObjectRecords>(payload, (JS_STEP_OBJECT_CURSOR, DIRECT_OBJECT_TAG, JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD))
     } else {
-        (
-            JS_STEP_ARRAY_CURSOR,
-            JS_STEP_ARRAY_RECORD_BASE,
-            NATIVE_ARRAY_LAYOUT.record_size,
-            DIRECT_ARRAY_TAG,
-            JS_STEP_EMPTY_ARRAY_LAYOUT,
-            JS_STEP_EMPTY_ARRAY_PAYLOAD,
-        )
-    };
+        empty_allocation_of::<ArrayRecords>(payload, (JS_STEP_ARRAY_CURSOR, DIRECT_ARRAY_TAG, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD))
+    }
+}
+
+/// The empty allocation of family `F` over the cursor and template words at `(cursor, tag, layout, words)`
+/// (dispatch-head offsets), the records being `F`'s.
+#[inline(always)]
+fn empty_allocation_of<F: Family>(payload: usize, (cursor_at, tag, layout_at, words_at): (usize, u64, usize, usize)) -> Option<u64> {
     let template = Template {
-        records: word_at(payload, records_at),
-        record_size: record_size as u64,
         layout: word_at(payload, layout_at),
         words: word_at(payload, words_at),
         tag,
     };
     let cursor = word_at(payload, cursor_at);
-    step_empty_allocation_of(&mut StencilStage::from_hole(0), cursor, template, ())
+    step_empty_allocation_of::<_, F>(&mut StencilStage::from_hole(0), cursor, template, ())
 }
 
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
@@ -88,8 +79,8 @@ fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
 #[inline(always)]
 pub(super) fn run<const KIND: u8, const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     match KIND {
-        CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s, payload),
-        PARSE_INT_ROW => parse_int_row::<D>(s, payload),
+        CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s),
+        PARSE_INT_ROW => parse_int_row::<D>(s),
         _ => empty_row::<KIND, D>(s, payload),
     }
 }

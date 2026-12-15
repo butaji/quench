@@ -40,8 +40,7 @@ impl FunctionCompiler<'_, '_> {
                 ctx.scopes,
                 Some(self.function_id),
                 FunctionOptions {
-                    class_initializer: true,
-                    non_constructible: true,
+                    kind: FunctionKind::ClassInitializer,
                     prototype_unobservable: false,
                     super_home: true,
                     super_home_atom: Some(if static_field {
@@ -50,13 +49,19 @@ impl FunctionCompiler<'_, '_> {
                         ctx.homes.constructor
                     }),
                     super_static: static_field,
-                    strict: true,
+                    strictness: Strictness::Strict,
                     with_depth: self.with_depth,
                     ..FunctionOptions::default()
                 },
             );
             let initializer = self.reg();
-            self.emit(CLOSURE_MAKER, initializer, 0, 0, id);
+            self.emit(
+                CLOSURE_MAKER,
+                initializer,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                id,
+            );
             let atom = self.owner.atom(&class_field_initializer_name(
                 class_field_span(*field).start,
             ));
@@ -103,8 +108,11 @@ impl FunctionCompiler<'_, '_> {
         };
         let options = FunctionOptions {
             source_span: self.owner.source_span(ctx.class.span),
-            class_constructor: true,
-            derived_constructor: ctx.derived,
+            kind: FunctionKind::Constructor(if ctx.derived {
+                Heritage::Derived
+            } else {
+                Heritage::Base
+            }),
             instance_fields: Some(instance_fields),
             instance_private_methods: Some(instance_private_methods),
             super_home: true,
@@ -112,7 +120,7 @@ impl FunctionCompiler<'_, '_> {
             rest_override: ctx.derived,
             implicit_body: ctx.derived.then_some(first_call::ImplicitBody::Super),
             with_depth: self.with_depth,
-            strict: true,
+            strictness: Strictness::Strict,
             ..FunctionOptions::default()
         };
         self.owner.compile_function(
@@ -146,12 +154,11 @@ impl FunctionCompiler<'_, '_> {
             FunctionOptions {
                 instance_fields: Some(instance_fields),
                 instance_private_methods: Some(instance_private_methods),
-                class_initializer: true,
-                non_constructible: true,
+                kind: FunctionKind::ClassInitializer,
                 prototype_unobservable: false,
                 super_home: true,
                 super_home_atom: Some(ctx.homes.constructor),
-                strict: true,
+                strictness: Strictness::Strict,
                 with_depth: self.with_depth,
                 ..FunctionOptions::default()
             },

@@ -1,5 +1,6 @@
 //! The lane frame's scoped name, capture, environment and Wasm memory steps of the `Frame` trait, as inherent helpers.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// The completion of a `Return` record in each leaf form, by the form's index.
@@ -16,10 +17,10 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_scoped_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
         receiver: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) -> Option<()> {
         let ScopeReads {
             context, ip, site, ..
@@ -42,8 +43,8 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_scoped_store(
         &mut self,
-        _stage: &mut Concrete,
-        atom: u32,
+        _stage: &mut Concrete<Arenas>,
+        atom: Atom,
         value: u64,
     ) -> Option<()> {
         let ScopeReads { context, ip, .. } = self.scope?;
@@ -57,7 +58,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_scoped_local_store(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         value: u64,
     ) -> Option<()> {
@@ -80,7 +81,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_capture_slot(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         depth: u16,
         slot: u16,
         root: bool,
@@ -90,7 +91,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
             && let Some(slots) = self.capture_slots
             // SAFETY: the running function's dense storage, found this run
             // (`LaneContext::capture`); the scoped read retains the bounds and marker checks.
-            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot) }
+            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot) }
         {
             return Some((value.to_bits(), Boxing::Value));
         }
@@ -101,7 +102,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     #[inline(always)]
-    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Boxing)> {
+    pub(super) fn frame_environment(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, Boxing)> {
         let EnvironmentReads { context, window } = self.environment?;
         // SAFETY: the running lane's context, live for the row's step.
         let storage = unsafe { environment_read(context, window) }?;
@@ -111,7 +112,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_environment_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         value: u64,
         initialize: bool,
@@ -125,16 +126,18 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
         let storage = unsafe { environment_write_storage(context, slot, window) }?;
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
         let value = Value::from_bits(value);
+        let mut stage = unsafe { environment_stage(context) };
+        let storage = storage as u64;
         let stored = if initialize {
             unsafe {
                 quench_runtime::staged::environment::concrete_environment_slot_define(
-                    storage, slot, value,
+                    &mut stage, storage, slot, value,
                 )
             }
         } else {
             unsafe {
                 quench_runtime::staged::environment::concrete_environment_slot_store(
-                    storage, slot, value,
+                    &mut stage, storage, slot, value,
                 )
             }
         };
@@ -144,7 +147,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_read(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         rep: WasmRep,
     ) -> Option<u64> {
@@ -159,7 +162,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         word: u64,
         rep: WasmRep,
@@ -176,7 +179,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_return_raw(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<LaneControl> {
         let cx = self.wasm_return?;
@@ -189,7 +192,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_ret(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<LaneControl> {
         let (cx, leaf) = self.returns?;
@@ -203,7 +206,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_global_load(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binding: u64,
     ) -> Option<u64> {
         let globals = self.globals?;
@@ -220,7 +223,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_global_store(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         binding: u64,
         value: u64,
     ) -> Option<()> {
@@ -239,7 +242,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_instance_slot(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u32,
     ) -> Option<u64> {
         let globals = self.globals?;
@@ -253,11 +256,11 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_vector_constant(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         constant: Constant,
     ) -> Option<[u8; 16]> {
         let vectors = self.vectors?;
-        let (word, _) = <Self as Frame<Concrete>>::constant(self, stage, constant);
+        let (word, _) = <Self as Frame<Concrete<Arenas>>>::constant(self, stage, constant);
         // SAFETY: as for `vector`.
         unsafe {
             crate::dispatch_fast::wasm_instance::wasm_vector_read(
@@ -270,7 +273,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_set_vector(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         bytes: [u8; 16],
     ) -> Option<u64> {
@@ -297,7 +300,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_memory(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<(&mut [u8], bool)> {
         let WasmMemories { context } = self.memories?;
@@ -319,7 +322,7 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_wasm_memory_page_bits(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<u32> {
         let WasmMemories { context } = self.memories?;

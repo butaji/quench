@@ -2,8 +2,10 @@
 //! prototype answers take, the layout guards and their slot reads, and the decoding of a layout id. Each is generic over
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
+use quench_rows::ShapeId;
+
 use super::Shaped;
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::ic::Reached;
 use super::object::{
     Form, Layout, PackedAccess, arena_run, extras_record, has_extras, inline_storage, own_layout,
@@ -13,11 +15,10 @@ use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
 
-/// The value the hint `(guard, value)` records for the object part at `record`: `None`
-/// (leaving at `miss`) where the record's layout (`Object::guard_word`: the interned pair of
-/// its whole auxiliary word, the exact shape with its storage form, and its prototype link and
-/// flags) differs. One compare of the layout id proves the shape and the prototype together;
-/// the hint's dependency on the prototype's values retires the code, so no test of it is made.
+/// The value the hint `(guard, value)` records for the object part at `record`: `None` (leaving
+/// at `miss`) where the record's layout (`Object::guard_word`: the interned pair of its whole
+/// auxiliary word, the exact shape with its storage form, and its prototype link and flags)
+/// differs. One compare of the layout id proves the shape and the prototype together.
 #[inline(always)]
 pub(crate) fn holder_read<S: Stage>(
     stage: &mut S,
@@ -43,7 +44,7 @@ pub(crate) fn holder_read<S: Stage>(
 /// (leaving at `miss`) where the record's layout word differs from `guard` (`holder_read`'s
 /// compare). The field is then the tagged slot `LoadSlot` reads, as a getter's own-field return is.
 #[inline(always)]
-pub(crate) fn getter_own_read<S: Stage>(
+pub(crate) fn getter_own_read<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     guard: u64,
@@ -72,11 +73,11 @@ pub(crate) fn getter_own_read<S: Stage>(
     )
 }
 
-/// The value the own-constant hint `(record, value)` records for the object part at `at`:
-/// `None` (leaving at `miss`) for any record but the hinted one. A receiver that is always one
-/// object, whose slot the code reads and nothing rewrites (an enum, a namespace, a module's
-/// exports, a configuration object), reads as its value: one compare of the record's address.
-/// Two objects of one layout (two enums with the same members) share a layout but never a record.
+/// The value the own-constant hint `(record, value)` records for the object part at `at`: `None`
+/// (leaving at `miss`) for any record but the hinted one. A receiver that is always one object,
+/// whose slot the code reads and nothing rewrites (an enum, a namespace, a module's exports, a
+/// configuration object), reads as its value: one compare of the record's address. Two objects of
+/// one layout (two enums with the same members) share a layout but never a record.
 #[inline(always)]
 pub(crate) fn own_constant_read<S: Stage>(
     stage: &mut S,
@@ -101,8 +102,9 @@ pub(super) fn site_word<S: Stage>(stage: &mut S, bits: u64) -> S::Word {
     stage.add_imm(zero, bits)
 }
 
-/// The value the string hint `value` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a direct string.
+/// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a direct string. The dependency of the hint's site (`Dep::prototype`
+/// of `String.prototype`) stands for it, not a test here.
 #[inline(always)]
 pub(crate) fn string_read<S: Stage>(
     stage: &mut S,
@@ -117,8 +119,9 @@ pub(crate) fn string_read<S: Stage>(
     Some(stage.add_imm(zero, value))
 }
 
-/// The value the number hint `value` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a Number, an int32 or a binary64.
+/// The value the number hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a Number, an int32 or a binary64. The dependency of the hint's site
+/// (`Dep::prototype` of `Number.prototype`) stands for it, not a test here.
 #[inline(always)]
 pub(crate) fn number_read<S: Stage>(
     stage: &mut S,
@@ -137,10 +140,10 @@ pub(crate) fn number_read<S: Stage>(
 /// `IcOp::GuardShape`: continues where the reached record's exact shape is `shape`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub fn guard_shape<S: Stage>(
+pub fn guard_shape<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     let exact = shape_word(stage, at);
@@ -156,10 +159,10 @@ pub fn guard_shape<S: Stage>(
 /// storage-form bit, the plain arena run (`object::proved_own_layout` of form bits 0).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn guard_shape_formed<S: Stage>(
+pub(super) fn guard_shape_formed<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
-    shape: u32,
+    shape: ShapeId,
     miss: S::Miss,
 ) -> Option<Shaped<S::Word>> {
     let word = at.auxiliary.unwrap_or_else(
@@ -236,8 +239,8 @@ pub fn layout_form(id: u32) -> u32 {
 
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
-pub fn layout_shape(id: u32) -> u32 {
-    crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS
+pub fn layout_shape(id: u32) -> ShapeId {
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no
@@ -264,7 +267,7 @@ pub fn form_of_layout(id: u32) -> Form {
 
 /// `IcOp::LoadSlot`: the value at `slot` of the reached record.
 #[inline(always)]
-pub(super) fn load_slot<S: Stage>(
+pub(super) fn load_slot<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     (slot, rep): (u16, Representation),
@@ -280,7 +283,7 @@ pub(super) fn load_slot<S: Stage>(
 /// and keeps `storage_len` values in `form`. A caller that proved it before reads through it
 /// again instead of proving it twice (`property::kept_slot`).
 #[inline(always)]
-pub(super) fn slot_layout<S: Stage>(
+pub(super) fn slot_layout<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     form: Form,
@@ -312,7 +315,7 @@ pub(super) fn slot_layout<S: Stage>(
 
 /// The reached record's exact shape word: the caller's where it holds one, else loaded.
 #[inline(always)]
-pub(super) fn shape_word<S: Stage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
+pub(super) fn shape_word<S: ArenaStage>(stage: &mut S, at: &Reached<S::Word, S::Cond>) -> S::Word {
     at.shape.unwrap_or_else(
         #[inline(always)]
         || super::object::exact_shape(stage, at.record),
@@ -322,7 +325,7 @@ pub(super) fn shape_word<S: Stage>(stage: &mut S, at: &Reached<S::Word, S::Cond>
 /// `IcOp::PrototypeConstants`: the value `values` pair with the link of `record`'s prototype.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn prototype_constants<S: Stage>(
+pub(super) fn prototype_constants<S: ArenaStage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
     values: &[(u32, u64)],
@@ -346,7 +349,7 @@ pub(super) fn prototype_constants<S: Stage>(
 /// prototype link is the holder's.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn holder_constant<S: Stage>(
+pub(super) fn holder_constant<S: ArenaStage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
     key: u32,
@@ -363,7 +366,7 @@ pub(super) fn holder_constant<S: Stage>(
 /// `IcOp::LoadPrototypeSlot` of the record at `record`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn prototype_slot<S: Stage>(
+pub(super) fn prototype_slot<S: ArenaStage>(
     stage: &mut S,
     holder: Shaped<S::Word>,
     slot: u16,

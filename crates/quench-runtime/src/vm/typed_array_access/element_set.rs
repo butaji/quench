@@ -1,6 +1,7 @@
 //! TypedArray element access: element set.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(in crate::vm) fn set_through_typed_array_prototype(
@@ -106,16 +107,14 @@ impl Vm {
     /// The bytes of `buffer` a view writes alone (`BufferBytes::mut_in_lane`), with whether the buffer is
     /// resizable; `None` for a detached buffer or a store another cell shares.
     fn owned_mutable_store(&mut self, buffer: Value) -> Option<(&mut [u8], bool)> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            resizable,
-            ..
-        }) = self.heap.buffer_bytes_mut(buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.buffer_bytes_mut(buffer)
         else {
             return None;
         };
-        let resizable = *resizable;
+        if state.detached() {
+            return None;
+        }
+        let resizable = state.resizable();
         Some((bytes.mut_in_lane()?, resizable))
     }
 
@@ -179,14 +178,13 @@ impl Vm {
         value: &TypedArrayElement,
     ) {
         let encoded = Self::typed_array_element_bytes(view.kind, value);
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.buffer_bytes_mut(view.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.buffer_bytes_mut(view.buffer)
         else {
             return;
         };
+        if state.detached() {
+            return;
+        }
         // An owned store no other cell shares is written in place (`BufferBytes::mut_in_lane`);
         // any other is unshared or locked first.
         if let Some(store) = bytes.mut_in_lane() {

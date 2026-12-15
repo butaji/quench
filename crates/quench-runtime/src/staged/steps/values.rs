@@ -1,49 +1,18 @@
 //! The value-level operations of `step`: `this`, the callee, coercion, case indices, the `typeof`
 //! forms, and the heap's name operations, each routed to its own owner.
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 
 /// The kinds of the value names: the environment, global and protocol operations `names::step_of` owns
 /// among the values.
-const VALUE_NAMES_KINDS: &[u16] = &[
-    super::op_kind::LOAD_ENV_LOCAL,
-    super::op_kind::STORE_ENV_LOCAL,
-    super::op_kind::ARGUMENTS_LENGTH,
-    super::op_kind::ARGUMENT_GET,
-    super::op_kind::GLOBAL_TYPEOF,
-    super::op_kind::GLOBAL_WRITE,
-    super::op_kind::GLOBAL_LEXICAL_LOAD,
-    super::op_kind::GLOBAL_LEXICAL_STORE,
-    super::op_kind::PROTOCOL,
-    super::op_kind::FOR_IN_NEXT,
-    super::op_kind::ENUMERATED_GET,
-];
+kind_group!(ValueNamesKinds_ = super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_);
 
 /// The kinds the heap owns: every value-level kind and the value names, where `KIND` is none of them.
-const HEAP_OUTSIDE_KINDS: &[u16] = &[
-    super::op_kind::REQUIRE_OBJECT_COERCIBLE,
-    super::op_kind::LOAD_THIS,
-    super::op_kind::LOAD_CALLEE,
-    super::op_kind::STRING_CASE_INDEX,
-    super::op_kind::REQUIRE_ITERATOR_RESULT,
-    super::op_kind::TYPEOF_INDEX,
-    super::op_kind::TYPEOF_TEST,
-    super::op_kind::TYPEOF_STRING,
-    super::op_kind::LOAD_ENV_LOCAL,
-    super::op_kind::STORE_ENV_LOCAL,
-    super::op_kind::ARGUMENTS_LENGTH,
-    super::op_kind::ARGUMENT_GET,
-    super::op_kind::GLOBAL_TYPEOF,
-    super::op_kind::GLOBAL_WRITE,
-    super::op_kind::GLOBAL_LEXICAL_LOAD,
-    super::op_kind::GLOBAL_LEXICAL_STORE,
-    super::op_kind::PROTOCOL,
-    super::op_kind::FOR_IN_NEXT,
-    super::op_kind::ENUMERATED_GET,
-];
+kind_group!(HeapOutsideKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::StringCaseIndex_, super::op_kind::kind_types::RequireIteratorResult_, super::op_kind::kind_types::TypeofIndex_, super::op_kind::kind_types::TypeofTest_, super::op_kind::kind_types::TypeofString_, super::op_kind::kind_types::LoadEnvLocal_, super::op_kind::kind_types::StoreEnvLocal_, super::op_kind::kind_types::ArgumentsLength_, super::op_kind::kind_types::ArgumentGet_, super::op_kind::kind_types::GlobalTypeof_, super::op_kind::kind_types::GlobalWrite_, super::op_kind::kind_types::GlobalLexicalLoad_, super::op_kind::kind_types::GlobalLexicalStore_, super::op_kind::kind_types::Protocol_, super::op_kind::kind_types::ForInNext_, super::op_kind::kind_types::EnumeratedGet_);
 
 /// The value-level operations, then the heap's (`step`).
 #[inline(always)]
-pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn value_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -51,17 +20,17 @@ pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     match operation {
         Operation::RequireObjectCoercible { register } => admitted_arm!(
             KIND,
-            &[super::op_kind::REQUIRE_OBJECT_COERCIBLE],
+            super::op_kind::kind_types::RequireObjectCoercible_,
             require_object_coercible(stage, frame, register)
         ),
         Operation::LoadThis { destination } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_THIS],
+            super::op_kind::kind_types::LoadThis_,
             load_this(stage, frame, destination, frame.miss())
         ),
         Operation::LoadCallee { destination } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_CALLEE],
+            super::op_kind::kind_types::LoadCallee_,
             load_callee(stage, frame, destination)
         ),
         rest => value_case_step_of::<KIND, _, _>(stage, frame, rest),
@@ -70,7 +39,7 @@ pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The case-index and iterator-result arms of `value_step_of`.
 #[inline(always)]
-fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_case_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -83,12 +52,12 @@ fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             count,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::STRING_CASE_INDEX],
+            super::op_kind::kind_types::StringCaseIndex_,
             string_case_index(stage, frame, destination, source, start, count)
         ),
         Operation::RequireIteratorResult { register } => admitted_arm!(
             KIND,
-            &[super::op_kind::REQUIRE_ITERATOR_RESULT],
+            super::op_kind::kind_types::RequireIteratorResult_,
             super::iteration::require_iterator_result(stage, frame, register, frame.miss())
         ),
         rest => value_typeof_step_of::<KIND, _, _>(stage, frame, rest),
@@ -97,7 +66,7 @@ fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` index and test arms of `value_step_of`.
 #[inline(always)]
-fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_typeof_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -108,7 +77,7 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             source,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_INDEX],
+            super::op_kind::kind_types::TypeofIndex_,
             super::control::typeof_index(stage, frame, destination, source)
         ),
         Operation::TypeofTest {
@@ -118,7 +87,7 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             negated,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_TEST],
+            super::op_kind::kind_types::TypeofTest_,
             super::control::typeof_test(stage, frame, destination, source, index, negated)
         ),
         rest => value_string_step_of::<KIND, _, _>(stage, frame, rest),
@@ -127,7 +96,7 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` string arm of `value_step_of`, then the name and heap arms.
 #[inline(always)]
-fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_string_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -138,7 +107,7 @@ fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             source,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::TYPEOF_STRING],
+            super::op_kind::kind_types::TypeofString_,
             super::control::typeof_string(stage, frame, destination, source)
         ),
         rest => value_heap_step_of::<KIND, _, _>(stage, frame, rest),
@@ -147,7 +116,7 @@ fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The name arm of `value_step_of`, then the heap's catch-all.
 #[inline(always)]
-fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_heap_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -165,12 +134,12 @@ fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::ForInNext { .. }
         | Operation::EnumeratedGet { .. }) => admitted_arm!(
             KIND,
-            VALUE_NAMES_KINDS,
+            ValueNamesKinds_,
             super::names::step_of::<KIND, _, _>(stage, frame, names)
         ),
         heap => excluded_arm!(
             KIND,
-            HEAP_OUTSIDE_KINDS,
+            HeapOutsideKinds_,
             super::heap::heap_step_of::<KIND, _, _>(stage, frame, heap)
         ),
     }

@@ -13,7 +13,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint is an own entry of the global object.
         unsafe {
             self.heap
-                .global_field_hit(receiver, hint.receiver, hint.slot)
+                .global_field_hit(receiver, hint.receiver, hint.staged_slot())
         }
     }
 
@@ -31,14 +31,14 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.exact_shape() || !cached_holder_matches(holder, cache.holder)
+        if cache.receiver != receiver.exact_shape() || !cached_holder_matches(holder, &self.heap.extras_arena, cache.holder)
         {
             return None;
         }
         // SAFETY: as `cached_ordinary_holder_field_value`.
         Some(unsafe {
             self.heap
-                .holder_property_get_flat(holder, cache.slot as usize)
+                .holder_property_get_flat(holder, cache.slot.index())
         })
     }
 
@@ -57,16 +57,13 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         let Some(record_id) = object.direct_object_index() else {
             // An object without a record, as a RegExp's `lastIndex` store reaches, out of line.
-            return LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
+            let stored = LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
+            return stored;
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
-        let stored = (!LOGS && self.primary_site_store(object, value, site))
-            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout);
-        if !stored {
-            return false;
-        }
-        true
+        (!LOGS && self.primary_site_store(object, value, site))
+            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout)
     }
 
     /// Store through an own-data entry's exact shape/slot proof. Both table entries and
@@ -103,7 +100,7 @@ impl Vm {
         unsafe {
             self.heap.record_property_set_flat::<LOGS>(
                 record_id,
-                usize::from(cache.slot),
+                cache.slot.index(),
                 value,
                 layout,
             )
@@ -123,7 +120,7 @@ impl Vm {
                     record_id,
                     cache.receiver,
                     false,
-                    cache.slot,
+                    cache.staged_slot(),
                     value,
                 )
             }
@@ -142,7 +139,7 @@ impl Vm {
     ) -> bool {
         if plain_arena
             // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) }
+            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.staged_slot(), value) }
         {
             return true;
         }
@@ -150,7 +147,7 @@ impl Vm {
         unsafe {
             self.heap.record_property_set_unlogged(
                 record_id,
-                usize::from(cache.slot),
+                cache.slot.index(),
                 value,
                 layout,
             )
@@ -175,10 +172,7 @@ impl Vm {
         if hint.holder != NO_FIELD_HOLDER {
             return false;
         }
-        if !self.hinted_store::<TRACKED>(record_id, hint, value) {
-            return false;
-        }
-        true
+        self.hinted_store::<TRACKED>(record_id, hint, value)
     }
 
     /// The store of `value` into the direct record `record_id` at the hint's slot, through the
@@ -194,14 +188,14 @@ impl Vm {
         unsafe {
             if TRACKED {
                 self.heap
-                    .hinted_tracked_store(record_id, hint.receiver, hint.slot, value)
+                    .hinted_tracked_store(record_id, hint.receiver, hint.staged_slot(), value)
             } else {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
                     hint.receiver,
                     true,
-                    hint.slot,
+                    hint.staged_slot(),
                     value,
                 )
             }
@@ -229,7 +223,7 @@ impl Vm {
                 &mut self.heap,
                 record_id,
                 hint.receiver,
-                hint.slot,
+                hint.staged_slot(),
                 value,
             )
         }
@@ -246,7 +240,7 @@ impl Vm {
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
         let cache = self.field_cache_entry(site);
-        let (shape, slot) = (cache.receiver, cache.slot as usize);
+        let (shape, slot) = (cache.receiver, cache.slot.index());
         // SAFETY: a recorded own entry names a non-dictionary shape holding `slot`.
         cache.holder == NO_FIELD_HOLDER
             && unsafe {
@@ -280,13 +274,11 @@ impl Vm {
             .or_else(|| self.hashed_megamorphic_own_field_slot(index, shape))?;
         // SAFETY: as for `primary_own_field_store_hit`: the entry was recorded for this exact
         // shape's own data slot.
-        if !unsafe {
+        let stored = unsafe {
             self.heap
                 .record_property_set_flat::<true>(record_id, usize::from(slot), value, layout)
-        } {
-            return None;
-        }
-        Some(FieldCache::own(shape, slot))
+        };
+        stored.then(|| FieldCache::own(shape, slot))
     }
 
     /// `polymorphic_own_field_store_hit` through the own entry a store record's hint names
@@ -302,14 +294,11 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        if !self.store_record_field_entry::<true>(
+        self.store_record_field_entry::<true>(
             record_id,
             hint,
             value,
             crate::heap::PropertyStoreLayout::MayWiden,
-        ) {
-            return false;
-        }
-        true
+        )
     }
 }

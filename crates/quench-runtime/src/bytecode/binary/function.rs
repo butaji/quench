@@ -47,7 +47,7 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
 }
 
 /// A list of atoms: their count, then each atom under the encoding's id.
-fn write_atoms(out: &mut BinaryWriter, atoms: &[u32]) {
+fn write_atoms(out: &mut BinaryWriter, atoms: &[Atom]) {
     out.u32(atoms.len() as u32);
     for atom in atoms {
         out.atom(*atom);
@@ -95,7 +95,7 @@ fn write_function_names(out: &mut BinaryWriter, function: &Function) {
     out.option_atom(function.name);
     debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
     out.option_atom(function.inferred_name);
-    out.u8(u8::from(function.is_arrow));
+    out.u8(u8::from(function.kind.is_arrow()));
 }
 
 /// A function's parameter end, parameter atoms and declared parameters, and its flags, which
@@ -108,15 +108,15 @@ fn write_function_signature(out: &mut BinaryWriter, function: &Function) {
         out.u16(*declared);
     }
     out.u8(u8::from(function.rest));
-    out.u8(u8::from(function.is_async));
-    out.u8(u8::from(function.is_generator));
-    out.u8(u8::from(function.is_class_constructor));
-    out.u8(u8::from(function.derived_constructor));
+    out.u8(u8::from(function.kind.is_async()));
+    out.u8(u8::from(function.kind.is_generator()));
+    out.u8(u8::from(function.kind.is_class_constructor()));
+    out.u8(u8::from(function.kind.derived()));
     out.option_u32(function.instance_initializer());
     write_constant_fields(out, &function.constant_fields);
     out.option_atom(function.super_home_atom);
-    out.u8(u8::from(function.constructible));
-    out.u8(u8::from(function.class_initializer));
+    out.u8(u8::from(function.kind.constructible()));
+    out.u8(u8::from(function.kind.in_class_initializer()));
     out.u8(u8::from(function.prototype_unobservable));
     out.u8(u8::from(function.parameter_eval_arguments_error));
     out.u8(
@@ -136,7 +136,7 @@ fn write_function_frame(out: &mut BinaryWriter, function: &Function) {
     out.u32(function.local_registers.len() as u32);
     for local_register in &function.local_registers {
         out.u16(local_register.local);
-        out.u16(local_register.register);
+        out.u16(local_register.register.raw());
     }
     write_atoms(out, &function.environment_atoms);
     // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
@@ -188,12 +188,8 @@ fn write_function_registers(out: &mut BinaryWriter, function: &Function) {
         out.u8(function.dispatch as u8);
     }
     out.u8(u8::from(function.register_roots.covered()));
-    out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
-    out.u16(
-        function
-            .parameter_registers
-            .unwrap_or(NO_PARAMETER_REGISTERS),
-    );
+    out.u16(function.undefined_register.map_or(NO_UNDEFINED_REGISTER, Register::raw));
+    out.u16(function.parameter_registers.map_or(NO_PARAMETER_REGISTERS, Register::raw));
     out.u8(function.initial_register as u8);
 }
 
@@ -236,7 +232,7 @@ fn write_handler(out: &mut BinaryWriter, handler: &Handler) {
         None => (THROWN_VALUE_DISCARDED, u16::MAX),
         Some(crate::bytecode::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
         Some(crate::bytecode::ThrownValueSlot::Register(register)) => {
-            (THROWN_VALUE_IN_REGISTER, register)
+            (THROWN_VALUE_IN_REGISTER, register.raw())
         }
     };
     out.u8(kind);
@@ -288,11 +284,11 @@ pub(super) fn write_function_header(
     out.u16(header.length);
     out.u8(header.dispatch as u8);
     for flag in [
-        header.is_arrow,
-        header.is_async,
-        header.is_generator,
-        header.is_class_constructor,
-        header.constructible,
+        header.kind.is_arrow(),
+        header.kind.is_async(),
+        header.kind.is_generator(),
+        header.kind.is_class_constructor(),
+        header.kind.constructible(),
         header.prototype_unobservable,
         header.inherited_with_scope,
     ] {

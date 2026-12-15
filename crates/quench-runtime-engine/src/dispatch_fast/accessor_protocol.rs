@@ -4,7 +4,6 @@
 use super::getters::{GetterMemo, LaneGetterAnswer, lane_read_getter, set_getter_hint};
 use super::proxy_traps::{get_trap_call, owe_invariants};
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_getter::step_getter_answer_of;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
@@ -52,7 +51,7 @@ impl AccessorCall {
             memo: GetterMemo::Site(site),
         };
         Some(step_getter_answer_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut read_stage(self.cx),
             &mut answer,
             getter,
             object,
@@ -74,13 +73,10 @@ impl AccessorCall {
         if !vm.lane_stack.hosts_script_calls_allowed()
             && matches!(
                 vm.function_record(getter),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(_),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::Native(_))
             )
         {
-            return Err(exit(ip));
+            return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
         }
         lane_read_getter(self.cx, r, ip, i, getter, base)
     }
@@ -113,9 +109,9 @@ impl AccessorCall {
     ) {
         let vm = unsafe { vm(self.cx) };
         let slot = self.getter_field_slot(getter, base).filter(|_| {
-            !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
+            !vm.is_private_name(Atom::from_raw(i.imm())) && vm.cached_accessor_on_prototype(base, Atom::from_raw(i.imm()), site)
         });
-        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, i.imm(), base, slot)) {
+        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, site, i.imm(), base, slot)) {
             requicken(
                 self.cx,
                 ip,
@@ -125,7 +121,7 @@ impl AccessorCall {
                     {
                         protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16
                     },
-                >(),
+                >(), crate::dispatch_fast::rewrite::Why::WIDEN,
             );
         }
     }
@@ -154,7 +150,7 @@ impl AccessorCall {
             == quench_runtime::bytecode::FieldBase::THIS
             && entry.holder == NO_FIELD_HOLDER
             && entry.receiver == receiver.exact_shape())
-        .then_some(entry.slot)
+        .then_some(entry.staged_slot())
     }
 
     /// A lane read of `atom` from the proxy `base` at the record `ip` whose handler has no `get`
@@ -177,12 +173,12 @@ impl AccessorCall {
             || i.b == quench_runtime::bytecode::FieldBase::NESTED
             || vm.is_private_name(atom)
         {
-            return Err(exit(ip));
+            return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
         }
         let mut target = base;
         while let Some((inner, handler)) = vm.proxy_parts(target) {
             if !vm.handler_lacks_trap(handler, ProxyTrap::Get) {
-                return Err(exit(ip));
+                return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
             }
             target = inner;
         }
@@ -192,7 +188,7 @@ impl AccessorCall {
             Some(ChainRead::Getter(Some(getter))) if !getter.is_undefined() => {
                 activate_getter_in_lane(self.cx, r, ip, getter, base, None)
             }
-            _ => Err(exit(ip)),
+            _ => Err(exit(context_in_lane(), LaneExit::At((ip) as usize))),
         }
     }
 
@@ -203,7 +199,7 @@ impl AccessorCall {
         i: &LaneInstruction,
         value: Value,
     ) -> Result<(Registers, Ip), Ip> {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         Ok((r, following(ip)))
     }
 
@@ -220,14 +216,14 @@ impl AccessorCall {
     ) -> Result<(Registers, Ip), Ip> {
         let vm = unsafe { vm(self.cx) };
         let Some((base, atom)) = read else {
-            return Err(exit(ip));
+            return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
         };
         let Some((trap, handler, arguments)) = get_trap_call(vm, base, atom) else {
             return self.read_forwarded(r, ip, base, atom);
         };
         materialize_running_leaf_in_lane(self.cx);
         let Some(target) = self.trap_target(trap) else {
-            return Err(exit(ip));
+            return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
         };
         let activated = self.activate_trap(r, ip, target, handler, &arguments)?;
         owe_invariants(
@@ -266,7 +262,7 @@ impl AccessorCall {
         arguments: &[Value; N],
     ) -> Result<(Registers, Ip), Ip> {
         let Some(this) = call_this_in_lane(unsafe { vm(self.cx) }, &target, handler) else {
-            return Err(exit(ip));
+            return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
         };
         let passed = ActivationArguments::Kept(arguments.as_ptr(), N);
         if crosses {

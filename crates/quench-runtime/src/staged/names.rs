@@ -100,37 +100,11 @@ pub(crate) const ENVIRONMENT_CLONE_PLAN_MASK: u32 = u16::MAX as u32;
 
 /// The kinds the routes of `step_of` run: every name, environment and iteration row but the
 /// delegated ones.
-const ROUTED_KINDS: &[u16] = &[
-    op_kind::LOAD_ENV_LOCAL,
-    op_kind::STORE_ENV_LOCAL,
-    op_kind::ARGUMENTS_LENGTH,
-    op_kind::ARGUMENT_GET,
-    op_kind::GLOBAL_TYPEOF,
-    op_kind::SET_FUNCTION_NAME,
-    op_kind::GLOBAL_WRITE,
-    op_kind::GLOBAL_LEXICAL_LOAD,
-    op_kind::GLOBAL_LEXICAL_STORE,
-    op_kind::LOAD_NAME,
-    op_kind::PROTOCOL,
-    op_kind::FOR_IN_NEXT,
-    op_kind::ENUMERATED_GET,
-    op_kind::CLONE_ENV,
-    op_kind::ITERATOR_CLEANUP_PUSH,
-    op_kind::ITERATOR_CLEANUP_POP,
-];
+kind_group!(RoutedKinds_ = op_kind::kind_types::LoadEnvLocal_, op_kind::kind_types::StoreEnvLocal_, op_kind::kind_types::ArgumentsLength_, op_kind::kind_types::ArgumentGet_, op_kind::kind_types::GlobalTypeof_, op_kind::kind_types::SetFunctionName_, op_kind::kind_types::GlobalWrite_, op_kind::kind_types::GlobalLexicalLoad_, op_kind::kind_types::GlobalLexicalStore_, op_kind::kind_types::LoadName_, op_kind::kind_types::Protocol_, op_kind::kind_types::ForInNext_, op_kind::kind_types::EnumeratedGet_, op_kind::kind_types::CloneEnv_, op_kind::kind_types::IteratorCleanupPush_, op_kind::kind_types::IteratorCleanupPop_);
 
-/// The kinds of the spread and super calls, and of the captures, which `delegated_step_of` routes.
-const SPREAD_KINDS: &[u16] = &[op_kind::SPREAD_CALL, op_kind::SUPER_CALL];
-const CAPTURE_KINDS: &[u16] = &[op_kind::LOAD_CAPTURE, op_kind::STORE_CAPTURE];
-
-/// Asserts that a dispatcher instantiated for `KIND` admits the operation `OP`; elsewhere the arm is
-/// unreachable. The arm runs in place after it, no closure taking the frame's address.
-#[inline(always)]
-fn admitted<const KIND: u16, const OP: u16>() {
-    if !const { op_kind::admits(KIND, &[OP]) } {
-        unreachable!()
-    }
-}
+/// The kinds of the spread and super calls, which `delegated_step_of` routes; the captures' are `captures::CaptureKinds_`.
+use super::captures::CaptureKinds_;
+kind_group!(SpreadKinds_ = op_kind::kind_types::SpreadCall_, op_kind::kind_types::SuperCall_);
 
 /// Define `destination` with a callout's word and fact.
 #[inline(always)]

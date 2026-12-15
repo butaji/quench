@@ -1,6 +1,7 @@
 //! ProgramStore: lane views.
 
 use super::*;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 
 impl ProgramStore {
     #[inline]
@@ -76,12 +77,27 @@ impl ProgramStore {
     }
 
     /// Resets the hint of the record at `pc` of `function`'s lane view, in every program that derived one, to generic
-    /// (`rewrite::field_hint`, `Retire`): a field or by-name site whose fact retired.
+    /// (`rewrite::field_hint`, `Rule::Retire`): a field or by-name site whose fact retired.
     pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
             if let Some(view) = entry.views_in_lane.derived(function) {
-                crate::vm::rewrite::field_hint::<crate::vm::rewrite::Retire>(view, pc, crate::vm::rewrite::UNCONDITIONAL);
+                crate::vm::rewrite::field_hint(view, pc, crate::vm::rewrite::Rule::Retire);
             }
+        }
+    }
+
+    /// `LaneView::reform_allocations` on `function`'s derived view of program `id`.
+    pub(in crate::vm) fn reform_allocations(
+        &self,
+        id: ProgramId,
+        function: u32,
+        placement: &dyn Fn(u32) -> crate::staged::lifetime::Placement,
+    ) {
+        let Some(entry) = self.entry_in_lane(id) else {
+            return;
+        };
+        if let Some(view) = entry.views_in_lane.derived(function) {
+            view.reform_allocations(placement);
         }
     }
 
@@ -96,17 +112,14 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(in crate::vm) fn rewrite_lane_rows<
-        R: crate::vm::rewrite::RuleSite,
-        M: Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
-    >(
+    pub(in crate::vm) fn rewrite_lane_rows(
         &self,
-        map: &M,
-        assumed: quench_rows::guard::Assumes<R::Needs>,
+        map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
+        rule: crate::vm::rewrite::Rule,
     ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows::<R>(map, assumed);
+                view.rewrite_rows(map, rule);
             }
         }
     }
@@ -147,6 +160,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -160,24 +174,21 @@ impl ProgramStore {
             return Some(view.as_ptr());
         }
         let code = entry.residual.function_get(function as usize)?;
-        if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code)
+        let runs = entry.unit_runs.get(function as usize)?.get();
+        if !self.function_lane_due(runs) && !may_loop(code)
             || entry.residual.runs_tier0(function as usize)
-                && !entry.residual.tier0_blocked(
-                    function as usize,
-                    crate::vm::tier_policy::TIER0_BLOCKED_RUNS,
-                )
+                && !entry.residual.tier0_blocked(function as usize, runs, Depth::Lane, Depth::Lane, self.tiers())
         {
             return None;
         }
         Some(store_lane_view(entry, function, code, view, derive))
     }
 
-    /// Whether a lane call may derive `function`'s view now: it has one, or its earlier entries
-    /// and lane calls completed its deferred runs (`WARMUP_RUNS`), as
-    /// `entry_lane_view` defers its entries. A deferred call counts its run and takes the
-    /// general path.
+    /// Whether a lane call may derive `function`'s view now: it has one, or its runs are due
+    /// (`WARMUP_RUNS`), as `entry_lane_view` defers its entries. A deferred call takes the general
+    /// path, whose activation counts its run.
     /// An unlowered function derives only where `unlowered` (`Vm::call_may_derive_in_lane`); where
-    /// `now`, its deferred runs are skipped, uncounted.
+    /// `now`, its deferred runs are skipped.
     pub(in crate::vm) fn call_may_derive_in_lane(
         &self,
         id: ProgramId,
@@ -191,10 +202,15 @@ impl ProgramStore {
         let derived = entry.views_in_lane.derived(function).is_some();
         derived
             || entry
-                .lane_deferred
+                .unit_runs
                 .get(function as usize)
-                .is_some_and(|runs| now || deferred_run_completes(runs))
+                .is_some_and(|runs| now || self.function_lane_due(runs.get()))
                 && (unlowered || !entry.residual.runs_tier0(function as usize))
+    }
+
+    /// Whether a function with `runs` entries is due to derive its lane view (`Interpreter -> Lane`).
+    fn function_lane_due(&self, runs: u32) -> bool {
+        promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Lane, self.tiers())
     }
 
     pub fn view_in_lane<'s>(
@@ -205,6 +221,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -229,6 +246,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
             &[crate::bytecode::FieldSite],
         ) -> crate::vm::engine_types::LaneView,
@@ -243,6 +261,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &live,
             &entry.residual.field_sites,
         );
@@ -260,6 +279,7 @@ impl ProgramStore {
             &crate::bytecode::Function,
             &[Value],
             crate::bytecode::ProgramKind,
+            bool,
             &[crate::bytecode::FieldSite],
         ) -> Option<crate::vm::engine_types::LaneView>,
     ) -> Option<*const crate::vm::engine_types::LaneView> {
@@ -269,6 +289,7 @@ impl ProgramStore {
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &entry.residual.field_sites,
         )?;
         Some(entry.views_in_lane.store(view).as_ptr().cast_const())

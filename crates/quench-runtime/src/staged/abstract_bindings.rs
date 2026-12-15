@@ -78,6 +78,13 @@ mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
 
+impl Bindings {
+    /// Every slot a binding holds: what a closure may capture, or an environment cell keeps (`lifetime`).
+    pub(in crate::staged) fn bound_slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.cells.values().copied()
+    }
+}
+
 /// The cells of every binding: the join of every store to it, widened after a few growths.
 #[derive(Default)]
 pub struct Bindings {
@@ -127,8 +134,8 @@ impl Abstract {
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
-    pub(super) fn host_lacks(&self, atom: u32) -> bool {
-        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
+    pub(super) fn host_lacks(&self, atom: Atom) -> bool {
+        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom.index()))
         else {
             return false;
         };
@@ -305,7 +312,7 @@ impl AbstractFrame {
     fn operand(&self, register: Option<Register>) -> Slot {
         register.map_or(Slot::ANY, |register| {
             self.slots
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Slot::ANY)
         })

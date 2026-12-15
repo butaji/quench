@@ -127,7 +127,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         object: Value,
-        atom: u32,
+        atom: Atom,
     ) -> Result<(), JsError> {
         if self.private_field_value(p, object, atom).is_some() {
             return Ok(());

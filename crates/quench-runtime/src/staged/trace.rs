@@ -3,10 +3,12 @@
 //! its operand values never change; this stage is the check (the same row over two sites
 //! gives one trace, and only the hole values differ).
 
+use quench_rows::ShapeId;
+
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{AllocKind, CallKind, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -227,13 +229,13 @@ impl Stage for Trace {
     fn number_truthy(&mut self, bits: u32) -> u32 {
         self.word(format!("number_truthy w{bits}"))
     }
-    fn shape_in(&mut self, shape: u32, shapes: &[u32]) -> u32 {
+    fn shape_in(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         self.word(format!("shape_in w{shape} {shapes:?}"))
     }
-    fn shape_in_site(&mut self, shape: u32, shapes: &[u32]) -> u32 {
+    fn shape_in_site(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         let mut found = None;
         for &candidate in shapes {
-            let candidate = self.site(u64::from(candidate));
+            let candidate = self.site(u64::from(candidate.word()));
             let same = self.eq_imm(shape, candidate);
             found = Some(found.map_or(same, |any| self.any(any, same)));
         }
@@ -256,7 +258,10 @@ impl Stage for Trace {
     fn known(&self, _cond: u32) -> Option<bool> {
         None
     }
-    fn table(&mut self, table: Table) -> u32 {
+}
+
+impl ArenaStage for Trace {
+    fn table(&mut self, table: Table, _: Resolve) -> u32 {
         self.word(format!("table {table:?}"))
     }
 }

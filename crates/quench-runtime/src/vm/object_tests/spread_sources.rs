@@ -41,7 +41,7 @@ fn function_named<'a>(
         .find(|(_, function)| {
             function
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
         .unwrap()
 }
@@ -83,14 +83,15 @@ fn assert_loop_roots_hold_register(
     function_id: usize,
     head: usize,
     back_edge: usize,
-    register: u16,
+    register: Register,
 ) {
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         assert_ne!(
-            root_map & crate::compile::liveness::register_bit(register),
+            root_map & crate::compile::liveness::register_bit(register.raw()),
             0,
-            "pc {pc} drops register {register}"
+            "pc {pc} drops register {}",
+            register.raw()
         );
     }
 }
@@ -111,7 +112,7 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         .find(|(_, function)| {
             function
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "parse")
+                .is_some_and(|name| &program.atoms[name.index()] == "parse")
         })
         .unwrap();
     let (call_pc, window, source_register) = spread_call_registers(function);
@@ -119,8 +120,9 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         .register_root_mask(function_id as u32, call_pc)
         .unwrap();
     assert!(
-        crate::compile::liveness::register_in(call_roots, window as usize),
-        "the call drops its window register {window}"
+        crate::compile::liveness::register_in(call_roots, window.index()),
+        "the call drops its window register {}",
+        window.raw()
     );
     assert_source_rooted_through_loop(&program, function_id, function, call_pc, source_register);
 }
@@ -145,8 +147,9 @@ fn assert_source_rooted_through_loop(
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         assert!(
-            crate::compile::liveness::register_in(root_map, source_register as usize),
-            "pc {pc} drops register {source_register}"
+            crate::compile::liveness::register_in(root_map, source_register.index()),
+            "pc {pc} drops register {}",
+            source_register.raw()
         );
     }
 }
@@ -190,11 +193,13 @@ fn assert_window_registers_are_roots(
     mode: &str,
 ) {
     let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
-    for register in window.base..window.base + window.count {
+    let first = window.base.raw();
+    for register in (first..first + window.count).map(Register::from_raw) {
         assert_ne!(
-            root_map & crate::compile::liveness::register_bit(register),
+            root_map & crate::compile::liveness::register_bit(register.raw()),
             0,
-            "{mode}: register {register}"
+            "{mode}: register {}",
+            register.raw()
         );
     }
 }

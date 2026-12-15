@@ -19,15 +19,25 @@ fn fresh_claims_cross_blocks_and_return_the_input_on_exhaustion() {
 
 #[test]
 fn sparse_snapshot_rejects_invalid_ids_and_reuses_only_vacancies() {
-    let mut records: RecordSpace<u64, TEST_CAPACITY> = RecordSpace::default();
+    use crate::heap::image_pages::ImagePages;
+    type Records = RecordSpace<u64, TEST_CAPACITY>;
     let restored = [0, OCCUPANCY_WORD_BITS - 1, RECORDS_PER_BLOCK];
-    for id in restored {
-        assert!(records.insert_snapshot(id as u32, id as u64));
-        assert!(!records.insert_snapshot(id as u32, EXHAUSTED_VALUE));
-    }
-    assert!(!records.insert_snapshot(TEST_CAPACITY as u32, EXHAUSTED_VALUE));
-    records.finish_snapshot_inserts();
     let last = restored[restored.len() - 1];
+    let mut source = Records::default();
+    let mut live = vec![0; (last + 1).div_ceil(OCCUPANCY_WORD_BITS)];
+    for id in 0..=last {
+        source.try_insert(id as u64).unwrap();
+        if restored.contains(&id) {
+            live[id / OCCUPANCY_WORD_BITS] |= 1 << (id % OCCUPANCY_WORD_BITS);
+        }
+    }
+    let high = (last + 1) as u32;
+    let pages = || ImagePages::copied(source.image_bytes());
+    let mut invalid = live.clone();
+    *invalid.last_mut().unwrap() |= 1 << ((last + 1) % OCCUPANCY_WORD_BITS);
+    assert!(Records::default().restore_image(pages(), high, &invalid).is_none());
+    let mut records = Records::default();
+    records.restore_image(pages(), high, &live).unwrap();
     let vacancies = (0..=last).rev().filter(|id| !restored.contains(id));
     for expected in vacancies.chain(last + 1..TEST_CAPACITY) {
         let id = records.try_insert(expected as u64).unwrap();

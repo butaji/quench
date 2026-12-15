@@ -26,6 +26,7 @@ use self::folded::*;
 #[path = "lane_methods/keyed.rs"]
 mod keyed;
 use self::keyed::*;
+use self::keyed::Slot;
 use crate::compiled::base_region::arg_facts::ArgFacts;
 
 #[quench_macros::ext(LaneMethodOps2)]
@@ -177,6 +178,26 @@ pub(super) struct SiteFacts {
 
 #[quench_macros::ext(CompiledBaseBodyVm)]
 impl Vm {
+    /// The feedback owners (`SpecializedRegion::site_owner`) of the PCs of `function`'s view, which a body's plan
+    /// subscribes to.
+    fn site_owners(&self, function: u32, pcs: std::ops::RangeInclusive<usize>) -> Box<[u32]> {
+        self.programs
+            .views_in_lane(self.active.program)
+            .and_then(|views| views.get(function as usize))
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)
+            .map(|view| {
+                // SAFETY: the view's first record is its own region's, and every PC of the region is one of its records.
+                pcs.map(|pc| unsafe {
+                    quench_runtime::vm::engine_types::SpecializedRegion::site_owner(
+                        view.records.base(),
+                        pc,
+                    )
+                })
+                .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The body of `function`, which a call site recorded `callee` running, where a body may inline it:
     /// its realm is the active one, so its rows run under the globals the caller's do (the fold is
     /// refused otherwise), and the inlining body proves that realm active at its entry (`RealmProof`).
@@ -210,7 +231,7 @@ impl Vm {
 
     /// The callees `candidates` (the callees each call site of `code`, the function's, reached, by
     /// PC) a stitch calls by their entries or inlines, and the Stable fact that holds each one's
-    /// callee register (`Vm::stable_callees`).
+    /// callee register (`Vm::callee_facts`).
     pub fn stitch_callees(
         &mut self,
         program: &ResidualProgram,
@@ -218,13 +239,7 @@ impl Vm {
         code: &[WideInstruction],
         candidates: &[DirectCandidates],
     ) -> Callees {
-        let stable = self.stable_callees(
-            program,
-            function,
-            code,
-            &Callees::recorded(code, candidates),
-        );
-        let natives = self.native_callees(program, function, code);
+        let (stable, natives) = self.callee_facts(program, function, code, candidates);
         // An arrow inlines as any callee does, unless it reads `this`: its lexical `this` is no receiver a site binds
         // (`inline::Refused::Receiver`), and a leave inside it makes its activation with its lexical `this` (`call_this_in_lane`).
         let inline_body = |callee: &DirectCallee| {

@@ -34,7 +34,7 @@ fn call_global_factory(
 /// The two elements of the array `array`.
 fn array_pair(vm: &Vm, array: Value) -> (Value, Value) {
     vm.heap
-        .array_elements(array)
+        .array_values(array)
         .map(|elements| (elements[0], elements[1]))
         .expect("operands")
 }
@@ -358,7 +358,7 @@ fn check_instanceof_detached_case(specialized: bool, ordinary: bool, throws: boo
     let operands = call_global_factory(&mut vm, &program, "operands");
     let values = vm
         .heap
-        .array_elements(operands)
+        .array_values(operands)
         .map(|elements| [elements[0], elements[1], elements[2]])
         .expect("operands");
     let handles = values.map(|value| vm.heap.weak_handle(value).unwrap());

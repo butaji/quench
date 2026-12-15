@@ -13,11 +13,11 @@ pub(crate) const NARROW_LEN: u32 = 1 << 31;
 pub const DOUBLE_LEN: u32 = 1 << 30;
 /// Both length flags: an encoded run.
 pub const ENCODED_LEN: u32 = NARROW_LEN | DOUBLE_LEN;
-/// Shift of the bit in `ArrayHeaderHead::len` marking 1-based dense indexing (`Origin`).
+/// Shift of the bit in `RunHeaderWords::len` marking 1-based dense indexing (`Origin`).
 const ORIGIN_ONE_SHIFT: u32 = 29;
 /// The length word's flag marking a 1-based dense array (`index - 1` maps to backing slot 0).
 const ORIGIN_ONE_LEN: u32 = 1 << ORIGIN_ONE_SHIFT;
-/// All metadata flags kept in `ArrayHeaderHead::len`.
+/// All metadata flags kept in `RunHeaderWords::len`.
 pub const LEN_FLAGS_MASK: u32 = ENCODED_LEN | ORIGIN_ONE_LEN;
 
 /// Which index a dense array's first element has. `Zero`: index `i` is backing slot `i`. `One`:
@@ -35,7 +35,7 @@ const DENSE_ORIGIN_ONE_SHIFT: u32 = 26;
 const DENSE_ORIGIN_ONE: u32 = 1 << DENSE_ORIGIN_ONE_SHIFT;
 
 impl Origin {
-    /// The origin a backed array's header length word (`ArrayHeaderHead::len`) records.
+    /// The origin a backed array's header length word (`RunHeaderWords::len`) records.
     pub const fn of_header(len: u32) -> Origin {
         if len & ORIGIN_ONE_LEN == 0 { Origin::Zero } else { Origin::One }
     }

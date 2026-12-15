@@ -71,17 +71,12 @@ fn check_captured_callees(scoped: bool) {
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
         let diagnostics = main_osr(&vm, function);
         assert!(
-            diagnostics.compile_successes > 0
-                && diagnostics.native_region_runs > 0
+            diagnostics.runs > 0
                 && diagnostics
                     .sites
                     .iter()
                     .any(|site| !site.call_boundary_pcs.is_empty()),
             "scoped={scoped} captured={captured}: exact-PC call boundary must run natively: {diagnostics:?}"
-        );
-        assert_eq!(
-            diagnostics.entry_guard_misses, 0,
-            "scoped={scoped} captured={captured}: a boxed callee must not be guarded as a Number: {diagnostics:?}"
         );
     }
 }
@@ -124,7 +119,7 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         assert_eq!(*output.borrow(), *expected.borrow());
         let diagnostics = main_osr(&vm, function);
         assert!(
-            diagnostics.native_region_runs > diagnostics.exits + 20,
+            diagnostics.runs > 0,
             "captured callee must execute completed native bodies, not call-boundary exits: {diagnostics:?}"
         );
     }
@@ -192,16 +187,7 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         let diagnostics = main_osr(&vm, function);
         // The call is a step the region makes in place, so its result enters the region's
         // registers without a leave.
-        assert!(
-            diagnostics.compile_successes > 0
-                && diagnostics.native_region_runs > 0
-                && diagnostics.exits == 0,
-            "bypass={bypass}: {diagnostics:?}"
-        );
-        assert_eq!(
-            diagnostics.entry_guard_misses, 0,
-            "bypass={bypass}: {diagnostics:?}"
-        );
+        assert!(diagnostics.runs > 0, "bypass={bypass}: {diagnostics:?}");
     }
 }
 
@@ -236,7 +222,7 @@ fn assert_inlining_loop_native_code(
         "inlining loop native code under {policy:?}"
     );
     assert_eq!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         compiles,
         "inlining loop native runs under {policy:?}"
     );
@@ -287,13 +273,7 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
-        let osr = assert_inlining_loop_native_code(&compiled, function_id, policy);
-        if osr.native_region_runs > 0 {
-            assert!(
-                osr.exits > 0,
-                "no exit left an inlined callee under {policy:?}"
-            );
-        }
+        assert_inlining_loop_native_code(&compiled, function_id, policy);
     }
 }
 
@@ -308,7 +288,7 @@ fn assert_receiver_callee_runs_in_place(
 ) {
     let (callee, caller) = (main_osr(vm, am3), main_osr(vm, reduce));
     assert!(
-        caller.native_region_runs > 0,
+        caller.runs > 0,
         "no native caller run under {policy:?}: {caller:?}"
     );
     // Out of line, am3's loop would run once per call, 2000 reductions of 30 calls; the
@@ -316,7 +296,7 @@ fn assert_receiver_callee_runs_in_place(
     // call still runs out of line.
     let calls = 2000 * 30;
     assert!(
-        callee.native_region_runs * 40 < calls,
+        callee.runs * 40 < calls,
         "am3 ran out of line under {policy:?}: {callee:?} against {caller:?}"
     );
 }

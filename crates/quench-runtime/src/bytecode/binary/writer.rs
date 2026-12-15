@@ -39,8 +39,8 @@ impl BinaryWriter {
     #[inline]
     pub(crate) fn leb(&mut self, mut value: u32) { while value >= u32::from(PACKED_CONTINUATION) { self.bytes.push(value as u8 | PACKED_CONTINUATION); value >>= PACKED_PAYLOAD_BITS; } self.bytes.push(value as u8); }
     #[inline]
-    pub(crate) fn atom(&mut self, atom: u32) {
-        let encoded = self.encoded_atom(atom);
+    pub(crate) fn atom(&mut self, atom: Atom) {
+        let encoded = self.encoded_atom(atom.raw());
         self.u32(encoded);
     }
     /// The id the encoding names `atom` by.
@@ -60,11 +60,11 @@ impl BinaryWriter {
         }
     }
     #[inline]
-    pub(crate) fn option_atom(&mut self, atom: Option<u32>) { match atom { Some(atom) => self.atom(atom), None => self.u32(u32::MAX) } }
+    pub(crate) fn option_atom(&mut self, atom: Option<Atom>) { match atom { Some(atom) => self.atom(atom), None => self.u32(u32::MAX) } }
     #[inline]
-    pub(crate) fn atom_pair(&mut self, value: (u32, u16)) { self.atom(value.0); self.u16(value.1); }
+    pub(crate) fn atom_pair(&mut self, value: (Atom, u16)) { self.atom(value.0); self.u16(value.1); }
     #[inline]
-    pub(crate) fn optional_atom_pair(&mut self, value: Option<(u32, u16)>) { self.u8(value.is_some() as u8); if let Some(value) = value { self.atom_pair(value); } }
+    pub(crate) fn optional_atom_pair(&mut self, value: Option<(Atom, u16)>) { self.u8(value.is_some() as u8); if let Some(value) = value { self.atom_pair(value); } }
     /// An instruction, whose immediate is an atom when it names one.
     #[inline]
     pub(crate) fn instruction(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) {

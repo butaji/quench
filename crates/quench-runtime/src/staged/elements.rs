@@ -3,33 +3,38 @@
 
 #[path = "elements/backing.rs"]
 mod backing;
+#[cfg(not(stencil_build))]
 #[path = "elements/concrete.rs"]
 mod concrete;
 #[path = "elements/inline_backing.rs"]
 mod inline_backing;
+#[path = "elements/run.rs"]
+mod run;
+pub(crate) use run::{ElementRuns, element_run, extras_run, first_value, from_values};
 #[path = "elements/view.rs"]
 mod view;
 #[path = "elements/write.rs"]
 mod write;
 
 use super::Stage;
+use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 #[cfg(not(stencil_build))]
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
-#[cfg(test)]
-pub(crate) use backing::array_header;
 pub use backing::{
-    Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
+    Backing, CollectionLayout, array_backing, array_length, array_record,
     plain_array_of, record_backing, writable_backing,
 };
-pub(crate) use backing::{any_backing_element, resizable_backing};
+pub(crate) use backing::{ArrayRecords, any_backing_element};
 #[cfg(test)]
-pub(crate) use concrete::concrete_replace_element;
+pub(crate) use backing::array_header;
+#[cfg(not(stencil_build))]
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,
     concrete_recount,
 };
+#[cfg(not(stencil_build))]
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};
@@ -39,6 +44,15 @@ pub use write::{
     append_element, store_added, replace_element, replace_uncounted_element, uncount_backing,
 };
 pub(super) use write::{other, recount};
+
+/// The length and origin of every backed layout. The origin varies per array,
+/// but the position of its bit is known even across codegen units.
+#[inline(always)]
+fn length_and_origin<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
+    let count = stage.and_imm(header, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    let shifted = stage.shr_imm(header, const { crate::heap::Origin::header_shift() });
+    (count, stage.and_imm(shifted, 1u32))
+}
 
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the
@@ -87,7 +101,7 @@ pub fn present_element<S: Stage>(
     Some((address, value))
 }
 
-/// Proves the dense backing at `values` counts no others (`OTHERS_FROM_VALUES` zero): every value
+/// Proves the dense backing at `values` counts no others (its others field zero): every value
 /// below its length is an int32 and none is a hole, so each element's word is an int32's and needs
 /// no tag test (`int_element`). Leaves at `miss` otherwise, as a count of others does.
 #[inline(always)]
@@ -95,7 +109,7 @@ pub fn int_only_backing<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss)
     let others = stage.load_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let none = stage.eq_imm(others, 0u32);
     stage.guard(none, miss)

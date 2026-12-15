@@ -57,7 +57,7 @@ impl Default for PlainFrames {
 pub struct OuterWalk {
     pub env: Value,
     pub depth: u16,
-    pub slots: *const crate::heap::EnvironmentSlots,
+    pub slots: *const usize,
 }
 
 /// The words of an innermost activation's state that a parked lane keeps: its receiver and its environment.
@@ -74,8 +74,27 @@ impl LaneStack {
 
     #[inline(always)]
     pub fn set_condition(&mut self, bit: u64, holds: bool) {
+        if (self.refused & bit != 0) != holds {
+            self.clear_script_targets();
+        }
         self.refused = self.refused & !bit | if holds { bit } else { 0 };
         self.admission = Admission(self.admission.0 & !Admission::LANE_BITS | self.refused);
+    }
+
+    /// Requickens every read memo's site to its full row and empties the table: the event that
+    /// makes every memo stale (a generation change, a condition that refuses cached calls).
+    #[inline(never)]
+    #[cold]
+    pub fn retire_memos(&mut self) {
+        crate::vm::engine_calls::retire_read_memos(&mut self.resolved.read_memos);
+    }
+
+    /// Requickens every linked call record to its unlinked row and empties the list: the event that
+    /// makes every link's facts stale (`clear_script_targets`).
+    #[inline(never)]
+    #[cold]
+    pub fn retire_linked_calls(&mut self) {
+        crate::vm::engine_calls::retire_linked_calls(&mut self.resolved.linked_calls);
     }
 
     /// The frames below the innermost plain headers: the records and the headers they sealed.
@@ -195,12 +214,12 @@ impl LaneStack {
     /// Takes a new generation, which retires every target and memo resolved before
     /// (`enter_generation`, `Vm::enter_with_scope`).
     pub fn advance_generation(&mut self) {
+        // Targets are matched by callee alone (`script_call_holds`), so the generation's entries go with it.
+        self.clear_script_targets();
         self.generation = self.generation.wrapping_add(1);
         // An in-place native row's admitted callee names a target of the generation retired here.
         self.resolved.native_identities.forget();
         if self.generation == NO_SCRIPT_GENERATION {
-            // A wrapped number could name entries of a generation long past.
-            self.clear_script_targets();
             self.generation = NO_SCRIPT_GENERATION + 1;
         }
         self.admission =

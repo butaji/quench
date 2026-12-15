@@ -85,12 +85,12 @@ impl Vm {
                 sites.fields,
             ),
             field_base: self.field.caches.len(),
-            method_base: self.method.caches.len(),
+            method_base: self.method.caches.borrow().len(),
             object_base: self.shape.object.len(),
         });
         self.field.extend_all(usize::from(sites.fields));
         self.field_caches_moved();
-        self.method.caches.extend_empty(sites.methods);
+        self.method.caches.borrow_mut().extend_empty(sites.methods);
         self.shape.object.extend_empty(sites.objects);
     }
 
@@ -111,6 +111,7 @@ impl Vm {
         }
         self.method
             .caches
+            .borrow_mut()
             .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
         self.shape
             .object
@@ -277,7 +278,7 @@ impl Vm {
     pub(in crate::vm) fn field_caches_moved(&mut self) {
         crate::code_dependencies::retire_field_table();
         self.refresh_active_field_entries();
-        self.rebind_lane_field_entries();
+        layer_hooks::rebind_lane_field_entries(self);
     }
 
     /// Constant `index` of the active program.
@@ -359,12 +360,12 @@ impl Vm {
         mut program: ResidualProgram,
     ) -> ResidualProgram {
         let shared_len = self.atom.sequence.len().min(program.atoms.len());
-        let is_prefix =
-            (0..shared_len).all(|index| self.atom_name(index as u32) == &program.atoms[index]);
+        let is_prefix = (0..shared_len)
+            .all(|index| self.atom_name(Atom::from_raw(index as u32)) == &program.atoms[index]);
         if is_prefix {
             for index in self.atom.sequence.len()..program.atoms.len() {
                 let atom = self.intern_atom(&program.atoms[index]);
-                debug_assert_eq!(atom as usize, index);
+                debug_assert_eq!(atom.index(), index);
             }
             program.atoms =
                 crate::bytecode::AtomTable::shared(self.atom.sequence.clone(), program.atoms.len());

@@ -17,7 +17,7 @@ pub fn renamed(
     let b = match op.field_layout(InstructionField::B) {
         // A window of registers its C field counts (a concatenation's pieces): renamed as one block, as a call's.
         FieldLayout::RegisterWindowBase => {
-            renamed_window(instruction.b(), instruction.c(), register)?
+            renamed_window(Register::from_raw(instruction.b()), instruction.c(), register)?.raw()
         }
         _ => renamed_field(op, InstructionField::B, instruction.b(), register, this)?,
     };
@@ -25,9 +25,9 @@ pub fn renamed(
         // A construction's arguments: its window (renamed as one block, as a call's) or its spread list.
         FieldLayout::ConstructArguments => match instruction.construct_arguments() {
             super::super::ConstructArguments::Registers(window) => {
-                renamed_window(window.base, window.count, register)?
+                renamed_window(window.base, window.count, register)?.raw()
             }
-            super::super::ConstructArguments::Array(list) => register(list),
+            super::super::ConstructArguments::Array(list) => register(list).raw(),
         },
         _ => renamed_field(op, InstructionField::C, instruction.c(), register, this)?,
     };
@@ -50,12 +50,16 @@ fn renamed_field(
         | FieldLayout::CacheSiteIndex
         | FieldLayout::FieldLookupCacheSiteIndex
         | FieldLayout::RegisterCount => raw,
+        // A counted loop's window: renamed as one block, as a call's.
+        FieldLayout::LoopWindowBase => {
+            renamed_window(Register::from_raw(raw), crate::bytecode::LOOP_WINDOW_LEN, register)?.raw()
+        }
         FieldLayout::ResultRegister
         | FieldLayout::Register
         | FieldLayout::WriteRegister
         | FieldLayout::ReadWriteRegister => {
             (raw <= Operand::PAYLOAD_MASK).then_some(())?;
-            register(raw)
+            register(Register::from_raw(raw)).raw()
         }
         FieldLayout::Operand | FieldLayout::NumericIndexOperand => renamed_operand(raw, register)?,
         FieldLayout::FieldBase => renamed_field_base(raw, register, this)?,
@@ -119,10 +123,10 @@ fn renamed_window(
     register: &dyn Fn(Register) -> Register,
 ) -> Option<Register> {
     if count == 0 {
-        return Some(0);
+        return Some(Register::from_raw(0));
     }
     let renamed_base = register(base);
     (0..count)
-        .all(|offset| register(base + offset) == renamed_base + offset)
+        .all(|offset| register(base.offset(offset)) == renamed_base.offset(offset))
         .then_some(renamed_base)
 }

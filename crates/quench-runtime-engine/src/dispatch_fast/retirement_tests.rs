@@ -1,5 +1,7 @@
 //! A retired shape or slot binding unlinks the native code that relied on it, and the code stays
 //! alive while a caller or recovery still holds it.
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 

@@ -1,5 +1,7 @@
 //! object descriptor builtins: descriptor conversion.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
@@ -83,9 +85,9 @@ impl Vm {
         descriptor: Value,
     ) -> Option<[Option<Value>; DESCRIPTOR_FIELDS]> {
         let plain = |object: &Object| {
-            !object.is_module_namespace(self.heap.extras_arena())
-                && object.deferred_module(self.heap.extras_arena()).is_none()
-                && !object.has_side_descriptors(self.heap.extras_arena())
+            !object.is_module_namespace(&self.heap.extras_arena)
+                && object.deferred_module(&self.heap.extras_arena).is_none()
+                && !object.has_side_descriptors(&self.heap.extras_arena)
         };
         let data = self
             .heap

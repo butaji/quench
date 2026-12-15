@@ -1,5 +1,6 @@
 //! Per-site entries for property adds, field sets and method calls, and their site tables.
 
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -7,10 +8,9 @@ use quench_edge::{ShapeId, LayoutId};
 /// prototype chain still has exactly the `prototype_depth` shapes interned at `chain`
 /// (`Vm::field_add_chains`) gains `atom` at `slot` and moves to `target_shape`.
 ///
-/// 48 bytes: proved chain cell (16), atom, source and target shapes, chain, proved prototype
-/// (20), layouts (8), slot and depth (3), padded; an inline `[u32; FIELD_ADD_CACHE_MAX_PROTO_DEPTH]`
-/// made it 72, though recorded adds prove at most a few prototypes and the sites of one
-/// constructor's stores share one chain.
+/// 36 bytes: atom, source and target shapes, chain (16), layouts (8), proved link (8), slot and
+/// depth (3), padded. The chain proof is no cell: the entry rests on its chain's fact (`FieldKey`).
+///
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) atom: Atom,
@@ -23,17 +23,15 @@ pub(in crate::vm) struct FieldAddCache {
     pub(in crate::vm) prototype_depth: u8,
     /// Where the chain's prototype shapes are interned (`Vm::field_add_chains`).
     pub(in crate::vm) chain: u32,
-    /// The cell of the chain from `proved_prototype` a walk last proved (`Vm::chain_cell`), or
-    /// `None`; while it holds the chain needs no walk. A change to another prototype leaves it.
-    pub(in crate::vm) proved: Option<crate::heap::ChainCell>,
-    /// The receiver's prototype link the proof holds for, compared undecoded; its death
-    /// retires the cell, so it never outlives the record it names.
-    pub(in crate::vm) proved_prototype: ProtoLink,
+    /// The receiver's prototype link a walk last proved the chain for, or `None`. The proof rests on
+    /// the chain's fact (`FieldKey::chain`): a change to the chain empties the entry, so a set entry
+    /// that holds a link is proved.
+    pub(in crate::vm) proved: Option<ProtoLink>,
 }
 
 // Keep the entry compact: a monomorphic add site's set is its first entry, a length and a box.
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<FieldAddCache>() == 48);
+const _: () = assert!(size_of::<FieldAddCache>() == 36);
 
 /// The prototype shapes a cached add must find again (`Vm::add_prototype_guard`), nearest
 /// first, before an entry interns them as its chain.
@@ -55,7 +53,7 @@ impl AddPrototypeGuard {
 
 impl FieldAddCache {
     pub(in crate::vm) const EMPTY: Self = Self {
-        atom: u32::MAX,
+        atom: Atom::from_raw(u32::MAX),
         source_shape: NO_FIELD_RECEIVER,
         target_shape: NO_FIELD_RECEIVER,
         slot: 0,
@@ -63,7 +61,6 @@ impl FieldAddCache {
         prototype_depth: 0,
         chain: 0,
         proved: None,
-        proved_prototype: ProtoLink::NULL,
     };
     /// The shape transition the entry caches, as the staged add row takes it.
     #[inline(always)]
@@ -75,11 +72,15 @@ impl FieldAddCache {
             layouts: self.layouts,
         }
     }
-    /// Whether the chain proof (`proved`, `proved_prototype`) holds for a receiver whose
-    /// prototype `link` names: then the chain needs no walk.
+    /// Whether the entry's chain was proved for a receiver whose prototype `link` names.
     #[inline(always)]
-    pub(in crate::vm) fn proof_holds(&self, link: ProtoLink) -> bool {
-        self.proved_prototype == link && self.proved.is_some_and(crate::heap::ChainCell::holds)
+    pub(in crate::vm) fn proved_for(&self, link: ProtoLink) -> bool {
+        self.proved == Some(link)
+    }
+
+    /// Whether this entry's proof rests on `key`: its chain proved under the key's link and depth.
+    pub(in crate::vm) fn rests_on(&self, key: FieldKey) -> bool {
+        self.proved == Some(key.link()) && self.prototype_depth == key.depth()
     }
 }
 
@@ -113,13 +114,13 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<&FieldAddCache> {
+    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {
-            return Some(&self.first);
+            return Some(self.first);
         }
-        self.rest().iter().find(matches)
+        self.rest().iter().find(matches).copied()
     }
     /// `find`, preferring the entry whose chain proof holds for a receiver whose prototype
     /// `link` names: receivers of one shape under different prototypes (subclasses whose
@@ -131,20 +132,32 @@ impl FieldAddCacheSet {
         source_shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<(&FieldAddCache, bool)> {
+    ) -> Option<(FieldAddCache, bool)> {
         let first = self.find(source_shape, atom)?;
-        if first.proof_holds(link) {
+        if first.proved_for(link) {
             return Some((first, true));
         }
         let proved = |cache: &&FieldAddCache| {
-            cache.source_shape == source_shape && cache.atom == atom && cache.proof_holds(link)
+            cache.source_shape == source_shape && cache.atom == atom && cache.proved_for(link)
         };
         Some(
             self.rest()
                 .iter()
                 .find(proved)
-                .map_or((first, false), |cache| (cache, true)),
+                .map_or((first, false), |cache| (*cache, true)),
         )
+    }
+    /// Empties the entries whose proof rests on `key` (`FieldAddCache::rests_on`).
+    pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey) {
+        let len = usize::from(self.len);
+        if len > 0 && self.first.rests_on(key) {
+            self.first = FieldAddCache::EMPTY;
+        }
+        if let Some(rest) = self.rest.as_deref_mut() {
+            for entry in rest[..len.saturating_sub(1)].iter_mut().filter(|entry| entry.rests_on(key)) {
+                *entry = FieldAddCache::EMPTY;
+            }
+        }
     }
     /// The indexes of the entries for receivers of `source_shape` adding `atom`, one per
     /// prototype chain the site recorded.
@@ -249,34 +262,22 @@ pub(in crate::vm) struct MethodCache {
 
 /// The edge fact a method cache entry stands on: `owner`, the receiver itself at `depth` 0
 /// else the prototype `depth` links up, holds `callee` as a data property. Proved once when
-/// the entry is recorded; `watch` (`heap::watch_prototype_values` on the owner's exact shape)
-/// retires when the owner writes a value or changes its own layout, so a hit reads no slot and
-/// compares no callee. `chain` (`heap::ChainCell` over the prototypes between the receiver's
-/// prototype and the owner) retires when one of them changes its layout, as a shadowing add or
-/// a new prototype link does; `None` where no prototype lies between. `watch` is `None` only in
-/// an empty way.
+/// the entry is recorded. `resting` is the key of the dependent the entry rests on
+/// (`MethodSites::dependent_of`): the values of the owner's shape and the chain of the
+/// prototypes between the receiver's prototype and the owner. A write to either retires that
+/// dependent, which empties the entry, so a hit checks nothing for it. `None` only in an empty way.
 #[quench_macros::test_visible]
 #[derive(Clone)]
 pub(in crate::vm) struct MethodFact {
     pub(in crate::vm) owner: Value,
     pub(in crate::vm) depth: u16,
-    pub(in crate::vm) watch: Option<crate::heap::PrototypeValueWatch>,
-    pub(in crate::vm) chain: Option<crate::heap::ChainCell>,
+    pub(in crate::vm) resting: Option<method_cache::MethodKey>,
 }
 
 impl MethodFact {
-    /// Whether the owner still holds what the entry recorded.
-    #[inline(always)]
-    pub(in crate::vm) fn holds(&self) -> bool {
-        self.watch
-            .as_ref()
-            .is_some_and(|watch| watch.is_published())
-            && self.chain.is_none_or(crate::heap::ChainCell::holds)
-    }
-
-    /// Whether the owner changed after the entry was recorded: its way is free again.
-    pub(in crate::vm) fn retired(&self) -> bool {
-        self.watch.is_some() && !self.holds()
+    /// Whether this entry rests on the dependent of `key`.
+    pub(in crate::vm) fn rests_on(&self, key: method_cache::MethodKey) -> bool {
+        self.resting == Some(key)
     }
 }
 

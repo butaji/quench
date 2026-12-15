@@ -1,6 +1,7 @@
 //! Element arrays a loop region reads: the array loads its entry takes and the sampling that types them.
 
 use super::*;
+use quench_runtime::heap::mutation::WideView;
 use std::ptr::NonNull;
 
 /// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:
@@ -47,19 +48,8 @@ fn array_read_value(
 fn all_arrays_double(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
     !region.arrays.is_empty()
         && region.arrays.iter().all(|array| {
-            vm.heap_reads()
-                .record_array(array_read_value(
-                    r,
-                    region,
-                    entry,
-                    (array.register, array.field),
-                ))
-                .is_some_and(|object| {
-                    object
-                        .elements(vm.heap_reads().extras_arena())
-                        .packed_double_values(vm.heap_reads().element_arena())
-                        .is_some()
-                })
+            let value = array_read_value(r, region, entry, (array.register, array.field));
+            vm.heap_reads().array_packed_doubles(value).is_some()
         })
 }
 
@@ -69,18 +59,8 @@ fn all_arrays_double(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &Loo
 /// `Dense` view widens its encoded arrays at entry); a region of double arrays alone takes `Double`.
 fn mixes_double_arrays(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
     region.arrays.iter().any(|array| {
-        vm.heap_reads()
-            .record_array(array_read_value(
-                r,
-                region,
-                entry,
-                (array.register, array.field),
-            ))
-            .is_some_and(|object| {
-                object
-                    .elements(vm.heap_reads().extras_arena())
-                    .is_double(vm.heap_reads().element_arena())
-            })
+        let value = array_read_value(r, region, entry, (array.register, array.field));
+        vm.heap_reads().array_is_double(value)
     })
 }
 
@@ -100,10 +80,8 @@ fn push_array_view(
     } else if record {
         push_dense_array(vm, value, written, entry)?;
         ElementViews::Dense
-    } else if let Some((elements, length)) = vm.object_elements_view(value, written) {
-        // An ordinary object's indexed store is the same dense backing; no store appends to it
-        // in the region (its capacity is its length), as appending defines a key past it.
-        entry.push_array(NonNull::new(elements)?, length, length)?;
+    } else if let Some(pushed) = push_object_elements(vm, value, written, entry) {
+        pushed?;
         ElementViews::Dense
     } else {
         // A typed array read through a field the region never stores holds its view for the run, as a
@@ -127,12 +105,10 @@ pub(super) fn push_double_array(
     if written && (vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value)) {
         return None;
     }
-    let heap = vm.heap_reads();
-    let elements = heap.record_array(value)?.elements(heap.extras_arena());
-    if written && elements.owner_count(heap.element_arena()) != 1 {
+    if written && vm.heap_reads().array_owner_count(value)? != 1 {
         return None;
     }
-    let words = elements.packed_double_values(heap.element_arena())?;
+    let words = vm.heap_reads().array_packed_doubles(value)?;
     entry.push_slice(words)
 }
 /// Pushes the record array `value`'s elements; a `written` one must be dense, its backing
@@ -148,17 +124,41 @@ pub(super) fn push_dense_array(
     if !written {
         // A region reads the values in place: a narrow backing widens first.
         vm.widen_array_elements(value);
-        let heap = vm.heap_reads();
-        let elements = heap
-            .record_array(value)?
-            .elements(heap.extras_arena())
-            .wide_values(heap.element_arena())?;
+        let elements = vm.heap_reads().array_wide_values(value)?;
         return entry.push_slice(elements);
     }
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
     }
-    // A Number store logs nothing.
-    let (elements, len, capacity) = vm.unlogged_array_storage(value)?;
+    vm.record_array_wide_view(value, |view| push_wide_view(entry, view))?
+}
+
+/// Pushes the indexed store of the record object `value`, which is no array: read in place, or
+/// when `written`, viewed for its stores. An ordinary object's indexed store is the same dense
+/// backing; no store appends to it in the region (its capacity is its length), as appending
+/// defines a key past it. `None` where the object has no such view.
+fn push_object_elements(
+    vm: &mut Vm,
+    value: Value,
+    written: bool,
+    entry: &mut LoopEntry,
+) -> Option<Option<()>> {
+    if !written {
+        let (elements, length) = vm.object_elements_view(value)?;
+        return Some(push_run(entry, elements, length, length));
+    }
+    vm.object_elements_store_view(value, |view| push_wide_view(entry, view))
+}
+
+/// Pushes a writable wide view of an exclusive backing to `entry`, as its raw run.
+fn push_wide_view(entry: &mut LoopEntry, view: WideView<'_>) -> Option<()> {
+    // SAFETY: the loop region stores through this base only while the view's edge is alive, which
+    // the region's entry guarantees: a change that retires the proofs ends the entry first.
+    let base = unsafe { view.base() };
+    push_run(entry, base, view.len(), view.capacity())
+}
+
+/// Pushes the raw run of `len` values at `elements`, with `capacity`, to `entry`.
+fn push_run(entry: &mut LoopEntry, elements: *mut Value, len: usize, capacity: usize) -> Option<()> {
     entry.push_array(NonNull::new(elements)?, len, capacity)
 }

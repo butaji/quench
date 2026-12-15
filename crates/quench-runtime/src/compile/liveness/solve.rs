@@ -341,7 +341,7 @@ pub fn add_suspended_exception_roots<M: LiveMask>(function: &Function, live: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::{Instr, Successors};
+    use crate::bytecode::{Instr, Register, Successors};
 
     #[test]
     fn a_word_solve_equals_the_wide_solve_it_stands_for() {
@@ -355,9 +355,27 @@ mod tests {
         let mut program = crate::Engine::specialize_unspecialized("", "wide-solve.js").unwrap();
         let function = &mut program.functions[0];
         function.code = vec![
-            Instr::new(Op::Move, 1, 0, 0, 0),
-            Instr::new(Op::Move, 2, 1, 0, 0),
-            Instr::new(Op::Jump, 0, 0, 0, 0),
+            Instr::new(
+                Op::Move,
+                1,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Move,
+                2,
+                1,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Jump,
+                0,
+                0,
+                0,
+                0,
+            ),
         ];
         for registers in [3, u64::BITS as u16, u64::BITS as u16 + 1] {
             function.registers = registers;

@@ -216,7 +216,7 @@ impl Registers<'_> {
 
     /// The home holding `register`'s value before the step: the one its slot's class names.
     fn home(&self, register: Register) -> Option<(Variable, Rep)> {
-        let at = usize::from(register);
+        let at = register.index();
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
@@ -240,7 +240,7 @@ impl Registers<'_> {
         register: Register,
     ) -> Option<Option<(ir::Value, Rep)>> {
         let home = self.fact(register);
-        let slot = *self.before.slots.get(usize::from(register))?;
+        let slot = *self.before.slots.get(register.index())?;
         let constant = slot.value.word.as_constant().is_some();
         let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
         let objects = Type::language(quench_runtime::ValueType::Object)
@@ -284,12 +284,12 @@ impl Homes for Registers<'_> {
     }
 
     fn proven_type(&self, register: Register) -> Option<Type> {
-        self.before.slots.get(usize::from(register)).map(|slot| slot.ty)
+        self.before.slots.get(register.index()).map(|slot| slot.ty)
     }
 
     fn int32_home(&self, operand: Operand) -> bool {
         match operand.register_index() {
-            Some(reg) => self.reps.get(usize::from(reg)).and_then(Reps::one) == Some(Rep::Int32),
+            Some(reg) => self.reps.get(reg.index()).and_then(Reps::one) == Some(Rep::Int32),
             None => constant_is_int32(self.module.program, operand),
         }
     }
@@ -308,7 +308,7 @@ impl Homes for Registers<'_> {
             return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
         }
         let rep = self.fact(register);
-        match self.before.slots.get(usize::from(register)) {
+        match self.before.slots.get(register.index()) {
             Some(&slot) if slot != Slot::UNSET => fitted(slot, rep),
             _ => rep_slot(rep, None),
         }
@@ -340,7 +340,7 @@ impl Homes for Registers<'_> {
         value: ir::Value,
         rep: Rep,
     ) {
-        let at = usize::from(register);
+        let at = register.index();
         if rep == Rep::Static {
             return;
         }

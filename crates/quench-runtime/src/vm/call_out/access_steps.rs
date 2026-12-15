@@ -2,6 +2,7 @@
 //! stores.
 
 use super::*;
+use crate::staged::{Strict, Sloppy};
 
 impl Vm {
     /// The named store `store` at `site` (`NumericFrame::field_store`): to the object register it names, else to
@@ -22,7 +23,10 @@ impl Vm {
                 self.checked_this_binding(p, frame)?
             }
         };
-        self.set_field_cached(p, object, store.atom, value, store.site, store.strict)
+        match store.strict {
+            true => self.set_field_cached::<Strict>(p, object, store.atom, value, store.site),
+            false => self.set_field_cached::<Sloppy>(p, object, store.atom, value, store.site),
+        }
     }
 
     /// The keyed store `store` at `site` (`NumericFrame::element_store`), strict where the store or the function is.
@@ -35,7 +39,10 @@ impl Vm {
         let [object, index, value] = [store.object, store.index, store.value]
             .map(|register| self.owner_register(site.owner, register));
         let strict = store.strict || p.function(site.function as usize).strict;
-        self.set_index_mode(p, object, index, value, strict)
+        match strict {
+            true => self.set_index_mode::<Strict>(p, object, index, value),
+            false => self.set_index_mode::<Sloppy>(p, object, index, value),
+        }
     }
 
     /// The named read `lookup` of frame `frame` at resume PC `pc`: a nested chain's value, or the atom's value

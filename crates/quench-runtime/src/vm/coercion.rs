@@ -27,7 +27,7 @@ pub fn numeric_unary(op: u32) -> bool {
 
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         let names = self.atom.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
@@ -387,7 +387,7 @@ impl Vm {
             crate::staged::TruthRule::Coercive => self.truthy(v),
             crate::staged::TruthRule::NullishOrFalse => {
                 crate::staged::value::nullish_or_false_truthy(
-                    &mut crate::staged::Concrete::new(std::ptr::null()),
+                    &mut crate::staged::Concrete::new(),
                     v.to_bits(),
                 )
             }
@@ -404,10 +404,7 @@ impl Vm {
     pub(super) fn is_html_dda(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         )
     }
 }
@@ -475,24 +472,15 @@ pub fn immediate_typeof_index(value: Value) -> Option<usize> {
 /// zero, the IsHTMLDDA object, and every other cell truthy.
 #[inline(never)]
 pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
-    if let Some(length) = heap
-        .string_bases()
-        .and_then(|bases| crate::staged::string_length::concrete_string_length(bases, v))
-    {
-        return length != Value::integer(0);
-    }
-    if let Some(text) = heap.string(v) {
-        return !text.is_empty();
+    if let Some(length) = crate::staged::string_length::concrete_string_length(heap, v) {
+        return length != 0;
     }
     match heap.get(v) {
         Some(Cell::ExactInt64(value)) => *value != 0,
         Some(Cell::BigInt(value)) => !value.is_zero(),
         _ => !matches!(
             heap.function(v),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         ),
     }
 }

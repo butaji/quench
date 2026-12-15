@@ -1,6 +1,7 @@
 //! TypedArray element access: fill and copy.
 
 use super::*;
+use crate::heap::BufferState;
 
 /// One side of an element copy: a typed array's element kind, backing buffer and byte offset.
 #[derive(Clone, Copy)]
@@ -70,15 +71,13 @@ impl Vm {
 
     /// Whether `view`'s buffer is attached and not shared, and the view's length covers its first `end` elements.
     fn fill_reaches(&self, view: TypedArrayView, end: usize) -> bool {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            shared: false,
-            ..
-        }) = self.heap.get(view.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(view.buffer)
         else {
             return false;
         };
+        if state.detached() || state.shared() {
+            return false;
+        }
         view.length
             .within(view.offset, view.kind.width(), bytes.len())
             .is_some_and(|elements| end <= elements)
@@ -133,7 +132,7 @@ impl Vm {
         let Some(dst) = self.copy_side(target) else {
             unreachable!("typed copy target was validated");
         };
-        if src.kind.is_bigint() != dst.kind.is_bigint() {
+        if !src.kind.same_content_type(dst.kind) {
             return Err(self.type_error(p, super::super::operations::MIXED_BIGINT_TYPES.into()));
         }
         Ok((src, dst))

@@ -224,7 +224,7 @@ fn assert_loop_left_at_store(compiled: &Vm, function_id: usize) {
         panic!("one source loop, one OSR site: {osr:?}")
     };
     assert!(
-        !site.admitted && site.native_region_runs == 0,
+        !site.admitted && site.runs == 0,
         "every iteration leaves at the store: {site:?}"
     );
     assert_eq!(

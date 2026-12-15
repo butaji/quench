@@ -1,5 +1,4 @@
 //! dispatch_fast: nested reads.
-#![allow(unused_imports)]
 use super::*;
 use quench_edge::LayoutId;
 
@@ -162,7 +161,7 @@ pub(super) unsafe fn requicken_nested(
     let Some((second_layout, slot)) = nested_hinted_hop(cx, i, cache, first) else {
         return;
     };
-    let Some(handler) = (unsafe { formed_nested_handler(cx, r, ip, site.base, second_layout) })
+    let Some((handler, proof)) = (unsafe { crate::dispatch_fast::proof::sites::prove_nested_formed(cx, r, ip, site.base, second_layout) })
     else {
         return;
     };
@@ -170,7 +169,7 @@ pub(super) unsafe fn requicken_nested(
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
     unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, site.base) };
-    requicken(cx, ip, handler);
+    requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
 /// The second hop's layout and the slot of the field cache entry `cache`, where the record `i` hints a
@@ -191,7 +190,7 @@ fn nested_hinted_hop(
     {
         return None;
     }
-    Some((record.layout_id(), entry.slot))
+    Some((record.layout_id(), entry.staged_slot()))
 }
 
 /// The formed row of the nested read at `ip`, whose base is `base` and whose intermediate object has
@@ -199,7 +198,7 @@ fn nested_hinted_hop(
 ///
 /// # Safety
 /// As `requicken_nested`.
-unsafe fn formed_nested_handler(
+pub(super) unsafe fn formed_nested_handler(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,

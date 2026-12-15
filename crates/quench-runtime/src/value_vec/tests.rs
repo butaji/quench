@@ -49,11 +49,10 @@ const RAW_WORD_ACCESS: &[&str] = &[
 /// go down; a new access belongs in `staged` or `value_vec`, or goes through the arena's accessors.
 const RAW_WORD_ACCESS_ALLOWED: &[(&str, usize)] = &[
     ("heap/access/native_marking.rs", 1),
-    ("heap/property_reads.rs", 6),
-    ("heap/property_stores.rs", 4),
+    ("heap/property_reads.rs", 4),
+    ("heap/property_stores.rs", 3),
     ("heap/property_writes.rs", 1),
     ("heap/store_gate.rs", 1),
-    ("vm/object.rs", 2),
 ];
 
 /// Whether `file` (relative to `src`) holds only tests: a `tests` or `*_tests` module file or directory.

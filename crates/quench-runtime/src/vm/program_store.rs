@@ -24,8 +24,8 @@ mod wasm_tier;
 pub(super) use wasm_tier::WasmTierState;
 
 use crate::vm::tier_policy::{
-    JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES,
-    WARMUP_RUNS, WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
+    JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, JS_JIT_MAX_FUNCTIONS, JS_JIT_MAX_MAPPED_BYTES,
+    WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
     WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_MODULE_MIN_COVERAGE,
     WASM_MODULE_WEIGHED_FUNCTIONS,
 };
@@ -48,6 +48,8 @@ mod handoff_tiers;
 mod js_jit_counters;
 mod lane_view_cells;
 mod tier_managers;
+mod unit_runs;
+use unit_runs::{loop_heads, unit_run_counts};
 
 use code_budget::*;
 use entry_facts::*;
@@ -128,10 +130,11 @@ struct ProgramEntry {
     /// Its materialized constants, with room for those its first-call chunks append, which
     /// never move them (`AppendVec`).
     constants: crate::bytecode::append_vec::AppendVec<Value>,
-    /// The elements of the constant array literals that ran, by their first constant: few
-    /// programs run any, so a table dense over every constant touched a page per 256 of them
-    /// for nothing (an indirect eval of a 2 MB bundle, every load).
-    const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
+    /// The holder array of each constant array literal that ran, by its first constant and its
+    /// count: the holder owns the run the literals share (`Vm::const_array_elements`), and the
+    /// program roots it. Few programs run any, so a table dense over every constant touched a
+    /// page per 256 of them for nothing (an indirect eval of a 2 MB bundle, every load).
+    const_arrays: FxHashMap<(u32, u32), Value>,
     /// The source texts `Function.prototype.toString` made, by function; the table ends at the
     /// highest function printed.
     function_sources: Vec<Option<Value>>,
@@ -139,10 +142,10 @@ struct ProgramEntry {
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
     /// The one object each receiver-only literal site evaluates to while it cannot escape
     /// (`RegExpLiteralSite::receiver`, `Vm::regexp_literal_receiver`).
-    regexp_receivers: Vec<Option<Value>>,
+    regexp_receivers: Vec<Option<crate::vm::cache_dependents::HeldCache<Value>>>,
     /// The one object each callee-argument literal site shares while it cannot escape
     /// (`Vm::regexp_literal_argument_of`).
-    regexp_arguments: Vec<Option<RegExpArgumentShare>>,
+    regexp_arguments: Vec<Option<crate::vm::cache_dependents::HeldCache<RegExpArgumentShare>>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -163,9 +166,16 @@ struct ProgramEntry {
     raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>>,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
-    /// Per function: the runs it has made without its lane view (`entry_lane_view`,
-    /// `call_may_derive_in_lane`), up to `WARMUP_RUNS`.
-    lane_deferred: Vec<std::cell::Cell<u8>>,
+    /// `runs(u)` per function: the runs each unit has made, as its counted edges saw them
+    /// (`unit_runs`). Lane views defer their derivation until a function's runs are due, and
+    /// Wasm functions promote by theirs.
+    unit_runs: Vec<std::cell::Cell<u32>>,
+    /// The program's loops, sorted by (function, header pc): a loop's dense index is its position.
+    loop_heads: Box<[(u32, u32)]>,
+    /// Back edges taken per loop, parallel to `loop_heads` (`ProgramStore::loop_back_edge_due`).
+    loop_runs: Vec<std::cell::Cell<u32>>,
+    /// Per function: whether it loops, scanned once (`ProgramStore::function_loops`).
+    loop_flags: Vec<std::cell::Cell<u8>>,
     /// The program's compiled functions, once the compiled mode first calls
     /// one; `Some(None)` records that none compile.
     compiled: Option<Option<Rc<crate::vm::engine_types::CompiledProgram>>>,
@@ -342,7 +352,7 @@ fn next_context_epoch_base() -> u64 {
 /// candidates past the payback model so guarded exits can be tested independently of profitability
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
-    if crate::vm::engine_calls::jit_wasm_selective_enabled() {
+    if crate::trace::Dev::WasmSelective.on() {
         WasmModuleCompile::NEVER
     } else {
         WasmModuleCompile::ADAPTIVE
@@ -445,16 +455,6 @@ fn write_json_string(output: &mut impl std::io::Write, value: &str) -> std::io::
         }
     }
     write!(output, "\"")
-}
-
-/// Count one view-less run of a function; true once its deferred runs are complete.
-fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
-    let held = runs.get();
-    if held & loops::DEFERRED_RUNS >= WARMUP_RUNS {
-        return true;
-    }
-    runs.set(held + 1);
-    false
 }
 
 #[cfg(test)]

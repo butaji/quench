@@ -29,8 +29,8 @@ impl Vm {
         if length >= osr_loop::MAX_INDEXED_LENGTH || !self.prototypes_hold_no_index(array) {
             return None;
         }
-        // A Number store logs nothing.
-        let room = self.unlogged_array_reserve_append(array)?;
+        let (before, room) = self.reserve_record_array_element(array)?;
+        self.charge_payload_growth((room - before) * size_of::<Value>());
         (!self.collection_due()).then_some(room.min(osr_loop::MAX_INDEXED_LENGTH))
     }
 }

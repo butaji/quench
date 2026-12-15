@@ -33,16 +33,17 @@ pub fn step(
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
-    if !admitted(plans, instruction.op().staged()) {
+    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
+        return Ok(None);
+    };
+    // A projected no-op has no residual access requiring a plan.
+    if !matches!(operation, staged::Operation::Nop) && !admitted(plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
-        return Ok(None);
-    };
     let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
     settle(builder, homes, plans, instruction, step, called)
 }
@@ -56,6 +57,7 @@ fn complete_plans(
 ) -> Result<(), Residue> {
     use staged::abstract_frame::Effect;
     let effect = homes.snapshot().and_then(|s| s.effect);
+    views::prepare(builder, homes, plans, effect)?;
     if let Some(Effect::Constant(value)) = effect
         && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
     {
@@ -149,12 +151,15 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
         Some(Decoder::Value) => value_admitted(plans),
         Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
-        Some(Decoder::Element) => {
-            plans.element_read.is_some() || plans.element_store.is_some() || plans.named.is_some()
-        }
+        Some(Decoder::Element) => element_admitted(plans),
         Some(other) => access_admitted(plans, other),
         None => false,
     }
+}
+
+fn element_admitted(plans: ClosedPlans) -> bool {
+    plans.local_element.is_some() || plans.element_read.is_some()
+        || plans.element_store.is_some() || plans.named.is_some()
 }
 
 /// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.

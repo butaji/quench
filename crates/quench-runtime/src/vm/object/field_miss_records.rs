@@ -1,5 +1,7 @@
 //! Field-miss records: the data value a miss resolves to and the shaped entry it records.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -19,10 +21,7 @@ impl Vm {
         }
         let function_receiver =
             object.direct_object_index().is_none() && self.heap.function(object).is_some();
-        if let Some((hit, _, proof)) =
-            self.cached_inherited_field_value(site, receiver, function_receiver)
-        {
-            let value = self.finish_inherited_field_hit(hit, proof);
+        if let Some((value, _)) = self.cached_inherited_field_value(site, receiver, function_receiver) {
             return Some(value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
@@ -33,8 +32,8 @@ impl Vm {
             return Some(self.record_data_field_hit(site, slot, entry, value));
         }
         let shape_holds_own = self.shape_holds_own_name(object, atom);
-        let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
-        self.record_walked_inherited_field(site, cache, &shapes);
+        let (cache, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
+        self.record_walked_inherited_field(site, cache);
         Some(value)
     }
 
@@ -44,54 +43,34 @@ impl Vm {
         &self,
         object: Value,
         receiver: &Object,
-        own: Option<usize>,
+        own: Option<SlotIndex>,
         atom: Atom,
-    ) -> Option<(FieldCache, usize, Value)> {
+    ) -> Option<(FieldCache, SlotIndex, Value)> {
         if let Some(slot) = own
-            && let Some(value) = self.heap.property_get(receiver, slot)
+            && let Some(value) = self.heap.property_get(receiver, slot.index())
         {
-            let entry = FieldCache::own_formed(receiver, slot as u16);
+            let entry = FieldCache::own_formed(receiver, slot);
             return Some((entry, slot, value));
         }
         let (holder_shape, holder_id, slot, value) =
             self.immediate_prototype_data_field(object, atom)?;
-        if slot >= FIELD_CACHE_SLOT_CAPACITY {
+        if slot.index() >= FIELD_CACHE_SLOT_CAPACITY {
             return None;
         }
         let entry = FieldCache {
             receiver: receiver.shape(),
             holder: holder_shape,
-            slot: slot as u16,
+            slot,
             holder_id,
         };
         Some((entry, slot, value))
     }
 
     /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
-    fn record_walked_inherited_field(
-        &mut self,
-        site: usize,
-        cache: InheritedFieldCache,
-        shapes: &[ShapeId; INHERITED_FIELD_CACHE_MAX_DEPTH],
-    ) {
+    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
         if self.field_cache_records(site) {
-            self.note_field_cache_write(site);
-            let depth = usize::from(cache.depth);
-            self.record_inherited_field(site, cache, &shapes[..depth]);
+            self.record_inherited_field(site, cache);
         }
-    }
-
-    /// The inherited data field `field_miss_data_value` answers from a recorded entry: its
-    /// walk's proof is kept, and the hit is counted.
-    fn finish_inherited_field_hit(
-        &mut self,
-        hit: FieldCacheHit,
-        proof: Option<InheritedChainProof>,
-    ) -> Value {
-        if let Some(proof) = proof {
-            self.prove_inherited_chain(proof);
-        }
-        hit.value
     }
 
     /// Records the data field `field_miss_data_value` read at `slot` as `entry`, for the next
@@ -99,11 +78,11 @@ impl Vm {
     fn record_data_field_hit(
         &mut self,
         site: usize,
-        slot: usize,
+        slot: SlotIndex,
         entry: FieldCache,
         value: Value,
     ) -> Value {
-        if slot < FIELD_CACHE_SLOT_CAPACITY {
+        if slot.index() < FIELD_CACHE_SLOT_CAPACITY {
             self.record_field_cache(site, entry);
         }
         value
@@ -130,7 +109,7 @@ impl Vm {
         &self,
         object: Value,
         receiver: &Object,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
         atom: Atom,
     ) -> bool {
         if slot.is_some() && !self.shape_may_have_accessors(receiver.shape()) {
@@ -147,7 +126,7 @@ impl Vm {
     /// Whether `object`'s property at `slot` is an accessor (`slot_attributes`), without
     /// building its attributes: a shape that may hold no accessor answers at once.
     #[inline(always)]
-    pub(super) fn slot_holds_accessor(&self, object: &Object, slot: usize) -> bool {
+    pub(super) fn slot_holds_accessor(&self, object: &Object, slot: SlotIndex) -> bool {
         self.shape_may_have_accessors(object.shape())
             && self
                 .shape_slot_attributes(object.shape(), slot)
@@ -160,7 +139,7 @@ impl Vm {
     pub(super) fn slot_holds_accessor_part(
         &self,
         object: &Object,
-        slot: usize,
+        slot: SlotIndex,
         stores: bool,
     ) -> bool {
         self.slot_holds_accessor(object, slot)

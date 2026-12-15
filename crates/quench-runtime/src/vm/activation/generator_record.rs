@@ -2,6 +2,8 @@
 
 use super::{AsyncGeneratorRequest, Resumption, Continuation, FrameRecord};
 use crate::Value;
+use crate::bytecode::Register;
+use std::marker::PhantomData;
 use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use std::collections::VecDeque;
 
@@ -30,6 +32,36 @@ pub(crate) enum GeneratorLife {
     AwaitingReturn,
     /// Finished: every resumption completes at once.
     Completed,
+}
+
+/// The states a `GeneratorLife` is in, as types for `Gen`.
+pub mod generator_state {
+    /// `GeneratorLife::Suspended`: parked at a `yield`, with a frame to resume.
+    pub struct Suspended;
+    /// `GeneratorLife::Windowed`: running as a lane activation over the parked frame's registers.
+    pub struct Windowed;
+}
+
+/// A proof that a generator record is in state `S`, carrying the frame window it stands for. Only the record's
+/// transition functions mint one, after they check the stored state; a state's token is consumed by the transition
+/// out of that state, so a stale or repeated transition does not compile.
+pub struct Gen<S> {
+    window: (*mut FrameRecord, Option<Register>),
+    state: PhantomData<S>,
+}
+
+impl<S> Gen<S> {
+    fn mint(window: (*mut FrameRecord, Option<Register>)) -> Self {
+        Self {
+            window,
+            state: PhantomData,
+        }
+    }
+
+    /// The frame's address and the register that takes the sent value, which the window runs over.
+    pub fn window(&self) -> (*mut FrameRecord, Option<Register>) {
+        self.window
+    }
 }
 
 /// The snapshot's tags for the state a `GeneratorLife` projects to (`GeneratorRecord::parts`),
@@ -186,7 +218,7 @@ impl GeneratorRecord {
     /// that takes the sent value (`Continuation::begin_window`); `None`, leaving the generator
     /// as it was, when it holds no frame to resume.
     #[inline(always)]
-    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<u16>)> {
+    pub(crate) fn resume_windowed(&mut self) -> Option<(*mut FrameRecord, Option<Register>)> {
         if !self.parks_resumable() {
             return None;
         }
@@ -197,12 +229,14 @@ impl GeneratorRecord {
     }
 
     /// The frame of a suspended generator, not busy, which a lane resumes over its register file
-    /// (`resume_suspended_window`), and the register that takes the value the resume sends.
-    /// The frame's address, which its box keeps while the record parks it.
+    /// (`resume_suspended_window`), with the register that takes the value the resume sends. The
+    /// state is checked here, once: the token it mints proves it.
     #[inline(always)]
-    pub fn suspended_frame(&mut self) -> Option<(*mut FrameRecord, Option<u16>)> {
+    pub fn suspended_frame(&mut self) -> Option<Gen<generator_state::Suspended>> {
         match &mut self.life {
-            GeneratorLife::Suspended(continuation) => Some(continuation.begin_window()),
+            GeneratorLife::Suspended(continuation) => {
+                Some(Gen::mint(continuation.begin_window()))
+            }
             _ => None,
         }
     }
@@ -210,9 +244,12 @@ impl GeneratorRecord {
     /// The suspended generator whose frame `suspended_frame` found resumes as a lane activation
     /// over its register file: the continuation stays in the record, which runs `Windowed`.
     #[inline(always)]
-    pub(crate) fn resume_suspended_window(&mut self) {
-        debug_assert!(matches!(self.life, GeneratorLife::Suspended(_)));
+    pub(crate) fn resume_suspended_window(
+        &mut self,
+        suspended: Gen<generator_state::Suspended>,
+    ) -> Gen<generator_state::Windowed> {
         self.rewrap(GeneratorLife::Windowed);
+        Gen::mint(suspended.window)
     }
 
     /// The frame of a windowed run, in place.
@@ -231,7 +268,7 @@ impl GeneratorRecord {
     pub(crate) fn park_windowed(
         &mut self,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<Register>,
         busy: bool,
     ) {
         let GeneratorLife::Windowed(continuation) = &mut self.life else {

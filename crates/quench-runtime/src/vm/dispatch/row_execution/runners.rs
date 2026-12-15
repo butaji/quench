@@ -24,7 +24,7 @@ impl Vm {
         ) {
             RowRun::Done(_) => Ok(StepResult::Continue),
             RowRun::Stop(stop) => stop,
-            RowRun::Declined => self.run_declined_row(p, f, i, *pc, allow_inline_calls),
+            RowRun::Declined => self.run_declined_row(p, f, i, pc, allow_inline_calls),
         }
     }
 
@@ -34,9 +34,16 @@ impl Vm {
         p: &ResidualProgram,
         f: usize,
         i: WideInstruction,
-        pc: usize,
+        pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
+        if matches!(
+            i.op(),
+            crate::bytecode::Op::CountedLoopPrep | crate::bytecode::Op::CountedLoopStep
+        ) {
+            self.run_declined_counted_loop(p, f, i, pc)?;
+            return Ok(StepResult::Continue);
+        }
         // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
         // names, a Number row's miss); the VM's general unary (`Vm::unary`) answers every operand.
         if crate::staged::computes_unary(i.op()) {
@@ -45,7 +52,7 @@ impl Vm {
         // A named read whose row leaves (a form its decode or plan does not take) is the VM's named read
         // (`load_field_step`), completed as the record asks: a `this` write, a return.
         if crate::staged::reads_named_field(i.op()) {
-            return self.run_declined_named_read(p, f, i, pc, allow_inline_calls);
+            return self.run_declined_named_read(p, f, i, *pc, allow_inline_calls);
         }
         // A `Return` of no values, which the staged decoder refuses, settles its count as the
         // general loop's return arm does.
@@ -59,6 +66,28 @@ impl Vm {
         );
         self.settle_return_count(i.returns_no_values());
         Ok(StepResult::Return(self.read(f, i.register_a())))
+    }
+
+    /// A counted-loop row the staged frame declined, run by the VM's general path (`vm::counted_loop`). Its edge is the
+    /// skip of `CountedLoopPrep` and the head of `CountedLoopStep`, both the instruction's target.
+    fn run_declined_counted_loop(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: &mut usize,
+    ) -> Result<(), JsError> {
+        let jump = match i.op() {
+            crate::bytecode::Op::CountedLoopPrep => self.counted_loop_prepare(p, f, i.a())?,
+            _ => self.counted_loop_advance(f, i.a(), i.b()),
+        };
+        if jump {
+            *pc = i.jump_target() as usize;
+            self.frames[f].pc = *pc;
+            self.frames[f].pc_is_resume = false;
+            self.maybe_collect(p);
+        }
+        Ok(())
     }
 
     /// A unary the staged row declined, run by the VM's general unary (`Vm::unary`).

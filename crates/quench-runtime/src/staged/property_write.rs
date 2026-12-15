@@ -5,7 +5,7 @@
 
 use quench_edge::Held;
 use crate::staged::{AllocKind, CallKind};
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
@@ -27,14 +27,16 @@ type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
 /// with the fact the frame proved of its type.
 #[inline(always)]
-pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match frame.plans().store_plan(site) {
+    let plans = frame.plans();
+    let plan = plans.store_plan(site);
+    match plan {
         Some(StorePlan::Sealed(place)) => {
             return sealed_store(stage, frame, (value, base), place, miss);
         }
@@ -43,20 +45,13 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     }
     let fact = frame.value_fact(value);
     let tagged = frame.tagged(stage, value);
-    store_value(
-        stage,
-        frame,
-        base,
-        (tagged, fact),
-        tagged,
-        (atom, site),
-        miss,
-    )
+    // Preserve the frame's reads even when the host must perform the store.
+    store_planned(stage, frame, (base, (atom, site), miss), (tagged, fact), plan?)
 }
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
 #[inline(always)]
-pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
@@ -64,7 +59,9 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    store_value(stage, frame, base, (value, fact), value, (atom, site), miss)
+    let plans = frame.plans();
+    let plan = plans.store_plan(site)?;
+    store_planned(stage, frame, (base, (atom, site), miss), (value, fact), plan)
 }
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
@@ -96,38 +93,20 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     Some(word)
 }
 
-/// The store of `stored` through `site`'s plan: in place by its arms, else by the VM's completion,
-/// which reads the tagged word from `source`.
+/// Each plan's route. The host completion reads the same word that an
+/// in-place arm stores, irrespective of whether a register names it.
 #[inline(always)]
-fn store_value<S: Stage, F: PropertyFrame<S>>(
+fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    base: Option<Register>,
-    stored: Stored<S::Word>,
-    source: S::Word,
-    (atom, site): (u32, u16),
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let plans = frame.plans();
-    let plan = plans.store_plan(site)?;
-    store_planned(
-        stage,
-        frame,
-        (base, (atom, site), source, miss),
-        stored,
-        plan,
-    )
-}
-
-/// The store of `stored` through one plan: each plan's route, one arm per variant.
-#[inline(always)]
-fn store_planned<S: Stage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    ctx: Operands<S::Word, S::Miss>,
+    (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
     stored: Stored<S::Word>,
     plan: StorePlan<'_>,
 ) -> Option<S::Word> {
+    if const { F::Plans::ALWAYS_EMPTY } {
+        return None;
+    }
+    let ctx = (base, site, stored.0, miss);
     match plan {
         StorePlan::Entry => entry_store(stage, frame, ctx),
         StorePlan::Own { arms, join } => arms_store(stage, frame, ctx, (arms, join), stored),
@@ -170,7 +149,7 @@ fn entry_store<S: Stage, F: PropertyFrame<S>>(
 /// The store of a layout site (`StorePlan::Layout`): in place where the record's own word proves its
 /// layout, else the VM's completion of the tagged word.
 #[inline(always)]
-fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn layout_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -235,7 +214,7 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a cell site (`StorePlan::Cell`): the receiver's object part, which the frame
 /// reaches, takes the store in place past its layout guard and the receiver's own barrier.
 #[inline(always)]
-fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, _, source, miss): Operands<S::Word, S::Miss>,
@@ -263,7 +242,7 @@ fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// receiver's shape, else the VM's completion.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn arms_store<S: Stage, F: PropertyFrame<S>>(
+fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
@@ -350,7 +329,7 @@ fn tagged_through_layout<S: Stage>(
 /// the run's admission, the receiver's record, then the hinted own store, whose layout
 /// compare is the whole shape and form proof.
 #[inline(always)]
-fn layout_store<S: Stage, F: PropertyFrame<S>>(
+fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -362,7 +341,7 @@ fn layout_store<S: Stage, F: PropertyFrame<S>>(
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(stage, at.record, record_id, id, true, slot, value, miss)
+    own_store(stage, at.record, record_id, id, true, slot, (value, Type::ANY), miss)
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot

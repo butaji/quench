@@ -121,10 +121,9 @@ fn return_writes(
     events: &mut Events,
 ) {
     if instruction.op().is_return() {
-        events.writes.push((
-            Key::Return(ctx.id),
-            state[usize::from(instruction.register_a())],
-        ));
+        events
+            .writes
+            .push((Key::Return(ctx.id), state[instruction.register_a().index()]));
     } else if instruction.returns_from_frame() {
         events.writes.push((Key::Return(ctx.id), value));
     }
@@ -134,7 +133,7 @@ fn return_writes(
 fn define_registers(instruction: WideInstruction, state: &mut [AotSlot], value: AotSlot) {
     let defined = instruction.defined_register();
     for register in instruction.written_registers() {
-        state[usize::from(register)] = if Some(register) == defined {
+        state[register.index()] = if Some(register) == defined {
             value
         } else {
             AotSlot::UNKNOWN
@@ -183,19 +182,18 @@ pub(super) fn field_owner(
             }
         };
     }
-    match decoded(instruction) {
-        Some(Operation::SetField {
-            base: Some(base), ..
-        }) => state.get(usize::from(base)).copied(),
-        Some(Operation::SetField { base: None, .. }) if !ctx.is_root => Some(this_fact(ctx)),
-        _ => None,
+    let set = decoded(instruction).and_then(Operation::as_set_field)?;
+    match set.base {
+        Some(base) => state.get(base.index()).copied(),
+        None if !ctx.is_root => Some(this_fact(ctx)),
+        None => None,
     }
 }
 
 /// The fact of a field lookup's base: its register's, or the function's own `this`.
 fn base_fact(ctx: &Ctx<'_>, base: crate::bytecode::FieldBase, state: &[AotSlot]) -> Option<AotSlot> {
     match base.register_index() {
-        Some(register) => state.get(usize::from(register)).copied(),
+        Some(register) => state.get(register.index()).copied(),
         None if base == crate::bytecode::FieldBase::THIS && !ctx.is_root => Some(this_fact(ctx)),
         None => None,
     }

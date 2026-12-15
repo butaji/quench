@@ -44,7 +44,8 @@ impl Vm {
         if self.fast_arm(s, arm, ins, instruction_pc) {
             return None;
         }
-        Some(self.general_step(s, arm, ins, instruction_pc))
+        let step = self.general_step(s, arm, ins, instruction_pc);
+        Some(step)
     }
 
     /// The step of an instruction no fast arm completed. Returns and inline calls produce their
@@ -212,7 +213,7 @@ impl Vm {
     fn take_jump(&self, s: &mut GeneralLoop<'_>, ins: WideInstruction, instruction_pc: usize) {
         s.pc = ins.jump_target() as usize;
         if s.pc <= instruction_pc {
-            self.note_back_edge(&mut s.cursor, instruction_pc + 1 - s.pc);
+            self.note_back_edge(&mut s.cursor, s.pc, instruction_pc + 1 - s.pc);
         }
     }
 

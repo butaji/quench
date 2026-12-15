@@ -232,7 +232,7 @@ impl Vm {
         p: &ResidualProgram,
         owner: StopOwner,
         frame: Option<Box<super::Frame>>,
-        (value, destination): (Value, u16),
+        (value, destination): (Value, Register),
     ) -> Stop {
         match (owner, frame) {
             (StopOwner::Generator(generator), frame) => {
@@ -257,7 +257,7 @@ impl Vm {
         p: &ResidualProgram,
         owner: StopOwner,
         frame: Option<Box<super::Frame>>,
-        (value, destination): (Value, u16),
+        (value, destination): (Value, Register),
         delegated: Option<Value>,
     ) -> Stop {
         match (owner, frame) {
@@ -336,7 +336,7 @@ impl Vm {
         resume: AwaitResume,
         frame: Box<super::Frame>,
         value: Value,
-        destination: u16,
+        destination: Register,
     ) -> Result<(), JsError> {
         let continuation = self.suspend_activation(
             frame,
@@ -359,7 +359,7 @@ impl Vm {
         p: &ResidualProgram,
         resume: AwaitResume,
         frame: Box<super::Frame>,
-        (value, destination): (Value, u16),
+        (value, destination): (Value, Register),
         delegated: bool,
     ) -> Result<(), JsError> {
         match resume.role.generator() {

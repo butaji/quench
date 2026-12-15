@@ -1,75 +1,75 @@
 //! Field store paths: polymorphic, uncached and cached [[Set]] of a named field.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
+use crate::staged::Strictness;
 
 impl Vm {
     /// `set_field_cached` past the inline own-data store hits, so only the add half of the cache
     /// can still hit.
     #[inline(never)]
-    pub(super) fn set_field_polymorphic(
+    pub(super) fn set_field_polymorphic<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         // Only an ordinary object reaches the shape cache: a nullish base falls through to the uncached path's TypeError.
         if self.set_field_cache_hit(p, object, atom, value, site) {
             return Ok(());
         }
         if self.is_typed_array_element(object, atom) {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+            return self.set_property_with_program_mode::<S>(p, object, atom, value);
         }
-        self.set_field_uncached(p, object, atom, value, site, strict)
+        self.set_field_uncached::<S>(p, object, atom, value, site)
     }
 
     /// The shape-cache miss path of `set_field_cached`: nullish and primitive bases, proxies,
     /// private names and generic property assignment.
     #[inline(never)]
-    pub(super) fn set_field_uncached(
+    pub(super) fn set_field_uncached<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.set_field_base_checks(p, object, atom, value)? {
             return Ok(());
         }
         if let Some((target, handler)) = self.proxy_parts(object) {
-            return self.set_field_through_proxy(p, object, target, handler, atom, value, strict);
+            return self.set_field_through_proxy::<S>(p, object, target, handler, atom, value);
         }
-        if let Some(res) = self.set_field_intercepted_target(p, object, atom, value, strict) {
+        if let Some(res) = self.set_field_intercepted_target::<S>(p, object, atom, value) {
             return res;
         }
         let own = self.own_property(object, atom).is_some();
-        if self.set_accessor_or_refusal(p, object, atom, value, site, strict, own)? {
+        if self.set_accessor_or_refusal::<S>(p, object, atom, value, site, own)? {
             return Ok(());
         }
         if self.is_array_length_store(object, atom) {
-            return self.set_array_length_field(p, object, value, strict);
+            return self.set_array_length_field::<S>(p, object, value);
         }
         self.set_field_store(p, object, atom, value, site)
     }
 
-    fn set_field_intercepted_target(
+    fn set_field_intercepted_target<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Option<Result<(), JsError>> {
         if !self.is_object_like(object) {
             return Some(if p.key_rule == crate::bytecode::KeyRule::TypedValue {
-                self.set_property_with_program_mode(p, object, atom, value, strict)
+                self.set_property_with_program_mode::<S>(p, object, atom, value)
             } else {
-                self.set_field_on_primitive(p, object, atom, value, strict)
+                self.set_field_on_primitive::<S>(p, object, atom, value)
             });
         }
         let own_val = self.own_property(object, atom);
@@ -82,7 +82,7 @@ impl Vm {
         // in its public prototype chain cannot observe or mediate that write.
         let chain_proxy = !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
         (typed_meta || chain_proxy)
-            .then(|| self.set_property_with_program_mode(p, object, atom, value, strict))
+            .then(|| self.set_property_with_program_mode::<S>(p, object, atom, value))
     }
 
     /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name
@@ -231,7 +231,7 @@ impl Vm {
             return;
         }
         let admits_add = self.object_admits_cached_add(data);
-        if slot <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
+        if slot.index() <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
             self.record_field_write_caches(
                 site,
                 atom,
@@ -247,7 +247,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         (admits_add, added, shape, layout): (bool, bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
+        (data_shape, slot): (ShapeId, SlotIndex),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if admits_add {
@@ -264,7 +264,7 @@ impl Vm {
             FieldCache {
                 receiver: data_shape,
                 holder: NO_FIELD_HOLDER,
-                slot: slot as u16,
+                slot,
                 holder_id: NO_FIELD_HOLDER_LAYOUT,
             },
         );
@@ -277,12 +277,12 @@ impl Vm {
         site: usize,
         atom: Atom,
         (added, shape, layout): (bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
+        (data_shape, slot): (ShapeId, SlotIndex),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if added
             && data_shape != shape
-            && slot == self.shapes[shape.index()].storage_len()
+            && slot.index() == self.shapes[shape.index()].storage_len()
             && !self.shape_is_dictionary(shape)
             && let Some(prototype_guard) = add_prototype_guard
         {
@@ -312,7 +312,11 @@ impl Vm {
         let Some((set, cache, proved)) = self.field_add_entry_for(site, shape, atom, link) else {
             return false;
         };
-        let (target_shape, slot, transition) = (cache.target_shape, cache.slot, cache.transition());
+        let (target_shape, slot, transition) = (
+            cache.target_shape,
+            SlotIndex::from_word(u32::from(cache.slot)),
+            cache.transition(),
+        );
         if !proved && !self.prove_field_add_chain(set, shape, atom, link) {
             return false;
         }
@@ -327,7 +331,7 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
@@ -340,7 +344,7 @@ impl Vm {
         site: usize,
         shape: ShapeId,
         atom: Atom,
-    ) -> Option<(usize, &FieldAddCache)> {
+    ) -> Option<(usize, FieldAddCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every non-sentinel
         // index was installed together with its set.
         let set = unsafe { self.field.add_indices.get_unchecked(site) };
@@ -348,10 +352,8 @@ impl Vm {
             return None;
         }
         let set = set as usize;
-        Some((
-            set,
-            unsafe { self.field.add_sets.get_unchecked(set) }.find(shape, atom)?,
-        ))
+        let cache = unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find(shape, atom)?;
+        Some((set, cache))
     }
 
     /// `field_add_entry` for a receiver whose prototype `link` names: the entry whose chain
@@ -363,7 +365,7 @@ impl Vm {
         shape: ShapeId,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<(usize, &FieldAddCache, bool)> {
+    ) -> Option<(usize, FieldAddCache, bool)> {
         // SAFETY: as `field_add_entry`'s.
         let set = unsafe { self.field.add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
@@ -371,7 +373,7 @@ impl Vm {
         }
         let set = set as usize;
         let (cache, proved) =
-            unsafe { self.field.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
+            unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
         Some((set, cache, proved))
     }
 
@@ -383,13 +385,13 @@ impl Vm {
         atom: Atom,
         shape: ShapeId,
         target_shape: ShapeId,
-        slot: u16,
+        slot: SlotIndex,
         value: Value,
     ) {
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
-            .record_property_add_at(object, usize::from(slot), value, target_shape);
+            .record_property_add_at(object, slot.index(), value, target_shape);
         self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 }

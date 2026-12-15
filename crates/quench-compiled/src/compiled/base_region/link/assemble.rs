@@ -71,7 +71,7 @@ pub fn link(
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
     let body: Vec<&Planned> = parts.iter().map(|(part, _)| *part).collect();
-    let entry = entry_rows(layout, &layout.webs.entry_live(&layout.span), 0)?;
+    let entry = entry_rows(layout, &layout.webs.entry_live(&layout.span), 0, layout.arguments)?;
     let (g, n) = (entry.len(), body.len());
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;

@@ -244,7 +244,7 @@ pub const WINDOW_STORAGE: u16 = 3;
 pub struct FrameStorage {
     pub frame: usize,
     pub env: Value,
-    pub slots: *mut crate::heap::EnvironmentSlots,
+    pub slots: *mut usize,
 }
 
 pub const KIND_SCRIPT: u8 = 1;
@@ -279,16 +279,16 @@ pub struct ScriptActivation {
 
 impl Registers {
     #[inline(always)]
-    pub fn get(self, register: u16) -> Value {
+    pub fn get(self, register: Register) -> Value {
         // SAFETY: the view admits only register fields below
         // Function.registers, and frame setup sizes the register file to it.
-        unsafe { *self.0.add(usize::from(register)) }
+        unsafe { *self.0.add(register.index()) }
     }
 
     #[inline(always)]
-    pub fn set(self, register: u16, value: Value) {
+    pub fn set(self, register: Register, value: Value) {
         // SAFETY: as for `get`; no reference into the register file is live.
-        unsafe { *self.0.add(usize::from(register)) = value }
+        unsafe { *self.0.add(register.index()) = value }
     }
 }
 

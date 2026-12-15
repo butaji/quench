@@ -48,7 +48,7 @@ pub(super) fn final_rewrites_and_solve<'a>(
         tables.methods,
         tables.field_sites,
         tables.superinstructions,
-        &|atom| atom_name(atom as usize) == Some("length"),
+        &|atom| atom_name(atom.index()) == Some("length"),
     );
     solve_final_code(function, tables, scratch)
 }

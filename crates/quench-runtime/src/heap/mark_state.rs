@@ -1,6 +1,8 @@
 //! The state a mark walk shares: the collection phase, the mark-bit view and the visit context.
 //! It also holds the object-root trace and the prototypes the last visit pushed.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 

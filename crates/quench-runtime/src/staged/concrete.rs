@@ -1,10 +1,11 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
+use quench_rows::ShapeId;
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{AllocKind, CallKind, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -25,24 +26,76 @@ const LOW_BYTE_MASK: u64 = 0xff;
 /// A byte repeated across a 64-bit word.
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
+/// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
+/// object records, array records, extras records, element runs, environment runs, function records,
+/// string records, iterator records, collection records, Latin-1 units and wide units.
+#[derive(Clone, Copy)]
+pub struct Arenas([u64; 12]);
+
+impl Arenas {
+    /// The twelve bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, object records, array records, extras records, element runs, environment runs,
+    /// function records, string records, iterator records, collection records, and the Latin-1 and wide
+    /// unit arenas (zero where the heap has none).
+    #[inline(always)]
+    pub(crate) fn of(
+        values: &crate::value_vec::ValueArena,
+        objects: u64,
+        arrays: u64,
+        extras: &crate::heap::extras_arena::ExtrasArena,
+        elements: &crate::heap::ElementArena,
+        environment: &crate::heap::EnvironmentRuns,
+        functions: u64,
+        (strings, iterators, collections): (u64, u64, u64),
+        (latin1, wide): (u64, u64),
+    ) -> Self {
+        Self([
+            values.values_base() as u64,
+            objects,
+            arrays,
+            extras.records_base() as u64,
+            elements.runs_base() as u64,
+            environment.base() as u64,
+            functions,
+            strings,
+            iterators,
+            collections,
+            latin1,
+            wide,
+        ])
+    }
+}
+
+/// No arena bases: a stage that resolves no arena id. An id row on it does not compile.
+#[derive(Clone, Copy)]
+pub struct NoArenas;
+
 /// The interpreter's stage: machine words, read from live memory. It knows every condition,
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
-pub struct Concrete {
-    tables: [u64; 2],
+pub struct Concrete<A = NoArenas> {
+    arenas: A,
     /// The heap whose store barrier `store_gate` reads; null where no store runs.
     heap: *const crate::heap::Heap,
 }
 
-impl Concrete {
+impl Concrete<NoArenas> {
     #[inline(always)]
-    pub fn new(property_values: *const crate::Value) -> Self {
+    pub fn new() -> Self {
         Self {
-            tables: [property_values as u64, 0],
+            arenas: NoArenas,
             heap: std::ptr::null(),
         }
     }
+}
 
+impl Default for Concrete<NoArenas> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<A> Concrete<A> {
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
     #[inline(always)]
     fn read<T>(&self, base: u64, offset: i32) -> T {
@@ -56,6 +109,38 @@ impl Concrete {
         // SAFETY: as `read`; a store writes only a live backing or buffer.
         unsafe { ((base as *mut u8).offset(offset as isize) as *mut T).write_unaligned(value) }
     }
+}
+
+impl Concrete<Arenas> {
+    /// The stage of reads over `arenas`: the bases an operation resolves an arena id against.
+    #[inline(always)]
+    pub(crate) fn over(arenas: Arenas) -> Self {
+        Self {
+            arenas,
+            heap: std::ptr::null(),
+        }
+    }
+
+    /// The stage of reads from `heap`'s arenas: the property values, extras records, element runs and
+    /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
+    #[inline(always)]
+    pub fn reading(heap: &crate::heap::Heap) -> Self {
+        Self::over(Arenas::of(
+            &heap.properties,
+            heap.object_record_base().map_or(0, |base| base as u64),
+            heap.array_record_base().map_or(0, |base| base as u64),
+            &heap.extras_arena,
+            &heap.element_arena,
+            &heap.environment_runs,
+            heap.function_record_base().map_or(0, |base| base as u64),
+            (
+                heap.string_record_base().map_or(0, |base| base as u64),
+                heap.iterator_record_base().map_or(0, |base| base as u64),
+                heap.collection_record_base().map_or(0, |base| base as u64),
+            ),
+            heap.string_unit_bases().unwrap_or_default(),
+        ))
+    }
 
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
@@ -68,19 +153,15 @@ impl Concrete {
     #[inline(always)]
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
-        Self {
-            tables: [
-                unsafe { (*heap).arena_values_base() } as u64,
-                unsafe { (*heap).extras_record_base() } as u64,
-            ],
-            heap,
-        }
+        let mut stage = Self::reading(unsafe { &*heap });
+        stage.heap = heap;
+        stage
     }
 }
 
-crate::projection!(Concrete => Concrete);
+crate::projection!([A] Concrete<A> => Concrete);
 
-impl Machine for Concrete {
+impl<A: Copy> Machine for Concrete<A> {
     type Word = u64;
 
     #[inline(always)]
@@ -94,7 +175,39 @@ impl Machine for Concrete {
     }
 }
 
-impl Stage for Concrete {
+impl ArenaStage for Concrete<Arenas> {
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        super::object::walk_prototypes_loop(self, object, target, max_depth)
+    }
+
+    #[inline(always)]
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
+        match table {
+            Table::PropertyValues => self.arenas.0[0],
+            Table::ObjectRecords => self.arenas.0[1],
+            Table::ArrayRecords => self.arenas.0[2],
+            Table::ExtrasRecords => self.arenas.0[3],
+            Table::ElementRuns => self.arenas.0[4],
+            Table::EnvironmentRuns => self.arenas.0[5],
+            Table::FunctionRecords => self.arenas.0[6],
+            Table::StringRecords => self.arenas.0[7],
+            Table::IteratorRecords => self.arenas.0[8],
+            Table::CollectionRecords => self.arenas.0[9],
+            Table::LatinUnits => self.arenas.0[10],
+            Table::WideUnits => self.arenas.0[11],
+            // A static's address: no field to load.
+            Table::Layouts => crate::heap::layouts::table_base() as u64,
+        }
+    }
+}
+
+impl<A: Copy> Stage for Concrete<A> {
     type Proof = ();
     type Cond = bool;
     type Miss = ();
@@ -114,7 +227,7 @@ impl Stage for Concrete {
         unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool {
+    fn shape_in_site(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
         self.shape_in(shape, shapes)
     }
 
@@ -204,8 +317,8 @@ impl Stage for Concrete {
         }
     }
     #[inline(always)]
-    fn shape_in(&mut self, shape: u64, shapes: &[u32]) -> bool {
-        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&shape).is_ok())
+    fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
+        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_raw(shape)).is_ok())
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {
@@ -244,25 +357,6 @@ impl Stage for Concrete {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
-        match table {
-            Table::PropertyValues => self.tables[0],
-            Table::ExtrasRecords => self.tables[1],
-            // A static's address: no field to load.
-            Table::Layouts => crate::heap::layouts::table_base() as u64,
-        }
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]

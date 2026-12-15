@@ -1,8 +1,8 @@
 //! RegExp calls made in place, in the lane, when they run no guest code and raise nothing.
 use super::ascii::ascii_search;
 use super::steady_ascii::IndexStore;
+use quench_rows::SlotIndex;
 use super::*;
-use crate::code_dependencies::IntactFuse;
 
 #[path = "steady/records.rs"]
 mod records;
@@ -34,10 +34,10 @@ impl Vm {
         if let Some(outcome) = self.steady_ascii_direct(receiver, subject, exec, result_used) {
             return Some(outcome);
         }
-        // Proved once, the fuse answers `regexp_exec_is_builtin` with no read of the slot.
-        if !exec
-            && (!self.fuse_intact(IntactFuse::RegExpExec) || !self.regexp_exec_proven(receiver))
-        {
+        // A recorded exec proof names the builtin exec until its RegExpExec fuse breaks; a miss
+        // proves the fuse, so the general path's proof is recorded under it.
+        if !exec && !self.regexp_exec_proven(receiver) {
+            self.prove_realm_exec_fuse();
             return None;
         }
         let read = self.regexp_steady_state(receiver, subject, result_used && exec)?;
@@ -194,8 +194,8 @@ impl Vm {
     }
 
     /// `regexp_exec_is_builtin` where the realm's RegExp record already answers
-    /// (`steady_exec_holds`): a RegExp of that prototype whose shape has no own `exec` (the
-    /// recorded proof), under the exec fuse, finds the builtin there with no read of the slot.
+    /// (`steady_exec_holds`): a RegExp of that prototype whose shape has a recorded exec proof,
+    /// which holds the builtin while its RegExpExec fuse does, so no read of the slot.
     #[inline(always)]
     fn regexp_exec_proven(&self, regexp: Value) -> bool {
         let Some(Cell::RegExp { object, .. }) = self.heap.get(regexp) else {
@@ -209,11 +209,7 @@ impl Vm {
         else {
             return false;
         };
-        let proven = intrinsics.exec_proof.find(object.shape()).is_some();
-        if object.proto() == intrinsics.prototype && proven {
-            return true;
-        }
-        self.regexp_exec_is_builtin(regexp)
+        object.proto() == intrinsics.prototype && intrinsics.exec_proof.find(object.shape()).is_some()
     }
 
     /// The proof of `regexp_builtin_exec_matcher` that `regexp`'s exec is the builtin, without
@@ -235,38 +231,27 @@ impl Vm {
             return false;
         }
         let shape = object.shape();
-        let exec_slot = match intrinsics.exec_proof.find(shape) {
-            Some(exec_slot) => exec_slot,
-            None => match self.prove_regexp_exec(intrinsics, shape) {
-                Some(exec_slot) => exec_slot,
-                None => return false,
-            },
-        };
-        self.prototype_exec_is_builtin(intrinsics, exec_slot)
+        if intrinsics.exec_proof.find(shape).is_some() {
+            return true;
+        }
+        match self.prove_regexp_exec(intrinsics, shape) {
+            Some(exec_slot) => self.prototype_exec_is_builtin(intrinsics, exec_slot),
+            None => false,
+        }
     }
 
     /// Whether the prototype's exec, in its `exec_slot`, is the builtin one; the builtin is
     /// remembered once found.
-    fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: usize) -> bool {
-        // The prototype's exec proved the intrinsic and unchanged since (`IntactFuse`) needs
-        // no read of its slot.
-        let fuses = self.heap.dependencies().fuses();
-        if fuses.intact(
-            crate::code_dependencies::IntactFuse::RegExpExec,
-            intrinsics.prototype,
-        ) == Some(true)
-        {
-            return true;
-        }
+    fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: SlotIndex) -> bool {
         let Some(data) = self.object_data(intrinsics.prototype) else {
             return false;
         };
-        let exec = if exec_slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            data.inline_property(self.heap.extras_arena(), exec_slot)
+        let exec = if exec_slot.index() < crate::value_vec::INLINE_PROPERTY_COUNT {
+            data.inline_property(self.heap.extras_arena(), exec_slot.index())
         } else {
             None
         };
-        let Some(exec) = exec.or_else(|| self.heap.property_get(data, exec_slot)) else {
+        let Some(exec) = exec.or_else(|| self.heap.property_get(data, exec_slot.index())) else {
             return false;
         };
         if intrinsics.builtin_exec.get() == Some(exec) {
@@ -301,8 +286,8 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            Some(&(_, slot)) => slot as usize,
-            None => self.regexp_last_index_slot_miss(receiver, shape)?,
+            Some(&(_, slot)) => slot.index(),
+            None => self.regexp_last_index_slot_miss(receiver, shape)?.index(),
         };
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
             return None;

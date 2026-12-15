@@ -110,7 +110,7 @@ impl Vm {
         self.read_realm(reader)?;
         self.read_runtime_tables(reader)?;
         quench_alloc::align_dump_phase();
-        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence, self.heap.element_arena_mut())?;
+        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence)?;
         Ok(())
     }
 
@@ -297,7 +297,7 @@ impl Vm {
         self.atom.classes.resize_with(base, Default::default);
         let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
+            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
         }
         for _ in 0..appended {
             let name = JsString::read_snapshot(reader)?;
@@ -388,8 +388,8 @@ impl Vm {
         self.program.free_cache_layouts.clear();
         self.field.clear_all();
         self.field.holder_hints.probes.clear();
-        self.field.accessors.clear();
-        self.method.caches.clear();
+        self.field.clear_fact_entries();
+        self.method.caches.borrow_mut().clear();
         self.shape.object.clear();
         self.field.cache_writes = Some(Vec::new());
         for index in 0..self.programs.len() {
@@ -401,7 +401,7 @@ impl Vm {
                 None => self.program.cache_layouts.push(ProgramCacheLayout {
                     sites: Default::default(),
                     field_base: self.field.caches.len(),
-                    method_base: self.method.caches.len(),
+                    method_base: self.method.caches.borrow().len(),
                     object_base: self.shape.object.len(),
                     shared_uncached_field: None,
                 }),

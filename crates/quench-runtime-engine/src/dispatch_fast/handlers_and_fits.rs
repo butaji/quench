@@ -18,13 +18,25 @@ const FIRST_GENERATED_OP: u16 = 256;
 /// A forward edge or a backward edge with a safepoint.
 const JUMP_DIRECTIONS: usize = 2;
 
-/// One opcode's handlers, indexed by direction and accumulator position.
-pub(crate) type LaneHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; JUMP_DIRECTIONS];
+/// One opcode's handlers under one key rule, indexed by direction and accumulator position.
+pub(crate) type KeyedHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; JUMP_DIRECTIONS];
+
+/// One opcode's handlers, indexed by key rule (`TYPED`), direction and accumulator position: a store or
+/// indexed row is installed for the program's key rule (`row_for_keys`), so both instances are linked.
+pub(crate) type LaneHandlers = [KeyedHandlers; KEY_RULES];
+
+/// The key rules a generated row is linked for: `false` and `TypedValue` (`true`).
+pub(crate) const KEY_RULES: usize = 2;
 
 /// Project directly into the linked row. Only jumps depend on direction,
 /// only generated operations depend on the accumulator position.
 pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
-    const EMPTY: LaneHandlers = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
+    [keyed_handlers::<OP, false>(), keyed_handlers::<OP, true>()]
+}
+
+/// `lane_handlers` for one key rule.
+const fn keyed_handlers<const OP: u16, const TYPED: bool>() -> KeyedHandlers {
+    const EMPTY: KeyedHandlers = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
     let Some(op) = Op::from_index(OP as usize) else {
         return EMPTY;
     };
@@ -36,17 +48,17 @@ pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
     }
     if admits_row(op) {
         return [[
-            Some(generated_handler::<OP, ACC_NONE>(op)),
-            Some(generated_handler::<OP, ACC_A>(op)),
-            Some(generated_handler::<OP, ACC_B>(op)),
-            Some(generated_handler::<OP, ACC_C>(op)),
-            Some(generated_handler::<OP, ACC_PAIR>(op)),
+            Some(generated_handler::<OP, ACC_NONE, TYPED>(op)),
+            Some(generated_handler::<OP, ACC_A, TYPED>(op)),
+            Some(generated_handler::<OP, ACC_B, TYPED>(op)),
+            Some(generated_handler::<OP, ACC_C, TYPED>(op)),
+            Some(generated_handler::<OP, ACC_PAIR, TYPED>(op)),
         ]; JUMP_DIRECTIONS];
     }
     if OP >= FIRST_GENERATED_OP {
         return EMPTY;
     }
-    let Some(handler) = other_handler(op) else {
+    let Some(handler) = other_handler::<TYPED>(op) else {
         return EMPTY;
     };
     [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; JUMP_DIRECTIONS]
@@ -66,9 +78,9 @@ const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
 }
 
 /// The generated row of opcode `OP` at accumulator field `ACC`, which produces a value where `op` does.
-const fn generated_handler<const OP: u16, const ACC: u8>(op: Op) -> LaneHandler {
+const fn generated_handler<const OP: u16, const ACC: u8, const TYPED: bool>(op: Op) -> LaneHandler {
     LaneHandler {
-        handler: lane_row!(generated_row; OP, ACC, FLAG_UNREAD),
+        handler: lane_row!(generated_row; OP, ACC, FLAG_UNREAD, TYPED),
         produces: row_produces(op),
     }
 }
@@ -97,14 +109,14 @@ pub(super) const fn private_element_handler(opcode: Op) -> Option<LaneRow> {
 
 /// Handlers that neither produce nor read the accumulator, apart from the
 /// branch tests, which read it. Its record groups (`groups`) are tried in this order.
-pub(super) const fn other_handler(opcode: Op) -> Option<LaneRow> {
+pub(super) const fn other_handler<const TYPED: bool>(opcode: Op) -> Option<LaneRow> {
     match opcode {
         // The lane's synthetic prologue records: their staged rows, which the lane's activations start at.
         quench_runtime::bytecode::TIER_PROLOGUE => Some(tier_prologue_row()),
         quench_runtime::bytecode::BODY_ENTRY => Some(body_entry_row()),
-        _ => match record_handler(opcode) {
+        _ => match record_handler::<TYPED>(opcode) {
             Some(handler) => Some(handler),
-            None => match element_and_step_handler(opcode) {
+            None => match element_and_step_handler::<TYPED>(opcode) {
                 Some(handler) => Some(handler),
                 None => match call_and_delete_handler(opcode) {
                     Some(handler) => Some(handler),
@@ -263,7 +275,7 @@ pub(super) fn call_awaited_marked_in_lane<'live>(
             || live()
                 .and_then(|masks| masks.get(pc + MASK_AHEAD))
                 .is_some_and(|live| {
-                    quench_runtime::compile::liveness::register_dead(live, usize::from(result))
+                    quench_runtime::compile::liveness::register_dead(live, result.index())
                 }));
     if !feeds {
         return operand;

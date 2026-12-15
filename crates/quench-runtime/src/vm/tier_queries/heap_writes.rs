@@ -2,6 +2,9 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
+use crate::bytecode::Register;
+use crate::heap::ArrayObject;
+use crate::heap::mutation::WideView;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
@@ -32,10 +35,10 @@ impl Vm {
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut crate::heap::ArrayStorageProofs,
-        register: u16,
+        register: Register,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register, base)
+        self.heap.prove_array_storage(proofs, register.raw(), base)
     }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
     #[inline(always)]
@@ -52,21 +55,75 @@ impl Vm {
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
-    /// A new array of record `object` holding `values` (`Heap::alloc_new_array`).
-    #[inline(always)]
-    pub fn allocate_new_array(&mut self, object: crate::heap::Object, values: impl AsRef<[Value]>) -> Value {
-        self.heap.alloc_new_array(object, values)
+    /// Runs `visit` on the writable wide view of the record array `value`'s own backing, for the
+    /// loop tier's stores. `None`, which changes nothing, where the backing is shared with another
+    /// owner (`ArrayElements::owner_count` is not one). The view cannot outlive `visit`.
+    pub fn record_array_wide_view<R>(
+        &mut self,
+        value: Value,
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        let mut edge = self.heap.array_mutation(value)?;
+        let view = edge.exclusive_wide_view()?;
+        Some(visit(view))
     }
-    /// A new environment and its slots' storage (`Heap::alloc_environment`).
+
+    /// Reserves room for one more element of the dense array `array`'s own backing, a double
+    /// backing keeping its kind (`ArrayElements::reserve_double`), and answers the backing's
+    /// capacity before and after. `None`, which changes nothing, where the backing is shared.
+    pub fn reserve_record_array_element(&mut self, array: Value) -> Option<(usize, usize)> {
+        self.heap.array_mutation(array)?.reserve_exclusive_element()
+    }
+
+    /// A new array of `values`, copied into a run of its own, with the object of `prototype`
+    /// (`Heap::alloc_array_of`), for the library's arrays built from a list of values.
+    #[inline(always)]
+    pub fn allocate_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
+        self.heap.alloc_array_of(prototype, values)
+    }
+    /// The handle of `scope`, an environment's scope (`Heap::intern_scope`): shared when it names
+    /// only its program, else owned by the heap until the environment dies.
+    #[inline(always)]
+    pub fn intern_environment_scope(
+        &mut self,
+        scope: crate::heap::EnvironmentScope,
+    ) -> crate::heap::EnvironmentScopeRef {
+        self.heap.intern_scope(scope)
+    }
+
+    /// A new environment and the header address of its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(
         &mut self,
         parent: Value,
         function: u32,
-        slots: crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         scope: crate::heap::EnvironmentScopeRef,
-    ) -> (Value, *const crate::heap::EnvironmentSlots) {
-        self.heap.alloc_environment(parent, function, slots, scope)
+    ) -> (Value, *const usize) {
+        let (environment, run) = self.heap.alloc_environment(parent, function, slots, scope);
+        (environment, self.heap.environment_runs.header_address(run))
+    }
+
+    /// Links `child`'s run to `parent`'s for the current collection (`Heap::link_environment_runs`).
+    #[inline(always)]
+    pub fn link_environment_runs(&mut self, child: Value, parent: Value) {
+        self.heap.link_environment_runs(child, parent);
+    }
+
+    /// A new run of the `len` slots a window's `captured` locals (`values`) hold, the rest `DELETED`
+    /// (`EnvironmentRuns::from_captured`).
+    ///
+    /// # Safety
+    /// As `EnvironmentRuns::from_captured`: `values` holds a readable value at each captured index.
+    #[inline(always)]
+    pub unsafe fn captured_environment_run(
+        &mut self,
+        len: usize,
+        captured: u64,
+        values: *const Value,
+    ) -> crate::heap::EnvironmentRun {
+        // SAFETY: as the caller guarantees.
+        unsafe { self.heap.environment_runs.from_captured(len, captured, values) }
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).
     #[inline(always)]

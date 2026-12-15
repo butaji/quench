@@ -24,7 +24,7 @@ use number_natives::{number_predicate_of, same_value_of};
 /// `guard::same_word` on machine words, for the interpreter's native call handlers.
 #[inline(always)]
 pub fn concrete_admit_identity(callee: u64, expected: u64) -> bool {
-    super::guard::same_word(&mut Concrete::new(std::ptr::null()), callee, expected, ()).is_some()
+    super::guard::same_word(&mut Concrete::new(), callee, expected, ()).is_some()
 }
 
 /// The registers of a call site's in-place native call: its callee, receiver, first argument (the

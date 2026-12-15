@@ -12,7 +12,7 @@ use crate::vm::operations::{
 
 /// The interpreter's stage, for operations on constants: no heap is read by a Number operation.
 fn concrete() -> Concrete {
-    Concrete::new(core::ptr::null())
+    Concrete::new()
 }
 
 /// The int32s an int32 value may hold: what its word's low 32 bits allow, met with its signed range.

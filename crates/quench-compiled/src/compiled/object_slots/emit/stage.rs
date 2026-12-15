@@ -390,7 +390,22 @@ impl Stage for Emit<'_, '_> {
     fn known(&self, cond: ir::Value) -> Option<bool> {
         fold::constant(&self.builder.func().dfg, cond).map(|bits| bits != 0)
     }
-    fn table(&mut self, table: Table) -> ir::Value {
+}
+
+impl ArenaStage for Emit<'_, '_> {
+    /// The walk unrolled up to the tier's bound; a longer chain is undecided, for the caller's
+    /// residual.
+    fn walk_prototypes(
+        &mut self,
+        object: ir::Value,
+        target: ir::Value,
+        max_depth: u32,
+    ) -> (ir::Value, ir::Value) {
+        let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
+        quench_runtime::staged::object::walk_prototypes(self, object, target, links)
+    }
+
+    fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
         match table {
             Table::PropertyValues => match (self.property_values, self.payload) {
                 (Some(base), _) => base,
@@ -399,27 +414,43 @@ impl Stage for Emit<'_, '_> {
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
             },
+            Table::ObjectRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the object records has its payload"),
+            },
+            Table::ArrayRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the array records has its payload"),
+            },
             Table::ExtrasRecords => match self.payload {
-                Some(payload) => super::super::super::emit_js_extras_record_base(self.builder, payload),
-                None => panic!("an operation addressing the extras records has its payload"),
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing a heap arena has its payload"),
+            },
+            Table::ElementRuns => match self.payload {
+                Some(payload) => super::super::super::emit_js_element_run_base(self.builder, payload),
+                None => panic!("an operation addressing the element runs has its payload"),
+            },
+            Table::EnvironmentRuns => match self.payload {
+                Some(payload) => super::super::super::emit_js_environment_run_base(self.builder, payload),
+                None => panic!("an operation addressing the environment runs has its payload"),
+            },
+            Table::FunctionRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing the function records has its payload"),
+            },
+            Table::StringRecords
+            | Table::IteratorRecords
+            | Table::CollectionRecords
+            | Table::LatinUnits
+            | Table::WideUnits => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing a heap arena has its payload"),
             },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {
                 self.constant(quench_runtime::tier_surface::layouts::table_base() as u64)
             }
         }
-    }
-    /// The walk unrolled up to the tier's bound; a longer chain is undecided, for the caller's
-    /// residual.
-    fn walk_prototypes(
-        &mut self,
-        records: ir::Value,
-        object: ir::Value,
-        target: ir::Value,
-        max_depth: u32,
-    ) -> (ir::Value, ir::Value) {
-        let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
-        quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
     }
 }
 

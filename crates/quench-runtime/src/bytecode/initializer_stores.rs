@@ -1,5 +1,5 @@
 //! The stores of a constructor body that only initializes `this` (`Function::initializer_stores`).
-use super::{Constant, FieldLookup, Register, Traits, WideInstruction};
+use super::{Atom, Constant, FieldLookup, Register, Traits, WideInstruction};
 use smallvec::SmallVec;
 
 /// A store of an initializing body (`Function::initializer_stores`): the field `atom`, at
@@ -7,7 +7,7 @@ use smallvec::SmallVec;
 /// the class home the body reads from its closure (a `LoadCapture` immediate), and has no site.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InitializerStore {
-    pub atom: u32,
+    pub atom: Atom,
     pub site: u16,
     pub value: InitializerValue,
     pub home: Option<u32>,
@@ -48,7 +48,7 @@ pub const NESTED_ARGUMENTS: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NestedConstruct {
     pub capture: u32,
-    pub chain: [u32; NESTED_CHAIN],
+    pub chain: [Atom; NESTED_CHAIN],
     pub depth: u8,
     pub arguments: [InitializerConstant; NESTED_ARGUMENTS],
     pub count: u8,
@@ -158,7 +158,7 @@ impl Temporaries {
         let writes_constant = op.traits().has(Traits::CONSTANT_LOAD);
         if !(writes_constant || op.traits().has(Traits::BINARY_RESULT))
             || instruction.result_flags() != 0
-            || instruction.result_register() < params
+            || instruction.result_register().raw() < params
         {
             return false;
         }
@@ -184,7 +184,7 @@ impl Temporaries {
         let parameter = binary
             .operand_b()
             .register_index()
-            .filter(|p| *p < params && fallbacks[usize::from(*p)].is_none())?;
+            .filter(|p| p.raw() < params && fallbacks[p.index()].is_none())?;
         let Some(Constant::Number(constant)) = binary
             .operand_c()
             .constant_index()
@@ -197,7 +197,7 @@ impl Temporaries {
         (BinaryOperator::Addition as u32..=BinaryOperator::BitwiseAnd as u32)
             .contains(&operator)
             .then_some(InitializerValue::Numeric {
-                parameter,
+                parameter: parameter.raw(),
                 operator: operator as u8,
                 constant: *constant,
             })
@@ -249,7 +249,7 @@ fn nested_read_store(
         .filter(|set| set.stores_to_this() && set.register_a() == register)?;
     Some((
         InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value: InitializerValue::Construct(read),
             home: None,
@@ -291,7 +291,7 @@ fn nested_construct_store(
     };
     Some((
         InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value: InitializerValue::Construct(construct),
             home: None,
@@ -307,7 +307,7 @@ fn window_holds(count: u16, base: Register, loaded: &[Register]) -> bool {
         && loaded
             .iter()
             .enumerate()
-            .all(|(index, loaded)| *loaded == base + index as Register)
+            .all(|(index, loaded)| *loaded == base.offset(index as u16))
 }
 
 /// Whether `instruction` is a construction that takes its callee from `register`, with no
@@ -321,7 +321,7 @@ fn constructs_nested(instruction: &WideInstruction, register: Register) -> bool 
 
 /// Whether `instruction` writes a temporary: a register above the parameters, no flags.
 fn temporary(instruction: &WideInstruction, params: u16) -> bool {
-    instruction.result_register() >= params && instruction.result_flags() == 0
+    instruction.result_register().raw() >= params && instruction.result_flags() == 0
 }
 
 /// The `GetField` chain from pc `at` reading properties of `register`: the atoms, how many,
@@ -331,8 +331,8 @@ fn constructor_chain(
     at: usize,
     mut register: Register,
     params: u16,
-) -> ([u32; NESTED_CHAIN], usize, Register) {
-    let mut chain = [0; NESTED_CHAIN];
+) -> ([Atom; NESTED_CHAIN], usize, Register) {
+    let mut chain = [Atom::from_raw(0); NESTED_CHAIN];
     let mut depth = 0;
     while let Some((read, atom)) = instructions
         .get(at + depth)

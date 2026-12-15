@@ -246,10 +246,6 @@ impl EngineVm for Vm {
         quench_engine_vm_report_lane_plan(self)
     }
     #[inline(always)]
-    fn rebind_lane_field_entries(&self) {
-        quench_engine_vm_rebind_lane_field_entries(self)
-    }
-    #[inline(always)]
     fn finish_lane_callback(&mut self, prepared: PreparedLaneCallback) {
         quench_engine_vm_finish_lane_callback(self, prepared)
     }

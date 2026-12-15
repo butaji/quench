@@ -5,25 +5,27 @@ use super::*;
 use quench_runtime::staged::wasm_instance::binding_get;
 use quench_runtime::vm::wasm_global::InstanceBindings;
 
-lane_handler! {
+/// The instance binding's memory view, carried on from the record; `None` where the lane exits.
+fn instance_binding_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
+    let mut stage = read_stage(cx);
+    let quench_runtime::staged::Step::Value(value) =
+        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
+    else {
+        return None;
+    };
+    let memory = resolve_memory(cx, Value::from_bits(value));
+    unsafe { (*cx).memory = memory };
+    Some(Resumed::At(r, following(ip), Carried { memory, ..view }))
+}
+
+miss_projection! { @lane
     /// The instance-binding row of the function's memory register (`step_instance_binding_of`),
     /// then the install of the bound memory's view: the carried view and the lane context's memory
     /// follow the binding the row wrote.
-    pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view) {
-        let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
-        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-        let quench_runtime::staged::Step::Value(value) =
-            quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
-        else {
-            return exit(ip);
-        };
-        let memory = resolve_memory(cx, Value::from_bits(value));
-        unsafe { (*cx).memory = memory };
-        let view = Carried { memory, ..view };
-        next!(cx, r, following(ip), view)
-    }
+    pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = instance_binding_step(cx, r, ip, i, view), else exit; resume resumed ]
 }
-
 /// The global bound in `binding` as its register encoding (`Vm::wasm_global_load`, the staged
 /// rule), for the instance-state row of the lane context `context` (`WasmGlobals`). Anything but a
 /// global binding answers `None`, which leaves the row to its general step.
@@ -56,10 +58,10 @@ pub(crate) unsafe fn wasm_instance_slot(cx: *mut LaneContext, slot: u32) -> Opti
     let env = instance_env_in_lane(cx);
     let (known, storage) = unsafe { (*cx).walks.instance_slots };
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
-    // since (`after_nested_collection_in_lane` drops it).
+    // since (`retire_running_lane_context` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
         unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16)
+            quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot as u16)
         }
     } else {
         None
@@ -95,9 +97,10 @@ pub(crate) unsafe fn wasm_vector_alloc(cx: *mut LaneContext, bytes: [u8; 16]) ->
 #[inline(never)]
 fn instance_slot_miss_in_lane(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-        vm.heap_reads().environment(env)
-        && let Some(storage) = slots.dense_storage()
+    let heap = vm.heap_reads();
+    if let Some(storage) = heap
+        .environment(env)
+        .and_then(|record| heap.dense_environment_storage(record.slots))
     {
         unsafe { (*cx).walks.instance_slots = (env, storage) };
     }

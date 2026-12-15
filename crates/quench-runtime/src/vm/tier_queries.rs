@@ -3,10 +3,12 @@
 //! representation stays the runtime's own; every write a tier makes is one of the named mutations
 //! below, each the heap's own tracked write (its barrier, its shape and store-watch invalidation).
 
+
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::mutation::WideView;
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -192,8 +194,8 @@ impl Vm {
 
     /// A new symbol (`Heap::alloc_symbol`).
     #[inline(always)]
-    pub fn allocate_symbol(&mut self, symbol: crate::heap::SymbolData) -> Value {
-        self.heap.alloc_symbol(symbol)
+    pub fn allocate_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.heap.alloc_symbol(description)
     }
 
     /// A new cell (`Heap::alloc`).
@@ -239,46 +241,45 @@ impl Vm {
         self.heap.admit_slot_writes(shape, slot, writes)
     }
 
-    /// The indexed store of the record object `value` (no array) as a loop region's view holds
-    /// it, its first value and length: read in place where `!written` (an encoded backing that is
-    /// not double widens first); where `written`, only a store whose replacements below its length
-    /// replace an own data element and nothing else: its elements ordinary
-    /// (`Object::holds_ordinary_elements`), no prototype's dependents, its backing owned alone and
-    /// no prototype claiming an index. `None` for any other value or an empty store.
-    pub fn object_elements_view(
+    /// The indexed store of the record object `value` (no array) as a loop region reads it in
+    /// place: its first value and length. An encoded backing widens first; a double or empty store,
+    /// or a non-object, has no such view.
+    pub fn object_elements_view(&mut self, value: Value) -> Option<(*mut Value, usize)> {
+        self.object_elements_admitted(value, false)?;
+        self.heap.widen_array_elements(value);
+        let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
+        let wide = elements.wide_values(self.heap.element_arena())?;
+        Some((wide.as_ptr().cast_mut(), wide.len()))
+    }
+
+    /// The indexed store of the record object `value` as a loop region writes it, through the
+    /// `WideView` of its edge (`visit` receives it, and it cannot outlive the call). Writes are
+    /// admitted only where the replacements below its length replace an own data element and
+    /// nothing else: its elements ordinary (`Object::holds_ordinary_elements`), no prototype's
+    /// dependents, its backing owned alone and no prototype claiming an index.
+    pub fn object_elements_store_view<R>(
         &mut self,
         value: Value,
-        written: bool,
-    ) -> Option<(*mut Value, usize)> {
+        visit: impl FnOnce(WideView<'_>) -> R,
+    ) -> Option<R> {
+        self.object_elements_admitted(value, true)?;
+        self.heap.widen_array_elements(value);
+        // A Number store logs nothing.
+        let mut edge = self.heap.object_store_mutation(value, Value::integer(0))?;
+        let view = edge.ordinary_wide_view()?;
+        Some(visit(view))
+    }
+
+    /// Whether the record object `value` has a non-empty, non-double indexed store that a read
+    /// (or, when `written`, a store) may view in place.
+    fn object_elements_admitted(&mut self, value: Value, written: bool) -> Option<()> {
         value.direct_object_index()?;
         if written && !self.prototypes_hold_no_index(value) {
             return None;
         }
         let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
-        if elements.is_empty(self.heap.element_arena()) || elements.is_double(self.heap.element_arena()) {
-            return None;
-        }
-        self.heap.widen_array_elements(value);
-        if !written {
-            let wide = self.heap.object(value)?.elements(self.heap.extras_arena()).wide_values(self.heap.element_arena())?;
-            return Some((wide.as_ptr().cast_mut(), wide.len()));
-        }
-        // A Number store logs nothing.
-        let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let (elements, arena) = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        Some((elements.as_mut_ptr(arena), elements.len(arena)))
-    }
-
-    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
-    /// (`Heap::record_array_store_mut_unlogged`).
-    #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
+        let arena = self.heap.element_arena();
+        (!elements.is_empty(arena) && !elements.is_double(arena)).then_some(())
     }
 
     /// Stores `value` at element `index` of the array `array` in place where its backing is its
@@ -319,14 +320,14 @@ impl Vm {
     }
 
     /// The constants of the array literal `start..start + count` of program `id`, as a new handle
-    /// on the element arena (`ProgramStore::const_array`).
+    /// on the element arena (`Vm::const_array_elements`).
     pub fn program_const_array(
         &mut self,
         id: crate::vm::program_store::ProgramId,
         start: usize,
         count: usize,
     ) -> Option<crate::heap::ArrayElements> {
-        self.programs.const_array(id, start, count, self.heap.element_arena_mut())
+        self.const_array_elements(id, start, count)
     }
 
     /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).
@@ -397,6 +398,10 @@ impl<'a> FactWatch<'a> {
     #[inline(always)]
     pub fn record_shape(&self, shape: ShapeId) -> Option<Stamp> {
         self.heap.record_shape(shape)
+    }
+
+    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
+        self.heap.subscribe_shape(shape, code)
     }
     /// The stamp of a slot's observation (`Heap::record_slot_observation`); `None` where it changed.
     #[inline(always)]

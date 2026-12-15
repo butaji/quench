@@ -1,3 +1,5 @@
+use quench_rows::SlotIndex;
+use quench_edge::ShapeId;
 use super::dispatch_frame::this_is_fixed;
 use quench_edge::LayoutId;
 pub use super::field_cache::FieldCacheProbe;
@@ -59,7 +61,7 @@ mod shape_storage;
 #[path = "object/this_binding.rs"]
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
-use mru_chain::record_mru_entry;
+use mru_chain::{MruEntry, mru_index_of, record_mru_entry};
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
@@ -100,7 +102,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: u32 = 0;
+const EMPTY_SHAPE: ShapeId = ShapeId::from_raw(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
@@ -153,7 +155,7 @@ impl PolymorphicHit {
     /// The own hit at `slot` of `receiver`, whose exact shape an entry matched: that match
     /// rules out dictionary storage, so its layout id names shape and form at once.
     #[inline]
-    pub(crate) fn own(receiver: &Object, slot: u16) -> Self {
+    pub(crate) fn own(receiver: &Object, slot: SlotIndex) -> Self {
         Self::Own {
             entry: FieldCache::own(receiver.exact_shape(), slot),
             layout: receiver.hint_layout(),
@@ -172,14 +174,6 @@ impl PolymorphicHit {
             Self::Hint | Self::Holder(_) => None,
         }
     }
-}
-
-/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-struct InheritedChainProof {
-    index: u32,
-    prototype: Value,
-    holder: Value,
-    depth: u8,
 }
 
 enum FieldCacheRead {
@@ -287,20 +281,12 @@ impl Vm {
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
         debug_assert!(self.field_cache_index(site) < self.field.caches.len());
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset = usize::from(site) as u64 * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: `active_field_entries` is the running program's table (`field_cache_entry`), the
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
-            crate::staged::concrete_site_own_read(
-                self.heap.arena_values_base(),
-                (entries, records),
-                object,
-                offset,
-            )
+            crate::staged::concrete_site_own_read(&self.heap, entries, object, offset)
         }?;
         Some(value)
     }
@@ -315,17 +301,14 @@ impl Vm {
         (first, second): (u16, u16),
     ) -> Option<Value> {
         debug_assert!(self.specialized_operations_enabled(p));
-        let (entries, records) = (
-            self.active.field_entries as u64,
-            self.heap.object_record_base()? as u64,
-        );
+        let entries = self.active.field_entries as u64;
         let offset =
             |site: u16| u64::from(site) * super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
-                self.heap.arena_values_base(),
-                (entries, records),
+                &self.heap,
+                entries,
                 base,
                 (offset(first), offset(second)),
             )
@@ -398,9 +381,9 @@ impl Vm {
     /// of its shape, the join of their values' classes (`SlotType`).
     fn joined_slot_classes(
         &self,
-    ) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
+    ) -> std::collections::HashMap<(u32, SlotIndex), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
-        let mut classes: std::collections::HashMap<(u32, u16), SlotType> =
+        let mut classes: std::collections::HashMap<(u32, SlotIndex), SlotType> =
             std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
             let shape = object.exact_shape();
@@ -421,7 +404,7 @@ impl Vm {
                     continue;
                 }
                 let class = SlotType::of(value);
-                let joined = classes.entry((shape, slot as u16)).or_insert(class);
+                let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }
         });

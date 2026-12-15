@@ -110,24 +110,19 @@ impl Vm {
         this: Value,
         window: &[Value],
     ) -> Option<(Value, Value, ApplyList)> {
-        match self.heap.function(callee) {
+        let record = self.heap.function(callee)?;
+        match record.kind() {
             // A bound function calls its target with its bound `this`, its bound arguments
             // and then the call's, and takes no observable step of its own.
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::FunctionBoundCall),
-                env,
-                ..
-            }) => self.bound_apply_target(i, *env, window),
+            FunctionKind::Native(Native::FunctionBoundCall) => {
+                self.bound_apply_target(i, record.env, window)
+            }
             // `Reflect.apply` takes its target and receiver as arguments and requires a list
             // object, which only a dense array answers here.
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::ReflectApply),
-                ..
-            }) => self.reflect_apply_target(i, window),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::FunctionApply),
-                ..
-            }) => self.function_apply_target(f, target, this, window),
+            FunctionKind::Native(Native::ReflectApply) => self.reflect_apply_target(i, window),
+            FunctionKind::Native(Native::FunctionApply) => {
+                self.function_apply_target(f, target, this, window)
+            }
             _ => None,
         }
     }

@@ -12,6 +12,7 @@
 use super::Heap;
 use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::image_pages::ImagePages;
+use crate::value_vec::{ValueArena, capacity_class};
 use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -19,9 +20,20 @@ use std::ptr::NonNull;
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
 ///
+/// It need not be `Copy`: a record with no address may still be non-`Clone` (`Object`), and its
+/// records are moved by byte copy (`ptr::copy_nonoverlapping`), never by `Clone`.
+///
 /// # Safety
-/// The implementor holds no pointer, reference, `Box`, `Rc`, `Vec`, function pointer or other
-/// address, directly or in a field, and every bit pattern its arena can hold is valid.
+/// The implementor:
+/// - holds no pointer, reference, `Box`, `Rc`, `Vec`, function pointer or other address, directly
+///   or in a field, and no value that stands for one (a code or index names a table entry, and the
+///   table is restored with the image);
+/// - has every bit pattern the image can hold be a valid value, so a restore maps the bytes
+///   without decoding them;
+/// - has no drop glue, so an arena or an image never has to run a destructor on a run. The image
+///   functions assert `!needs_drop` for `T`;
+/// - has its padding zeroed by its constructors (an explicit pad field where `repr(C)` leaves a
+///   gap), so an image never carries uninitialised bytes.
 pub(crate) unsafe trait Relocatable: 'static {}
 
 // SAFETY: plain integers hold no address.
@@ -32,6 +44,9 @@ unsafe impl Relocatable for u16 {}
 unsafe impl Relocatable for u32 {}
 // SAFETY: plain integers hold no address.
 unsafe impl Relocatable for u64 {}
+// SAFETY: a byte array holds no address, and every byte pattern is a valid `[u8; N]`. This is the
+// record type of the Wasm vector space (`V128RecordSpace`).
+unsafe impl<const N: usize> Relocatable for [u8; N] {}
 // SAFETY: `Value` is one `u64` NaN-box word. Numbers are their own bits, and every heap reference
 // is a `TAG_HEAP` word whose payload is a `u32` index into a heap table (`Value::heap`,
 // `Value::direct_object`, ...), never a pointer. Every bit pattern is a valid `Value`.
@@ -78,8 +93,8 @@ impl<T> ArenaId<T> {
     }
 }
 
-/// Runs of `T` named by `ArenaId`, in one reserved range. Freed runs go to per-length free lists,
-/// so a run of the same length reuses them. Element 0 is never handed out (`NO_PART`). Allocation
+/// Runs of `T` named by `ArenaId`, in one reserved range. Freed runs go to size classes
+/// shared by allocation, release and snapshots. Element 0 is never handed out (`NO_PART`). Allocation
 /// and release take `&self`: the growing state sits in cells, and a run's address is fixed by the
 /// reservation, so a reader's borrowed run is never invalidated by a later allocation.
 pub(crate) struct SideArena<T: Relocatable> {
@@ -88,14 +103,99 @@ pub(crate) struct SideArena<T: Relocatable> {
     range: RefCell<Reserved<T>>,
     /// The elements handed out so far, the first unused index.
     top: Cell<u32>,
-    /// Freed runs by length (index = run length; lengths past the table go unreused).
+    /// Free lists indexed by run class, grown on the first release in a larger class.
     free: RefCell<Vec<Vec<u32>>>,
 }
 
-/// The longest run a free list keeps for reuse; longer runs are only released when the arena is.
-const REUSED_RUN_LIMIT: usize = 64;
+/// Keep the original exact sizes for short runs. Larger ones share the property
+/// arena's quarter steps. Only the extent is rounded, never a record's logical length.
+const EXACT_LIMIT: usize = 64;
+/// Two larger runs could never coexist in the arena's 32-bit index space.
+const MAX_CLASS: usize = 1 << (u32::BITS - 1);
+const UNPOOLED: usize = usize::MAX;
+
+struct RunClass {
+    bucket: usize,
+    extent: u32,
+}
+
+impl RunClass {
+    #[inline]
+    fn of(len: u32) -> Self {
+        let len = len.max(1);
+        if len as usize <= EXACT_LIMIT {
+            return Self {
+                bucket: len as usize,
+                extent: len,
+            };
+        }
+        if len as usize > MAX_CLASS {
+            return Self {
+                bucket: UNPOOLED,
+                extent: len,
+            };
+        }
+        let extent = capacity_class(len as usize);
+        Self {
+            bucket: Self::bucket(extent),
+            extent: extent as u32,
+        }
+    }
+
+    #[inline]
+    fn bucket(extent: usize) -> usize {
+        EXACT_LIMIT + ValueArena::bucket(extent) - ValueArena::bucket(EXACT_LIMIT)
+    }
+
+    /// Recover the reserved extent from a snapshot's free list index.
+    fn extent(bucket: usize) -> usize {
+        if bucket <= EXACT_LIMIT {
+            bucket
+        } else {
+            ValueArena::bucket_capacity(bucket - EXACT_LIMIT + ValueArena::bucket(EXACT_LIMIT))
+        }
+    }
+}
+
+/// A read-only snapshot of a `SideArena<T>` for one stop-the-world round: its base address and
+/// the `top` the snapshot saw. It is `Copy`, so workers share it, and it never writes.
+pub(crate) struct ArenaReader<T: Relocatable> {
+    base: *const T,
+    top: u32,
+    _of: PhantomData<T>,
+}
+
+impl<T: Relocatable> Clone for ArenaReader<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: Relocatable> Copy for ArenaReader<T> {}
+
+// SAFETY: the reader is a base address and a count, with no interior mutability. The range is
+// reserved once and never moves, so the base is valid on every thread. Readers exist only while
+// the mutator is stopped (a round's view, or a sweep's workers): no writer runs and no element
+// is handed out or freed, so a shared read of a run races with nothing.
+unsafe impl<T: Relocatable> Send for ArenaReader<T> {}
+// SAFETY: as for `Send` above; the runs a reader names are only read while it lives.
+unsafe impl<T: Relocatable> Sync for ArenaReader<T> {}
+
+impl<T: Relocatable> ArenaReader<T> {
+    /// The run of `len` elements at `id`, as the snapshot saw it.
+    pub(crate) fn run(&self, id: ArenaId<T>, len: u32) -> &[T] {
+        debug_assert!(id.index as u64 + len as u64 <= self.top as u64);
+        // SAFETY: the snapshot's `top` bounds a run the arena grew, and the range never moves;
+        // `T: Relocatable` makes any bytes valid. Nothing writes the run while the reader lives.
+        unsafe { std::slice::from_raw_parts(self.base.add(id.index as usize), len as usize) }
+    }
+}
 
 impl<T: Relocatable> SideArena<T> {
+    /// A read-only snapshot of the arena for a round's workers (`ArenaReader`).
+    pub(crate) fn reader(&self) -> ArenaReader<T> {
+        ArenaReader { base: self.base.as_ptr().cast_const(), top: self.top.get(), _of: PhantomData }
+    }
+
     /// A new arena, or `None` where the system refuses even the floor reservation.
     pub(crate) fn new() -> Option<Self> {
         let range = MetadataBudget::reserve(TableKind::SideArena, ARENA_WANTED_ELEMENTS, ARENA_FLOOR_ELEMENTS)?;
@@ -103,7 +203,7 @@ impl<T: Relocatable> SideArena<T> {
             base: range.base(),
             range: RefCell::new(range),
             top: Cell::new(1),
-            free: RefCell::new(vec![Vec::new(); REUSED_RUN_LIMIT + 1]),
+            free: RefCell::default(),
         })
     }
 
@@ -114,12 +214,13 @@ impl<T: Relocatable> SideArena<T> {
 
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
     pub(crate) fn alloc(&self, len: u32) -> Option<ArenaId<T>> {
-        let reused = self.free.borrow_mut().get_mut(len as usize).and_then(Vec::pop);
+        let class = RunClass::of(len);
+        let reused = self.free.borrow_mut().get_mut(class.bucket).and_then(Vec::pop);
         if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
         let index = self.top.get();
-        let end = index.checked_add(len.max(1))?;
+        let end = index.checked_add(class.extent)?;
         self.range.borrow_mut().grow_to(end as usize)?;
         self.top.set(end);
         ArenaId::from_raw(index)
@@ -127,9 +228,18 @@ impl<T: Relocatable> SideArena<T> {
 
     /// Returns a run of `len` elements for reuse.
     pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
-        if let Some(list) = self.free.borrow_mut().get_mut(len as usize) {
-            list.push(id.index);
+        let class = RunClass::of(len);
+        if class.bucket == UNPOOLED {
+            if id.index + class.extent == self.top.get() {
+                self.top.set(id.index);
+            }
+            return;
         }
+        let mut free = self.free.borrow_mut();
+        if free.len() <= class.bucket {
+            free.resize_with(class.bucket + 1, Vec::new);
+        }
+        free[class.bucket].push(id.index);
     }
 
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
@@ -162,6 +272,7 @@ impl<T: Relocatable> SideArena<T> {
 
     /// The arena's used bytes, which a startup image keeps verbatim, and its free lists.
     pub(crate) fn image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let bytes = self.top.get() as usize * size_of::<T>();
         // SAFETY: the first `top` elements are grown; `T: Relocatable` has no padding-borne address.
         let used = unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast::<u8>(), bytes) };
@@ -173,9 +284,10 @@ impl<T: Relocatable> SideArena<T> {
     /// `None` where the image is not whole elements, its free lists do not fit it, or the range
     /// refuses it.
     pub(crate) fn map_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let count = pages.len() / size_of::<T>();
         let whole = pages.len() % size_of::<T>() == 0 && count >= 1;
-        if !whole || free.len() != REUSED_RUN_LIMIT + 1 || !free_lists_fit(&free, count) {
+        if !whole || !free_lists_fit(&free, count) {
             return None;
         }
         self.range.get_mut().grow_to(count)?;
@@ -186,21 +298,52 @@ impl<T: Relocatable> SideArena<T> {
     }
 }
 
-/// Whether every freed run in `free` fits an arena of `count` elements: list `len` holds runs of
-/// `len` elements, each named by an index that is not `NO_PART` and ends by `count`.
+/// A restored run must have space for the largest request its class admits.
 fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
-    free.iter().enumerate().all(|(len, list)| {
+    if free.len() > RunClass::bucket(MAX_CLASS) + 1
+        || free.first().is_some_and(|list| !list.is_empty())
+    {
+        return false;
+    }
+    free.iter().enumerate().all(|(bucket, list)| {
+        let extent = RunClass::extent(bucket);
         list.iter().all(|&index| {
-            index != NO_PART && (index as usize).checked_add(len).is_some_and(|end| end <= count)
+            index != NO_PART && (index as usize).checked_add(extent).is_some_and(|end| end <= count)
         })
     })
 }
 
+#[cfg(test)]
+mod tests;
+
 /// The kinds of side arena a heap holds. A snapshot names each arena's section by its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ArenaKind {
+    /// The string record space's records, verbatim (`RecordSpace::image_bytes`, `records::image`).
+    StringRecords,
+    /// The object record space's records, verbatim (`records::image`).
+    ObjectRecords,
+    /// The array record space's records, verbatim (`records::image`).
+    ArrayRecords,
+    /// The function record space's records, verbatim (`records::image`).
+    FunctionRecords,
+    /// The collection record space's records, verbatim (`records::image`).
+    CollectionRecords,
+    /// The promise record space's records, verbatim (`records::image`).
+    PromiseRecords,
+    /// The iterator record space's records, verbatim (`records::image`).
+    IteratorRecords,
+    /// The symbol record space's records, verbatim (`records::image`).
+    SymbolRecords,
+    /// The environment record space's records, verbatim (`records::image`): each holds ids only.
+    EnvironmentRecords,
+    /// The small string record space's records, verbatim (`records::image`): each names its
+    /// text's run in the Latin-1 arena.
+    SmallStringRecords,
     /// Object extras: the out-of-line parts of an object record.
     Extras,
+    /// Environment slot runs: each environment record's slots, with its header and link.
+    EnvironmentRuns,
     /// Array element backings.
     Elements,
     /// String code units: the Latin-1 (one byte per unit) run of a flat string.
@@ -243,11 +386,12 @@ impl Heap {
     /// Every side arena of the heap, with its kind, for the snapshot writer. Each arena that
     /// joins adds its entry to this list and to `side_arenas_mut`.
     pub(crate) fn side_arenas(&self) -> impl Iterator<Item = (ArenaKind, &dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &dyn ArenaImage); 4] = [
+        let arenas: [(ArenaKind, &dyn ArenaImage); 5] = [
             (ArenaKind::Strings, &self.string_arenas.latin1),
             (ArenaKind::WideStrings, &self.string_arenas.wide),
             (ArenaKind::Elements, &self.element_arena.words),
             (ArenaKind::Extras, &self.extras_arena.records),
+            (ArenaKind::EnvironmentRuns, &self.environment_runs.words),
         ];
         arenas.into_iter().chain(self.collection_arenas.kinds())
     }
@@ -256,11 +400,12 @@ impl Heap {
     pub(crate) fn side_arenas_mut(
         &mut self,
     ) -> impl Iterator<Item = (ArenaKind, &mut dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &mut dyn ArenaImage); 4] = [
+        let arenas: [(ArenaKind, &mut dyn ArenaImage); 5] = [
             (ArenaKind::Strings, &mut self.string_arenas.latin1),
             (ArenaKind::WideStrings, &mut self.string_arenas.wide),
             (ArenaKind::Elements, &mut self.element_arena.words),
             (ArenaKind::Extras, &mut self.extras_arena.records),
+            (ArenaKind::EnvironmentRuns, &mut self.environment_runs.words),
         ];
         arenas.into_iter().chain(self.collection_arenas.kinds_mut())
     }

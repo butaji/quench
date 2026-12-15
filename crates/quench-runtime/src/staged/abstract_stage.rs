@@ -14,7 +14,8 @@ mod operate;
 use super::effects::Effects;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{AllocKind, CallKind, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
+use quench_rows::ShapeId;
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -70,6 +71,9 @@ pub struct Abstract {
     pub(super) host_names: Option<Vec<Box<str>>>,
     pub(super) scalar_calls: bool,
     pub(super) bare: Option<super::abstract_host::Bare>,
+    /// Whether the stage is an open-world solve (`Abstract::open`): its program is not the whole world, so no
+    /// entry edge proves a record is made once per run, and unknown code reaches what it hands out.
+    open: bool,
 }
 
 crate::projection!(Abstract => Emit);
@@ -98,10 +102,16 @@ impl Abstract {
     pub fn open(speculate: bool) -> Self {
         let mut stage = Self {
             speculate,
+            open: true,
             ..Self::default()
         };
         stage.escape();
         stage
+    }
+
+    /// Whether the solve is closed: its program is the whole world, so an entry edge proves a record is made once per run.
+    pub(super) fn closed(&self) -> bool {
+        !self.open
     }
 
     /// Whether the rows run since the last ask assumed a counter step does not overflow: their
@@ -173,7 +183,7 @@ impl Abstract {
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
     pub(super) fn escape_by(&mut self, effects: Effects) {
         let all = effects.contains(Effects::CALLS_JS)
-            || effects.contains(super::effects::writes(super::region::Region::Cells));
+            || effects.writes_region(super::region::Region::Cells as u32);
         if all {
             self.escape_to(Escape::All);
         } else if effects.contains(Effects::WRITES_HEAP) {
@@ -394,23 +404,24 @@ impl Stage for Abstract {
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
-        let inside =
-            |bits: u64| u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&bits).is_ok());
+    fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
+        let inside = |bits: u64| {
+            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_raw(bits)).is_ok())
+        };
         match shape.word.as_constant() {
             Some(bits) => AbstractCond::of(inside(bits)),
             // `shapes` is sorted: none lies in the word's interval where the first at or above its low
             // end is past its high end.
             None if shapes
-                .get(shapes.partition_point(|&s| u64::from(s) < shape.word.low()))
-                .is_none_or(|&s| u64::from(s) > shape.word.high()) =>
+                .get(shapes.partition_point(|&s| u64::from(s.raw()) < shape.word.low()))
+                .is_none_or(|&s| u64::from(s.raw()) > shape.word.high()) =>
             {
                 AbstractCond::False
             }
             None => AbstractCond::Unknown,
         }
     }
-    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[u32]) -> AbstractCond {
+    fn shape_in_site(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         self.shape_in(shape, shapes)
     }
     fn choose(
@@ -459,14 +470,6 @@ impl Stage for Abstract {
     fn known(&self, cond: AbstractCond) -> Option<bool> {
         cond.known()
     }
-    fn table(&mut self, table: Table) -> AbstractValue {
-        AbstractValue {
-            word: AbstractWord::TOP,
-            points: Points::table(table),
-            reals: Reals::ANY,
-            ints: IntRange::FULL,
-        }
-    }
     /// The loop's state joined over every iteration until it stops growing; past the widening
     /// rounds an unsettled word widens to every word, so the loop settles.
     fn loop_words<const N: usize>(
@@ -490,5 +493,16 @@ impl Stage for Abstract {
             state = joined;
         }
         state
+    }
+}
+
+impl ArenaStage for Abstract {
+    fn table(&mut self, table: Table, _: Resolve) -> AbstractValue {
+        AbstractValue {
+            word: AbstractWord::TOP,
+            points: Points::table(table),
+            reals: Reals::ANY,
+            ints: IntRange::FULL,
+        }
     }
 }

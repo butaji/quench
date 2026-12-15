@@ -167,6 +167,8 @@ fn base_body(
         seen: &observation.entry_types,
         kinds: &observation.operand_specializations,
         typed: &observation.typed_rows,
+        observed_args: &[],
+        param_registers: &[],
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
     unsafe { build_region(region, &spec, views, &calls.callees, helpers) }

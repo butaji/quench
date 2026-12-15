@@ -85,7 +85,7 @@ impl LaneStack {
         let header = plain_header(&activation, script, flags);
         let side = lane_frames::Side::of(script, activation.caller_program(), flags);
         quench_runtime::staged::protocol::push_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.expose_provenance() as u64,
             header,
@@ -258,32 +258,14 @@ impl LaneStack {
 
     /// Whether any condition refuses every unlinked activation (`Admission::CONDITIONS`).
     #[inline]
-    fn refuses_any(&self) -> bool {
+    pub(crate) fn refuses_any(&self) -> bool {
         self.refused & Admission::CONDITIONS != 0
     }
 
-    /// Notes whether the tier's diagnostics count every entry (`Admission::DIAGNOSED`), which
-    /// every lane run's start mirrors (`Vm::drive_lane`): while they do, no proved plain call
-    /// runs. Changes nothing where it is already so.
-    #[inline(always)]
-    pub(crate) fn set_diagnosed(&mut self, diagnosed: bool) {
-        if (self.refused & Admission::DIAGNOSED != 0) != diagnosed {
-            self.set_condition(Admission::DIAGNOSED, diagnosed);
-        }
-    }
-
-    /// Takes the proof (`Admission::UNPROVEN`) from every script call entry of `view`, whose
-    /// entry cell just published a body: a proved call of it would skip the body.
-    pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
-        for entry in self
-            .resolved
-            .script_targets
-            .entries
-            .iter_mut()
-            .filter(|entry| std::ptr::eq(entry.view, view))
-        {
-            entry.admission.0 |= Admission::UNPROVEN;
-        }
+    /// Retires every script call target and link: a view whose entry cell just published a body
+    /// makes its entries' proofs (`Admission::UNPROVEN`) stale, as a proved call would skip the body.
+    pub(crate) fn retire_view_targets(&mut self) {
+        self.clear_script_targets();
     }
 
     /// Whether cached calls are refused (`set_refused`).
@@ -300,11 +282,6 @@ impl LaneStack {
         Admission(Admission::new(self.generation, program).0 | self.refused & Admission::DIAGNOSED)
     }
 
-    /// The admission a target or memo made now holds: the lane's, without its conditions.
-    #[inline(always)]
-    fn current_admission(&self) -> Admission {
-        Admission(self.admission.0 & !Admission::CONDITIONS)
-    }
 }
 
 impl LaneStack {

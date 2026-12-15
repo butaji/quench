@@ -1,14 +1,24 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
+use crate::typed_ir::Referent;
+use quench_edge::{Proven, SlotClass, class_of};
 use smallvec::SmallVec;
 use quench_edge::ShapeId;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
     #[inline(always)]
-    pub(super) fn note_value_slot(&mut self, object: Value, slot: usize, value: Value) {
+    pub(super) fn note_value_slot(
+        &mut self,
+        object: Value,
+        slot: usize,
+        class: &Proven<SlotClass>,
+        value: Value,
+    ) {
         if !self.properties.tracks() {
             return;
         }
@@ -16,7 +26,7 @@ impl Heap {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
                 let referent = self.stored_referent_at(shape, slot, value);
-                self.properties.note_slot_value(shape, slot, value, referent);
+                self.properties.note_slot_class(shape, slot, class, referent);
             }
         }
     }
@@ -92,27 +102,29 @@ impl Heap {
                     .get(data.properties(extras), slot)
                     .is_none_or(|old| old.heap_index().is_none())
         );
+        let class = class_of(value.to_bits());
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < properties.shape_length(shape) {
-                properties.note_slot_value(shape, slot, value, Referent::Unseen);
+                properties.note_slot_class(shape, slot, &class, Referent::Unseen);
             }
         }
         data.note_value_write(extras, slot);
         let vector = data.properties(extras);
         if !vector.has_inline_property_storage() {
             properties.set(vector, slot, value);
-        } else if !data.store_inline_narrow(extras, elements, slot, value) {
+        } else if !data.store_inline_narrow(extras, elements, slot, &class, value) {
             self.property_set(object, slot, value);
         }
     }
 
     pub fn property_set(&mut self, object: Value, slot: usize, value: Value) {
-        self.note_value_slot(object, slot, value);
+        let class = class_of(value.to_bits());
+        self.note_value_slot(object, slot, &class, value);
         let stored = self
             .object_store_mutation(object, value)
             .expect("property owner is an object")
-            .store_value_slot(slot, value);
+            .store_value_slot(slot, &class, value);
         let Err(vector) = stored else {
             return;
         };
@@ -161,11 +173,12 @@ impl Heap {
         slot: usize,
         value: Value,
     ) {
-        self.note_value_slot(object, slot, value);
+        let class = class_of(value.to_bits());
+        self.note_value_slot(object, slot, &class, value);
         let stored = self
             .object_store_mutation(object, value)
             .expect("property owner is an object")
-            .store_value_slot(slot, value);
+            .store_value_slot(slot, &class, value);
         let Err(vector) = stored else {
             return;
         };
@@ -204,8 +217,10 @@ impl Heap {
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
         let referent = self.record_stored_referent(record_id, slot, value);
+        let stage = crate::staged::Concrete::reading(self);
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
         store_exact_slot(
+            stage,
             data,
             &mut self.properties,
             &mut self.extras_arena,
@@ -241,8 +256,10 @@ impl Heap {
     ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let referent = self.record_stored_referent(record_id, slot, value);
+        let stage = crate::staged::Concrete::reading(self);
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         store_exact_slot(
+            stage,
             data,
             &mut self.properties,
             &mut self.extras_arena,

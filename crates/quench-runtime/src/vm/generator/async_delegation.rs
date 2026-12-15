@@ -13,7 +13,7 @@ struct DelegateStep {
     receiver: Value,
     atom: Atom,
     argument: Value,
-    destination: u16,
+    destination: Register,
     throwing: bool,
     adapter: bool,
     async_from_sync: bool,
@@ -25,16 +25,12 @@ impl Vm {
         p: &ResidualProgram,
         generator: Value,
         iterator: Value,
-        destination: u16,
+        destination: Register,
         argument: Value,
         throwing: bool,
     ) -> Result<Value, JsError> {
         let (receiver, adapter) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => (*source, true),
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => (record.source, true),
             _ => (iterator, false),
         };
         let async_from_sync = adapter;
@@ -156,15 +152,14 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if self.truthy(adapter) {
             let resolved = self.promise_for_value(p, value)?;
-            let state = self
-                .promise_record(resolved)
-                .cloned()
+            let (settled, result) = self
+                .promise_settlement(resolved)
                 .ok_or_else(|| JsError("async-from-sync value lost its Promise".into()))?;
-            Ok(match state.state() {
-                PromiseState::Fulfilled => state.result(),
+            Ok(match settled {
+                PromiseState::Fulfilled => result,
                 PromiseState::Rejected => {
                     return Err(JsError::thrown(
-                        state.result(),
+                        result,
                         "async-from-sync value rejected".into(),
                     ));
                 }
@@ -212,16 +207,14 @@ impl Vm {
     fn alloc_delegate_state(
         &mut self,
         generator: Value,
-        destination: u16,
+        destination: Register,
         throwing: bool,
         adapter: bool,
         async_from_sync: bool,
     ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![
+        self.heap.alloc_array_of(self.proto.array, &[
                 generator,
-                Value::number(f64::from(destination)),
+                Value::number(f64::from(destination.raw())),
                 Value::number(if throwing { 1.0 } else { 0.0 }),
                 Value::number(if adapter { 1.0 } else { 0.0 }),
                 if async_from_sync {
@@ -229,8 +222,7 @@ impl Vm {
                 } else {
                     Value::FALSE
                 },
-            ],
-        )
+            ])
     }
 
     /// A failed delegation step: an async-from-sync delegate's failure settles the request's promise

@@ -2,6 +2,9 @@
 //! values, the records and layouts it holds, and the VM's own reads and stores. Every default
 //! declines, which leaves the operation to the host path.
 
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::super::ic::Reached;
 use super::super::object::Layout;
 use super::super::{Frame, Shaped, Stage, register_frame};
@@ -70,7 +73,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     where
         Self: Sized,
     {
-        receiver(stage, self, object, miss)
+        receiver(stage, object, miss)
     }
 
     /// The base object of a nested lookup `a.b.c`, which the frame's record names: the first
@@ -93,14 +96,14 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _owner: Owner,
-        _proof: (u32, Shaped<S::Word>),
+        _proof: (ShapeId, Shaped<S::Word>),
         _direct: bool,
     ) {
     }
 
     /// The layout proved of `owner`'s object of exact `shape`, which a read reuses.
     #[inline]
-    fn kept_layout(&self, _owner: Owner, _shape: u32) -> Option<Layout<S::Word, S::Cond>> {
+    fn kept_layout(&self, _owner: Owner, _shape: ShapeId) -> Option<Layout<S::Word, S::Cond>> {
         None
     }
 
@@ -117,7 +120,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// Holds the values of the prototypes of exact shape `shape` as constants, under a code
     /// dependency. A frame that takes none answers `None`.
     #[inline]
-    fn hold_prototype(&mut self, _stage: &mut S, _shape: u32, _miss: S::Miss) -> Option<()> {
+    fn hold_prototype(&mut self, _stage: &mut S, _shape: ShapeId, _miss: S::Miss) -> Option<()> {
         None
     }
 
@@ -154,7 +157,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         stage: &mut S,
         _owner: Owner,
         object: S::Word,
-        atom: u32,
+        atom: Atom,
         site: u16,
         miss: S::Miss,
     ) -> Option<S::Word> {
@@ -187,7 +190,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -239,7 +242,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -254,7 +257,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _miss: S::Miss,
     ) -> Option<S::Word> {
         None
@@ -267,7 +270,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -281,7 +284,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _miss: S::Miss,
@@ -327,7 +330,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _hint: (u32, u16),

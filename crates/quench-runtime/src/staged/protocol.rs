@@ -222,7 +222,7 @@ pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
 #[inline(always)]
 pub fn concrete_bind_this(receiver: u64, global: u64) -> Option<u64> {
     bind_this(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         receiver,
         Some(global),
         (),

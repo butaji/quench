@@ -1,6 +1,7 @@
 //! The guard rows of the heap rows: a captured declaration's entry test, a declared parameter, a prototype, a shape, and the
 //! stores' specialization (`heap_rows.rs`).
 
+use crate::stage::bound_stage;
 use super::*;
 
 /// A captured declaration's entry test (`base_region::link::entry_rows`): the depth-0 capture at the slot of holes 0
@@ -11,7 +12,7 @@ use super::*;
 fn capture_identity_row(s: S) -> Out {
     let captures = context_word(s.frame, CONTEXT_BODY);
     let held = step_capture_identity_of(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         (capture_values(captures), capture_len(captures)),
         hole::<0>() as u16,
         hole64::<HOLE_B>(),
@@ -26,8 +27,8 @@ fn capture_identity_row(s: S) -> Out {
 fn declared_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<0>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_declared_of::<{ op_kind::GUARD_DECLARED }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let held = step_guard_declared_of::<op_kind::kind_types::GuardDeclared_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         hole64::<HOLE_A>(),
@@ -42,13 +43,11 @@ fn declared_row(s: S) -> Out {
 fn prototype_row(s: S) -> Out {
     let receiver = hole64::<HOLE_A>();
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_prototype_of::<{ op_kind::GUARD_PROTOTYPE }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let held = step_guard_prototype_of::<op_kind::kind_types::GuardPrototype_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         receiver & u64::from(u32::MAX),
         receiver >> HELD_LINK_AT,
     );
@@ -61,13 +60,11 @@ fn prototype_row(s: S) -> Out {
 #[inline(always)]
 fn shape_row(s: S, form: Form) -> Out {
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_shape_of::<{ op_kind::GUARD_SHAPE }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let held = step_guard_shape_of::<op_kind::kind_types::GuardShape_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         hole64::<HOLE_A>(),
         form,
     );
@@ -80,8 +77,8 @@ fn shape_row(s: S, form: Form) -> Out {
 fn stores_row(s: S) -> Out {
     let specialized = word_at(payload(&s), JS_STEP_STORES_SPECIALIZED);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let held = step_guard_stores_of::<{ op_kind::GUARD_STORES }, _, _>(
-        &mut StencilStage::from_hole(0),
+    let held = step_guard_stores_of::<op_kind::kind_types::GuardStores_, _, _>(
+        &mut bound_stage(&s, 0),
         &mut frame,
         specialized,
     );

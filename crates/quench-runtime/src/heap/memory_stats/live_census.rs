@@ -1,8 +1,10 @@
 //! The live-value pass of `Heap::memory_composition`: every live value is counted into the
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
+use crate::heap::{ElementRead, EnvironmentRead};
 use super::*;
 use crate::heap::{
-    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, WasmGcRecord,
+    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
+    WasmGcRecord,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use crate::vm::wtf16::JsString;
@@ -117,9 +119,10 @@ impl LiveCensus {
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {
         if let Some(EnvironmentRecord { slots, .. }) = heap.environment(identity) {
-            self.composition.environment_logical_slots += slots.len();
-            self.composition.environment_storage_bytes += slots.0.allocated_bytes();
-            self.composition.environment_sparse_count += usize::from(slots.dense().is_none());
+            let runs = &heap.environment_runs;
+            self.composition.environment_logical_slots += runs.len(*slots);
+            self.composition.environment_storage_bytes += runs.allocated_bytes(*slots);
+            self.composition.environment_sparse_count += usize::from(!runs.is_dense(*slots));
         }
     }
 
@@ -285,7 +288,7 @@ fn live_payload_bytes(
     } else if let Some(string) = string {
         string.existing_capacity()
     } else {
-        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, heap.extras_arena()))
+        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena, &heap.promise_rare))
     }
 }
 
@@ -303,8 +306,7 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, WasmGcRecord::allocated_bytes)
     } else if flags.symbol {
         heap.symbol_data(identity)
-            .and_then(|symbol| symbol.description.as_ref())
-            .map_or(0, |description| description.len())
+            .map_or(0, SymbolData::description_units)
     } else if flags.iterator {
         heap.iterator(identity)
             .map_or(0, |iterator| iterator.object.allocated_extra_bytes(heap.extras_arena()))

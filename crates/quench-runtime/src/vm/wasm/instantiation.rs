@@ -1,6 +1,7 @@
 //! WebAssembly runtime: instantiation.
 
 use super::*;
+use crate::heap::BufferState;
 
 mod initializers;
 
@@ -119,29 +120,21 @@ impl Vm {
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(Value::NULL)),
             bytes: segment.bytes.clone().into(),
-            shared: false,
-            detached: false,
-            max_byte_length: segment.bytes.len(),
-            resizable: false,
-            immutable: true,
+            state: BufferState::Immutable,
         })
     }
 
     /// The environment of a new instance of program `id`, whose slots hold `values`.
     fn alloc_wasm_instance_environment(&mut self, id: ProgramId, values: Vec<Value>) -> Value {
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: Some(id.raw()),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: crate::heap::EnvironmentBindings::Owned(vec![]),
+            with_objects: Box::default(),
+        });
         self.heap
-            .alloc_environment(
-                Value::NULL,
-                0,
-                values.into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: Some(id.raw()),
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: crate::heap::EnvironmentBindings::Owned(vec![]),
-                    with_objects: Box::default(),
-                }),
-            )
+            .alloc_environment_values(Value::NULL, 0, values.into_iter(), scope)
             .0
     }
 

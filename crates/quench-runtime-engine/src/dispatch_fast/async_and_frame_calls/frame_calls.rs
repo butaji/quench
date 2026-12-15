@@ -1,6 +1,7 @@
 //! dispatch_fast: frame calls of the lane, entered directly or pushed as the general loop pushes them.
 use super::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// One frame call of the lane: `callee`, resolved to the in-loop `target`, with receiver `this`
 /// and the arguments `passed` (the call window's, or a forwarded call's list).
@@ -50,7 +51,7 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     };
     let vm = unsafe { vm(cx) };
     if !frame_target_admitted(cx, vm, (target.0, target.1)) {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     if let Some(resumed) = activate_frame_call_in_lane(&call) {
         return resumed;
@@ -97,7 +98,7 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
 ) -> Resumed {
     // SAFETY: the function's contract; the context's program outlives the lane run.
     let (vm, i, code) = unsafe { (vm(cx), &*record, &*(*cx).code) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     // SAFETY: the context outlives the lane run.
     if unsafe { hosts_script_calls_in_lane(cx) }
         && let Some(target) = vm.in_loop_call_target(code, callee)
@@ -128,8 +129,8 @@ fn started_call_in_lane(
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
-            requicken(cx, ip, script_call_handler(i.imm()));
-            Resumed::Exit(exit(ip))
+            requicken(cx, ip, script_call_handler(i.imm()), Why::WIDEN);
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         })
 }
 
@@ -139,8 +140,8 @@ pub(in crate::dispatch_fast) fn frame_call_form(
     ip: Ip,
     i: &LaneInstruction,
 ) -> Option<LaneRow> {
-    let row = frame_call_row(cx, i)?;
-    requicken(cx, ip, row);
+    let (row, proof) = proof::calls::frame_call(cx, i)?;
+    requicken(cx, ip, row, Why::quicken(proof));
     Some(row)
 }
 
@@ -217,7 +218,7 @@ fn loop_frame_in_lane(call: &FrameCall, vm: &mut Vm) -> Resumed {
         call.callee,
         call.this,
         unsafe { &*arguments },
-        call.i.a & quench_runtime::bytecode::REGISTER_MASK,
+        quench_runtime::bytecode::Register::from_raw(call.i.a & quench_runtime::bytecode::REGISTER_MASK),
     );
     pushed_frame_in_lane(
         call.cx,
@@ -259,29 +260,32 @@ fn pushed_frame_in_lane(
     match pushed {
         Some(Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion,
-            ..
         })) => {
             let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
             unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-                caller: frame,
-                caller_cursor: None,
-                call_pc: call_pc as u32,
-                destination,
-                completion,
-                returns,
-                call_guard: Some(call_guard),
-                caller_program,
+                callee,
+                record: CallRecord {
+                    caller: frame,
+                    caller_cursor: None,
+                    call_pc: call_pc as u32,
+                    destination,
+                    completion,
+                    returns,
+                    call_guard: Some(call_guard),
+                    caller_program,
+                },
             });
             enter_pushed_frame_in_lane(cx, vm, frame)
         }
         Some(Err(error)) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         }
-        _ => Resumed::Exit(exit(ip)),
+        _ => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
     }
 }
 

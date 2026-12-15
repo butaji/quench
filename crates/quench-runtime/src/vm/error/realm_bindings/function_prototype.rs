@@ -46,11 +46,11 @@ impl Vm {
         constructor: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.alloc_function_in(
-            FunctionRecord {
-                object: Self::empty_object(object_prototype),
-                kind: FunctionKind::Native(Native::FunctionPrototype),
-                env: Value::NULL,
-            },
+            FunctionRecord::new(
+                Self::empty_object(object_prototype),
+                FunctionKind::Native(Native::FunctionPrototype),
+                Value::NULL,
+            ),
             global,
         );
         self.realm

@@ -1,6 +1,8 @@
 //! Vm environment: binding slots.
 
+use crate::heap::EnvironmentRead;
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     pub(in crate::vm) fn local_binding_slot(
@@ -81,11 +83,10 @@ impl Vm {
         }
     }
 
-    pub(in crate::vm) fn check_named_binding_assignment(
+    pub(in crate::vm) fn check_named_binding_assignment<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         kind: crate::bytecode::LexicalBindingKind,
-        strict: bool,
     ) -> Result<bool, JsError> {
         match kind {
             crate::bytecode::LexicalBindingKind::Mutable => Ok(true),
@@ -93,7 +94,7 @@ impl Vm {
             | crate::bytecode::LexicalBindingKind::PrivateName => {
                 Err(self.type_error(p, "assignment to immutable binding".into()))
             }
-            crate::bytecode::LexicalBindingKind::FunctionName if strict => {
+            crate::bytecode::LexicalBindingKind::FunctionName if S::STRICT => {
                 Err(self.type_error(p, "assignment to function name binding".into()))
             }
             crate::bytecode::LexicalBindingKind::FunctionName => Ok(false),
@@ -177,10 +178,10 @@ impl Vm {
     #[inline(always)]
     pub(super) fn slot_binding(
         &self,
-        slots: &crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         slot: u16,
     ) -> Option<Value> {
-        let value = match slots.state(usize::from(slot))? {
+        let value = match self.heap.environment_runs.state(slots, usize::from(slot))? {
             crate::heap::EnvironmentSlotState::Owned(value) => value,
             // A shared slot names its owner, which holds the slot itself.
             crate::heap::EnvironmentSlotState::Shared(owner) => {

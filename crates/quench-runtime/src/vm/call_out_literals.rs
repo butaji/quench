@@ -74,7 +74,7 @@ impl Vm {
         // declaration of it is that closure, not a second one.
         let cached = if module_root {
             self.module_function(program, function)
-                .filter(|closure| matches!(self.heap.function(*closure), Some(crate::heap::FunctionRecord { env: closure_env, .. }) if *closure_env == env))
+                .filter(|closure| matches!(self.heap.function(*closure), Some(record) if record.env == env))
                 .or_else(|| self.cached_functions_in_environment(program, function, env).next())
         } else {
             None
@@ -150,7 +150,7 @@ impl Vm {
         window: RegisterWindow,
     ) -> Value {
         let header = self.object_site_header(p, site);
-        let (base, count) = (usize::from(window.base), usize::from(window.count));
+        let (base, count) = (window.base.index(), usize::from(window.count));
         let slots = self.literal_slots(header.shape(), count);
         let properties = &self.frames[frame].registers[base..base + count];
         self.heap

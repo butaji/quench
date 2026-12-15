@@ -3,8 +3,7 @@
 //! the staged rows (`staged/{captures,names,global}.rs`) ask the frame for. Each row's operand
 //! holes are consumed in the order the stage's `site` calls name them, as the hand rows did.
 
-use crate::bytecode::Register;
-use crate::heap_rows::{context_word, payload, word_at};
+use crate::bytecode::{Atom, Register};
 use crate::layout::shared_words::{capture_len, capture_stores, capture_values};
 use crate::layout::{CONTEXT_BODY, JS_STEP_ENV_STORAGE, JS_STEP_OBJECT_RECORD_BASE};
 use crate::places::{Places, View};
@@ -16,7 +15,7 @@ use crate::staged::{
 };
 use crate::typed_ir::Representation;
 use crate::typed_ir::Type;
-use crate::words::{HOLE_A, hole};
+use crate::words::{HOLE_A, context_word, hole, payload, word_at};
 
 type Concrete = StencilStage;
 
@@ -29,11 +28,10 @@ const GLOBAL_SLOT_COUNT: usize = 1;
 /// table is absent or the object's values are not behind its extras in the arena.
 #[inline(always)]
 fn global_layout(stage: &mut Concrete, payload: usize, id: u64) -> Option<Layout<u64, bool>> {
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE) as u64;
-    if records == 0 {
+    if word_at(payload, JS_STEP_OBJECT_RECORD_BASE) == 0 {
         return None;
     }
-    let record = object::object_record_at(stage, records, id);
+    let record = object::object_record_at(stage, id);
     let inline = object::inline_storage(stage, record);
     object::arena_extras_layout(stage, record, inline, GLOBAL_SLOT_COUNT, ())
 }
@@ -149,7 +147,7 @@ impl<V: View> GlobalFrame<Concrete> for Places<V> {
         &mut self,
         stage: &mut Concrete,
         destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),

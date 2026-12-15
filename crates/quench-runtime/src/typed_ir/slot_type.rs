@@ -1,8 +1,27 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
 use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
+use quench_edge::{SlotClass, class_of, slot_class};
 use quench_edge::ShapeId;
 use quench_rows::Lattice;
+
+/// The runtime's slot types are the edge's slot classes, number for number.
+const _: () = {
+    assert!(SlotType::ALL.len() == 13);
+    assert!(SlotType::None as u8 == slot_class::NONE);
+    assert!(SlotType::Int32 as u8 == slot_class::INT32);
+    assert!(SlotType::Number as u8 == slot_class::NUMBER);
+    assert!(SlotType::Null as u8 == slot_class::NULL);
+    assert!(SlotType::Undefined as u8 == slot_class::UNDEFINED);
+    assert!(SlotType::Nullish as u8 == slot_class::NULLISH);
+    assert!(SlotType::DirectObject as u8 == slot_class::DIRECT_OBJECT);
+    assert!(SlotType::DirectObjectOrNull as u8 == slot_class::DIRECT_OBJECT_OR_NULL);
+    assert!(SlotType::DirectObjectOrUndefined as u8 == slot_class::DIRECT_OBJECT_OR_UNDEFINED);
+    assert!(SlotType::DirectObjectOrNullish as u8 == slot_class::DIRECT_OBJECT_OR_NULLISH);
+    assert!(SlotType::String as u8 == slot_class::STRING);
+    assert!(SlotType::Boolean as u8 == slot_class::BOOLEAN);
+    assert!(SlotType::Tagged as u8 == slot_class::TAGGED);
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -39,26 +58,22 @@ impl SlotType {
         Self::Tagged,
     ];
 
-    /// `from_type(Type::immediate(value))`, read straight off the value: writes call it.
+    /// `from_type(Type::immediate(value))`, read straight off the value's exact class: writes call it.
     #[inline(always)]
     pub fn of(value: Value) -> Self {
-        if value.as_int().is_some() {
-            Self::Int32
-        } else if value.as_number().is_some() {
-            Self::Number
-        } else if value.is_null() {
-            Self::Null
-        } else if value.is_undefined() {
-            Self::Undefined
-        } else if value.direct_object_index().is_some() {
-            Self::DirectObject
-        } else if value.as_bool().is_some() {
-            Self::Boolean
-        } else if value.direct_string_index().is_some() {
-            Self::String
-        } else {
-            Self::Tagged
-        }
+        Self::from_class(class_of(value.to_bits()).fact())
+    }
+
+    /// The slot type of an edge class (`SlotType::ALL` is in discriminant order).
+    #[inline(always)]
+    pub(crate) fn from_class(class: SlotClass) -> Self {
+        Self::ALL[usize::from(class.0)]
+    }
+
+    /// The edge class this slot type is.
+    #[inline(always)]
+    pub(crate) fn edge_class(self) -> SlotClass {
+        SlotClass(self as u8)
     }
 
     pub fn from_type(ty: Type) -> Self {
@@ -395,21 +410,6 @@ const NON_NUMBERS: [SlotType; 8] = [
 ];
 /// The codes `NON_NUMBERS` indexes: every union of null, undefined and direct objects.
 const NON_NUMBER_CLASS_COUNT: u8 = NON_NUMBERS.len() as u8;
-
-/// The null, undefined or direct-object class `value` holds, as its `CLASSES` bit; zero for any
-/// other value.
-#[inline]
-fn non_numbers_class(value: Value) -> u8 {
-    if value.is_null() {
-        NULL
-    } else if value.is_undefined() {
-        UNDEFINED
-    } else if value.direct_object_index().is_some() {
-        DIRECT_OBJECT
-    } else {
-        0
-    }
-}
 
 const _: () = assert!(std::mem::size_of::<SlotType>() == std::mem::size_of::<u8>());
 const _: () = assert!(CLASSES.len() == SlotType::ALL.len());

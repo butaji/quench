@@ -1,5 +1,5 @@
-use super::element_arena::ElementArena;
-use super::extras_arena::ExtrasArena;
+use crate::heap::extras_arena::ExtrasRead;
+use crate::heap::element_arena::ElementRead;
 use super::{Cell, Heap};
 
 impl Cell {
@@ -21,12 +21,12 @@ impl Cell {
 #[inline]
 pub(super) fn array_payload_bytes(
     array: &super::ArrayObject,
-    extras: &ExtrasArena,
-    arena: &ElementArena,
+    extras: &impl ExtrasRead,
+    arena: &impl ElementRead,
 ) -> usize {
     array
         .elements_if_backed(extras)
-        .map_or(0, |elements| arena.value_bytes(elements.run()).len())
+        .map_or(0, |elements| elements.allocated_bytes(arena))
 }
 
 impl Heap {

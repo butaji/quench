@@ -59,16 +59,17 @@ impl Vm {
         let prototype = Value::direct_object(link.object_record_id()?);
         let data = self.object_data(prototype)?;
         let slot = self.shape_slot(data.shape(), self.lookup_atom("constructor")?)?;
-        let constructor = self.heap_reads().property_get(data, slot)?;
-        let Some(quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::User(_, index),
-            ..
-        }) = self.function_record(constructor)
+        let constructor = self.heap_reads().property_get(data, slot.index())?;
+        let Some(quench_runtime::tier_surface::FunctionKind::User(_, index)) = self
+            .function_record(constructor)
+            .map(quench_runtime::tier_surface::FunctionRecord::kind)
         else {
             return None;
         };
-        let body = program.function_get(*index as usize)?;
-        if !body.is_class_constructor || body.source_span.map(|span| span.start) != Some(class) {
+        let body = program.function_get(index as usize)?;
+        if !body.kind.is_class_constructor()
+            || body.source_span.map(|span| span.start) != Some(class)
+        {
             return None;
         }
         let members = self.class_members(code, (register, shape, prototype));
@@ -90,7 +91,7 @@ impl Vm {
     fn flat_layout(
         &self,
         code: &[WideInstruction],
-        (register, shape, instance): (Register, u32, Value),
+        (register, shape, instance): (Register, ShapeId, Value),
     ) -> Option<LayoutId> {
         let data = self.object_data(instance)?;
         let arena = data.plain_property_storage() == Some(PlainPropertyStorage::Arena);
@@ -117,7 +118,7 @@ impl Vm {
     fn class_members(
         &self,
         code: &[WideInstruction],
-        (register, shape, prototype): (Register, u32, Value),
+        (register, shape, prototype): (Register, ShapeId, Value),
     ) -> Vec<(Atom, u64)> {
         code.iter()
             .filter_map(|instruction| match instruction.field_lookup()? {

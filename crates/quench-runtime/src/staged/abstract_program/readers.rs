@@ -1,4 +1,5 @@
 //! Dependencies of closed program summaries on shared abstract storage.
+use crate::bytecode::Atom;
 use super::{Abstract, BitSet, Solved};
 use crate::staged::abstract_stage::Site;
 use std::collections::HashMap;
@@ -7,10 +8,12 @@ use std::collections::HashMap;
 /// object readers also observe growth of every individual field.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::staged) enum Location {
+    ViewPrototype,
+    ArrayIteration,
     Activation(u32),
     Object(Site),
     Structure(Site),
-    Field(Site, u32),
+    Field(Site, Atom),
     Binding(crate::staged::abstract_bindings::Binding),
 }
 
@@ -35,7 +38,7 @@ impl Abstract {
         }
     }
 
-    pub(in crate::staged) fn watch_field(&mut self, site: Site, atom: u32) {
+    pub(in crate::staged) fn watch_field(&mut self, site: Site, atom: Atom) {
         self.watch(Location::Structure(site));
         self.watch(Location::Field(site, atom));
     }
@@ -49,7 +52,7 @@ impl Abstract {
         self.wake(location);
     }
 
-    pub(in crate::staged) fn changed_field(&mut self, site: Site, atom: u32) {
+    pub(in crate::staged) fn changed_field(&mut self, site: Site, atom: Atom) {
         if atom == crate::staged::abstract_keys::ANY_KEY {
             self.changed(Location::Object(site));
         } else {

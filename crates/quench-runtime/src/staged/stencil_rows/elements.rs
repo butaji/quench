@@ -1,13 +1,14 @@
 //! The element rows of a stencil: a dense or typed element access, an array proof and the lengths,
 //! over the stencil's places, run as the row's step.
 
+use crate::staged::op_kind::KindGroup;
 use super::super::steps::step_of;
 use super::super::{NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 
 /// The dense element read `base[key]` into `destination` (`ElementRead`), run as its step: its word, `None` where it leaves.
 #[inline(always)]
-pub(crate) fn step_element_read_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_element_read_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Register,
@@ -27,7 +28,7 @@ pub(crate) fn step_element_read_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// The dense element write `base[key] = value` (`ElementWrite`, not strict), run as its step: `None` where it leaves.
 #[inline(always)]
-pub(crate) fn step_element_write_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_element_write_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     value: Register,
@@ -48,7 +49,7 @@ pub(crate) fn step_element_write_of<const KIND: u16, S: NumericStage, F: Numeric
 
 /// Whether the register `source` holds a direct array (`DirectArray`), run as its step.
 #[inline(always)]
-pub(crate) fn step_direct_array_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_direct_array_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -62,7 +63,7 @@ pub(crate) fn step_direct_array_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// The length of the array `source` into `destination` (`ArrayLength`), run as its step: whether it holds.
 #[inline(always)]
-pub(crate) fn step_array_length_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_array_length_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -80,7 +81,7 @@ pub(crate) fn step_array_length_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// The length of the typed array `source` into `destination` (`TypedLength`), run as its step: whether it holds.
 #[inline(always)]
-pub(crate) fn step_typed_length_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_typed_length_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -98,7 +99,7 @@ pub(crate) fn step_typed_length_of<const KIND: u16, S: NumericStage, F: NumericF
 
 /// Appends the word of `value` to the array `array` (`ArrayAppend`), run as its step: whether it holds.
 #[inline(always)]
-pub(crate) fn step_array_append_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_array_append_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     array: Register,

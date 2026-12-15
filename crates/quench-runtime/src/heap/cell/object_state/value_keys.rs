@@ -4,14 +4,14 @@ use super::*;
 
 impl Object {
     #[inline]
-    pub(crate) fn has_value_keys(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_value_keys(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .and_then(|rare| rare.value_keys.as_deref())
             .is_some_and(|map| !map.is_empty())
     }
 
     #[inline]
-    pub(crate) fn value_key_get(&self, extras: &ExtrasArena, norm: NormalizedKey) -> Option<Value> {
+    pub(crate) fn value_key_get(&self, extras: &impl ExtrasRead, norm: NormalizedKey) -> Option<Value> {
         self.rare(extras)?.value_keys.as_deref()?.get(norm)
     }
 
@@ -38,13 +38,13 @@ impl Object {
             .set(norm, key, value);
     }
 
-    pub(crate) fn value_key_first(&self, extras: &ExtrasArena) -> Option<(Value, Value)> {
+    pub(crate) fn value_key_first(&self, extras: &impl ExtrasRead) -> Option<(Value, Value)> {
         self.rare(extras)?.value_keys.as_deref()?.first_live()
     }
 
     pub(crate) fn value_key_next(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         norm: NormalizedKey,
     ) -> Result<Option<(Value, Value)>, ()> {
         let Some(map) = self

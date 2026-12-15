@@ -58,6 +58,7 @@ pub mod reorder;
 pub mod residual;
 pub mod row;
 pub mod rewrite;
+pub mod samples;
 pub mod session;
 pub mod snapshot;
 pub mod specialization;
@@ -71,7 +72,7 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
+pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, ShapeId, SlotIndex, Space, Stable, Stamp, Static};
 pub use combinator::{Combinator, GuardedLeaf, Test, Trip, compose};
 pub use cost::Ir;
 pub use depth::{Depth, DepthCap};

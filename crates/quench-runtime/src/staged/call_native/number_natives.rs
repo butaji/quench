@@ -97,7 +97,7 @@ pub fn concrete_math_call(call: MathCall, args: &[Value]) -> Option<Value> {
 /// `math_call` of `call` on the interpreter's values, for the stage rows.
 #[inline(always)]
 fn concrete_row(call: MathCall, args: &[Value]) -> Option<Value> {
-    let stage = &mut Concrete::new(std::ptr::null());
+    let stage = &mut Concrete::new();
     match *args {
         [] => step_number_native_of(stage, NumberNative::Math(call), &[], ()),
         [only] => step_number_native_of(stage, NumberNative::Math(call), &[only.to_bits()], ()),

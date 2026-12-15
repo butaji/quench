@@ -7,6 +7,7 @@
 //! field. Every tier that keeps an object in this layout lowers through these rows.
 
 use quench_edge::Held;
+use crate::bytecode::Atom;
 use super::machine::Staged;
 use super::Stage;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
@@ -35,7 +36,7 @@ pub enum Held {
 pub struct Place {
     pub offset: i32,
     pub held: Held,
-    pub property: Option<u32>,
+    pub property: Option<Atom>,
 }
 
 impl Place {

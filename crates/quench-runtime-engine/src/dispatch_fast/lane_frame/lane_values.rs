@@ -147,17 +147,17 @@ pub(super) unsafe fn constant_fields_value(
 pub(super) unsafe fn name_value_in_lane(
     cx: *mut LaneContext,
     read: NameRead,
-    atom: u32,
+    atom: Atom,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     match read {
         NameRead::Native => {
-            let native = vm.native.intrinsics.get(atom as usize).copied().flatten()?;
+            let native = vm.native.intrinsics.get(atom.index()).copied().flatten()?;
             Some(vm.native_value(native))
         }
         NameRead::Intrinsic => vm.intrinsic_name_value(atom),
         NameRead::Field(hint) => vm.global_field_hint_hit(hint),
-        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.slot),
+        NameRead::Lexical(hint) => vm.global_lexical_at(atom, hint.staged_slot()),
     }
 }
 
@@ -176,13 +176,9 @@ pub(super) unsafe fn delete_value_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let plain = base.direct_object_index().is_some()
-        && vm.heap_reads().string(key).is_some()
-        && vm
-            .object_data(base)
-            .is_some_and(|data| {
-                !data.is_module_namespace(vm.heap_reads().extras_arena())
-                    && !data.is_arguments_object(vm.heap_reads().extras_arena())
-            });
+        && vm.heap_reads().is_string(key)
+        && !vm.heap_reads().object_is_module_namespace(base)
+        && !vm.heap_reads().object_is_arguments(base);
     (plain
         && vm
             .object_delete_property(code, &[base, key])
@@ -232,12 +228,11 @@ pub(super) fn concat_value_in_lane(
     window: RegisterWindow,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    let base = usize::from(window.base);
     // SAFETY: the context's program outlives the lane run.
     let value = vm.pure_string_concat(
         unsafe { &*(*cx).code },
         usize::from(window.count),
-        |_: &Vm, part: usize| r.get((base + part) as Register),
+        |_: &Vm, part: usize| r.get(window.base.offset(part as u16)),
     )?;
     note_allocation(vm);
     Some(value)

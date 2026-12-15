@@ -9,6 +9,7 @@ use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
+use quench_runtime::bytecode::Atom;
 
 #[derive(Default)]
 pub struct Storage {
@@ -129,7 +130,7 @@ impl Storage {
 
     /// A single load or store is valid only when every possible base
     /// agrees on the offset, machine representation and alias region.
-    pub fn place(&self, sites: &[Site], atom: u32) -> Result<Option<Place>, String> {
+    pub fn place(&self, sites: &[Site], atom: Atom) -> Result<Option<Place>, String> {
         let mut places = sites.iter().map(|&site| self.place_in(site, atom));
         let first = places
             .next()
@@ -142,12 +143,12 @@ impl Storage {
         Ok(first)
     }
 
-    fn place_in(&self, site: Site, atom: u32) -> Result<Option<Place>, String> {
+    fn place_in(&self, site: Site, atom: Atom) -> Result<Option<Place>, String> {
         let missing = "a read of a field no store reaches";
         let record = self.records.get(site as usize).ok_or(missing)?;
         let fields = &self.fields[record.first..][..record.count];
         let at = fields
-            .binary_search_by_key(&atom, |field| field.0)
+            .binary_search_by_key(&atom.raw(), |field| field.0)
             .map_err(|_| missing)?;
         Ok(fields[at].1)
     }

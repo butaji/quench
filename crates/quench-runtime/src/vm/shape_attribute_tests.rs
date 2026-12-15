@@ -1,6 +1,8 @@
 //! Property attributes read through shapes: every attribute change, accessor and data
 //! redefinition, deletion, freezing, prototype shadowing, dictionary mode and proxied `in` keeps
 //! the answers Node gives, in each execution mode, and a shape that is read long earns its index.
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;

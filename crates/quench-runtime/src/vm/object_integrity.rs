@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use crate::heap::mutation::Integrity;
 use super::property_key::PropertyKey;
 use super::*;
@@ -337,7 +339,7 @@ impl Vm {
         let Some(data) = self.object_data(target) else {
             return Ok(Value::TRUE);
         };
-        if data.is_extensible(self.heap.extras_arena()) {
+        if data.is_extensible(&self.heap.extras_arena) {
             return Ok(Value::FALSE);
         }
         let shape = data.shape();

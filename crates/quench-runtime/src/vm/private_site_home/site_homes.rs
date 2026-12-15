@@ -1,5 +1,7 @@
 //! The per-site homes that lane private-name accesses last found: each site's environment,
 //! home, private element and field shape, kept in a direct-mapped table.
+use quench_rows::SlotIndex;
+
 use super::super::Value;
 use quench_edge::ShapeId;
 
@@ -123,23 +125,23 @@ impl PrivateSiteHomes {
         site: usize,
         environment: Value,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
             && entry.shape == shape
             && entry.slot != BRAND_SLOT)
-            .then_some(entry.slot as usize)
+            .then_some(SlotIndex::from_word(entry.slot))
     }
 
     /// `field_slot` under any environment, for an entry recorded under its class's home
     /// (`SiteHome::unique`), which only a site whose private name stays unique may take
     /// (`PrivateClasses::unique_name`): the shape names the field's key with that home.
     #[inline(always)]
-    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<usize> {
+    pub fn unique_field_slot(&self, site: usize, shape: ShapeId) -> Option<SlotIndex> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site && entry.shape == shape && entry.unique && entry.slot != BRAND_SLOT)
-            .then_some(entry.slot as usize)
+            .then_some(SlotIndex::from_word(entry.slot))
     }
 
     /// The private method or accessor site `site` reads of an object of `shape`, which
@@ -190,13 +192,13 @@ impl PrivateSiteHomes {
         &self,
         site: usize,
         environment: Value,
-    ) -> Option<(ShapeId, usize)> {
+    ) -> Option<(ShapeId, SlotIndex)> {
         let entry = self.entries.get(Self::index(site))?;
         (entry.site == site
             && entry.environment == environment
             && entry.shape != NO_SHAPE
             && entry.slot != BRAND_SLOT)
-            .then_some((entry.shape, entry.slot as usize))
+            .then_some((entry.shape, SlotIndex::from_word(entry.slot)))
     }
 
     /// Records that private field reads at `site` under `home` find the field at `slot` of
@@ -207,20 +209,19 @@ impl PrivateSiteHomes {
         site: usize,
         home: Value,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
         unique: bool,
     ) {
         let index = Self::index(site);
         if let Some(entry) = self.entries.get(index)
             && entry.site == site
             && entry.home == home
-            && let Ok(slot) = u32::try_from(slot)
         {
             self.entries.set(
                 index,
                 SiteHome {
                     shape,
-                    slot,
+                    slot: slot.word(),
                     unique,
                     ..entry
                 },

@@ -94,7 +94,7 @@ impl FunctionCompiler<'_, '_> {
         self.emit(
             LOCAL_BINDING_STORE,
             value,
-            0,
+            Register::from_raw(0),
             u16::from(true),
             u32::from(slot),
         );
@@ -112,7 +112,7 @@ impl FunctionCompiler<'_, '_> {
                 FUNCTION_NAME_KEY_SET,
                 function,
                 key,
-                0,
+                Register::from_raw(0),
                 crate::bytecode::FUNCTION_NAME_PREFIX_NONE,
             );
         }
@@ -150,9 +150,15 @@ impl FunctionCompiler<'_, '_> {
         let setter = self.load_name(crate::bytecode::INTRINSIC_SET_PROTOTYPE_OF_BINDING);
         let base = self.regs.next_reg;
         let target_arg = self.reg();
-        self.emit(REGISTER_MOVE, target_arg, target, 0, 0);
+        self.emit(REGISTER_MOVE, target_arg, target, Register::from_raw(0), 0);
         let prototype_arg = self.reg();
-        self.emit(REGISTER_MOVE, prototype_arg, prototype, 0, 0);
+        self.emit(
+            REGISTER_MOVE,
+            prototype_arg,
+            prototype,
+            Register::from_raw(0),
+            0,
+        );
         let result = self.reg();
         self.emit(
             CALL_INVOKE,
@@ -183,7 +189,7 @@ impl FunctionCompiler<'_, '_> {
                 FUNCTION_NAME_KEY_SET,
                 value,
                 key,
-                0,
+                Register::from_raw(0),
                 crate::bytecode::FUNCTION_NAME_PREFIX_NONE,
             );
         } else {

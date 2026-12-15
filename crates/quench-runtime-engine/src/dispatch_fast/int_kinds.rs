@@ -18,7 +18,7 @@
 //! no superinstructions (whose nested writes the solve does not decode), and a liveness mask that
 //! names the entry-live registers precisely (not windowed).
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
+use quench_runtime::bytecode::{Function, ImmediateRole, Register, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_rows::{Dep, Stable};
 use quench_runtime::staged::{
@@ -26,6 +26,7 @@ use quench_runtime::staged::{
     meaning_facts::reads_operator_operands,
     region_facts::{Int32Holds, OPERAND_KINDS, RegionFacts},
 };
+use quench_runtime::staged::lifetime::PlacementColumns;
 use quench_runtime::value::Value;
 
 pub(crate) use crate::compiled::lane_words::note_retired;
@@ -46,9 +47,9 @@ pub(crate) struct IntKinds {
 
 impl IntKinds {
     /// The folding value of `register`'s int32 fact before `pc`; `None` is `Dyn`.
-    pub(crate) fn int32(&self, pc: usize, register: u16) -> Option<Stable<Int32Holds, Dep>> {
-        if self.permitted.contains(usize::from(register)) {
-            self.region.int32(pc, usize::from(register))
+    pub(crate) fn int32(&self, pc: usize, register: Register) -> Option<Stable<Int32Holds, Dep>> {
+        if self.permitted.contains(register.index()) {
+            self.region.int32(pc, register.index())
         } else {
             None
         }
@@ -62,12 +63,12 @@ impl IntKinds {
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
-    pub(crate) fn proven(&self, pc: usize, register: u16) -> bool {
+    pub(crate) fn proven(&self, pc: usize, register: Register) -> bool {
         self.int32(pc, register).is_some()
     }
 
     /// Whether the int32 fact of `register` before `pc` rests on the speculative operand kinds.
-    pub(crate) fn speculating_at(&self, pc: usize, register: u16) -> bool {
+    pub(crate) fn speculating_at(&self, pc: usize, register: Register) -> bool {
         self.int32(pc, register)
             .is_some_and(|fact| fact.dependency() == OPERAND_KINDS)
     }
@@ -99,6 +100,7 @@ pub(crate) fn analyze(
     dynamic_scope: bool,
     native_exits: bool,
     speculate: bool,
+    publish: &dyn Fn(PlacementColumns),
 ) -> Option<IntKinds> {
     let registers = usize::from(function.registers);
     let width = covered(masks?)?.min(registers);
@@ -114,7 +116,8 @@ pub(crate) fn analyze(
     }
     let handlers = !function.handlers.is_empty();
     let demand = if handlers || native_exits { Demand::Frame } else { Demand::Operands };
-    let region = solve((function, index), constants, decoded, speculate, demand);
+    let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
+    publish(placements);
     kinds_of(region, width, decoded.len(), handlers)
 }
 
@@ -125,7 +128,7 @@ fn solve(
     decoded: &[WideInstruction],
     speculate: bool,
     demand: Demand,
-) -> RegionFacts {
+) -> (RegionFacts, PlacementColumns) {
     let constant_at = |at: usize| {
         constants
             .get(at)

@@ -8,6 +8,8 @@ use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::abstract_stage::Site;
+use quench_runtime::staged::lifetime::Placement;
 
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
@@ -21,7 +23,7 @@ impl Definer<'_, '_, '_> {
         let Some(Effect::Field { base, atom, access }) = before.effect else {
             return Ok((None, None));
         };
-        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?");
+        let name = || self.module.program.atoms.get(atom.index()).unwrap_or("?");
         // The receiver must be a record even when its field has no residual word.
         let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
             .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
@@ -42,7 +44,7 @@ impl Definer<'_, '_, '_> {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
-                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>
+                if homes::rep_of(&*self.module.stage(), before.slots[value.index()])? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
@@ -91,7 +93,7 @@ impl Definer<'_, '_, '_> {
             return self.defines_static(pc, instruction, register);
         }
         if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
-            let stored = before.slots[usize::from(instruction.register_a())];
+            let stored = before.slots[instruction.register_a().index()];
             return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
         }
         Ok(false)
@@ -115,7 +117,7 @@ impl Definer<'_, '_, '_> {
             .as_ref()
             .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
             .ok_or(Missing::Unread)?;
-        let value = after.slots[usize::from(result)].value;
+        let value = after.slots[result.index()].value;
         let site = match *self.module.stage().sites(value) {
             [site] => site,
             _ => return Err(Missing::NoLayout),
@@ -123,11 +125,21 @@ impl Definer<'_, '_, '_> {
         Ok(self.record(site))
     }
 
-    /// The same storage backs a literal and a constructor's receiver.
-    pub(super) fn record(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> ir::Value {
+    /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
+    /// live (`Lifetime::placement`): static data, the activation's stack frame, or the arena.
+    pub(super) fn record(&mut self, site: Site) -> ir::Value {
         let bytes = self.module.storage.bytes(site);
-        let bytes = code::constant(self.builder, types::I64, bytes as i64);
-        let address = self.edge(Edge::Allocate, &[bytes])[0];
+        let address = match self.module.plans[site as usize].lifetime().placement() {
+            Placement::StaticData => {
+                let data = self.module.static_record(site, bytes);
+                super::super::module::data_address(self.builder, data)
+            }
+            Placement::ActivationFrame => code::record_slot(self.builder, types::I64, bytes as u32),
+            Placement::Collector => {
+                let bytes = code::constant(self.builder, types::I64, bytes as i64);
+                self.edge(Edge::Allocate, &[bytes])[0]
+            }
+        };
         self.module.storage.initialize(self.builder, site, address);
         address
     }

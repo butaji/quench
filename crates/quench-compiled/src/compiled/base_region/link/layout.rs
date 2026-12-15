@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use quench_runtime::bitset::BitSet;
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
@@ -59,9 +60,23 @@ pub struct Layout<'a> {
     pub keyed: &'a super::keyed_calls::KeyedCalls,
     /// The facts the caller's key proves of the parameters, at their registers (`entry::key_facts`).
     pub key: quench_runtime::vm::engine_types::FrameFacts,
+    /// The argument facts the body's callers prove, which its entry need not test (`entry_rows`).
+    pub arguments: ArgFacts,
+    /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
+    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).
+    pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
 
 impl Layout<'_> {
+    /// The argument observation of the call at caller PC `pc`, where the registry holds one (`ArgFacts::with_seen`).
+    pub fn observed(&self, pc: u32) -> Option<&quench_rows::specialization::Specialization> {
+        self.observed_args
+            .iter()
+            .find(|(site, _)| *site == pc)
+            .map(|(_, observation)| observation)
+    }
+
     /// What the call at caller PC `pc` recorded of each callee it reached, latest first.
     pub fn callees(&self, pc: u32) -> &[DirectFacts] {
         self.callees.get(pc as usize).map_or(&[], Vec::as_slice)

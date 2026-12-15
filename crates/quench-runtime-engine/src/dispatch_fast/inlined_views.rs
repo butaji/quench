@@ -10,8 +10,6 @@ const FILL_SHIFT: u32 = 8;
 const RECEIVER_SHIFT: u32 = 16;
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{Ip, LaneView};
 
 #[path = "inlined_views/construction.rs"]
@@ -42,12 +40,7 @@ pub(crate) fn leave(
     for index in chain.into_iter().rev() {
         let call = &frames[index];
         let (target, at, passed, this) = inlined_binding(cx, &frames, index, registers, records);
-        let mut entry = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this);
-        (registers, _) = step_entry_of(
-            &mut Concrete::new(std::ptr::null()),
-            &mut entry,
-            (call.arguments, ()),
-        );
+        (registers, _) = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this).enter(call.arguments);
         copy_inlined_values(registers, r, call);
         // SAFETY: the running lane's context, whose base the push made the callee's records.
         (records, view) = (unsafe { (*cx).base }, target.view);
@@ -96,14 +89,14 @@ fn inlined_binding(
     // SAFETY: the context's program outlives the lane run.
     let target = inlined_callee_target(vm, unsafe { &*(*cx).code }, &call);
     let parent = call.parent_base(frames);
-    let this = super::call_this_in_lane(vm, &target, registers.get(call.receiver - parent))
+    let this = super::call_this_in_lane(vm, &target, registers.get(super::body_targets_and_rooms::rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
     // SAFETY: the record is the call's in its parent's records; the call's window of `registers`
     // holds its values.
     unsafe {
         let passed = registers
             .0
-            .add(usize::from(call.window - parent))
+            .add(super::body_targets_and_rooms::rebased(call.window, parent).index())
             .cast_const();
         (
             target,
@@ -200,36 +193,43 @@ pub(crate) fn note_leaf_site(cx: *mut super::LaneContext, ip: Ip) {
     install(cx, function, original, view, registers);
 }
 
-script_handler! {
+/// The inlined frame the marker's call makes, its record's next one carried; `None` where `leave_inlined` takes the call.
+fn inlined_call_step(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
+    let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
+    let words = InlinedCallWords {
+        callee: r.get(Register::from_raw(i.a)).to_bits(),
+        receiver: r.get(Register::from_raw((i.imm() >> RECEIVER_SHIFT) as u16)).to_bits(),
+        arguments: r.0.wrapping_add(usize::from(i.b)) as u64,
+        window: r.0.wrapping_add(usize::from(i.c)) as u64,
+    };
+    let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
+    if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(), words, frame, ()).is_none() {
+        return None;
+    }
+    Some(Resumed::At(r, following(ip), view))
+}
+
+miss_projection! { @raw
     /// The call marker of an inlined frame (`mark_call`): where the callee register holds the frame's
     /// callee and the receiver binds itself (a direct object), the values passed move to the callee's
     /// first registers, its other registers live at entry start `undefined`, and the callee's records
     /// run next.
     /// Any other call leaves at the call (`leave_inlined`), before any of its effects.
-    pub(crate) fn inlined_call_marker<>(cx, r, ip, i, view) {
-        use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
-        let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
-        let words = InlinedCallWords {
-            callee: r.get(i.a).to_bits(),
-            receiver: r.get((i.imm() >> RECEIVER_SHIFT) as u16).to_bits(),
-            arguments: r.0.wrapping_add(usize::from(i.b)) as u64,
-            window: r.0.wrapping_add(usize::from(i.c)) as u64,
-        };
-        let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
-        if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), words, frame, ()).is_none() {
-            sibling!(leave_inlined as Handler, r, ip, view)
-        }
-        next!(cx, r, following(ip), view)
-    }
+    pub(crate) fn inlined_call_marker<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = inlined_call_step(r, ip, i, view), else sibling!(leave_inlined as Handler); resume resumed ]
+}
+/// The record the function's own records continue at, leaving the inlined one at `ip`.
+fn leave_step(cx: *mut LaneContext, r: Registers, ip: Ip) -> Resumed {
+    let (r, ip, carried) = leave(cx, r, ip);
+    Resumed::At(r, ip, carried)
 }
 
-script_handler! {
+miss_projection! {
     /// Leaves the inlined record at `ip` for the function's own records (`leave`): a marker whose call
     /// is another, and any miss of an inlined callee's record.
     #[cold]
     #[inline(never)]
-    pub(crate) fn leave_inlined<>(cx, r, ip, i, view) {
-        let (r, ip, carried) = leave(cx, r, ip);
-        next!(cx, r, ip, carried)
-    }
+    pub(crate) fn leave_inlined<>(cx, r, ip, i, view)
+        chain [ resume leave_step(cx, r, ip) ]
 }

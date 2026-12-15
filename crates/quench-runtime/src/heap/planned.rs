@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::typed_ir::Referent;
 use quench_edge::ShapeId;
@@ -226,7 +228,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn record_admits_reserved_append(&self, record_id: u32, slot: usize) -> bool {
         self.object_record_by_id(record_id)
-            .admits_reserved_append(&self.properties, slot)
+            .admits_reserved_append(&self.extras_arena, &self.properties, slot)
     }
 
     /// The cached add of `value` at `slot` to object record `record_id`, moving to `shape`, into
@@ -244,7 +246,7 @@ impl Heap {
     ) -> bool {
         let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {
-            let admitted = data.admits_reserved_append(properties, slot);
+            let admitted = data.admits_reserved_append(extras, properties, slot);
             if admitted {
                 data.append_reserved(properties, extras, slot, value, shape, referent);
             }

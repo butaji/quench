@@ -334,8 +334,7 @@ fn assert_for_in_key_snapshot(
 ) -> WeakHandle {
     let elements = vm
         .heap
-        .array_elements(result)
-        .map(|elements| elements.to_vec())
+        .array_values(result)
         .expect("key snapshot");
     let names = elements
         .into_iter()

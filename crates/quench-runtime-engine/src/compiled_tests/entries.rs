@@ -85,7 +85,7 @@ fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
     vm.initialize_for_snapshot(&program).unwrap();
     let current = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = current.function(0);
-    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
+    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0, 0));
     frame
         .registers
         .resize(usize::from(body.registers), Value::UNDEFINED);

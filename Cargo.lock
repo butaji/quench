@@ -2123,6 +2123,7 @@ dependencies = [
  "pkg-config",
  "quench-alloc",
  "quench-compiled",
+ "quench-edge",
  "quench-emit",
  "quench-layers",
  "quench-lua",
@@ -2188,6 +2189,7 @@ dependencies = [
  "object",
  "oxc_ast",
  "quench-bjit",
+ "quench-edge",
  "quench-emit",
  "quench-macros",
  "quench-regexp",
@@ -2197,6 +2199,10 @@ dependencies = [
  "smallvec",
  "wasmparser",
 ]
+
+[[package]]
+name = "quench-edge"
+version = "0.1.0"
 
 [[package]]
 name = "quench-emit"
@@ -2317,6 +2323,8 @@ dependencies = [
 name = "quench-rows"
 version = "0.1.0"
 dependencies = [
+ "quench-bjit",
+ "quench-edge",
  "quench-stack",
 ]
 
@@ -2346,8 +2354,8 @@ dependencies = [
  "phf 0.14.0",
  "quench-alloc",
  "quench-bjit",
+ "quench-edge",
  "quench-intl",
- "quench-layers",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

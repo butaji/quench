@@ -11,13 +11,6 @@ pub(super) fn jit_root_override() -> Result<Option<usize>, ()> {
         .transpose()
 }
 
-/// Whether Wasm modules stay selective for good, compiling only their hot roots
-/// (`WasmModuleCompile::NEVER`): an A/B arm against the default, which compiles a long runner
-/// whole.
-pub fn jit_wasm_selective_enabled() -> bool {
-    quench_runtime::trace::Dev::WasmSelective.on()
-}
-
 pub(super) fn jit_wasm_root_only_enabled() -> bool {
     #[cfg(feature = "test-support")]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {

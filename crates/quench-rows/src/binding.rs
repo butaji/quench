@@ -67,19 +67,51 @@ pub mod spaces {
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub const FIELD_CACHE: Space = Space::from_raw(14);
+    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
+    /// pops, drops, changes layout, or is proved for another holder (`retire_fuse`).
+    pub const FUSE: Space = Space::from_raw(15);
+    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
+    pub const FOR_IN_GC: Space = Space::from_raw(16);
     /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
-    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
-    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`).
     pub const INTEGRITY: Space = Space::from_raw(17);
+    /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`): a widened
+    /// observation retires every body and link that planned its kinds (`Vm::observe_call_arguments`).
+    pub const CALL_ARGUMENTS: Space = Space::from_raw(18);
     /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
     /// count it read at its fill retires here.
-    pub const COLLECTION: Space = Space::from_raw(18);
+    pub const COLLECTION: Space = Space::from_raw(21);
     /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
     /// grows or is replaced.
     pub const FIELD_TABLE: Space = Space::from_raw(19);
     /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject: a change to the subject retires the
     /// cells of the chains through it, and `retire_cells` retires them all.
     pub const CHAIN_CELL: Space = Space::from_raw(20);
+}
+
+/// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
+/// frame and environment slots are other families and keep their own types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct SlotIndex(u32);
+
+impl SlotIndex {
+    /// The slot a stored word names (a record's word, a staged word).
+    pub const fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    /// The slot at `index` of a property storage; a storage holds fewer than `u32::MAX` slots.
+    pub fn from_usize(index: usize) -> Self {
+        Self(u32::try_from(index).expect("property slot exceeds u32"))
+    }
+    /// This slot as an index into a property storage.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+    /// The word a record stores for this slot.
+    pub const fn word(self) -> u32 {
+        self.0
+    }
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
@@ -114,6 +146,9 @@ pub enum Global {
     ObjectDescriptors = 8,
     /// An object's prototype or module links changed in place, without a shape change.
     PrototypeLinks = 9,
+    /// A function's allocation placements were (re)published: its allocation rows take the placement they name
+    /// (`Vm::retire_placements`), so every answer about a placement retires with it.
+    Placements = 10,
 }
 
 impl Dep {

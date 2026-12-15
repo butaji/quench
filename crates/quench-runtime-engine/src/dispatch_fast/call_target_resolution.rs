@@ -156,7 +156,7 @@ impl Vm {
         body: &quench_runtime::bytecode::Function,
         env: Value,
     ) -> Option<Option<Option<Value>>> {
-        if !body.is_arrow {
+        if !body.kind.is_arrow() {
             return Some(None);
         }
         let this = self.captured_lexical_this(env);
@@ -278,7 +278,7 @@ impl Vm {
                 entry,
                 constructs,
                 initializes: constructs
-                    && !body.derived_constructor
+                    && !body.kind.derived()
                     && body.only_initializes_this_fields(&code.constants),
                 leaf: (entry == CallEntry::Activates)
                     .then(|| leaf_body(body, code, |atom| self.is_private_name(atom)))
@@ -320,7 +320,7 @@ impl Vm {
                 tier_prologue_row(),
                 site.function,
                 body.params,
-                !body.is_arrow,
+                !body.kind.is_arrow(),
             );
         }
     }
@@ -432,6 +432,7 @@ impl Vm {
         else {
             return std::ptr::null();
         };
+        let scope = self.heap_reads().scope_view(*scope);
         // A root environment's slot may project a global var, a global lexical binding or an
         // import, which reads go through; a strict eval's bindings are read as any other.
         if *function == u32::MAX
@@ -441,7 +442,7 @@ impl Vm {
         {
             return std::ptr::null();
         }
-        let Some(capture) = slots.dense_storage() else {
+        let Some(capture) = self.heap_reads().dense_environment_storage(*slots) else {
             return std::ptr::null();
         };
         if environment_admits_every_direct_store(code, &self.programs, program, *function, scope) {

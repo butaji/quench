@@ -1,7 +1,57 @@
 //! Site facts: what a site was seen to do, and what an edge observed there. The edge checks a `SiteFact` against an
 //! `Observed` (`prove_site`), so a specialization is always a checked fact.
 
+use crate::fact::{Int32, Number};
+use crate::value::Value;
 use crate::proof::{Fact, Holds, sealed::Sealed};
+
+/// The argument positions a call's observed kinds name: one bit per position, the first `ARG_SLOTS` of a call.
+pub const ARG_SLOTS: usize = 14;
+
+/// The kinds a call's arguments were seen to hold, one bit per argument position: `numbers` where the argument was a
+/// Number (an int32 is one), `int32s` where it was an int32. An observation holds of the call that made it; a site's
+/// widened observation keeps only the bits every call it made had.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ArgFactBits {
+    pub numbers: u32,
+    pub int32s: u32,
+}
+
+impl ArgFactBits {
+    /// No argument proved: the kinds of a call whose arguments are not observed.
+    pub const NONE: Self = Self { numbers: 0, int32s: 0 };
+
+    /// The kinds the argument `words` hold, word `k` at position `k`. Positions past `ARG_SLOTS` are not observed.
+    pub fn of_words(words: &[u64]) -> Self {
+        words.iter().take(ARG_SLOTS).enumerate().fold(Self::NONE, |bits, (k, &word)| {
+            let at = 1 << k;
+            let int32 = Value::<Int32>::prove(Value::from_raw(word)).is_some();
+            let number = int32 || Value::<Number>::prove(Value::from_raw(word)).is_some();
+            Self {
+                numbers: bits.numbers | if number { at } else { 0 },
+                int32s: bits.int32s | if int32 { at } else { 0 },
+            }
+        })
+    }
+
+    /// The kinds both hold: the bits every observation of a site made, which a widened observation keeps.
+    pub const fn widen(self, seen: Self) -> Self {
+        Self {
+            numbers: self.numbers & seen.numbers,
+            int32s: self.int32s & seen.int32s,
+        }
+    }
+
+    /// Whether argument `k` is observed a Number.
+    pub const fn number(self, k: usize) -> bool {
+        k < ARG_SLOTS && self.numbers >> k & 1 == 1
+    }
+
+    /// Whether argument `k` is observed an int32.
+    pub const fn int32(self, k: usize) -> bool {
+        k < ARG_SLOTS && self.int32s >> k & 1 == 1
+    }
+}
 
 /// What a site was seen to do. One lattice for every tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,6 +72,8 @@ pub enum SiteFact {
     IntKinds(u16),
     /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
     Decoded,
+    /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
+    Args(ArgFactBits),
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -34,6 +86,7 @@ pub enum Observed {
     Form(u16),
     IntKinds(u16),
     Decoded,
+    Args(ArgFactBits),
 }
 
 impl Sealed for SiteFact {}
@@ -51,6 +104,8 @@ impl Holds for SiteFact {
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
             SiteFact::IntKinds(fact) => matches!(*seen, Observed::IntKinds(seen) if fact & seen == fact),
             SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
+            SiteFact::Args(fact) => matches!(*seen, Observed::Args(seen)
+                if fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0),
             SiteFact::Range { signed, bits } => {
                 matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
             }
@@ -78,6 +133,17 @@ const RANGE: u32 = 3;
 const FORM: u32 = 4;
 const INT_KINDS: u32 = 5;
 const DECODED: u32 = 6;
+const ARGS: u32 = 7;
+
+/// The payload of an argument fact: its Number bits, then its int32 bits above them. A bit past `ARG_SLOTS` has no id.
+const fn args_payload(bits: ArgFactBits) -> u32 {
+    let slots = ARG_SLOTS as u32;
+    if (bits.numbers | bits.int32s) >> slots != 0 {
+        u32::MAX
+    } else {
+        bits.numbers | bits.int32s << slots
+    }
+}
 
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
@@ -91,6 +157,7 @@ impl SiteFact {
             SiteFact::Form(form) => (FORM, form as u32),
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
             SiteFact::Decoded => (DECODED, 0),
+            SiteFact::Args(bits) => (ARGS, args_payload(bits)),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
     }
@@ -109,6 +176,10 @@ impl SiteFact {
             FORM => SiteFact::Form(u16::try_from(payload).ok()?),
             INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
             DECODED if payload == 0 => SiteFact::Decoded,
+            ARGS => SiteFact::Args(ArgFactBits {
+                numbers: payload & ((1 << ARG_SLOTS) - 1),
+                int32s: payload >> ARG_SLOTS,
+            }),
             _ => return None,
         })
     }

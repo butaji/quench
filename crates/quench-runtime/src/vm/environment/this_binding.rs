@@ -28,7 +28,7 @@ impl Vm {
             ..
         } = self.heap.environment(env)?;
         Some((
-            super::super::ProgramId::from_raw(scope.program()?),
+            super::super::ProgramId::from_raw(self.heap.scope_view(*scope).program()?),
             *function,
             *parent,
         ))

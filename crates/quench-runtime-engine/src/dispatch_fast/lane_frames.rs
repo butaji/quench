@@ -269,7 +269,7 @@ impl LaneStack {
         debug_assert!(self.plain.depth.get() != 0, "a plain activation runs");
         let window = Registers(self.plain.registers.get());
         let packed = quench_runtime::staged::call_complete::frame_packed(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             window.0.expose_provenance() as u64,
         );
         let side = quench_runtime::staged::call_complete::concrete_side_completion(packed);
@@ -282,7 +282,7 @@ impl LaneStack {
         });
         let returned = self.plain_frame(window, side, self.plain.program.get());
         quench_runtime::staged::protocol::pop_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.0.expose_provenance() as u64,
         );

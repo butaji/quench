@@ -1,5 +1,6 @@
 //! Shape records: the shape tree, its facts, its lookup index and its memo.
 
+
 use super::shape_lookup::set_stored_attributes;
 use super::*;
 use quench_edge::ShapeId;

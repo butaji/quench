@@ -6,6 +6,8 @@
 //! atoms, which outlive every collection. Key strings live in the per-shape key table
 //! (`object_keys::ShapeKeyTable`, read by `Vm::own_enumerable_key_values_cached`).
 
+use quench_rows::ShapeId;
+
 use super::Atom;
 use std::cell::RefCell;
 use std::ops::Deref;

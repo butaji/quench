@@ -65,6 +65,8 @@ pub struct Frame {
     /// `this`, and only in derived constructors, whose binding starts deleted; so for these
     /// frames `this` is authoritative and the binding lookup can be skipped.
     pub fixed_this: bool,
+    /// The region records the activation's region begins at (`Vm::enter_region`): what its return frees above.
+    pub(in crate::vm) region_base: usize,
 }
 
 /// A frame's innermost capture slots, valid for `env` until the next collection, which clears
@@ -76,7 +78,8 @@ pub(crate) struct CaptureCache {
     /// Whether `env` is the frame's own environment, which the walk steps past; a
     /// pooled frame can later run a closure whose parent is that same environment.
     pub(in crate::vm) captured: bool,
-    pub(in crate::vm) slots: *const crate::heap::EnvironmentSlots,
+    /// The run of the environment's slots (`EnvironmentRuns`), or `None` for no walk's end.
+    pub(in crate::vm) slots: Option<crate::heap::EnvironmentRun>,
     /// The program of a root environment, whose projected slots are read elsewhere
     /// (`owned_capture`); `None` for a function's environment.
     pub(in crate::vm) root: Option<Option<u32>>,
@@ -86,7 +89,7 @@ impl CaptureCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         env: Value::NULL,
         captured: false,
-        slots: std::ptr::null(),
+        slots: None,
         root: None,
     };
 }
@@ -140,7 +143,7 @@ impl Frame {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize) -> Self {
+    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize, region_base: usize) -> Self {
         Self {
             context: CallOrigin::Internal,
             reflected_parameters: 0,
@@ -163,6 +166,7 @@ impl Frame {
             with_objects: Vec::new(),
             with_base,
             fixed_this: false,
+            region_base,
         }
     }
 
@@ -237,7 +241,7 @@ impl Frame {
         &mut self,
         function: &crate::bytecode::Function,
     ) {
-        if function.is_generator || function.is_async {
+        if function.kind.is_generator() || function.kind.is_async() {
             self.registers.clear();
             self.registers.reserve(
                 usize::from(function.registers)
@@ -259,8 +263,8 @@ impl Frame {
     pub(in crate::vm) fn prepare_registers_for(&mut self, function: &crate::bytecode::Function) {
         let register_count = usize::from(function.registers);
         if !function.register_roots.covered()
-            || function.is_generator
-            || function.is_async
+            || function.kind.is_generator()
+            || function.kind.is_async()
             || function.initial_register != crate::bytecode::InitialRegister::Undefined
         {
             self.reserve_suspension_window(function);
@@ -276,7 +280,7 @@ impl Frame {
             }
             if let Some(register) = function.undefined_register {
                 // Validation bounds the register by the function's register count.
-                self.registers[usize::from(register)] = Value::UNDEFINED;
+                self.registers[register.index()] = Value::UNDEFINED;
             }
         }
     }
@@ -323,7 +327,7 @@ impl Frame {
                 .local_registers
                 .iter()
                 .enumerate()
-                .all(|(index, entry)| usize::from(entry.register) == index)
+                .all(|(index, entry)| entry.register.index() == index)
         );
         let promoted = function.local_registers.len();
         let supplied = usize::from(function.params).min(args.len());
@@ -375,7 +379,7 @@ impl Frame {
                 *self.locals.get_unchecked_mut(usize::from(entry.local)) = Value::UNDEFINED;
                 *self
                     .registers
-                    .get_unchecked_mut(usize::from(entry.register)) = initial;
+                    .get_unchecked_mut(entry.register.index()) = initial;
             }
         }
     }
@@ -385,12 +389,12 @@ impl Frame {
     pub(in crate::vm) fn place_parameter_registers(
         &mut self,
         function: &crate::bytecode::Function,
-        base: u16,
+        base: Register,
         args: &[Value],
     ) {
         for offset in 0..function.params {
             if function.promoted_register(offset).is_none() {
-                self.registers[usize::from(base + offset)] = args
+                self.registers[base.offset(offset).index()] = args
                     .get(usize::from(offset))
                     .copied()
                     .unwrap_or(Value::UNDEFINED);

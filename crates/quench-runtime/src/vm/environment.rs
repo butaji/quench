@@ -101,7 +101,7 @@ fn environment_admits_direct_store(
     p: &ResidualProgram,
     program: super::ProgramId,
     function: u32,
-    scope: &crate::heap::EnvironmentScopeRef,
+    scope: crate::heap::ScopeView<'_>,
     slot: u16,
 ) -> bool {
     let slot = usize::from(slot);
@@ -121,7 +121,7 @@ fn root_binding_store(
     programs: &super::program_store::ProgramStore,
     program: super::ProgramId,
     function: u32,
-    scope: &crate::heap::EnvironmentScopeRef,
+    scope: crate::heap::ScopeView<'_>,
     slot: u16,
 ) -> bool {
     function == super::ROOT_FUNCTION_ID
@@ -149,7 +149,7 @@ pub fn environment_admits_every_direct_store(
     programs: &super::program_store::ProgramStore,
     program: super::ProgramId,
     function: u32,
-    scope: &crate::heap::EnvironmentScopeRef,
+    scope: crate::heap::ScopeView<'_>,
 ) -> bool {
     let owner = if function == super::ROOT_FUNCTION_ID {
         (scope.program() == Some(program.raw()) && programs.root_slots_are_bindings(program))
@@ -169,7 +169,7 @@ fn direct_store_owner<'p>(
     p: &'p ResidualProgram,
     program: super::ProgramId,
     function: u32,
-    scope: &crate::heap::EnvironmentScopeRef,
+    scope: crate::heap::ScopeView<'_>,
 ) -> Option<&'p crate::bytecode::Function> {
     if function == super::ROOT_FUNCTION_ID
         || function == u32::MAX

@@ -62,7 +62,7 @@ impl Vm {
         if let Some(existing) = self.group_bucket_of(grouped, key_atom, key) {
             if self
                 .heap
-                .grow_array_elements(existing, |elements, arena| elements.push(arena, value))
+                .grow_array_with(existing, |edge| edge.push_element(value))
                 .is_none()
             {
                 return Err(JsError("array group bucket is not an array".into()));
@@ -95,10 +95,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let bucket = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![value],
-        );
+        let bucket = self.heap.alloc_array_of(self.proto.array, &[value]);
         if let Some(atom) = key_atom {
             self.set_property(grouped, atom, bucket)?;
         } else {

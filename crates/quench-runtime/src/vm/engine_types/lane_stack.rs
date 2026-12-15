@@ -75,8 +75,6 @@ pub struct LaneStack {
     pub wasm_storage_bytes: usize,
     /// The call targets and memos resolved once and read at each later call (`ResolvedCalls`).
     pub resolved: ResolvedCalls,
-    /// Constructors' plans (`initialize_fields_in_lane`, `planned_receiver_in_lane`).
-    pub construct_plans: ConstructPlans,
     /// The store sites a general store called a setter at (`setters::met_setter`), one bit per
     /// cache index modulo `SETTER_SITE_BITS`; empty until the first such call, so a
     /// VM that never meets a setter holds none of it. Only a filter: a clear bit sends the
@@ -177,6 +175,8 @@ pub struct ResolvedCalls {
     /// The reads call sites answered (`ReadMemo`), each in the slot its record names
     /// (`CallOperand::memo`).
     pub read_memos: Vec<ReadMemo>,
+    /// The call records a link installed under its own row (`LinkedCall`), retired with the targets they name.
+    pub linked_calls: Vec<LinkedCall>,
     /// The callee each in-place native row admits in this generation (`NativeIdentities`).
     pub native_identities: NativeIdentities,
 }
@@ -187,6 +187,7 @@ impl Default for ResolvedCalls {
             script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             read_memos: Vec::new(),
+            linked_calls: Vec::new(),
             native_identities: NativeIdentities::new(),
         }
     }
@@ -245,7 +246,6 @@ impl Default for LaneStack {
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
             linked: unlinked_site_callees(),
             resolved: ResolvedCalls::default(),
-            construct_plans: ConstructPlans::default(),
             setter_sites: Vec::new(),
             native_stack: crate::stack::StackLimit::CLOSED,
             steps: Vec::new(),
@@ -274,12 +274,14 @@ pub const LANE_STACK_ACTIVATIONS: usize = 1 << 16;
 pub const LANE_STACK_VALUES: usize = 1 << 20;
 
 impl LaneStack {
-    /// Forget resolved call targets, as the general loop's call target cache is reset.
+    /// Forget resolved call targets, as the general loop's call target cache is reset. Every link names an
+    /// entry of this cache, so the event that empties it retires the links too (`retire_linked_calls`).
     #[inline]
     pub fn clear_script_targets(&mut self) {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
-        self.resolved.read_memos.clear();
+        self.retire_memos();
+        self.retire_linked_calls();
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation

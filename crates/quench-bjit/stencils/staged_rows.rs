@@ -15,14 +15,14 @@
 //! hopping past the helper step the planner lays behind the row. `staged_row!` is unused: it would define a second symbol
 //! for a row `heap_name` already names.
 
+use std::marker::PhantomData;
 use crate::bytecode::Operand;
 use crate::codes::{
     STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
     STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
-    STAGED_VOID,
+    STAGED_VOID, any_double,
 };
-use crate::numeric::{Kind, any_double};
-use crate::places::{DEST, LEFT, Places, RIGHT, finish};
+use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step};
 use crate::stage::StencilStage;
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
@@ -31,16 +31,6 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Concrete, Domain, NegativeZero, NumberOperation, Step, numeric, op_kind};
 use crate::words::{HOLE_A, Out, S, exit_here, hole};
-
-/// The Number operation over the row's places, whether it completed.
-#[inline(always)]
-fn number<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kind<KIND>) -> bool {
-    // `step_number`'s arm for a Number operation, with the variant `KIND` known (`numeric::step_of`).
-    matches!(
-        numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation),
-        Step::Value(_)
-    )
-}
 
 /// `Binary` `%` of the two operands into the destination (`NumberOperation::Remainder`): the int32
 /// computation, while both operand words are ints. It leaves where its result is no int32 (a zero
@@ -59,7 +49,7 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
         mode: crate::staged::ArithmeticMode::Canonical,
     });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
-        number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)
+        number_step(&mut frame, remainder, PhantomData::<numeric::kind::Remainder_>).is_some()
     } else {
         false
     };
@@ -80,7 +70,7 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
         Domain::Float64
     };
     let done = matches!(
-        step_relation_value_of::<{ numeric::kind::RELATION_VALUE }, _, _>(
+        step_relation_value_of::<numeric::kind::RelationValue_, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
             K,
@@ -97,14 +87,14 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 /// int32 leaves.
 #[inline(always)]
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
-    let done = number(
+    let done = number_step(
         &mut frame,
         NumberOperation::BitwiseNot(BitwiseNotOperation {
             destination: DEST,
             source: Operand::register(LEFT),
         }),
-        Kind::<{ numeric::kind::BITWISE_NOT }>,
-    );
+        PhantomData::<numeric::kind::BitwiseNot_>,
+    ).is_some();
     finish(frame, done)
 }
 
@@ -114,7 +104,7 @@ pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
 pub(crate) fn initialize_local_row(mut frame: Places) -> Out {
     let slot = hole::<HOLE_A>() as u16;
     let done = matches!(
-        step_initialize_local_of::<{ op_kind::INITIALIZE_LOCAL }, _, _>(
+        step_initialize_local_of::<op_kind::kind_types::InitializeLocal_, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
             slot,
@@ -129,7 +119,7 @@ pub(crate) fn initialize_local_row(mut frame: Places) -> Out {
 #[inline(always)]
 pub(crate) fn coercible_row(mut frame: Places) -> Out {
     let done = matches!(
-        step_coercible_of::<{ op_kind::REQUIRE_OBJECT_COERCIBLE }, _, _>(
+        step_coercible_of::<op_kind::kind_types::RequireObjectCoercible_, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
             LEFT,
@@ -144,7 +134,7 @@ pub(crate) fn coercible_row(mut frame: Places) -> Out {
 #[inline(always)]
 pub(crate) fn void_row(mut frame: Places) -> Out {
     let done = matches!(
-        step_void_of::<{ op_kind::VOID }, _, _>(&mut Concrete::from_hole(0), &mut frame, DEST),
+        step_void_of::<op_kind::kind_types::Void_, _, _>(&mut Concrete::from_hole(0), &mut frame, DEST),
         Step::Value(_)
     );
     finish(frame, done)
@@ -156,12 +146,11 @@ pub(crate) fn void_row(mut frame: Places) -> Out {
 #[inline(always)]
 pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: Places) -> Out {
     let done = matches!(
-        step_equality_of::<{ op_kind::EQUALITY }, _, _>(
+        step_equality_of::<op_kind::kind_types::Equality_, STRICT, NEGATED, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
             DEST,
             (LEFT, RIGHT),
-            (STRICT, NEGATED),
         ),
         Step::Value(_)
     );

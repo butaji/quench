@@ -1,5 +1,7 @@
 //! Value arena storage: allocation and capacity.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -306,7 +308,7 @@ impl ValueArena {
     /// The free list of a size class (`capacity_class`): `MIN_CAPACITY` and its step first,
     /// then four per doubling, the power of two and the quarter steps above it.
     #[inline(always)]
-    pub(super) fn bucket(capacity: usize) -> usize {
+    pub(crate) fn bucket(capacity: usize) -> usize {
         debug_assert_eq!(
             capacity_class(capacity),
             capacity,
@@ -329,7 +331,7 @@ impl ValueArena {
     /// The size class `bucket` holds: the inverse of `bucket`, so a released run's length
     /// follows from its list alone.
     #[inline]
-    pub(super) fn bucket_capacity(bucket: usize) -> usize {
+    pub(crate) fn bucket_capacity(bucket: usize) -> usize {
         match bucket {
             0 => MIN_CAPACITY,
             1 => MIN_CAPACITY + MIN_CAPACITY / CLASS_DOUBLING,

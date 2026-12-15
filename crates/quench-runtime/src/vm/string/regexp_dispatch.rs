@@ -81,7 +81,11 @@ impl Vm {
                 |run| parts.push(self.split_piece(run)),
             );
         }
-        self.heap.alloc_new_array(Self::empty_object(self.proto.array), &parts)
+        let values = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &parts);
+        self.heap.alloc_new_array(
+            Self::empty_object(self.proto.array),
+            values,
+        )
     }
 
     /// The `@@split` protocol of `separator`: its method's result when the separator is an object

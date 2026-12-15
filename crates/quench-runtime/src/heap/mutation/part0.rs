@@ -5,16 +5,24 @@ use crate::heap::array_proofs::retire_array_storage_proofs;
 use crate::heap::{Heap, INLINE_PROPERTY_COUNT, SparseElements};
 use crate::value::Value;
 use crate::value_vec::ValueVec;
+use quench_edge::{Proven, SlotClass};
 
 impl<'o> Mutation<'o> {
     /// Stores `value` at value `slot` inline when the payload word takes it (`Ok`). Otherwise
     /// returns the object's property storage for the caller's arena store, or its inline form
     /// when the inline values must move to the arena first.
-    pub(crate) fn store_value_slot(&mut self, slot: usize, value: Value) -> Result<(), ValueVec> {
+    pub(crate) fn store_value_slot(
+        &mut self,
+        slot: usize,
+        class: &Proven<SlotClass>,
+        value: Value,
+    ) -> Result<(), ValueVec> {
         self.object.note_value_write(self.extras, slot);
         let vector = self.object.properties(self.extras);
         if vector.has_inline_property_storage()
-            && self.object.store_inline_narrow(self.extras, self.elements, slot, value)
+            && self
+                .object
+                .store_inline_narrow(self.extras, self.elements, slot, class, value)
         {
             Ok(())
         } else {
@@ -36,7 +44,8 @@ impl<'o> Mutation<'o> {
     #[cfg(test)]
     pub(crate) fn set_inline_property(&mut self, slot: usize, value: Value) {
         self.object.note_value_write(self.extras, slot);
-        self.object.set_inline_property(self.extras, self.elements, slot, value);
+        self.object
+            .set_inline_property(self.extras, self.elements, slot, value);
     }
 
     /// The object's sparse part for a change, made present and marked (`Object::sparse_mut`).
@@ -78,7 +87,7 @@ impl Heap {
     /// The property storage of `object` in its wide form, widening a narrow run as `object_mut`
     /// does: a storage form change that no dependency reads.
     pub(crate) fn widened_property_storage(&mut self, object: Value) -> Option<ValueVec> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, _)| object.properties(extras))
     }
 }

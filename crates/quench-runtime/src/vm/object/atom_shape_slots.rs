@@ -1,13 +1,20 @@
 //! Atom class facts, shape slot lookups and slot attributes.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
+
+/// The property slot a lookup index or memo word names (a record's `u32` slot).
+fn slot_of_word(word: u32) -> SlotIndex {
+    SlotIndex::from_usize(word as usize)
+}
 
 impl Vm {
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        let known = AtomClass(self.atom.classes[atom as usize].get());
+        let known = AtomClass(self.atom.classes[atom.index()].get());
         if known.contains(AtomClass::DERIVED) {
             return known;
         }
@@ -46,7 +53,7 @@ impl Vm {
         if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
             bits |= AtomClass::SELF_BINDING;
         }
-        self.atom.classes[atom as usize].set(bits);
+        self.atom.classes[atom.index()].set(bits);
         AtomClass(bits)
     }
 
@@ -56,38 +63,46 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<usize> {
+    pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         self.property_shape_slot(shape, PropertyKey::string(atom))
     }
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub(in crate::vm) fn property_shape_slot(&self, shape: ShapeId, key: PropertyKey) -> Option<usize> {
+    pub(in crate::vm) fn property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
         // A shape's lookup index, once it has one, is the home of its key -> slot facts; the
         // memo stands in only for index-less shapes, so a wide object's keys never evict them.
         let entry = &self.shapes[shape.index()];
         if let Some(index) = entry.lookup_index.get() {
-            return index.slot(key).map(|slot| slot as usize);
+            return index.slot(key).map(slot_of_word);
         }
         if entry.is_dictionary() {
             return self
                 .shape_lookup_index(shape)
                 .slot(key)
-                .map(|slot| slot as usize);
+                .map(slot_of_word);
         }
         if let Some(slot) = self.shape.slot_memo.get(shape, key) {
-            return slot.map(|slot| slot as usize);
+            return slot.map(slot_of_word);
         }
         let slot = self.walked_property_shape_slot(shape, key);
         // A slot past u32 is never memoized; it is walked again.
-        if let Ok(recorded) = slot.map(u32::try_from).transpose() {
+        if let Ok(recorded) = slot.map(|slot| u32::try_from(slot.index())).transpose() {
             self.shape.slot_memo.record(shape, key, recorded);
         }
         slot
     }
     /// `property_shape_slot` of a non-dictionary shape, from its lookup index or its chain.
-    pub(super) fn walked_property_shape_slot(&self, shape: ShapeId, key: PropertyKey) -> Option<usize> {
+    pub(super) fn walked_property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
         if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
-            return index.slot(key).map(|slot| slot as usize);
+            return index.slot(key).map(slot_of_word);
         }
         // A key is only ever added to a shape that lacks it (`transition_data_property_shape`),
         // so a recorded add of `key` proves its absence without the walk. Objects that build
@@ -117,7 +132,11 @@ impl Vm {
     /// Walks the transitions from `shape` back to the one that added or deleted `key`: the slot it
     /// added (`None` for a delete, or no transition for the key), and how many transitions the walk
     /// passed.
-    fn walk_shape_chain_for_key(&self, shape: ShapeId, key: PropertyKey) -> (Option<usize>, usize) {
+    fn walk_shape_chain_for_key(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> (Option<SlotIndex>, usize) {
         let mut current = Some(shape);
         let mut distance = 0;
         let slot = loop {
@@ -130,7 +149,7 @@ impl Vm {
                     key: candidate,
                     slot,
                     ..
-                } if candidate == key => break Some(slot as usize),
+                } if candidate == key => break Some(slot_of_word(slot)),
                 ShapeTransition::Delete { key: candidate, .. } if candidate == key => break None,
                 ShapeTransition::FunctionName { .. }
                 | ShapeTransition::FunctionNameReconfigured
@@ -168,7 +187,7 @@ impl Vm {
         &self,
         object: Value,
         key: PropertyKey,
-    ) -> Option<(ShapeId, usize)> {
+    ) -> Option<(ShapeId, SlotIndex)> {
         let shape = self.object_data(object)?.shape();
         Some((shape, self.property_shape_slot(shape, key)?))
     }
@@ -177,11 +196,11 @@ impl Vm {
     pub(in crate::vm) fn slot_attributes(
         &self,
         object: &Object,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<PropertyAttributes> {
         let attributes = self.shape_slot_attributes(object.shape(), slot)?;
         Some(attributes.attributes(&self.shape.accessors, || {
-            self.slot_held_accessors(self.heap.property_get(object, slot))
+            self.slot_held_accessors(self.heap.property_get(object, slot.index()))
         }))
     }
     /// Whether a raw slot read of an object whose shape chain made an accessor with a setter
@@ -230,8 +249,8 @@ impl Vm {
     }
     /// `object`'s data value at `slot`, as a raw read sees it: `undefined` for an accessor,
     /// whose slot holds its getter or nothing.
-    pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: usize) -> Option<Value> {
-        let value = self.heap.property_get(object, slot)?;
+    pub(in crate::vm) fn slot_data_value(&self, object: &Object, slot: SlotIndex) -> Option<Value> {
+        let value = self.heap.property_get(object, slot.index())?;
         let shape = object.shape();
         if self.shapes[shape.index()].facts.slot_getters()
             && self
@@ -246,14 +265,14 @@ impl Vm {
     pub(in crate::vm) fn shape_slot_attributes(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
         if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
-            return Some(index.stored_attributes(slot as u32));
+            return Some(index.stored_attributes(slot.word()));
         }
         let layout = &self.shapes[shape.index()];
         if layout.facts.default_attributes() && !self.shape_is_dictionary(shape) {
-            return (slot < layout.storage_len()).then_some(DEFAULT_SHAPE_ATTRIBUTES);
+            return (slot.index() < layout.storage_len()).then_some(DEFAULT_SHAPE_ATTRIBUTES);
         }
         // A non-dictionary shape never changes, so its slot's attributes are a fact of the
         // pair: memoized, a wide accessor object (mobx observables) does not walk its chain
@@ -261,9 +280,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return self.walked_shape_attribute(shape, slot);
         }
-        let Ok(key) = u32::try_from(slot) else {
-            return self.walked_shape_attribute(shape, slot);
-        };
+        let key = slot.word();
         if let Some(attributes) = self.shape.attribute_memo.get(shape, key) {
             return attributes;
         }
@@ -280,7 +297,7 @@ impl Vm {
     /// built it and an object retracing the chain derives one per shape from scratch: the
     /// second wide object of one layout (a 150K-unit string's wrapper, SunSpider tagcloud)
     /// cost time and index memory quadratic in its width.
-    pub(super) fn carry_lookup_index(&mut self, parent: u32, child: u32) {
+    pub(super) fn carry_lookup_index(&mut self, parent: ShapeId, child: ShapeId) {
         // The parent's index leaves it either way. Kept on the parent beside a child that
         // already has one, it stays for good: every later build of the same wide layout
         // (an object filled key by key each run) strands one more chain-sized index one

@@ -1,12 +1,15 @@
 //! ProgramStore: regexp literal cache.
 
+use quench_rows::ShapeId;
+
 use super::*;
+use crate::vm::cache_dependents::HeldCache;
 
 /// The one object a callee-argument RegExp literal site shares (`Vm::regexp_literal_argument_of`),
 /// and what keeps it unobservable: it is answered again only in `frame`, the frame of the
 /// evaluation that made it (`lane_allocations::regexp_argument_key`), while the current realm is
-/// `realm`, `watch` (on the values of `RegExp.prototype`) is published and the `@@species` fuse of
-/// `constructor` holds.
+/// `realm`. The share is held (`HeldCache`) on the values of `RegExp.prototype`'s shape and on the
+/// `@@species` fuse of `constructor`, so a write to either empties it.
 pub(crate) struct RegExpArgumentShare {
     pub(crate) object: Value,
     /// The layout `object` was proved under: its shape and prototype.
@@ -14,7 +17,8 @@ pub(crate) struct RegExpArgumentShare {
     pub(crate) frame: usize,
     pub(crate) realm: Value,
     pub(crate) constructor: Value,
-    pub(crate) watch: crate::heap::PrototypeValueWatch,
+    /// The exact shape of `RegExp.prototype`, whose values the share holds.
+    pub(crate) holder_shape: ShapeId,
 }
 
 impl ProgramStore {
@@ -26,22 +30,40 @@ impl ProgramStore {
         self.entry(id).map_or(&[], |entry| &entry.constants[..])
     }
 
-    pub fn const_array(
+    /// The constants from `start` through `count` of them: the values a constant array copies
+    /// into its run (`Vm::const_array_elements`).
+    pub fn constant_range(&self, id: ProgramId, start: usize, count: usize) -> Option<&[Value]> {
+        let end = start.checked_add(count)?;
+        self.constants(id).get(start..end)
+    }
+
+    /// The holder array of the constant array of `count` constants from `start`, if one was made:
+    /// the array whose run the program's literals of that range retain.
+    pub(crate) fn cached_const_array(
+        &self,
+        id: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<Value> {
+        let key = const_array_key(start, count)?;
+        self.entry(id)?.const_arrays.get(&key).copied()
+    }
+
+    /// Keeps `holder`, the array owning the run of the constant array of `count` constants from
+    /// `start`, as the program's root for it: its values are traced while the program is.
+    pub(crate) fn cache_const_array(
         &mut self,
         id: ProgramId,
         start: usize,
         count: usize,
-        arena: &mut crate::heap::ElementArena,
-    ) -> Option<crate::heap::ArrayElements> {
-        let entry = self.entry_mut(id)?;
-        let end = start.checked_add(count)?;
-        let key = u32::try_from(start).ok()?;
-        if let Some(cached) = entry.const_arrays.get(&key) {
-            return Some(cached.retain(arena));
+        holder: Value,
+    ) {
+        let Some(key) = const_array_key(start, count) else {
+            return;
+        };
+        if let Some(entry) = self.entry_mut(id) {
+            entry.const_arrays.insert(key, holder);
         }
-        let elements = crate::heap::ArrayElements::from_slice(arena, entry.constants.get(start..end)?);
-        entry.const_arrays.insert(key, elements.retain(arena));
-        Some(elements)
     }
 
     pub(crate) fn function_source(&self, id: ProgramId, function: u32) -> Option<Value> {
@@ -71,47 +93,47 @@ impl ProgramStore {
         self.entry(id)?.regexp_literals.get(site)?.clone()
     }
 
-    /// The object receiver-only literal `site` of program `id` shares, once one was made.
+    /// The object receiver-only literal `site` of program `id` shares, while its fuses hold.
     pub(crate) fn regexp_literal_receiver(&self, id: ProgramId, site: usize) -> Option<Value> {
         self.entry(id)?
             .regexp_receivers
-            .get(site)
-            .copied()
-            .flatten()
+            .get(site)?
+            .as_ref()?
+            .with(|object| *object)
     }
 
-    /// Keeps `object` as the one object receiver-only literal `site` evaluates to.
+    /// Keeps `object`, held by `cache`, as the one object receiver-only literal `site` evaluates to.
     pub(crate) fn cache_regexp_literal_receiver(
         &mut self,
         id: ProgramId,
         site: usize,
-        object: Value,
+        cache: HeldCache<Value>,
     ) {
         if let Some(entry) = self.entry_mut(id) {
-            *grown_slot(&mut entry.regexp_receivers, site) = Some(object);
+            *grown_slot(&mut entry.regexp_receivers, site) = Some(cache);
         }
     }
 
-    /// The object callee-argument literal `site` of program `id` shares, with what its sharing
-    /// was proved under (`Vm::regexp_literal_argument_of`).
+    /// The share of callee-argument literal `site` of program `id` (`Vm::regexp_literal_argument_of`), held
+    /// while its facts hold.
     pub(crate) fn regexp_literal_argument(
         &self,
         id: ProgramId,
         site: usize,
-    ) -> Option<&RegExpArgumentShare> {
+    ) -> Option<&HeldCache<RegExpArgumentShare>> {
         self.entry(id)?.regexp_arguments.get(site)?.as_ref()
     }
 
-    /// Keeps `share` as callee-argument literal `site`'s shared object, in place of any
+    /// Keeps `share`, held by `cache`, as callee-argument literal `site`'s shared object, in place of any
     /// object it shared before, which it never answers again.
     pub(crate) fn cache_regexp_literal_argument(
         &mut self,
         id: ProgramId,
         site: usize,
-        share: RegExpArgumentShare,
+        cache: HeldCache<RegExpArgumentShare>,
     ) {
         if let Some(entry) = self.entry_mut(id) {
-            *grown_slot(&mut entry.regexp_arguments, site) = Some(share);
+            *grown_slot(&mut entry.regexp_arguments, site) = Some(cache);
         }
     }
 
@@ -174,14 +196,26 @@ impl ProgramStore {
                 entry.minor_root_traces = entry.minor_root_traces.min(age.minors()) - 1;
             }
             roots.extend_from_slice(&entry.constants);
+            roots.extend(entry.const_arrays.values().copied());
             roots.extend(entry.function_sources.iter().flatten().copied());
-            roots.extend(entry.regexp_receivers.iter().flatten().copied());
+            roots.extend(
+                entry
+                    .regexp_receivers
+                    .iter()
+                    .flatten()
+                    .filter_map(|cache| cache.with(|object| *object)),
+            );
             roots.extend(
                 entry
                     .regexp_arguments
                     .iter()
                     .flatten()
-                    .flat_map(|share| [share.object, share.realm, share.constructor]),
+                    .flat_map(|cache| {
+                        cache
+                            .with(|share| [share.object, share.realm, share.constructor])
+                            .into_iter()
+                            .flatten()
+                    }),
             );
             roots.extend(entry.module_environment);
             roots.extend(entry.root_constants.environment.get());
@@ -192,4 +226,10 @@ impl ProgramStore {
             }));
         }
     }
+}
+
+/// The key of a constant array: its first constant and its count, each a `u32` in the program's
+/// constant table; `None` for a range no table holds.
+fn const_array_key(start: usize, count: usize) -> Option<(u32, u32)> {
+    Some((u32::try_from(start).ok()?, u32::try_from(count).ok()?))
 }

@@ -1,4 +1,6 @@
 //! A shape's lookup index: its live properties by key, derived from its transition chain.
+use quench_rows::SlotIndex;
+
 use super::property_key::PropertyKey;
 use super::*;
 use quench_edge::ShapeId;
@@ -285,20 +287,21 @@ impl ShapeTransition {
     }
 
     /// The attributes this transition gives `slot`, where it describes that slot.
-    fn slot_attributes(self, slot: usize) -> Option<ShapeAttributes> {
+    fn slot_attributes(self, slot: SlotIndex) -> Option<ShapeAttributes> {
+        let slot = slot.word();
         match self {
             Self::Descriptor {
                 slot: described,
                 attributes,
-            } if described as usize == slot => Some(attributes),
+            } if described == slot => Some(attributes),
             Self::Add {
                 slot: described,
                 attributes,
                 ..
-            } if described as usize == slot => Some(attributes.shape()),
+            } if described == slot => Some(attributes.shape()),
             Self::Delete {
                 slot: described, ..
-            } if described as usize == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
+            } if described == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
             _ => None,
         }
     }
@@ -311,7 +314,7 @@ impl Vm {
     pub(super) fn walked_shape_attribute(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
         let mut current = Some(shape);
         let mut distance = 0;

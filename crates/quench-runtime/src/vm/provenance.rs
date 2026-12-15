@@ -1,7 +1,9 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
+use quench_rows::SlotIndex;
+
 use super::shape_memo::shape_key_index;
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 #[path = "provenance/constructed_names.rs"]
 mod constructed_names;
@@ -19,11 +21,11 @@ const FUNCTION_NAME_SHAPE_ENTRIES: usize = 1 << 8;
 /// cleared with the transition index and whenever a collection renumbers shapes.
 #[derive(Default)]
 pub(super) struct FunctionNameShapes {
-    entries: super::shape_memo::DirectMappedTable<(u32, Atom, u32), FUNCTION_NAME_SHAPE_ENTRIES>,
+    entries: super::shape_memo::DirectMappedTable<(ShapeId, Atom, ShapeId), FUNCTION_NAME_SHAPE_ENTRIES>,
 }
 
 impl FunctionNameShapes {
-    fn get(&self, shape: ShapeId, name: Atom) -> Option<u32> {
+    fn get(&self, shape: ShapeId, name: Atom) -> Option<ShapeId> {
         self.entries
             .get(shape_key_index(
                 shape,
@@ -34,7 +36,7 @@ impl FunctionNameShapes {
             .map(|(_, _, named)| named)
     }
 
-    fn record(&self, shape: ShapeId, name: Atom, named: u32) {
+    fn record(&self, shape: ShapeId, name: Atom, named: ShapeId) {
         self.entries.set(
             shape_key_index(shape, name, FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros()),
             (shape, name, named),
@@ -55,7 +57,7 @@ pub(super) struct ConstructedShape {
     shape: ShapeId,
     constructor: Value,
     new_target_is_base: bool,
-    constructed: u32,
+    constructed: ShapeId,
 }
 
 /// Entries in the direct-mapped `Vm::constructed_shapes` memo; a power of two.
@@ -64,10 +66,10 @@ pub(super) const CONSTRUCTED_SHAPE_ENTRIES: usize = 64;
 impl ConstructedShape {
     /// An entry no construction matches: no constructor is `undefined`.
     pub(super) const EMPTY: Self = Self {
-        shape: ShapeId::MAX,
+        shape: ShapeId::from_raw(u32::MAX),
         constructor: Value::UNDEFINED,
         new_target_is_base: false,
-        constructed: u32::MAX,
+        constructed: ShapeId::from_raw(u32::MAX),
     };
 
     #[inline]
@@ -217,12 +219,12 @@ impl Vm {
         site: u16,
         function: Value,
         name: Atom,
-        ((before, layout), slot): ((u32, u32), usize),
+        ((before, layout), slot): ((ShapeId, LayoutId), SlotIndex),
     ) {
         let Some(after) = self.object_data(function).map(Object::shape) else {
             return;
         };
-        let Ok(slot) = u16::try_from(slot) else {
+        let Ok(slot) = u16::try_from(slot.index()) else {
             return;
         };
         let plain = |vm: &Self, shape: ShapeId| !vm.shape_is_dictionary(shape);
@@ -280,10 +282,7 @@ impl Vm {
     pub(super) fn set_function_debug_name(&mut self, function: Value, name: Atom) {
         if matches!(
             self.heap.function(function),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) && self
             .original_function_name(function)
             .is_some_and(|original| self.atom_units_equal_str(original, ""))
@@ -441,11 +440,9 @@ impl Vm {
     /// The source/debug name can differ from the public creation name: dynamic
     /// Function constructors expose "anonymous" while their source name is empty.
     pub(super) fn original_debug_name(&self, function: Value) -> Option<JsString> {
-        if let Some(FunctionRecord {
-            kind: FunctionKind::User(program, id),
-            ..
-        }) = self.heap.function(function)
-            && self.programs.is_function_constructor_body(*program, *id)
+        if let Some(FunctionKind::User(program, id)) =
+            self.heap.function(function).map(FunctionRecord::kind)
+            && self.programs.is_function_constructor_body(program, id)
         {
             return None;
         }

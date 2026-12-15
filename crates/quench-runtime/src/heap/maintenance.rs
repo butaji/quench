@@ -1,3 +1,4 @@
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -12,10 +13,11 @@ impl Heap {
             .for_each_live(|_, function| function.program().into_iter().for_each(&mut visit));
         self.await_records
             .for_each_live(|_, state| state.program_references(&mut visit));
-        self.iterator_records
-            .for_each_live(|_, iterator| iterator.program_references(&mut visit));
+        self.iterator_records.for_each_live(|_, iterator| {
+            iterator.program_references(&self.generators, &mut visit)
+        });
         self.environment_records.for_each_live(|_, environment| {
-            if let Some(program) = environment.scope.program() {
+            if let Some(program) = self.scope_view(environment.scope).program() {
                 visit(crate::vm::ProgramId::from_raw(program));
             }
         });
@@ -31,13 +33,14 @@ impl Heap {
             self.properties.track();
         }
         for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
+            let shape = ShapeId::from_raw(shape as u32);
             debug_assert!(
-                parent.is_none_or(|(parent, _)| parent.index() < shape),
+                parent.is_none_or(|(parent, _)| parent.index() < shape.index()),
                 "a parent precedes its children"
             );
             // The layouts are in table order, so each position is its shape's id.
             self.properties
-                .register_derived_shape(ShapeId::from_raw(shape as u32), length, parent);
+                .register_derived_shape(shape, length, parent);
         }
         self.join_live_slot_values();
     }
@@ -204,7 +207,7 @@ impl Heap {
             // withheld ids are free again: a proof may name a record (a receiver's prototype
             // link, a holder) its cell's subjects do not.
             advance_prototype_layout_epoch();
-            self.dependencies.retire_cells();
+            self.dependencies.retire_layouts();
             self.object_records.release_withheld();
         }
     }

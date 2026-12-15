@@ -23,7 +23,14 @@ pub(crate) use quench_runtime::vm::engine_types::LaneSites;
 /// the one before (`Frame::source_instruction_pc`).
 fn paused_at(above: &ActivationView) -> Option<usize> {
     let call_pc = above.caller_pc()?;
-    Some(above.record().caller_resume(call_pc).1.pc().saturating_sub(1))
+    Some(
+        above
+            .record()
+            .caller_resume(call_pc)
+            .1
+            .pc()
+            .saturating_sub(1),
+    )
 }
 
 #[quench_macros::ext(DispatchFastLaneStackTraceVm)]
@@ -202,10 +209,7 @@ impl Vm {
             _ => script.callee,
         };
         self.heap_reads()
-            .iterator(owner)?
-            .ext
-            .generator
-            .as_deref()?
+            .iterator_generator(owner)?
             .windowed_frame()
     }
 
@@ -225,7 +229,12 @@ impl Vm {
             let body = code.function_get(function as usize)?;
             let plain =
                 function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
-            (body.is_arrow, body.derived_constructor, body.strict, plain)
+            (
+                body.kind.is_arrow(),
+                body.kind.derived(),
+                body.strict,
+                plain,
+            )
         };
         if arrow {
             Some(self.captured_lexical_this(env).unwrap_or(this))

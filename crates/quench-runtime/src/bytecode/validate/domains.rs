@@ -45,11 +45,16 @@ fn register_field_in_bounds(
     match layout {
         FieldLayout::ResultRegister => Some(result_register_in_bounds(instruction, bounds)),
         FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
-            Some(register_in_bounds(value, bounds.registers, 0))
+            Some(register_in_bounds(Register::from_raw(value), bounds.registers, 0))
         }
         FieldLayout::RegisterWindowBase => {
-            Some(register_window_base_in_bounds(instruction, value, bounds))
+            Some(register_window_base_in_bounds(instruction, Register::from_raw(value), bounds))
         }
+        FieldLayout::LoopWindowBase => Some(register_window_in_bounds(
+            Register::from_raw(value),
+            u32::from(super::super::LOOP_WINDOW_LEN),
+            bounds.registers,
+        )),
         FieldLayout::WasmPayloadType => {
             Some(crate::staged::wasm_exception::PayloadType::of_code(value).is_some())
         }
@@ -100,6 +105,7 @@ fn operand_field_in_bounds(
         | FieldLayout::WriteRegister
         | FieldLayout::ReadWriteRegister
         | FieldLayout::RegisterWindowBase
+        | FieldLayout::LoopWindowBase
         | FieldLayout::WasmPayloadType
         | FieldLayout::OptionalRegister
         | FieldLayout::OptionalReadRegister
@@ -129,6 +135,20 @@ pub(super) fn result_register_in_bounds(
     }
 }
 
+/// Whether an `IteratorCall`'s window lies in the frame: its iterator, state and control at `A` to `A + 2`, and
+/// its `b` results from `A + 4` on, which the operand fields do not name.
+pub(super) fn iterator_call_window_in_bounds(
+    instruction: super::super::WideInstruction,
+    bounds: ValidationBounds,
+) -> bool {
+    instruction.op() != crate::bytecode::Op::IteratorCall
+        || register_window_in_bounds(
+            instruction.register_a(),
+            4 + u32::from(instruction.element_count()),
+            bounds.registers,
+        )
+}
+
 pub(super) fn optional_register_in_bounds(
     instruction: super::super::WideInstruction,
     bounds: ValidationBounds,
@@ -146,12 +166,13 @@ pub(super) fn element_count_in_bounds(
     value: u16,
     bounds: ValidationBounds,
 ) -> bool {
+    use super::super::ImmediateRole as R;
     match instruction.op().immediate_role() {
-        super::super::ImmediateRole::ConstantIndex => instruction
+        R::ConstantIndex => instruction
             .constant_index()
             .checked_add(usize::from(value))
             .is_some_and(|end| end <= bounds.constants),
-        _ => true,
+        R::LayoutEncoded | R::Unused | R::EnvironmentCloneIndex | R::ClosureFunctionIndex | R::ArrayLength | R::IntCaseMinimum | R::AtomIndex | R::LocalSlot | R::GlobalLexicalIndex | R::FunctionNamePrefix | R::PropertyDefinitionMode | R::BooleanFlag | R::ArrayIndex | R::BinaryOperator | R::AdditionOperator | R::MultiplicationOperator | R::UnaryOperator | R::WasmSignatureIndex | R::WasmFunctionIndex | R::WasmSimdOperator | R::WasmMemoryLoadOperator | R::WasmMemoryStoreOperator | R::WasmMemoryOffset | R::WasmInstanceSlot | R::WasmAtomicOperator | R::WasmI32Immediate | R::WasmI32UnaryOperator | R::WasmI31Operator | R::WasmExternalConversion | R::WasmReferenceTarget | R::WasmNonNullCheck | R::WasmGcTypeIndex | R::WasmGcField | R::WasmExceptionFieldIndex | R::WasmI64BinaryOperator | R::WasmI64UnaryOperator | R::WasmScalarConversionOperator | R::WasmF32BinaryOperator | R::WasmF32UnaryOperator | R::WasmF64BinaryOperator | R::WasmF64UnaryOperator | R::TemplateSiteIndex | R::RegExpLiteralSiteIndex | R::LiteralTemplateIndex | R::JumpTarget | R::BranchTableCases | R::MethodSiteIndex | R::ObjectSiteIndex | R::SuperinstructionIndex | R::FieldLookup | R::WideInstructionIndex => true,
     }
 }
 
@@ -220,6 +241,7 @@ pub(super) fn wasm_float_immediate_in_bounds(instruction: super::super::WideInst
 pub(super) fn wasm_reference_immediate_in_bounds(
     instruction: super::super::WideInstruction,
 ) -> bool {
+    use super::super::ImmediateRole as R;
     match instruction.op().immediate_role() {
         super::super::ImmediateRole::WasmGcField => {
             crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some()
@@ -241,7 +263,7 @@ pub(super) fn wasm_reference_immediate_in_bounds(
         super::super::ImmediateRole::WasmI32UnaryOperator => {
             crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm()).is_some()
         }
-        _ => true,
+        R::LayoutEncoded | R::Unused | R::ConstantIndex | R::EnvironmentCloneIndex | R::ClosureFunctionIndex | R::ArrayLength | R::IntCaseMinimum | R::AtomIndex | R::LocalSlot | R::GlobalLexicalIndex | R::FunctionNamePrefix | R::PropertyDefinitionMode | R::BooleanFlag | R::ArrayIndex | R::BinaryOperator | R::AdditionOperator | R::MultiplicationOperator | R::UnaryOperator | R::WasmSignatureIndex | R::WasmFunctionIndex | R::WasmSimdOperator | R::WasmMemoryLoadOperator | R::WasmMemoryStoreOperator | R::WasmMemoryOffset | R::WasmInstanceSlot | R::WasmAtomicOperator | R::WasmI32Immediate | R::WasmI64BinaryOperator | R::WasmI64UnaryOperator | R::WasmScalarConversionOperator | R::WasmF32BinaryOperator | R::WasmF32UnaryOperator | R::WasmF64BinaryOperator | R::WasmF64UnaryOperator | R::TemplateSiteIndex | R::RegExpLiteralSiteIndex | R::LiteralTemplateIndex | R::JumpTarget | R::BranchTableCases | R::MethodSiteIndex | R::ObjectSiteIndex | R::SuperinstructionIndex | R::FieldLookup | R::WideInstructionIndex => true,
     }
 }
 
@@ -369,7 +391,7 @@ pub(super) fn validate_source_positions(
 /// matches the count its instruction's operation takes.
 pub(super) fn register_window_base_in_bounds(
     instruction: super::super::WideInstruction,
-    value: u16,
+    value: Register,
     bounds: ValidationBounds,
 ) -> bool {
     let window = instruction.register_window();
@@ -382,7 +404,22 @@ pub(super) fn register_window_base_in_bounds(
             crate::staged::wasm_gc::GcStep::StructNew { descriptor, .. } => {
                 window.count >= u16::from(descriptor)
             }
-            _ => true,
+            crate::staged::wasm_gc::GcStep::StructGet { .. }
+            | crate::staged::wasm_gc::GcStep::StructSet
+            | crate::staged::wasm_gc::GcStep::ArrayGet { .. }
+            | crate::staged::wasm_gc::GcStep::ArraySet
+            | crate::staged::wasm_gc::GcStep::ArrayLen
+            | crate::staged::wasm_gc::GcStep::ArrayNew { .. }
+            | crate::staged::wasm_gc::GcStep::ArraySegment { .. }
+            | crate::staged::wasm_gc::GcStep::ArrayFill
+            | crate::staged::wasm_gc::GcStep::ArrayCopy
+            | crate::staged::wasm_gc::GcStep::GetDescriptor
+            | crate::staged::wasm_gc::GcStep::Test { .. }
+            | crate::staged::wasm_gc::GcStep::IsNull
+            | crate::staged::wasm_gc::GcStep::AsNonNull
+            | crate::staged::wasm_gc::GcStep::Equal
+            | crate::staged::wasm_gc::GcStep::I31
+            | crate::staged::wasm_gc::GcStep::ExternConversion => true,
         })
         && register_window_in_bounds(value, u32::from(window.count), bounds.registers)
 }

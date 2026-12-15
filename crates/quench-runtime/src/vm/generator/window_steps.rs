@@ -1,8 +1,9 @@
 //! A generator the lane runs as an activation over its suspended frame's register file
 //! (`FrameRecord`): the record keeps the frame while the activation runs, so a resume
 //! makes no `Box<Frame>` and copies no register, and a yield suspends the frame in place.
-use super::super::activation::FrameRecord;
+use super::super::activation::{FrameRecord, Gen, generator_state};
 use super::*;
+use crate::vm::dispatch_frame::{FrameHandle, Live};
 
 impl Vm {
     /// Whether the lane resumes `frame`, suspended by a function of `code`, over its register
@@ -26,7 +27,7 @@ impl Vm {
         this: Value,
         parent: Value,
     ) -> Option<Value> {
-        if !body.is_arrow {
+        if !body.kind.is_arrow() {
             return Some(this);
         }
         match self.captured_lexical_this(parent) {
@@ -43,17 +44,17 @@ impl Vm {
     pub fn resume_generator_window(
         &mut self,
         (generator, record): (Value, *mut GeneratorRecord),
-        suspended: (*mut FrameRecord, Option<u16>),
+        suspended: Gen<generator_state::Suspended>,
         method: Value,
         sent: Value,
         depth: usize,
     ) {
         // SAFETY: the caller's; nothing since its lookup freed the generator or ran its frame.
-        unsafe {
-            (*record).resume_suspended_window();
-            (*suspended.0).resuming_generator = record;
-        }
-        self.enter_windowed(suspended, sent);
+        let windowed = unsafe { (*record).resume_suspended_window(suspended) };
+        let (frame, _) = windowed.window();
+        // SAFETY: the record's frame is boxed, and the token proves the record parked it.
+        unsafe { (*frame).resuming_generator = record };
+        self.enter_windowed(windowed.window(), sent);
         // The frames the lane's activations become sit below the generator's.
         self.push_host_frame(
             method,
@@ -70,7 +71,7 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn enter_windowed(
         &mut self,
-        (frame, resume_register): (*mut FrameRecord, Option<u16>),
+        (frame, resume_register): (*mut FrameRecord, Option<Register>),
         sent: Value,
     ) -> *mut FrameRecord {
         let epoch = self.heap.collection_epoch();
@@ -154,12 +155,7 @@ impl Vm {
         let record: *mut GeneratorRecord = if (previous.0, previous.1) == (generator, epoch) {
             previous.2
         } else {
-            match self.heap.iterator_mut(generator) {
-                Some(IteratorRecord { ext, .. }) => {
-                    std::ptr::from_mut(ext.generator.as_deref_mut()?)
-                }
-                _ => return None,
-            }
+            std::ptr::from_mut(self.heap.iterator_generator_mut(generator)?)
         };
         self.lane_stack.last_generator = [(generator, epoch, record), last];
         // SAFETY: just found in the live heap.
@@ -206,12 +202,12 @@ impl Vm {
         generator: Value,
         iterators: impl Iterator<Item = ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         let frame = self
             .generator_record_mut(generator)
             .and_then(GeneratorRecord::take_windowed)
             .expect("a windowed generator's activation materializes");
-        self.push_resumed_frame(frame, iterators, with_objects);
+        self.push_resumed_frame(frame, iterators, with_objects)
     }
 
     /// The frame of a windowed run's record, made a VM frame on the frame stack with the
@@ -222,13 +218,13 @@ impl Vm {
         mut frame: Box<FrameRecord>,
         iterators: impl Iterator<Item = ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         frame.close_environment_window();
-        let mut frame = frame.into_frame(self.with_stack.len());
+        let mut frame = frame.into_frame(self.with_stack.len(), self.enter_region());
         frame.with_objects.extend(with_objects);
         frame.active_iterators.extend(iterators);
         self.activate_frame(&mut frame);
-        self.frames.push(frame);
+        self.push_frame(frame)
     }
 
     /// The `value` and `done` of `result` where it is an iterator result this realm made

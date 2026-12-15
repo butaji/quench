@@ -1,11 +1,14 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 
 impl Vm {
     /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.
-    pub(super) fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<usize> {
+    pub(super) fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<SlotIndex> {
         let has_instance =
             PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?);
         if self
@@ -59,10 +62,10 @@ impl Vm {
         }
     }
 
-    /// Records that `holder` inherits the remembered native `@@hasInstance` holder, under the
-    /// cell of the links up to it, each marked a prototype first, so a change to any retires
-    /// the record (`Vm::chain_cell`). The native holder's own `@@hasInstance` is read-only and
-    /// non-configurable, so it is no link of the cell.
+    /// Records that `holder` inherits the remembered native `@@hasInstance` holder, held on the
+    /// links up to it, each marked a prototype first, so a change to any empties the record
+    /// (`Vm::hold_chain`). The native holder's own `@@hasInstance` is read-only and
+    /// non-configurable, so it is no link of the chain.
     pub(super) fn remember_inheriting_holder(&mut self, holder: Value) {
         let mut current = holder;
         let mut depth = 0u8;
@@ -76,10 +79,11 @@ impl Vm {
             };
             depth = deeper;
         }
-        if let Some(cell) = self.chain_cell(holder, depth) {
-            self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)] =
-                Some((holder, cell));
-        }
+        let held = HeldCache::hold((), |dependent| {
+            self.hold_inheriting_chain((holder, depth), dependent)
+        });
+        self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)] =
+            held.map(|held| (holder, depth, held));
     }
 
     pub(super) fn verify_has_instance_holder(&mut self, holder: Value) -> bool {
@@ -93,10 +97,7 @@ impl Vm {
             && self.symbol_property(holder, symbol).is_some_and(|method| {
                 matches!(
                     self.heap.function(method),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::FunctionPrototypeHasInstance),
-                        ..
-                    })
+                    Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
                 )
             });
         if native && !attributes.writable && !attributes.configurable {
@@ -122,11 +123,11 @@ impl Vm {
                 return Ok(false);
             }
             let bound_env = match vm.heap.function(constructor) {
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }) => Some(*env),
+                Some(record)
+                    if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
+                {
+                    Some(record.env)
+                }
                 _ => None,
             };
             if let Some(env) = bound_env {
@@ -225,8 +226,9 @@ impl Vm {
     /// `prototype` that is an object record.
     #[inline(always)]
     fn steady_instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
+        let record = self.heap.function(constructor)?;
+        let object = &record.object;
+        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
             return None;
         }
         let (shape, slot) =
@@ -239,11 +241,21 @@ impl Vm {
         }
         // SAFETY: the memo names the slot of `prototype` in the shape it holds, which is
         // never a dictionary's, so the slot exists.
-        let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
+        let prototype = unsafe { self.heap.property_get_shaped(object, slot.index()) }?;
         if prototype.is_deleted() {
             return None;
         }
         ProtoLink::object_record(prototype.direct_object_index()?)
+    }
+
+    /// The link of `constructor`'s `prototype` that a held instanceof proof names, while the proof
+    /// stands (`Vm::proved_instanceof`).
+    #[inline(always)]
+    fn instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
+        self.proof.instanceof[instanceof_holder_index(constructor)]
+            .as_ref()
+            .filter(|(held, _)| *held == constructor)
+            .and_then(|(_, cache)| cache.with(|target| *target))
     }
 
     /// `proved_instanceof` under a current proof of a primitive (`false`, as there) or a direct
@@ -252,16 +264,7 @@ impl Vm {
     /// nothing, so a handler's hit path builds no frame.
     #[inline(always)]
     pub fn record_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.proof.instanceof[instanceof_holder_index(constructor)];
-        if proof.0 != constructor
-            || !proof
-                .2
-                .as_ref()
-                .is_some_and(|(watch, cell)| watch.is_published() && cell.holds())
-        {
-            return None;
-        }
-        let target = proof.1;
+        let target = self.instanceof_target(constructor)?;
         let Some(record) = value.direct_object_index() else {
             return (!value.is_heap() || value.direct_string_index().is_some()).then_some(false);
         };
@@ -284,16 +287,9 @@ impl Vm {
     /// use reads neither its layout nor its `prototype`.
     #[inline(always)]
     pub fn proved_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.proof.instanceof[instanceof_holder_index(constructor)];
-        if proof.0 != constructor
-            || !proof
-                .2
-                .as_ref()
-                .is_some_and(|(watch, cell)| watch.is_published() && cell.holds())
-        {
+        let Some(target) = self.instanceof_target(constructor) else {
             return self.prove_instanceof(value, constructor);
-        }
-        let target = proof.1;
+        };
         if Self::primitive_instance(value, &self.heap) {
             return Some(false);
         }
@@ -309,44 +305,57 @@ impl Vm {
                 .heap
                 .function(constructor)
                 .map(|function| (function.object.exact_shape(), function.object.proto_link()))
-            && let Some(chain) = self.inheriting_cell(link)
+            && let Some(chain) = self.inheriting_chain(link)
         {
             self.heap.mark_prototype(constructor);
-            let watch = crate::code_dependencies::new_dependency();
-            let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = watch.clone();
             // The mark may have changed the exact shape the subscription names.
             let shape = self
                 .heap
                 .function(constructor)
                 .map_or(shape, |function| function.object.exact_shape());
-            // The constructor's own values and layout retire the watch; the chain it inherits
-            // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
-            if crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &code) {
-                self.proof.instanceof[instanceof_holder_index(constructor)] =
-                    (constructor, target, Some((watch, chain)));
-            }
+            // The constructor's own values and layout empty the proof, and so does the chain it
+            // inherits `@@hasInstance` through. Another prototype's change leaves it standing.
+            let held = HeldCache::hold(target, |dependent| {
+                hold_values(dependent, shape) && self.hold_inheriting_chain(chain, dependent)
+            });
+            self.proof.instanceof[instanceof_holder_index(constructor)] =
+                held.map(|held| (constructor, held));
         }
         Some(holds)
     }
 
-    /// The cell under which a constructor whose prototype `link` names inherits the native
-    /// `@@hasInstance`: of no chain where the link is the native holder's, else the remembered
-    /// holder's (`remember_inheriting_holder`), where it still holds.
-    fn inheriting_cell(&mut self, link: ProtoLink) -> Option<crate::heap::ChainCell> {
+    /// The chain under which a constructor whose prototype `link` names inherits the native
+    /// `@@hasInstance`, as its holder and depth: of no links where the link is the native holder's
+    /// (depth 0), else the remembered holder's (`remember_inheriting_holder`), where it still holds.
+    fn inheriting_chain(&self, link: ProtoLink) -> Option<(Value, u8)> {
         if link == self.proof.instanceof_has_instance_link {
-            return self.chain_cell(Value::NULL, 0);
+            return Some((Value::NULL, 0));
         }
         let holder = link.prototype();
         self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)]
-            .filter(|(held, cell)| *held == holder && cell.holds())
-            .map(|(_, cell)| cell)
+            .as_ref()
+            .filter(|(held, _, cache)| *held == holder && cache.is_held())
+            .map(|(_, depth, _)| (holder, *depth))
+    }
+
+    /// Holds `dependent` on the chain `(holder, depth)` of `inheriting_chain`: the links from
+    /// `holder` up to the native holder (`hold_chain`). Depth 0 names no link, so the hold is on
+    /// the layouts of any prototype, which the events that reset every prototype's dependents
+    /// empty. `false` where the reader table is full.
+    fn hold_inheriting_chain(&mut self, (holder, depth): (Value, u8), dependent: &std::rc::Rc<ClearOnRetire>) -> bool {
+        if depth == 0 {
+            let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = dependent.clone();
+            return crate::heap::subscribe_prototype_layouts(&code);
+        }
+        self.hold_chain(holder, depth, dependent)
     }
 
     /// `ordinary_instanceof` in full: whatever its steady case leaves.
     #[inline(never)]
     fn ordinary_instanceof_walk(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
+        let record = self.heap.function(constructor)?;
+        let object = &record.object;
+        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
             return None;
         }
         let (shape, holder) = (object.shape(), object.proto());
@@ -381,7 +390,7 @@ impl Vm {
                 slot
             }
         };
-        self.heap.property_get(self.object_data(constructor)?, slot)
+        self.heap.property_get(self.object_data(constructor)?, slot.index())
     }
 
     /// Whether the object chain of `value` reaches `prototype`, one cell lookup per link: a proxy
@@ -424,6 +433,7 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn remembers_inheriting_holder(&self, holder: Value) -> bool {
         self.proof.instanceof_inheriting_holders[instanceof_holder_index(holder)]
-            .is_some_and(|(held, cell)| held == holder && cell.holds())
+            .as_ref()
+            .is_some_and(|(held, _, cache)| *held == holder && cache.is_held())
     }
 }

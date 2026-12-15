@@ -220,7 +220,7 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
         .iter()
         .skip(usize::from(bound))
         .map(|value| value.to_bits());
-    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
+    admit_plain_text(&mut super::Concrete::new(), words, ()).map(|()| plain)
 }
 
 #[cfg(not(stencil_build))]
@@ -232,7 +232,7 @@ pub fn literal_chunk(program: &crate::ResidualProgram, text: &str) -> Option<u32
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
+                && function.name.and_then(|atom| program.atoms.get(atom.index())) == Some(text)
         })
         .map(|index| index as u32)
 }

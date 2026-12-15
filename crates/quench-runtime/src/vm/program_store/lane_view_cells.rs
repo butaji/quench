@@ -105,6 +105,7 @@ pub(super) fn store_lane_view<'s>(
         &crate::bytecode::Function,
         &[Value],
         crate::bytecode::ProgramKind,
+        bool,
         &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
         &[crate::bytecode::FieldSite],
     ) -> crate::vm::engine_types::LaneView,
@@ -117,6 +118,7 @@ pub(super) fn store_lane_view<'s>(
             code,
             &entry.constants,
             entry.residual.kind,
+            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
             &live,
             &entry.residual.field_sites,
         );

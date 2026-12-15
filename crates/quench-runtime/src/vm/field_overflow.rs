@@ -3,6 +3,8 @@
 //! (`field_cache_layout::pair_key`) and kept at most half full. A free slot's receiver is
 //! `NO_FIELD_RECEIVER`, which names no shape.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 
 /// A table holds at most one entry per `LOAD_SLOTS` slots, so a probe ends within a few.
@@ -11,7 +13,7 @@ const LOAD_SLOTS: usize = 2;
 const FREE: FieldCache = FieldCache {
     receiver: NO_FIELD_RECEIVER,
     holder: NO_FIELD_HOLDER,
-    slot: 0,
+    slot: SlotIndex::from_word(0),
     holder_id: NO_FIELD_HOLDER_LAYOUT,
 };
 

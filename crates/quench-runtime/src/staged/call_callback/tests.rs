@@ -30,7 +30,7 @@ fn a_window_takes_the_passed_words_then_undefined_then_the_kept() {
         env: 2,
         capture: 3,
     };
-    let stage = &mut Concrete::new(std::ptr::null());
+    let stage = &mut Concrete::new();
     fill_callback(stage, window, arguments.as_ptr() as u64, shape);
     install_callback(stage, window, context);
     assert_eq!(&words[8..], &[10, u, u, u, 10, 20, 30]);
@@ -48,7 +48,7 @@ fn held_words_fill_the_same_window() {
         argc: 3,
         keeps: false,
     };
-    let stage = &mut Concrete::new(std::ptr::null());
+    let stage = &mut Concrete::new();
     fill_callback_words(stage, window, [7, 8, 9], shape);
     install_callback(
         stage,

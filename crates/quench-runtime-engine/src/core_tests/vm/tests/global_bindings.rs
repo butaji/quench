@@ -96,7 +96,7 @@ fn lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead
         .find(|function| {
             function
                 .name
-                .is_some_and(|atom| program.atoms[atom as usize] == *"proven")
+                .is_some_and(|atom| program.atoms[atom.index()] == *"proven")
         })
         .unwrap();
     assert!(

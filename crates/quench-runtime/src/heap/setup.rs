@@ -1,5 +1,7 @@
 //! Memory policy, promotion age, test probes, and the walks over cells and prototypes.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 

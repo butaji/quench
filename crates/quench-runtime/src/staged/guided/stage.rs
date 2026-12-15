@@ -2,12 +2,12 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
-use quench_edge::Held;
+use quench_rows::ShapeId;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{AllocKind, CallKind, Float64, ImageWord, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -59,7 +59,7 @@ impl<S: Stage> Stage for Guided<S> {
             bits: v,
         }
     }
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
         let inner = self.inner().shape_site(shape);
         let bits = self.abstract_op(|f| f.shape_site(shape));
         GuidedImm { inner, bits }
@@ -227,9 +227,6 @@ impl<S: Stage> Stage for Guided<S> {
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word {
         paired!(self, select, cond, then, otherwise)
     }
-    fn table(&mut self, table: Table) -> Self::Word {
-        paired!(self, table, (table), (table))
-    }
     fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word {
         paired!(self, f64_from_bits, bits)
     }
@@ -243,10 +240,10 @@ impl<S: Stage> Stage for Guided<S> {
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond {
         paired!(self, number_truthy, bits)
     }
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in, (shape.0, shapes), (shape.1, shapes))
     }
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond {
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond {
         paired!(self, shape_in_site, (shape.0, shapes), (shape.1, shapes))
     }
 
@@ -440,18 +437,24 @@ impl<S: Stage> Stage for Guided<S> {
             (source.1, length.1, upper)
         )
     }
+}
+
+impl<S: ArenaStage> ArenaStage for Guided<S> {
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
     ) -> (Self::Cond, Self::Cond) {
         let (first, second) = self
             .inner()
-            .walk_prototypes(records.0, object.0, target.0, max_depth);
+            .walk_prototypes(object.0, target.0, max_depth);
         let (first_abstract, second_abstract) =
-            self.abstract_op(|f| f.walk_prototypes(records.1, object.1, target.1, max_depth));
+            self.abstract_op(|f| f.walk_prototypes(object.1, target.1, max_depth));
         ((first, first_abstract), (second, second_abstract))
+    }
+
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
+        paired!(self, table, (table, resolve), (table, resolve))
     }
 }

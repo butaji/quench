@@ -120,14 +120,14 @@ pub fn concrete_admits_construct(calls: bool, constructs: bool, pending: bool) -
         constructs: u64::from(constructs),
         pending: u64::from(pending),
     };
-    admit_construct(&mut super::Concrete::new(std::ptr::null()), gate, ()).is_some()
+    admit_construct(&mut super::Concrete::new(), gate, ()).is_some()
 }
 
 /// `admit_construct_run` on machine words.
 #[inline(always)]
 pub fn concrete_admits_construct_run(calls: bool, constructs: bool) -> bool {
     admit_construct_run(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(calls),
         u64::from(constructs),
         (),
@@ -139,7 +139,7 @@ pub fn concrete_admits_construct_run(calls: bool, constructs: bool) -> bool {
 #[inline(always)]
 pub fn concrete_unpending(pending: bool) -> bool {
     guard_unpending(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(pending),
         (),
     )
@@ -186,7 +186,7 @@ pub(crate) fn complete_construct<S: Stage>(
 #[inline(always)]
 pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 {
     construct_value(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         value,
         receiver,
         object,
@@ -197,7 +197,7 @@ pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 
 #[inline(always)]
 pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64 {
     complete_construct(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         window,
         value,
         object,

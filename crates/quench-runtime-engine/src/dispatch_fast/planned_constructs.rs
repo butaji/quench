@@ -1,6 +1,7 @@
 //! dispatch_fast: planned constructions, the staged construction (`step_planned_construct_of`) a
 //! callee's plan makes without resolving its call target: a quick plan, any plan, or a returned one.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_construct::{ConstructGate, PlannedConstruct};
@@ -36,55 +37,55 @@ fn lane_construct_gate(cx: *mut LaneContext) -> ConstructGate<u64> {
     }
 }
 
-impl<const FULL: bool> PlannedConstruct<Concrete> for LanePlannedConstruct<FULL> {
+impl<const FULL: bool> PlannedConstruct<Concrete<Arenas>> for LanePlannedConstruct<FULL> {
     type Out = ();
     type Declined = ();
 
     #[inline(always)]
-    fn gate(&mut self, _stage: &mut Concrete) -> Option<ConstructGate<u64>> {
+    fn gate(&mut self, _stage: &mut Concrete<Arenas>) -> Option<ConstructGate<u64>> {
         (!FULL).then(|| lane_construct_gate(self.cx))
     }
 
     #[inline(always)]
-    fn receiver(&mut self, _stage: &mut Concrete) -> Result<u64, ()> {
+    fn receiver(&mut self, _stage: &mut Concrete<Arenas>) -> Result<u64, ()> {
         let (vm, i) = (unsafe { vm(self.cx) }, unsafe { &*self.i });
         let planned = if FULL {
-            planned_construction_in_lane(vm, self.r.get(i.b), self.r, i)
+            planned_construction_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i)
         } else {
-            planned_inline_quick_in_lane(vm, self.r.get(i.b), self.r, i)
+            planned_inline_quick_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i)
         };
         planned.map(Value::to_bits).ok_or(())
     }
 
     #[inline(always)]
-    fn finish(&mut self, _stage: &mut Concrete, this: u64) {
+    fn finish(&mut self, _stage: &mut Concrete<Arenas>, this: u64) {
         // Allocating the receiver can make a collection due.
         note_allocation(unsafe { vm(self.cx) });
         self.r.set(unsafe { (*self.i).a }, Value::from_bits(this));
     }
 }
 
-impl PlannedConstruct<Concrete> for LaneReturnedConstruct {
+impl PlannedConstruct<Concrete<Arenas>> for LaneReturnedConstruct {
     type Out = Resumed;
     type Declined = ();
 
     #[inline(always)]
-    fn gate(&mut self, _stage: &mut Concrete) -> Option<ConstructGate<u64>> {
+    fn gate(&mut self, _stage: &mut Concrete<Arenas>) -> Option<ConstructGate<u64>> {
         Some(lane_construct_gate(self.cx))
     }
 
     #[inline(always)]
-    fn receiver(&mut self, _stage: &mut Concrete) -> Result<u64, ()> {
+    fn receiver(&mut self, _stage: &mut Concrete<Arenas>) -> Result<u64, ()> {
         // SAFETY: `ip` is a record of the running view.
         let i = unsafe { &*self.ip };
         let vm = unsafe { vm(self.cx) };
         let planned = finishes_construction_in_lane(self.cx, i)
-            .then(|| planned_construction_in_lane(vm, self.r.get(i.b), self.r, i));
+            .then(|| planned_construction_in_lane(vm, self.r.get(Register::from_raw(i.b)), self.r, i));
         planned.flatten().map(Value::to_bits).ok_or(())
     }
 
     #[inline(always)]
-    fn finish(&mut self, _stage: &mut Concrete, this: u64) -> Resumed {
+    fn finish(&mut self, _stage: &mut Concrete<Arenas>, this: u64) -> Resumed {
         // Allocating the receiver can make a collection due.
         note_allocation(unsafe { vm(self.cx) });
         return_constructed_in_lane(self.cx, self.ip, Value::from_bits(this))

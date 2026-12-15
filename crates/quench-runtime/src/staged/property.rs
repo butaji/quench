@@ -23,7 +23,7 @@ mod slots;
 #[path = "property/step.rs"]
 mod step;
 
-use super::Stage;
+use crate::staged::ArenaStage;
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
 use callout::callout_read;
@@ -38,13 +38,13 @@ pub use plan::{
 pub use read::receiver;
 pub(super) use read::{base_word, get_field};
 pub(super) use slots::guard_receiver_layout;
-pub(super) use step::{PROPERTY_KINDS, property_step_of};
+pub(super) use step::{PropertyKinds_, property_step_of};
 
 /// The value `plan` reads from `owner`'s `object`, or a leave at `miss`; `readable` where the
 /// plan admits a function's record as the receiver. Inlined, so a tier whose plan is static data
 /// (a stencil row's) folds the match to its one arm.
 #[inline(always)]
-pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
+pub(in crate::staged) fn read_with<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, readable): (Owner, bool),

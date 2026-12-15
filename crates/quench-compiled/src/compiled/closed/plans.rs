@@ -184,6 +184,8 @@ pub struct ClosedPlans {
     pub allocated: Option<ir::Value>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
+    /// A typed view with a proved index into an activation-local slot.
+    pub local_element: Option<(staged::abstract_objects::ViewAccess, ir::StackSlot)>,
     /// The element a literal's definition writes (`AllocationFrame::define_element`).
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
@@ -253,6 +255,9 @@ impl ClosedPlans {
     /// The value and representation a field read defines, where this plan reads one (a step's word
     /// that the row did not define itself).
     pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
+        if let Some((access, _)) = self.local_element {
+            return (!access.write()).then_some((word, if access.integer() { Rep::Int32 } else { Rep::Float64 }));
+        }
         match self.element_read {
             Some(
                 ElementAt::Sealed(place)

@@ -1,6 +1,7 @@
 //! embedding API: object introspection.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(crate) fn embedding_heap_memory_composition(&self) -> crate::HeapMemoryComposition {
@@ -152,20 +153,17 @@ impl Vm {
     /// Whether `value` is an async or generator function, by its header.
     fn function_brand_matches(&self, value: Value, brand: crate::BuiltinBrand) -> bool {
         use crate::BuiltinBrand as B;
-        match self.heap.function(value) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, function),
-                ..
-            }) => self
+        match self.heap.function(value).map(FunctionRecord::kind) {
+            Some(FunctionKind::User(program, function)) => self
                 .programs
-                .get(*program)
+                .get(program)
                 .and_then(|program| {
-                    program.functions.get(*function as usize).map(|function| {
+                    program.functions.get(function as usize).map(|function| {
                         let header = function.header();
                         if brand == B::AsyncFunction {
-                            header.is_async
+                            header.kind.is_async()
                         } else {
-                            header.is_generator
+                            header.kind.is_generator()
                         }
                     })
                 })
@@ -180,26 +178,24 @@ impl Vm {
         match brand {
             B::GeneratorObject => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::Generator | IteratorKind::AsyncGenerator,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::Generator | IteratorKind::AsyncGenerator
+                )
             ),
             B::MapIterator => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::MapKeys
-                        | IteratorKind::MapValues
-                        | IteratorKind::MapEntries,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries
+                )
             ),
             B::SetIterator => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::SetValues | IteratorKind::SetEntries,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::SetValues | IteratorKind::SetEntries
+                )
             ),
             _ => false,
         }
@@ -279,13 +275,10 @@ impl Vm {
         record: &IteratorRecord,
     ) -> Option<crate::CollectionPreview<Value>> {
         let IteratorRecord {
-            source,
-            kind,
-            index,
-            done,
-            ext,
-            ..
+            source, index, ext, ..
         } = record;
+        let done = record.is_done();
+        let kind = record.kind();
         let is_key_value = match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => false,
             IteratorKind::MapEntries | IteratorKind::SetEntries => true,
@@ -293,10 +286,10 @@ impl Vm {
         };
         let mut output = Vec::new();
         let mut position = ext.position(*index);
-        if !*done {
+        if !done {
             self.push_live_iterator_entries(
                 *source,
-                kind,
+                &kind,
                 is_key_value,
                 &mut position,
                 &mut output,
@@ -374,18 +367,13 @@ impl Vm {
                 brand: B::Date,
                 value: Value::number(*milliseconds),
             }),
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                detached,
-                ..
-            }) => Some(D::Bytes {
-                brand: if *shared {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Some(D::Bytes {
+                brand: if state.shared() {
                     B::SharedArrayBuffer
                 } else {
                     B::ArrayBuffer
                 },
-                bytes: if *detached {
+                bytes: if state.detached() {
                     Vec::new()
                 } else {
                     bytes.to_vec()
@@ -429,8 +417,10 @@ fn weak_or_buffer_brand_matches(cell: Option<&Cell>, brand: crate::BuiltinBrand)
         B::WeakMap => matches!(cell, Some(Cell::WeakMap { .. })),
         B::WeakSet => matches!(cell, Some(Cell::WeakSet { .. })),
         B::Proxy => matches!(cell, Some(Cell::Proxy { .. })),
-        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: false, .. })),
-        B::SharedArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { shared: true, .. })),
+        B::ArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if !state.shared()),
+        B::SharedArrayBuffer => {
+            matches!(cell, Some(Cell::ArrayBuffer { state, .. }) if state.shared())
+        }
         B::AnyArrayBuffer => matches!(cell, Some(Cell::ArrayBuffer { .. })),
         _ => false,
     }

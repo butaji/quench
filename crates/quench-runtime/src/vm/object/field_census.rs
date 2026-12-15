@@ -1,5 +1,7 @@
 //! The field-cache census behind the diagnostics: layouts, the megamorphic site census, and the declared field types of a slot.
 
+use quench_edge::ShapeId;
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -7,8 +9,16 @@ use quench_edge::{ShapeId, LayoutId};
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
 #[inline(always)]
-pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: ShapeId) -> bool {
+pub(super) fn cached_holder_matches(
+    holder: &crate::heap::Object,
+    extras: &crate::heap::extras_arena::ExtrasArena,
+    shape: ShapeId,
+) -> bool {
     let matches = holder.exact_shape() == shape;
+    debug_assert!(
+        !matches || !holder.is_module_namespace(extras),
+        "a field cache names no module namespace"
+    );
     matches
 }
 
@@ -27,7 +37,7 @@ pub(super) fn declared_field_type(
         .function_get(function as usize)
         .and_then(|body| body.source_span)
         .map(|span| span.start)?;
-    let bits = declared.declared_field(class_start, &p.atoms[atom as usize])?;
+    let bits = declared.declared_field(class_start, &p.atoms[atom.index()])?;
     if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
         return None;
     }

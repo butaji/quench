@@ -11,24 +11,19 @@ impl Vm {
         if let Some(source) = self.own_property(function, source_atom) {
             return Some(source);
         }
-        if let Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) = self.heap.function(function)
-            && *native != Native::FunctionBoundCall
+        if let Some(FunctionKind::Native(native)) =
+            self.heap.function(function).map(FunctionRecord::kind)
+            && native != Native::FunctionBoundCall
             && let Some(name) = self.original_function_name(function)
         {
             let source = native_function_source(self.atom_name(name));
             return Some(self.heap.alloc_string(source.as_str().into()));
         }
-        let Some(FunctionRecord {
-            kind: FunctionKind::User(program, id),
-            ..
-        }) = self.heap.function(function)
+        let Some(FunctionKind::User(program, id)) =
+            self.heap.function(function).map(FunctionRecord::kind)
         else {
             return None;
         };
-        let (program, id) = (*program, *id);
         if let Some(source) = self.programs.function_source(program, id) {
             return Some(source);
         }
@@ -42,19 +37,15 @@ impl Vm {
     }
 
     pub(in crate::vm) fn function_caller_is_restricted(&self, function: Value) -> bool {
-        match self.heap.function(function) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program_id, id),
-                ..
-            }) => self.programs.get(*program_id).is_some_and(|program| {
-                program
-                    .function_get(*id as usize)
-                    .is_some_and(|function| function.has_restricted_legacy_caller_access())
-            }),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            }) => true,
+        match self.heap.function(function).map(FunctionRecord::kind) {
+            Some(FunctionKind::User(program_id, id)) => {
+                self.programs.get(program_id).is_some_and(|program| {
+                    program
+                        .function_get(id as usize)
+                        .is_some_and(|function| function.has_restricted_legacy_caller_access())
+                })
+            }
+            Some(FunctionKind::Native(_)) => true,
             _ => false,
         }
     }
@@ -75,14 +66,14 @@ impl Vm {
         let Some(record) = self.heap.function(caller) else {
             return Ok(caller);
         };
-        let FunctionKind::User(program, id) = record.kind else {
+        let FunctionKind::User(program, id) = record.kind() else {
             return Ok(caller);
         };
         let realm = self.record_realm(record);
         let deferred = self.programs.get(program).is_some_and(|code| {
-            code.functions
-                .get(id as usize)
-                .is_some_and(|slot| slot.header().prototype_unobservable && !slot.header().is_arrow)
+            code.functions.get(id as usize).is_some_and(|slot| {
+                slot.header().prototype_unobservable && !slot.header().kind.is_arrow()
+            })
         });
         let atom = self.intern_atom("prototype");
         if deferred && self.own_property(caller, atom).is_none() {
@@ -168,13 +159,13 @@ impl Vm {
         let Some(record) = self.heap.function(caller) else {
             return Value::NULL;
         };
-        let FunctionKind::User(program_id, id) = &record.kind else {
+        let FunctionKind::User(program_id, id) = record.kind() else {
             return Value::NULL;
         };
         let visible = self.record_realm(record) == self.realm.globals
-            && self.programs.get(*program_id).is_some_and(|program| {
-                program.function_get(*id as usize).is_some_and(|metadata| {
-                    !metadata.strict && !metadata.is_async && !metadata.is_generator
+            && self.programs.get(program_id).is_some_and(|program| {
+                program.function_get(id as usize).is_some_and(|metadata| {
+                    !metadata.strict && !metadata.kind.is_async() && !metadata.kind.is_generator()
                 })
             });
         if visible { caller } else { Value::NULL }
@@ -201,16 +192,18 @@ impl Vm {
                 .iter()
                 .find(|entry| entry.local == parameter)
             {
-                Some(entry) => frame.registers[usize::from(entry.register)],
+                Some(entry) => frame.registers[entry.register.index()],
                 None => frame.locals[usize::from(parameter)],
             }
         });
         let values = reflected
             .chain(frame.original_arguments.iter().copied())
             .collect::<Vec<_>>();
+        let elements =
+            crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
         let arguments = self.heap.alloc_new_array(
             Self::empty_object(self.realm_object_prototype(self.realm.globals)),
-            &values,
+            elements,
         );
         self.with_call_roots([arguments], |vm| {
             vm.initialize_arguments_object(arguments, Some(function), &values, expose_callee)?;

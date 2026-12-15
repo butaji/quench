@@ -43,6 +43,10 @@ pub(super) fn realize(
         Some(register) => stage.listed(frame.slot(register)),
         None => passed(stage, calls, program, (caller, frame), &site),
     };
+    if let Some((effect, record)) = call.view(stage, &site, array, &passed) {
+        frame.write(stage, site.result, record.value, record.ty);
+        return effect;
+    }
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         stage.call(CallKind::Host);
@@ -58,23 +62,7 @@ pub(super) fn realize(
         (effect, invoke((stage, calls), program, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
-    constructed_effect(stage, &site, array, effect, result)
-}
-
-fn constructed_effect(
-    stage: &Abstract,
-    site: &Invocation,
-    array: Option<Register>,
-    effect: Effect,
-    result: Slot,
-) -> Effect {
-    if site.receiver == super::Receiver::Allocated && !site.forwards && array.is_none()
-        && site.arguments.count() == 0 && stage.dates(result)
-        && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
-    {
-        return Effect::TimeRecord(result);
-    }
-    effect
+    site::constructed_effect(stage, &site, array, effect, result)
 }
 
 /// The call `call` on `passed`: a realm native's by its row's effect, else the closures its
@@ -294,6 +282,12 @@ fn native_effect(
 /// not see (`Abstract::release`), and it returns any word.
 #[cold]
 fn released(stage: &mut Abstract, call: &Call<'_>, passed: &Passed) -> Slot {
+    // Unseen code can replace %ArrayIteratorPrototype%.next without
+    // receiving a reference to any of the arrays whose iteration it changes.
+    if !stage.objects.unknown_array_iteration {
+        stage.objects.unknown_array_iteration = true;
+        stage.changed(super::abstract_program::Location::ArrayIteration);
+    }
     stage.release([call.callee].into_iter().chain(call.this).chain(passed.values()));
     Slot::ANY
 }
@@ -375,7 +369,7 @@ fn forwarded(
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in (0..function.params).take(function.fixed_parameters()) {
         let value = match parameter_home(&homes, parameter) {
-            Some(home) => entry.slots.get(usize::from(home)).copied().unwrap_or(Slot::ANY),
+            Some(home) => entry.slots.get(home.index()).copied().unwrap_or(Slot::ANY),
             None => frame.local(stage, parameter),
         };
         rest = rest.join(stage, value);
@@ -416,7 +410,7 @@ pub(super) fn entered(
         };
         match parameter_home(&homes, parameter) {
             Some(home) => {
-                if let Some(slot) = entry.slots.get_mut(usize::from(home)) {
+                if let Some(slot) = entry.slots.get_mut(home.index()) {
                     *slot = value;
                 }
             }

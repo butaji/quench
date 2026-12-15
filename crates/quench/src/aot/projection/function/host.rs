@@ -61,7 +61,7 @@ impl Definer<'_, '_, '_> {
             if at > 0 {
                 self.edge(Edge::LineSpace, &[]);
             }
-            let rep = self.signature.reps[usize::from(argument)].at(before.slots[usize::from(argument)]);
+            let rep = self.signature.reps[argument.index()].at(before.slots[argument.index()]);
             match rep {
                 Some(Rep::Int32) => {
                     let value = self.operand(Operand::register(argument), Rep::Int32, before)?;
@@ -72,7 +72,7 @@ impl Definer<'_, '_, '_> {
                     let value = self.operand(Operand::register(argument), Rep::Float64, before)?;
                     self.edge(Edge::LineNumber, &[value]);
                 }
-                Some(Rep::Word) if homes::text_word(before.slots[usize::from(argument)].ty) => {
+                Some(Rep::Word) if homes::text_word(before.slots[argument.index()].ty) => {
                     let value = self.operand(Operand::register(argument), Rep::Word, before)?;
                     self.edge(Edge::LineString, &[value]);
                 }

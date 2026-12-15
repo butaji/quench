@@ -5,7 +5,7 @@ use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::narrow::UPPER_WORD;
 use super::region::Region;
-pub use crate::value::Kind;
+pub(crate) use crate::value::Kind;
 use crate::value::ValueLayout;
 
 #[path = "value/truth_words.rs"]

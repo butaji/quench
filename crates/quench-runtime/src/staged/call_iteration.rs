@@ -18,6 +18,7 @@
 //! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
 //! neither makes in place nor resumes takes the general step.
 
+use crate::bytecode::Atom;
 use super::call::admit_room;
 use super::region::Region;
 use super::{Stage, word_bytes};
@@ -71,7 +72,7 @@ pub(crate) fn admit_resume<S: Stage>(
 #[inline(always)]
 pub fn concrete_admit_resume(depth: usize, limit: usize) -> Option<usize> {
     admit_resume(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         depth as u64,
         limit as u64,
         (),
@@ -98,7 +99,7 @@ pub(crate) fn reads_step<S: Stage>(
 #[inline(always)]
 pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
     reads_step(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(done),
         u64::from(value),
         atoms,
@@ -154,7 +155,7 @@ pub(crate) fn step_finished<S: Stage>(
 #[inline(always)]
 pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Value) {
     step_yielded(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers.expose_provenance() as u64,
         reads,
         value.to_bits(),
@@ -165,7 +166,7 @@ pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Val
 #[inline(always)]
 pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
     step_finished(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers.expose_provenance() as u64,
         reads,
     );
@@ -184,8 +185,8 @@ pub enum InPlace<W> {
 pub struct StepSite {
     pub method: Register,
     pub iterator: Register,
-    pub done_atom: u32,
-    pub value_atom: u32,
+    pub done_atom: Atom,
+    pub value_atom: Atom,
     pub reads: StepReads,
 }
 
@@ -223,8 +224,8 @@ pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     miss: S::Miss,
 ) -> Option<F::Control> {
     let atoms = frame.atoms();
-    let done = stage.constant(u64::from(site.done_atom));
-    let value = stage.constant(u64::from(site.value_atom));
+    let done = stage.constant(u64::from(site.done_atom.raw()));
+    let value = stage.constant(u64::from(site.value_atom.raw()));
     let reads = reads_step(stage, done, value, atoms);
     stage.guard(reads, miss)?;
     let method = frame.register(stage, site.method);

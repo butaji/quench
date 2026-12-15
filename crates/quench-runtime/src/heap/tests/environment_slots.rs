@@ -3,37 +3,50 @@
 use super::*;
 use crate::heap::mutation::Integrity;
 use quench_edge::ShapeId;
+use crate::heap::{EnvironmentRead, EnvironmentRun};
 
-/// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
-fn plain_scope() -> crate::heap::EnvironmentScopeRef {
-    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-        program: None,
-        root_eval_scope: false,
-        binding_site_pc: None,
-        dynamic_bindings: Vec::new().into(),
-        with_objects: Box::default(),
+/// An owned run of `values` in the heap's environment arena.
+fn run_of(heap: &mut Heap, values: Vec<Value>) -> EnvironmentRun {
+    heap.environment_runs.from_values(values.into_iter())
+}
+
+/// The environment record of `run`, in a shared scope of program zero.
+fn environment_of(heap: &mut Heap, run: EnvironmentRun) -> Value {
+    heap.alloc_environment_record(crate::heap::EnvironmentRecord {
+        parent: Value::NULL,
+        function: 0,
+        slots: run,
+        scope: crate::heap::EnvironmentScopeRef::of_program(0),
     })
+}
+
+/// An environment record over the owned values `values`.
+fn environment(heap: &mut Heap, values: Vec<Value>) -> Value {
+    let run = run_of(heap, values);
+    environment_of(heap, run)
+}
+
+/// A per-iteration copy of `environment`'s run (`clone_environment_slots`), committed to the arena.
+fn copy_run(
+    heap: &mut Heap,
+    environment: Value,
+    fresh: &[u16],
+    reset: crate::bytecode::Resets<'_>,
+) -> EnvironmentRun {
+    let plan = heap
+        .clone_environment_slots(environment, fresh, reset)
+        .expect("a copy");
+    heap.environment_runs.commit(plan)
 }
 
 #[test]
 fn scope_slot_owners_survive_collection_and_release() {
     let mut heap = Heap::new();
     let kept = heap.alloc(Cell::Error("kept".into()));
-    let owner = heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-        parent: Value::NULL,
-        function: 0,
-        slots: vec![Value::number(1.0), kept].into_boxed_slice().into(),
-        scope: plain_scope(),
-    });
-    let slots = heap
-        .clone_environment_slots(owner, &[0], crate::bytecode::Resets::listed(&[]))
-        .unwrap();
-    let view = heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-        parent: Value::NULL,
-        function: 0,
-        slots,
-        scope: plain_scope(),
-    });
+    let run = run_of(&mut heap, vec![Value::number(1.0), kept]);
+    let owner = environment_of(&mut heap, run);
+    let slots = copy_run(&mut heap, owner, &[0], crate::bytecode::Resets::listed(&[]));
+    let view = environment_of(&mut heap, slots);
     *heap.environment_slot_mut(view, 0).unwrap() = Value::number(2.0);
     let reference = heap.alloc(Cell::BindingReference {
         environment: view,
@@ -59,12 +72,7 @@ fn scope_slot_owners_survive_collection_and_release() {
 fn resolved_binding_reference_keeps_its_slot_owner_alive() {
     let mut heap = Heap::new();
     let value = heap.alloc(Cell::Error("kept".into()));
-    let environment = heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-        parent: Value::NULL,
-        function: 0,
-        slots: vec![value].into_boxed_slice().into(),
-        scope: plain_scope(),
-    });
+    let environment = environment(&mut heap, vec![value]);
     let reference = heap.alloc(Cell::BindingReference {
         environment,
         slot: 0,
@@ -88,14 +96,13 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
         .map(|slot| Value::number(slot as f64))
         .collect::<Vec<_>>();
     values[width - 1] = kept;
-    let owner = environment(&mut heap, values.into());
-    let first = heap
-        .clone_environment_slots(owner, &[3], crate::bytecode::Resets::listed(&[5]))
-        .unwrap();
+    let owner = environment(&mut heap, values);
+    let first = copy_run(&mut heap, owner, &[3], crate::bytecode::Resets::listed(&[5]));
     // A length and owner, then the fresh and reset slots, each with its index.
-    assert_eq!((first.len(), first.0.len()), (width, 6));
-    assert!(first.dense_storage().is_none());
-    let first = environment(&mut heap, first);
+    assert_eq!(heap.environment_runs.len(first), width);
+    assert_eq!(heap.environment_runs.body(first).len(), 6);
+    assert!(!heap.environment_runs.is_dense(first));
+    let first = environment_of(&mut heap, first);
     assert_eq!(heap.environment_slot(first, 3), Some(Value::number(3.0)));
     assert_eq!(heap.environment_slot(first, 5), Some(Value::UNDEFINED));
     assert_eq!(heap.environment_slot(first, 7), Some(Value::number(7.0)));
@@ -115,11 +122,9 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
 
 /// A copy of `first`, which copied `owner`, shares `first`'s own slots and `owner`'s others.
 fn copy_of_copy_shares_slots(heap: &mut Heap, owner: Value, first: Value) -> Value {
-    let second = heap
-        .clone_environment_slots(first, &[], crate::bytecode::Resets::listed(&[]))
-        .unwrap();
-    assert_eq!(second.0.len(), 6);
-    let second = environment(heap, second);
+    let second = copy_run(heap, first, &[], crate::bytecode::Resets::listed(&[]));
+    assert_eq!(heap.environment_runs.body(second).len(), 6);
+    let second = environment_of(heap, second);
     assert_eq!(heap.environment_slot_owner(second, 3), Some(first));
     assert_eq!(heap.environment_slot_owner(second, 7), Some(owner));
     assert_eq!(heap.environment_slot(second, 3), Some(Value::number(30.0)));
@@ -128,29 +133,9 @@ fn copy_of_copy_shares_slots(heap: &mut Heap, owner: Value, first: Value) -> Val
 
 /// A narrow environment's copy stays dense.
 fn narrow_copy_stays_dense(heap: &mut Heap) {
-    let narrow = environment(heap, vec![Value::TRUE; 2].into());
-    assert_eq!(
-        heap.clone_environment_slots(narrow, &[0], crate::bytecode::Resets::listed(&[]))
-            .unwrap()
-            .0
-            .len(),
-        2
-    );
-}
-
-fn environment(heap: &mut Heap, slots: EnvironmentSlots) -> Value {
-    heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-        parent: Value::NULL,
-        function: 0,
-        slots,
-        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: Some(0),
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: Vec::new().into(),
-            with_objects: Box::default(),
-        }),
-    })
+    let narrow = environment(heap, vec![Value::TRUE; 2]);
+    let run = copy_run(heap, narrow, &[0], crate::bytecode::Resets::listed(&[]));
+    assert_eq!(heap.environment_runs.body(run).len(), 2);
 }
 
 #[test]
@@ -167,8 +152,8 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
         .unwrap()
         .set_integrity(Integrity::Extensible(false));
     let deleted = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::DELETED]);
-    assert!(heap.object(packed).unwrap().inline_properties().is_some());
-    assert!(heap.object(arena).unwrap().inline_properties().is_none());
+    assert!(heap.object(packed).unwrap().inline_properties(&heap.extras_arena).is_some());
+    assert!(heap.object(arena).unwrap().inline_properties(&heap.extras_arena).is_none());
     heap.track_slot_representations(&layouts);
     let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
     assert_eq!(heap.slot_type(1, 0), nullable);

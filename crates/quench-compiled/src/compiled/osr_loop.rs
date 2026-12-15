@@ -320,7 +320,7 @@ fn field_candidates(
         .filter_map(object_reads)
         .chain(objects.iter().copied())
         .filter(|register| {
-            !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
+            !quench_runtime::compile::liveness::register_in(header_live, register.index())
                 && definitions_of(instructions, *register).next().is_some()
                 && definitions_of(instructions, *register)
                     .all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))

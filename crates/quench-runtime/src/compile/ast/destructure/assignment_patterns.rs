@@ -196,14 +196,20 @@ impl FunctionCompiler<'_, '_> {
             Operand::register(value),
             Operand::register(undefined),
         );
-        let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
+        let skip = self.emit(
+            Op::JumpFalse,
+            missing,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let fallback = self.expression(init);
         if let Some(name) = name
             && Self::anonymous_function_definition(init)
         {
             self.emit_function_name(fallback, name);
         }
-        self.emit(Op::Move, value, fallback, 0, 0);
+        self.emit(Op::Move, value, fallback, Register::from_raw(0), 0);
         self.patch(skip);
     }
 
@@ -293,7 +299,13 @@ impl FunctionCompiler<'_, '_> {
         let values = self.evaluate_into_fresh_registers(&expressions);
         let made = self.fresh_array_pattern_guard(values[0]);
         self.store_fresh_values(&targets, &values);
-        let done = self.emit(Op::Jump, 0, 0, 0, 0);
+        let done = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(made);
         let made = self.make_array_of(&values);
         // The made array's iteration is not intact either: the protocol, with no direct reads.
@@ -310,10 +322,16 @@ impl FunctionCompiler<'_, '_> {
             Op::Unary,
             fits,
             first,
-            0,
+            Register::from_raw(0),
             crate::bytecode::UNARY_FRESH_ARRAY_PATTERN,
         );
-        self.emit(Op::JumpFalse, fits, 0, 0, 0)
+        self.emit(
+            Op::JumpFalse,
+            fits,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        )
     }
 
     /// Stores each fresh value into the local its element targets, in order.
@@ -359,9 +377,21 @@ impl FunctionCompiler<'_, '_> {
     /// A fresh array holding `values` in order.
     fn make_array_of(&mut self, values: &[Register]) -> Register {
         let made = self.reg();
-        self.emit(Op::MakeArray, made, 0, 0, values.len() as u32);
+        self.emit(
+            Op::MakeArray,
+            made,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            values.len() as u32,
+        );
         for (index, value) in values.iter().enumerate() {
-            self.emit(Op::DefineArrayElement, *value, made, 0, index as u32);
+            self.emit(
+                Op::DefineArrayElement,
+                *value,
+                made,
+                Register::from_raw(0),
+                index as u32,
+            );
         }
         made
     }
@@ -384,10 +414,16 @@ impl FunctionCompiler<'_, '_> {
             Op::Unary,
             fits,
             value,
-            0,
+            Register::from_raw(0),
             crate::bytecode::UNARY_ARRAY_PATTERN + targets.len() as u32 - 1,
         );
-        let protocol = self.emit(Op::JumpFalse, fits, 0, 0, 0);
+        let protocol = self.emit(
+            Op::JumpFalse,
+            fits,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let mut elements = Vec::with_capacity(targets.len());
         for (index, target) in targets.iter().enumerate() {
             let Some(atom) = *target else { continue };
@@ -399,7 +435,13 @@ impl FunctionCompiler<'_, '_> {
         for (atom, element) in elements {
             self.store_atom_with_initialization(atom, element, initializing);
         }
-        let done = self.emit(Op::Jump, 0, 0, 0, 0);
+        let done = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(protocol);
         done
     }

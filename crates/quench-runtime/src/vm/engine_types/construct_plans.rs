@@ -1,5 +1,7 @@
 //! Construct plans: how a constructor's object is laid out, its fields and inherited constants.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};
 use quench_edge::ShapeId;
@@ -31,9 +33,6 @@ pub enum FieldReceiver {
     Capture(u16),
 }
 
-/// Entries of the construct plan cache, indexed by the callee's heap index.
-pub const CONSTRUCT_PLANS: usize = 64;
-
 /// What a constructor's initializer body (`ScriptCallTarget::initializes`) made of a receiver
 /// whose adds all hit: the callee's receiver template under `prototype`, which the callee and
 /// that prototype alone determine, ends at `shape`, its fields the arguments for
@@ -46,7 +45,7 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (ShapeId, usize),
+    pub callee_layout: (ShapeId, SlotIndex),
     pub prototype: Value,
     pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
@@ -64,7 +63,7 @@ pub struct ConstructPlan {
     /// Fields whose store computes a Number from its parameter (`InitializerValue::Numeric`),
     /// one bit per field index, each with `operators` and the constant in `fallbacks` at it.
     pub computed: PlanFieldMask,
-    /// Each field's class, derived from the masks with the header (`derive_header`), so a
+    /// Each field's class, derived from the masks with the header (`finish`), so a
     /// construction walks one dense array.
     pub classes: [FieldClass; CONSTRUCT_PLAN_FIELDS],
     pub operators: [u8; CONSTRUCT_PLAN_FIELDS],
@@ -307,7 +306,7 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (ShapeId::from_raw(0), 0),
+    callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
     prototype: Value::UNDEFINED,
     shape: ShapeId::from_raw(0),
     header: InlineObjectHeader::EMPTY,
@@ -385,91 +384,5 @@ impl Clone for FrozenAssumptions {
             watch: self.watch.clone(),
             constants: self.constants.clone(),
         }
-    }
-}
-
-/// Each occupied slot owns the plan and the dependency that keeps it valid. Most lanes
-/// never construct anything, and even a lane with constructors needs only the plans it uses.
-pub struct ConstructPlans(Box<[Option<Box<WatchedPlan>>; CONSTRUCT_PLANS]>);
-
-struct WatchedPlan {
-    plan: ConstructPlan,
-    watch: crate::heap::PrototypeValueWatch,
-}
-
-impl Default for ConstructPlans {
-    fn default() -> Self {
-        Self(Box::new([const { None }; CONSTRUCT_PLANS]))
-    }
-}
-
-impl ConstructPlans {
-    /// Reuse a displaced plan's storage, severing its subscriptions before adding new ones.
-    pub fn install(&mut self, index: usize, plan: ConstructPlan) {
-        let entry = WatchedPlan {
-            plan,
-            watch: crate::code_dependencies::new_dependency(),
-        };
-        match &mut self.0[index] {
-            Some(previous) => **previous = entry,
-            slot => *slot = Some(Box::new(entry)),
-        }
-    }
-
-    #[inline(always)]
-    pub fn holds(&self, index: usize, callee: Value) -> bool {
-        self.0[index]
-            .as_ref()
-            .is_some_and(|entry| entry.plan.callee == callee && entry.watch.is_published())
-    }
-
-    /// Callers extending a proof already have the index of an installed plan.
-    pub fn watch(&self, index: usize) -> crate::heap::PrototypeValueWatch {
-        self.0[index]
-            .as_ref()
-            .expect("installed plan")
-            .watch
-            .clone()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &ConstructPlan> {
-        self.0.iter().flatten().map(|entry| &entry.plan)
-    }
-}
-
-/// Only an installed plan's index reaches a plan consumer.
-impl std::ops::Index<usize> for ConstructPlans {
-    type Output = ConstructPlan;
-
-    #[inline(always)]
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.0[index].as_ref().expect("installed plan").plan
-    }
-}
-
-impl std::ops::IndexMut<usize> for ConstructPlans {
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        &mut self.0[index].as_mut().expect("installed plan").plan
-    }
-}
-
-#[cfg(test)]
-mod slot_tests {
-    use super::*;
-
-    #[test]
-    fn a_replacement_owns_its_own_proof() {
-        let mut plans = ConstructPlans::default();
-        let plan = EMPTY_CONSTRUCT_PLAN;
-        assert_eq!(plans.iter().count(), 0);
-        assert!(!plans.holds(0, plan.callee));
-        plans.install(0, plan);
-        let previous = plans.watch(0);
-        plans.install(0, plan);
-        previous.retire();
-        assert!(plans.holds(0, plan.callee));
-        plans.watch(0).retire();
-        assert!(!plans.holds(0, plan.callee));
-        assert_eq!(plans.iter().count(), 1);
     }
 }

@@ -3,6 +3,7 @@
 use super::exact_int::float_to_exact_int64;
 use super::wtf16::Units;
 use super::*;
+use crate::heap::ArrayElements;
 use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
 use std::io::Write;
@@ -52,15 +53,13 @@ impl Vm {
     }
 
     fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::HostFunction),
-            env,
-            ..
-        }) = self.function_record(callee)
-        else {
+        let Some(record) = self.function_record(callee) else {
             return None;
         };
-        let index = self.host_operation_index(*env)?;
+        let FunctionKind::Native(Native::HostFunction) = record.kind() else {
+            return None;
+        };
+        let index = self.host_operation_index(record.env)?;
         self.host.host_function_intrinsic(index as usize)
     }
 
@@ -192,8 +191,8 @@ impl Vm {
                 return arr;
             }
         }
-        self.heap
-            .alloc_fresh_values(Value::NULL, &extra)
+        let elements = ArrayElements::from_slice(&mut self.heap.element_arena, &extra);
+        self.heap.alloc_fresh_array(Value::NULL, elements)
     }
 
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
@@ -203,18 +202,18 @@ impl Vm {
             self.last_return_count(),
             &self.call.extra_returns,
         )?;
-        // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
-        // Array, which the spread call (`CallArray`) reads as its argument list.
-        let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let fresh = if extra.is_empty() {
-            self.heap.alloc_fresh_values(prototype, window)
+        let elements = if extra.is_empty() {
+            ArrayElements::from_slice(&mut self.heap.element_arena, window)
         } else {
             let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(window);
             values.extend_from_slice(extra);
-            self.heap.alloc_fresh_values(prototype, &values)
+            ArrayElements::from_slice(&mut self.heap.element_arena, &values)
         };
         self.reset_extra_returns_if_set();
-        Some(fresh)
+        // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
+        // Array, which the spread call (`CallArray`) reads as its argument list.
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Some(self.heap.alloc_fresh_array(prototype, elements))
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {
@@ -242,11 +241,11 @@ impl Vm {
             return None;
         }
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors(self.heap.extras_arena())
-            || arr.is_frozen(self.heap.extras_arena())
+            || arr.has_indexed_descriptors(&self.heap.extras_arena)
+            || arr.is_frozen(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;
@@ -263,18 +262,18 @@ impl Vm {
     /// frozen or sealed state; anything else is the host's to run.
     fn plain_one_based_sequence(&self, tbl: Value) -> Option<usize> {
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors(self.heap.extras_arena())
-            || arr.is_frozen(self.heap.extras_arena())
-            || !arr.is_extensible(self.heap.extras_arena())
+            || arr.has_indexed_descriptors(&self.heap.extras_arena)
+            || arr.is_frozen(&self.heap.extras_arena)
+            || !arr.is_extensible(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;
         }
         let border = usize::try_from(self.raw_sequence_border(tbl)).ok()?;
-        (border == arr.element_len(self.heap.extras_arena(), self.heap.element_arena())).then_some(border)
+        (border == arr.element_len(&self.heap.extras_arena, &self.heap.element_arena)).then_some(border)
     }
 
     /// `table.remove(t, pos)` of a plain sequence with `1 <= pos <= #t`: the element at `pos` is
@@ -285,7 +284,7 @@ impl Vm {
             return None;
         }
         let len = self.plain_one_based_sequence(tbl)?;
-        self.heap.array(tbl)?.elements_if_backed(self.heap.extras_arena())?;
+        self.heap.array(tbl)?.elements_if_backed(&self.heap.extras_arena)?;
         let pos = match rest.first() {
             None => i64::try_from(len).ok()?,
             Some(&value) => self.as_exact_int64(value)?,
@@ -294,8 +293,7 @@ impl Vm {
         if index >= len {
             return None;
         }
-        let (elements, arena) = self.heap.array_elements_mut(tbl)?;
-        let taken = super::index::mutable_array_elements(elements, arena).remove(arena, index);
+        let taken = self.heap.array_mutation(tbl)?.remove_element(index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
 
@@ -322,7 +320,7 @@ impl Vm {
         let values: Vec<Value> = (start..=end)
             .map(|index| {
                 let slot = usize::try_from(index - FIRST_ONE_BASED).unwrap_or(0);
-                hole_as_undefined(arr.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).unwrap_or(Value::UNDEFINED))
+                hole_as_undefined(arr.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).unwrap_or(Value::UNDEFINED))
             })
             .collect();
         Some(self.set_return_values(&values))
@@ -337,7 +335,7 @@ impl Vm {
     fn build_concat_one_based_bytes(&self, args: &[Value]) -> Option<Vec<u8>> {
         let &tbl = args.first()?;
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+        if !arr.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
             || self.heap.sparse_length(tbl).is_some()
@@ -394,7 +392,7 @@ impl Vm {
     ) -> Option<Vec<u8>> {
         let start = usize::try_from(i_start).ok()?.checked_sub(1)?;
         let end = usize::try_from(i_end).ok()?;
-        if end > arr.element_len(self.heap.extras_arena(), self.heap.element_arena()) {
+        if end > arr.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
             return None;
         }
         let mut out = Vec::new();
@@ -402,7 +400,7 @@ impl Vm {
             if slot > start {
                 out.extend_from_slice(sep);
             }
-            let elem = arr.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).filter(|v| !v.is_deleted())?;
+            let elem = arr.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted())?;
             if let Some(text) = self.heap.flat_text(elem) {
                 let Units::Ascii(bytes) = text.units() else {
                     return None;
@@ -420,25 +418,16 @@ impl Vm {
         if !(SLICE_MIN_ARGS..=SLICE_MAX_ARGS).contains(&args.len()) {
             return None;
         }
-        let s = args[0];
-        let len = {
-            let text = self.heap.flat_text(s)?;
-            let Units::Ascii(bytes) = text.units() else {
+        let first = self.value_to_integer(args[1])?;
+        let last = self.concat_bound(args.get(SLICE_END_ARG).copied(), LAST_INDEX_SENTINEL)?;
+        let sliced = self.heap.alloc_string_slice(args[0], |units| {
+            let Units::Ascii(bytes) = units else {
                 return None;
             };
-            bytes.len() as i64
-        };
-        let i_raw = self.value_to_integer(args[1])?;
-        let j_raw = self.concat_bound(args.get(SLICE_END_ARG).copied(), LAST_INDEX_SENTINEL)?;
-        let i = resolve_one_based_pos(i_raw, len).max(FIRST_ONE_BASED) as usize;
-        let j = resolve_one_based_pos(j_raw, len).min(len).max(0) as usize;
-        if i > j {
-            self.reset_extra_returns_if_set();
-            return Some(self.heap.alloc_ascii_run(b""));
-        }
-        let start = i - 1;
-        let sliced = self.heap.alloc_ascii_derived([s], j - start, |out, [src]| {
-            out.copy_from_slice(&src[start..j]);
+            let len = bytes.len() as i64;
+            let start = resolve_one_based_pos(first, len).max(FIRST_ONE_BASED) - FIRST_ONE_BASED;
+            let end = resolve_one_based_pos(last, len).clamp(0, len);
+            Some(start.min(end) as usize..end as usize)
         })?;
         self.reset_extra_returns_if_set();
         Some(sliced)

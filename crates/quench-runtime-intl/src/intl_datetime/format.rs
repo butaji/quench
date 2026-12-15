@@ -212,8 +212,6 @@ impl Vm {
             }
             entries.push(entry);
         }
-        Ok(
-            self.allocate_new_array(Self::empty_object(self.proto.array), entries),
-        )
+        Ok(self.allocate_array_of(self.proto.array, &entries))
     }
 }

@@ -73,15 +73,13 @@ impl Vm {
         let function = self
             .root_value(root)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm host function root"))?;
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::WasmHost),
-            env,
-            ..
-        }) = self.heap.function(function)
-        else {
+        let Some(record) = self.heap.function(function) else {
             return Err(JsError::wasm_link("not a typed Wasm host function"));
         };
-        let Some(Cell::WasmHostFunction { signature, .. }) = self.heap.get(*env) else {
+        let FunctionKind::Native(Native::WasmHost) = record.kind() else {
+            return Err(JsError::wasm_link("not a typed Wasm host function"));
+        };
+        let Some(Cell::WasmHostFunction { signature, .. }) = self.heap.get(record.env) else {
             return Err(JsError::validation("invalid Wasm host binding".into()));
         };
         let signature = signature.clone();
@@ -124,15 +122,11 @@ impl Vm {
         &self,
         function: Value,
     ) -> Option<(Value, Option<(Value, usize)>, Rc<WasmHostSignature>)> {
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::WasmHost),
-            env,
-            ..
-        }) = self.heap.function(function)
-        else {
+        let record = self.heap.function(function)?;
+        let FunctionKind::Native(Native::WasmHost) = record.kind() else {
             return None;
         };
-        match self.heap.get(*env) {
+        match self.heap.get(record.env) {
             Some(Cell::WasmHostFunction { target, signature }) => match target {
                 crate::heap::WasmHostTarget::Js(target) => Some((*target, None, signature.clone())),
                 crate::heap::WasmHostTarget::JsEmscriptenMemcpy(target) => Some((
@@ -147,17 +141,13 @@ impl Vm {
     }
 
     pub(super) fn wasm_callable_signature(&self, function: Value) -> Option<&WasmSignature> {
-        match self.heap.function(function)? {
-            FunctionRecord {
-                kind: FunctionKind::User(program, index),
-                ..
-            } => self.programs.wasm_function_signature(*program, *index),
-            FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmHost),
-                env,
-                ..
-            } => {
-                let Cell::WasmHostFunction { signature, .. } = self.heap.get(*env)? else {
+        let record = self.heap.function(function)?;
+        match record.kind() {
+            FunctionKind::User(program, index) => {
+                self.programs.wasm_function_signature(program, index)
+            }
+            FunctionKind::Native(Native::WasmHost) => {
+                let Cell::WasmHostFunction { signature, .. } = self.heap.get(record.env)? else {
                     return None;
                 };
                 Some(signature)
@@ -173,23 +163,17 @@ impl Vm {
         expected_index: u32,
         exact: bool,
     ) -> Option<bool> {
-        match self.heap.function(function)? {
-            FunctionRecord {
-                kind: FunctionKind::User(program, index),
-                ..
-            } => {
-                let actual = self.programs.wasm_signatures(*program)?;
+        match self.heap.function(function)?.kind() {
+            FunctionKind::User(program, index) => {
+                let actual = self.programs.wasm_signatures(program)?;
                 Some(expected.accepts(
                     expected_index,
                     actual,
-                    actual.defined_type_index(*index)?,
+                    actual.defined_type_index(index)?,
                     exact,
                 ))
             }
-            FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmHost),
-                ..
-            } => Some(
+            FunctionKind::Native(Native::WasmHost) => Some(
                 expected.accepts_embedded(expected_index, self.wasm_callable_signature(function)?),
             ),
             _ => None,

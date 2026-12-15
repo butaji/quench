@@ -1,18 +1,19 @@
 #[path = "activation_layout.rs"]
 mod activation_layout;
-use super::control_flow::instruction_at;
+use super::control_flow::fold;
 use crate::bytecode::OperandRef;
 use super::{
     FieldBase, FieldLayout, ImmediateLayout, InstructionField, Operand, OperandKind, REGISTER_MASK,
-    Register, ResidualProgram, Traits,
+    Atom, Register, ResidualProgram, Traits,
 };
 use rustc_hash::FxHashSet;
 
 /// The length of the adjacent pairs a sortedness check compares.
 const ADJACENT_PAIR: usize = 2;
 
-fn register_in_bounds(register: u16, limit: u16, flags: u16) -> bool {
-    register & !(REGISTER_MASK | flags) == 0 && register & REGISTER_MASK < limit
+fn register_in_bounds(register: Register, limit: u16, flags: u16) -> bool {
+    let raw = register.raw();
+    raw & !(REGISTER_MASK | flags) == 0 && raw & REGISTER_MASK < limit
 }
 
 fn field_base_in_bounds(base: u16, limit: u16, locals: u16) -> bool {
@@ -22,7 +23,7 @@ fn field_base_in_bounds(base: u16, limit: u16, locals: u16) -> bool {
         || base.local_index().is_some_and(|local| local < locals)
         || base
             .register_index()
-            .is_some_and(|register| register < limit)
+            .is_some_and(|register| register.raw() < limit)
 }
 
 fn operand_in_bounds(
@@ -60,8 +61,8 @@ fn numeric_index_operand_in_bounds(operand: u16, bounds: ValidationBounds) -> bo
         )
 }
 
-fn atom_in_bounds(atom: u32, atoms: usize) -> bool {
-    (atom as usize) < atoms
+fn atom_in_bounds(atom: Atom, atoms: usize) -> bool {
+    atom.index() < atoms
 }
 
 fn eval_binding_is_valid(
@@ -142,8 +143,8 @@ fn cache_in_bounds(cache: u16, caches: u16) -> bool {
     cache < caches
 }
 
-fn register_window_in_bounds(base: u16, count: u32, registers: u16) -> bool {
-    u32::from(base)
+fn register_window_in_bounds(base: Register, count: u32, registers: u16) -> bool {
+    u32::from(base.raw())
         .checked_add(count)
         .is_some_and(|end| end <= u32::from(registers))
 }
@@ -345,13 +346,15 @@ impl ResidualProgram {
         plain_local_slots: &crate::bitset::BitSet,
         bounds: ValidationBounds,
     ) -> Result<(), String> {
-        for packed in &function.code {
-            let Some(instruction) = instruction_at(function, *packed) else {
-                return Err(format!("function {index} wide instruction is invalid"));
-            };
-            self.validate_instruction(index, function, instruction, plain_local_slots, bounds)?;
-        }
-        Ok(())
+        let checks = InstructionChecks {
+            program: self,
+            index,
+            function,
+            plain_local_slots,
+            bounds,
+            failure: None,
+        };
+        fold(function, checks)
     }
 
     fn validate_instruction(
@@ -420,6 +423,7 @@ impl ResidualProgram {
         if !field_domains_in_bounds(instruction, bounds)
             || !immediate_domains_in_bounds(instruction, bounds)
             || !packed_layout_domains_in_bounds(instruction, bounds)
+            || !iterator_call_window_in_bounds(instruction, bounds)
             || !object_site_instruction_valid(instruction, &self.object_sites, function.registers)
         {
             return Err(format!(
@@ -429,6 +433,46 @@ impl ResidualProgram {
         }
         self.validate_wasm_constants(index, instruction)?;
         Ok(())
+    }
+}
+
+/// The per-instruction checks of one function, run as the validation algebra: the first failure
+/// is kept, and later instructions are not checked.
+struct InstructionChecks<'a> {
+    program: &'a ResidualProgram,
+    index: usize,
+    function: &'a super::FunctionSlot,
+    plain_local_slots: &'a crate::bitset::BitSet,
+    bounds: ValidationBounds,
+    failure: Option<String>,
+}
+
+impl super::control_flow::Algebra for InstructionChecks<'_> {
+    type Out = Result<(), String>;
+
+    fn instr(&mut self, _pc: usize, instruction: super::WideInstruction) {
+        if self.failure.is_none() {
+            self.failure = self
+                .program
+                .validate_instruction(
+                    self.index,
+                    self.function,
+                    instruction,
+                    self.plain_local_slots,
+                    self.bounds,
+                )
+                .err();
+        }
+    }
+
+    fn undecodable(&mut self, _pc: usize) {
+        let index = self.index;
+        self.failure
+            .get_or_insert_with(|| format!("function {index} wide instruction is invalid"));
+    }
+
+    fn finish(self) -> Result<(), String> {
+        self.failure.map_or(Ok(()), Err)
     }
 }
 

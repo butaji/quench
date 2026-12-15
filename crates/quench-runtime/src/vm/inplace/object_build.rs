@@ -1,5 +1,7 @@
 //! In-place fast paths for `Object.keys` and `Object.assign` on plain objects: each completes
 //! the call with no guest code and no raised error, or answers `None` so the general path runs.
+use quench_rows::ShapeId;
+
 use super::super::object_symbols::{PLAIN_COPY_INLINE_PROPERTIES, PropertyCopyKind};
 use super::super::*;
 use quench_edge::ShapeId;
@@ -32,9 +34,9 @@ impl Vm {
     #[inline(always)]
     fn enum_cache_shape_of(&self, data: &Object) -> Option<ShapeId> {
         if data.has_exotic_access()
-            || data.has_side_descriptors(self.heap.extras_arena())
-            || data.boxed_primitive(self.heap.extras_arena()).is_some()
-            || data.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena())
+            || data.has_side_descriptors(&self.heap.extras_arena)
+            || data.boxed_primitive(&self.heap.extras_arena).is_some()
+            || data.holds_index_keys(&self.heap.extras_arena, &self.heap.element_arena)
         {
             return None;
         }
@@ -64,8 +66,7 @@ impl Vm {
         let memoized = self
             .shape
             .plain_assign
-            .get(target_shape, (source_shape, target_proto))
-            .filter(|entry| entry.cell.holds());
+            .get(target_shape, (source_shape, target_proto));
         let (Some(entry), Some(slots)) = (memoized, self.shape.enumerable_keys.get(source_shape))
         else {
             return false;
@@ -109,11 +110,11 @@ impl Vm {
     /// shape or prototype role: an empty object whose first copy may take its shape at once.
     /// `plain_object_assign` has already excluded exotic access.
     fn is_fresh_empty(&self, data: &Object) -> bool {
-        data.is_extensible(self.heap.extras_arena())
-            && !data.has_side_descriptors(self.heap.extras_arena())
-            && !data.was_used_as_prototype(self.heap.extras_arena())
+        data.is_extensible(&self.heap.extras_arena)
+            && !data.has_side_descriptors(&self.heap.extras_arena)
+            && !data.was_used_as_prototype(&self.heap.extras_arena)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].storage_len() == 0
+            && self.shapes[data.shape().index()].storage_len() == 0
     }
 
     /// `Object.assign(target, ...sources)` where every copy is a plain one

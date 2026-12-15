@@ -117,8 +117,7 @@ impl Vm {
         // A frameless activation's function has no environment of its own
         // (`load_capture_walk_miss`).
         let (slots, root) = self.walked_capture_slots(env, false, 0)?;
-        // SAFETY: as `Vm::walked_capture_slots`; nothing collects before the read.
-        self.owned_capture(unsafe { &*slots }, root, slot)
+        self.owned_capture(slots, root, slot)
     }
 
     /// Runs the body a native caller's call pushed (`push_in_loop_call`) to its completion on
@@ -136,21 +135,20 @@ impl Vm {
     ) -> Result<quench_runtime::vm::StepResult, JsError> {
         // A construction yields its receiver unless the body returns an object, as the loop's
         // return of a pushed constructor does (`CallCompletion::Constructor`).
-        let (destination, call_guard, constructed) = match pushed_frame_parts(step) {
+        let (destination, callee, call_guard, constructed) = match pushed_frame_parts(step) {
             Ok(parts) => parts,
             Err(step) => return step,
         };
-        let callee = self.frames.len() - 1;
-        let stack = (self.frames[callee].program == self.frames[caller].program)
+        let stack = (self.frames[callee.index()].program == self.frames[caller].program)
             .then(quench_runtime::stack::StackGuard::enter_optional)
             .flatten();
         let Some(_stack) = stack else {
-            return Ok(loop_pushed_frame(destination, call_guard, constructed));
+            return Ok(loop_pushed_frame(destination, callee, call_guard, constructed));
         };
-        let result = self.run_pushed_body(program, callee);
+        let result = self.run_pushed_body(program, callee.index());
         // A construction yields the activation's own receiver, which a derived constructor's
         // `super()` binds in the body.
-        let outcome = self.complete_user_frame(result, constructed.is_some());
+        let outcome = self.retire_user_frame(callee, result, constructed.is_some());
         drop(call_guard);
         self.finish_pushed_call(caller, destination, call, outcome?)
     }
@@ -199,7 +197,7 @@ impl Vm {
                 Ok(quench_runtime::vm::StepResult::Return(value))
             }
             quench_runtime::vm::FrameOutcome::Complete(value) => {
-                self.frames[caller].registers[usize::from(destination)] = value;
+                self.frames[caller].registers[destination.index()] = value;
                 Ok(quench_runtime::vm::StepResult::Continue)
             }
             _ => Err(JsError::validation(
@@ -209,7 +207,7 @@ impl Vm {
     }
 }
 
-/// The destination, guard and construction receiver of a pushed frame; any other step is handed
+/// The destination, handle, guard and construction receiver of a pushed frame; any other step is handed
 /// back unchanged.
 #[cfg(feature = "native-execution")]
 fn pushed_frame_parts(
@@ -217,6 +215,7 @@ fn pushed_frame_parts(
 ) -> Result<
     (
         Register,
+        quench_runtime::vm::dispatch_frame::FrameHandle<quench_runtime::vm::dispatch_frame::Live>,
         quench_runtime::stack::GuestCallGuard,
         Option<Value>,
     ),
@@ -226,14 +225,16 @@ fn pushed_frame_parts(
     match step {
         Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion: CallCompletion::Value,
-        }) => Ok((destination, call_guard, None)),
+        }) => Ok((destination, callee, call_guard, None)),
         Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion: CallCompletion::Constructor(this),
-        }) => Ok((destination, call_guard, Some(this))),
+        }) => Ok((destination, callee, call_guard, Some(this))),
         step => Err(step),
     }
 }
@@ -242,11 +243,13 @@ fn pushed_frame_parts(
 #[cfg(feature = "native-execution")]
 fn loop_pushed_frame(
     destination: Register,
+    callee: quench_runtime::vm::dispatch_frame::FrameHandle<quench_runtime::vm::dispatch_frame::Live>,
     call_guard: quench_runtime::stack::GuestCallGuard,
     constructed: Option<Value>,
 ) -> quench_runtime::vm::StepResult {
     quench_runtime::vm::StepResult::PushFrame {
         destination,
+        callee,
         call_guard,
         completion: constructed.map_or(
             quench_runtime::vm::CallCompletion::Value,

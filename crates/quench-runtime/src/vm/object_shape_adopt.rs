@@ -1,6 +1,9 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
+use quench_rows::ShapeId;
+
 use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
+use crate::vm::cache_dependents::HeldCache;
 use super::*;
 use quench_edge::ShapeId;
 
@@ -99,7 +102,7 @@ impl Vm {
             && !data.has_side_descriptors(self.heap.extras_arena())
             && !self.heap.object_was_used_as_prototype(target)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].parent().is_none()
+            && self.shapes[data.shape().index()].parent().is_none()
     }
 
     /// The values of the first `count` slots of the ordinary object `source`, `None` where one of them
@@ -190,8 +193,8 @@ impl Vm {
     /// leaves the copy to the general path.
     ///
     /// A passed check is recorded in `plain_assign_shapes` under the target's shape, the source's
-    /// shape and the target's prototype, with the chain's cell (`heap::ChainCell`); while that cell
-    /// holds, the chain still intercepts none of the keys, and a hit skips the walk.
+    /// shape and the target's prototype, held on the chain's layouts; while that entry stands, the
+    /// chain still intercepts none of the keys, and a hit skips the walk.
     pub(crate) fn adopt_source_shape_for_set(&mut self, target: Value, source: Value) -> bool {
         let (Some(source_data), Some(target_data)) =
             (self.object_data(source), self.object_data(target))
@@ -214,7 +217,7 @@ impl Vm {
     }
 
     /// Records the proof of `adopt_source_shape_for_set` for a receiver of `target_shape` under
-    /// `target_proto`, with the chain's cell, once the copy has taken effect, so a refused copy
+    /// `target_proto`, held on the chain, once the copy has taken effect, so a refused copy
     /// records nothing. The target is no prototype, so its adds changed no layout of the chain the
     /// walk read.
     fn record_assign_shape_proof(
@@ -223,20 +226,21 @@ impl Vm {
         source_shape: ShapeId,
         target_proto: Value,
     ) {
-        if let Some(cell) = self.chain_cell_to_end(target_proto) {
-            let entry = super::shape_memo::PlainAssignShape {
-                shape: source_shape,
-                cell,
-                words: None,
-            };
+        let entry = super::shape_memo::PlainAssignShape {
+            shape: source_shape,
+            words: None,
+        };
+        if let Some(held) = HeldCache::hold(entry, |dependent| {
+            self.hold_chain_to_end(target_proto, dependent)
+        }) {
             self.shape
                 .plain_assign
-                .record(target_shape, (source_shape, target_proto), entry);
+                .record(target_shape, (source_shape, target_proto), held);
         }
     }
 
     /// Whether the chain of `target_proto` is still proved clear of the keys of `source_shape` for a
-    /// receiver of `target_shape` (`plain_assign_shapes`): its recorded cell still holds.
+    /// receiver of `target_shape` (`plain_assign_shapes`): its recorded entry still stands.
     fn assign_shape_proved(
         &self,
         target_shape: ShapeId,
@@ -246,7 +250,7 @@ impl Vm {
         self.shape
             .plain_assign
             .get(target_shape, (source_shape, target_proto))
-            .is_some_and(|entry| entry.cell.holds())
+            .is_some()
     }
 
     /// Whether no key of `source`'s shape meets `__proto__`, or an accessor or a read-only data

@@ -92,8 +92,7 @@ fn header_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
 /// interpreting site jumps; one backing off after declined entries runs the header as a declined entry
 /// does (`LoopSite::note_decline`); a ready body enters first (`enter_loop_body`), then the region.
 fn jump_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> Option<LoopAttempt> {
-    if site.refused_now()
-        || (site.inside_admitted_loop() && loop_tier::defers_to_enclosing(site))
+    if (site.inside_admitted_loop() && loop_tier::defers_to_enclosing(site))
         || site.interprets()
     {
         return None;

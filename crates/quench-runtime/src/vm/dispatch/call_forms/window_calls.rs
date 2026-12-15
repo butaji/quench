@@ -68,7 +68,13 @@ impl Vm {
             && !call.direct_eval
             && !discarded_wasm_frame
             && let Some(result) = self.try_coroutine_in_loop_window_call(
-                p, f, i, pc, call.callee, call.this, call.args(),
+                p,
+                f,
+                i,
+                pc,
+                call.callee,
+                call.this,
+                call.args(),
             )
         {
             self.restore_eval_flags(call.previous_eval);
@@ -302,7 +308,7 @@ impl Vm {
             Some(self.programs.get(program_id)?)
         };
         let func = retained.as_deref().unwrap_or(p).function(id as usize);
-        if func.is_async || func.is_generator || func.is_class_constructor {
+        if func.kind.is_async() || func.kind.is_generator() || func.kind.is_class_constructor() {
             return None;
         }
         Some((program_id, id, env, retained))
@@ -325,8 +331,22 @@ impl Vm {
         let caller_program = self.frames[f].program;
         let target_p = retained.as_deref().unwrap_or(p);
         let result = self.with_call_roots(
-            [callee, this].into_iter().chain(call.args().iter().copied()),
-            |vm| vm.prepare_js_tail_on_program(target_p, caller_program, program_id, f, id, env, callee, this, call.args()),
+            [callee, this]
+                .into_iter()
+                .chain(call.args().iter().copied()),
+            |vm| {
+                vm.prepare_js_tail_on_program(
+                    target_p,
+                    caller_program,
+                    program_id,
+                    f,
+                    id,
+                    env,
+                    callee,
+                    this,
+                    call.args(),
+                )
+            },
         );
         self.restore_eval_flags(call.previous_eval);
         result?;

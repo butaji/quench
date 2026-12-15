@@ -1,5 +1,6 @@
 //! The global-name rows: the `typeof` and write of a global, the function naming, the script-top-level
 //! lexical reads and writes, and the global-name read a tier's binding proof decides.
+use crate::bytecode::Atom;
 use super::super::{Constant, GlobalBinding};
 use super::*;
 use crate::Value;
@@ -12,12 +13,12 @@ use crate::typed_ir::Type;
 pub enum GlobalName {
     /// The value of the name `atom` through cache `site` (`Vm::load_name`: a `with` scope, a global, an
     /// uninitialized binding).
-    Load { atom: u32, site: u16 },
+    Load { atom: Atom, site: u16 },
     /// The `typeof` name of the global `atom` through cache `site`.
-    Typeof { atom: u32, site: u16 },
+    Typeof { atom: Atom, site: u16 },
     /// The store to the global name `atom` through cache `site`, `initialize` for a declaration.
     Write {
-        atom: u32,
+        atom: Atom,
         site: u16,
         initialize: bool,
     },
@@ -260,7 +261,7 @@ fn unbound_name<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    atom: u32,
+    atom: Atom,
 ) -> Step<S::Word, F::Control> {
     stage.allocate(AllocKind::Record);
     match frame.global_unbound(stage, destination, atom) {

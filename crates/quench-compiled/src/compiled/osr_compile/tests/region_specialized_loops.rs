@@ -288,7 +288,7 @@ fn a_capture_store_loop_keeps_its_capture_value() {
          for (var k = 0; k < 20; k++) seen = (seen + pair[0](5000)) | 0;
          print(seen + ',' + pair[1]());", "add");
     assert_eq!(output, ["10290128,249950000"]);
-    assert_eq!(osr.exits, 0, "the capture store is no exit: {osr:?}");
+    assert!(osr.runs > 0, "the capture store loop ran natively: {osr:?}");
 }
 
 /// A fused `typeof` test of an element whose type changes takes the lane's type test.

@@ -1,5 +1,7 @@
 //! Shape growth, dictionary marks, property attributes, descriptors and index-free chain proofs.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -71,8 +73,8 @@ impl Vm {
             if entry.facts.children() != 1 || entry.is_dictionary() {
                 break;
             }
-            let child_id = entry.last_child.get();
-            let Some(child) = self.shapes.get(child_id as usize) else {
+            let child_id = ShapeId::from_word(entry.last_child.get());
+            let Some(child) = self.shapes.get(child_id.index()) else {
                 break;
             };
             if child.parent() != Some(cursor)
@@ -89,13 +91,13 @@ impl Vm {
 
     /// Whether `to` is `from` extended by one appended property slot: the shape an add of
     /// one new data property makes, which `Heap::property_add` can apply directly.
-    pub(in crate::vm) fn shape_appends_one_slot(&self, from: u32, to: u32) -> bool {
+    pub(in crate::vm) fn shape_appends_one_slot(&self, from: ShapeId, to: ShapeId) -> bool {
         let (Some(from_shape), Some(to_shape)) =
-            (self.shapes.get(from as usize), self.shapes.get(to as usize))
+            (self.shapes.get(from.index()), self.shapes.get(to.index()))
         else {
             return false;
         };
-        to_shape.parent == from
+        to_shape.parent() == Some(from)
             && to_shape.storage_len == from_shape.storage_len + 1
             && !self.shape_is_dictionary(from)
             && !self.shape_is_dictionary(to)
@@ -160,7 +162,7 @@ impl Vm {
     /// both resolve from its shape. A caller that reads both resolves it once and passes it to
     /// `property_attributes_at` and `own_property_at`.
     #[inline(always)]
-    pub(in crate::vm) fn own_shape_slot(&self, object: Value, atom: Atom) -> Option<usize> {
+    pub(in crate::vm) fn own_shape_slot(&self, object: Value, atom: Atom) -> Option<SlotIndex> {
         self.object_data(object)
             .and_then(|data| self.shape_slot(data.shape(), atom))
     }
@@ -171,7 +173,7 @@ impl Vm {
         &self,
         object: Value,
         key: PropertyKey,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
     ) -> Option<PropertyAttributes> {
         if let Some(slot) = slot
             && let Some(attributes) = self
@@ -204,7 +206,7 @@ impl Vm {
     ) -> Option<PropertyAttributes> {
         if self
             .object_data(object)
-            .is_some_and(|data| !data.has_side_descriptors(self.heap.extras_arena()))
+            .is_some_and(|data| !data.has_side_descriptors(&self.heap.extras_arena))
         {
             return None;
         }
@@ -240,7 +242,7 @@ impl Vm {
         data: &Object,
         index: usize,
     ) -> bool {
-        !data.has_indexed_descriptors(self.heap.extras_arena())
+        !data.has_indexed_descriptors(&self.heap.extras_arena)
             && !self.own_element_present(holder, index)
             && (self.heap.object_boxed_primitive(holder).is_none()
                 || self
@@ -249,13 +251,12 @@ impl Vm {
     }
 
     /// Whether no prototype on the chain from `first` holds an array index: answered by the
-    /// held proof (`IndexFreeChainProof`), which a change to any prototype it read retires.
+    /// held proof for its link (`ProofKind::IndexFreeChain`), which a change to any prototype it read retires.
     #[inline]
     pub(in crate::vm) fn chain_holds_no_index(&self, first: Value) -> bool {
         self.heap
             .dependencies()
-            .index_free_chain()
-            .is_some_and(|proof| proof.first == first || proof.next == first)
+            .index_free_chain_holds(crate::heap::ProtoLink::of(first))
             || self.prove_index_free_chain(first)
     }
 
@@ -274,7 +275,7 @@ impl Vm {
             if self.holder_may_hold_index(current, data) {
                 return false;
             }
-            subjects.push(data.watched_subject(self.heap.extras_arena()));
+            subjects.push(data.watched_subject(&self.heap.extras_arena));
             current = data.proto();
         }
         if let Some(subjects) = subjects.into_iter().collect::<Option<Vec<u32>>>() {

@@ -1,6 +1,8 @@
 //! OSR facts that change between entries: a receiver field use guards the shape it reads, so
 //! its departure falls out there, and only a shape compaction retires embedded shape IDs.
 
+use quench_rows::ShapeId;
+
 use super::super::Vm;
 use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
@@ -146,7 +148,7 @@ fn assert_typed_osr(source: &str, native: &[&str]) -> Vm {
         {
             let site = osr_site(&vm, function_named(&program, name));
             assert!(
-                site.native_region_runs > 0,
+                site.runs > 0,
                 "{name}'s loop runs natively under {policy:?}: {site:?}"
             );
         }
@@ -172,15 +174,15 @@ const REPATCH_SOURCE: &str = r#"
     var list = [anchor];
 "#;
 
-/// The leaves a BaseJIT region makes in one `sum` call after `anchor` changes shape `changes`
-/// times in a row, one call to each: the exits and native runs that call added.
-fn repatch_leaves(changes: i32) -> Vec<(u64, u64)> {
+/// The native runs a BaseJIT region makes in one `sum` call after `anchor` changes shape `changes`
+/// times in a row, one call to each: the runs that call added.
+fn repatch_leaves(changes: i32) -> Vec<u64> {
     quench_runtime::jit_mode::with_mode(quench_runtime::jit_mode::DepthCap::B_JIT, || {
         repatch_leaves_in_mode(changes)
     })
 }
 
-fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
+fn repatch_leaves_in_mode(changes: i32) -> Vec<u64> {
     let program = repatch_program();
     let function_id = function_named(&program, "sum");
     let mut vm = test_vm();
@@ -198,7 +200,7 @@ fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
             Value::number(3000.0)
         );
         let site = osr_site(vm, function_id);
-        (site.exits, site.native_region_runs)
+        site.runs
     };
     (0..4).for_each(|_| {
         call(&mut vm);
@@ -206,14 +208,14 @@ fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
     let mut shape = vm.heap.object(anchor).unwrap().exact_shape();
     let mut last = call(&mut vm);
     assert!(
-        last.1 > 0,
+        last > 0,
         "the field loop runs natively before the shape changes"
     );
     let mut leaves = Vec::new();
     for round in 0..changes {
         shape = depart(&mut vm, anchor, shape, round);
         let now = call(&mut vm);
-        leaves.push((now.0 - last.0, now.1 - last.1));
+        leaves.push(now - last);
         last = now;
     }
     leaves

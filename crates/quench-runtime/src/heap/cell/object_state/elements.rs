@@ -9,17 +9,17 @@ impl Object {
     /// (`mark_sparse_elements`, which every sparse write makes). Read from the header bits
     /// and one mask of the extras' element facts.
     #[inline(always)]
-    pub(crate) fn holds_ordinary_elements(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn holds_ordinary_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.meta() & VALUE_VEC_INTEGRITY_BITS == 0
             && !self.has_exotic_access()
             && !self.element_facts(extras).has(ElementFacts::NOT_ORDINARY)
     }
     #[inline]
-    pub fn is_arguments_object(&self, extras: &ExtrasArena) -> bool {
+    pub fn is_arguments_object(&self, extras: &impl ExtrasRead) -> bool {
         self.brand(extras) == ObjectBrand::Arguments
     }
     #[inline]
-    pub(crate) fn has_indexed_descriptors(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_indexed_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::INDEXED_DESCRIPTORS)
     }
@@ -30,14 +30,14 @@ impl Object {
     }
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
     #[inline(always)]
-    pub(crate) fn has_sparse_elements(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_sparse_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SPARSE_ELEMENTS)
     }
     pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.mark_element_fact(extras, elements, ElementFacts::SPARSE_ELEMENTS);
     }
-    pub(crate) fn has_length_descriptor(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_length_descriptor(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
@@ -47,12 +47,12 @@ impl Object {
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
     #[inline(always)]
-    pub(crate) fn has_side_descriptors(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_side_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SIDE_DESCRIPTORS)
     }
     /// A prototype's side descriptors can name keys its shape lacks, which retires the
-    /// proofs (its subject's, `ChainCell`) that found them absent.
+    /// proofs (held on its layout) that found them absent.
     pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, elements, ElementFacts::SIDE_DESCRIPTORS);

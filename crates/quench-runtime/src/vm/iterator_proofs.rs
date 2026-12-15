@@ -4,6 +4,7 @@
 
 use super::property_key::PropertyKey;
 use super::*;
+use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {
     /// Whether `iterator_absence_proof` proves that `proto`'s chain lacks `key`.
@@ -15,15 +16,15 @@ impl Vm {
         };
         self.proof
             .iterator_absence
-            .get()
-            .is_some_and(|(held, held_atom, cell)| {
-                held == proto && held_atom == atom && cell.holds()
-            })
+            .borrow()
+            .as_ref()
+            .and_then(|held| held.with(|&(held, held_atom)| held == proto && held_atom == atom))
+            == Some(true)
     }
 
     /// `iterator_lacks_property`, proving for the next ask, when the iterator's prototype
     /// chain lacks `key`, that it does: each link becomes a prototype first, and the proof keeps
-    /// the chain's cell, so a later change to one retires it (`Vm::chain_cell`).
+    /// the chain's layouts, so a later change to one retires it (`Vm::hold_chain_to_end`).
     pub(super) fn iterator_lacks_property_proving(
         &mut self,
         iterator: Value,
@@ -39,17 +40,18 @@ impl Vm {
         if proto.is_null() || self.iterator_absence_proved(proto, key) {
             return true;
         }
-        self.prove_iterator_absence(proto, atom);
+        self.prove_iterator_absence(proto, Atom::from_raw(atom));
         true
     }
 
-    /// Holds that the chain from `proto` lacks the key `atom`, which the caller found, under the
-    /// whole chain's cell: marking a link that was no prototype yet changes no layout, so the
-    /// finding holds under the cell made after it.
-    fn prove_iterator_absence(&mut self, proto: Value, atom: u32) {
-        if let Some(cell) = self.chain_cell_to_end(proto) {
-            self.proof.iterator_absence.set(Some((proto, atom, cell)));
-        }
+    /// Holds that the chain from `proto` lacks the key `atom`, which the caller found, on the
+    /// whole chain's layouts: marking a link that was no prototype yet changes no layout, so the
+    /// finding holds under the hold made after it.
+    fn prove_iterator_absence(&mut self, proto: Value, atom: Atom) {
+        let held = HeldCache::hold((proto, atom), |dependent| {
+            self.hold_chain_to_end(proto, dependent)
+        });
+        *self.proof.iterator_absence.borrow_mut() = held;
     }
 
     /// `iterator_close` of an iterator whose close the shapes end before any call
@@ -64,7 +66,7 @@ impl Vm {
         // An iterator with no own property (the empty shape, no side table) above a proved
         // prototype: the proof alone answers, without the lookup of `key` in its shape.
         if object.shape() == 0
-            && !object.has_side_descriptors(self.heap.extras_arena())
+            && !object.has_side_descriptors(&self.heap.extras_arena)
             && self.iterator_absence_proved(object.proto(), key)
         {
             return true;
@@ -119,7 +121,7 @@ impl Vm {
         if self.plain_property_lookup(proto, key) != Some(None) {
             return false;
         }
-        self.prove_iterator_absence(proto, atom);
+        self.prove_iterator_absence(proto, Atom::from_raw(atom));
         true
     }
 
@@ -162,12 +164,11 @@ impl Vm {
 
     /// Whether `prototype`'s chain lacks `then` (`plain_property_lookup`), proving it for the
     /// next ask (`then_absence_proof`) as `iterator_lacks_property_proving` proves its keys:
-    /// the proof holds the cell of the chain to its end (`chain_cell_to_end`), which a later
-    /// layout change of any link retires.
+    /// the proof is held on the layouts of the chain to its end (`hold_chain_to_end`), which a
+    /// later layout change of any link empties.
     fn then_absence_proved(&mut self, prototype: Value) -> bool {
-        if let Some((proved, cell)) = self.proof.then_absence
-            && proved == prototype
-            && cell.holds()
+        if let Some(held) = self.proof.then_absence.as_ref()
+            && held.with(|&proved| proved == prototype) == Some(true)
         {
             return true;
         }
@@ -175,24 +176,22 @@ impl Vm {
         if self.plain_property_lookup(prototype, key) != Some(None) {
             return false;
         }
-        // Marking a link changes no layout, so a cell made after the lookup holds its answer.
-        self.proof.then_absence = self
-            .chain_cell_to_end(prototype)
-            .map(|cell| (prototype, cell));
+        // Marking a link changes no layout, so a hold made after the lookup holds its answer.
+        self.proof.then_absence = HeldCache::hold(prototype, |dependent| {
+            self.hold_chain_to_end(prototype, dependent)
+        });
         true
     }
 
     /// A fresh array iterator of `kind` over the object `source`, as `%Array.prototype.values%`
     /// and its kin make one.
     pub fn array_iterator_of(&mut self, kind: IteratorKind, source: Value) -> Value {
-        self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.array_iterator),
+        self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.array_iterator),
             source,
-            kind,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        })
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ))
     }
 }
 

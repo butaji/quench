@@ -19,7 +19,8 @@
 //! A native's entry is `native_call`.
 
 use crate::staged::CallKind;
-use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
+use crate::bytecode::Atom;
+use super::plan::{CallEntry, CallForms, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
     Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
@@ -33,6 +34,7 @@ mod callee;
 
 #[cfg(not(stencil_build))]
 use crate::bytecode::WideInstruction;
+use super::ArenaStage;
 pub(crate) use call_form::CallForm;
 #[cfg(not(stencil_build))]
 pub(crate) use call_form::general_call_form;
@@ -59,14 +61,8 @@ pub struct Entered<W, M> {
 /// The call hooks of a frame. Each defaults to a frame with no direct entry, whose every call is
 /// the VM's own.
 pub trait CallFrame<S: Stage>: Frame<S> {
-    /// Type-level facts of the call forms the frame's sites and plans can name: a frame whose sites never
-    /// name a form has no instance of that form's arm at all, rather than an instance LLVM copies in whole
-    /// (its always-inliner runs before any folding) and only then folds away. A native callee
-    /// (`CalleeKind::Native`), a receiver read through a property path (`Receiver::This { path: Some(_) }`),
-    /// and a method callee (`Callee::Method`).
-    const NATIVE_CALLEES: bool = true;
-    const THIS_PATHS: bool = true;
-    const METHOD_CALLEES: bool = true;
+    /// The forms that `call_entry` can select, including the site's receiver.
+    const CALL_FORMS: CallForms = CallForms::General;
 
     /// How the call of `site` reaches its callee, by what the frame fixed.
     #[inline]
@@ -116,7 +112,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _receiver: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u32,
         _miss: S::Miss,
     ) -> Option<S::Word> {
@@ -347,15 +343,20 @@ pub trait CallFrame<S: Stage>: Frame<S> {
 /// `CallEntry::Inline` the unit spliced, whose entry stays the fallback), else by the VM. A
 /// guard that fails leaves at `miss`, where the VM's call runs.
 #[inline(always)]
-pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
     site: Invocation,
 ) -> Step<S::Word, F::Control> {
     let direct = match frame.call_entry(&site) {
+        CallEntry::Direct(_) | CallEntry::Inline(_)
+            if const { matches!(F::CALL_FORMS, CallForms::Helper) } =>
+        {
+            unreachable!("helper-only frame supplied a direct plan")
+        }
         CallEntry::Direct(plan) | CallEntry::Inline(plan) => match plan.kind {
-            CalleeKind::Native(native) if const { F::NATIVE_CALLEES } => {
+            CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => {
                 super::native_call::enter_native(stage, frame, miss, &site, (plan, native))
             }
             CalleeKind::Native(_) => None,
@@ -404,7 +405,7 @@ pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(
     };
     let passed = match site.arguments {
         Arguments::Window { first, count } if held <= count => Passed::Window {
-            arguments: stage.add_imm(file, word_bytes(first + held)),
+            arguments: stage.add_imm(file, word_bytes(first.raw() + held)),
             count: count - held,
         },
         Arguments::Window { .. } => return None,
@@ -428,7 +429,7 @@ enum Direct<W, C> {
 /// The direct call of `site` through `plan`: the call protocol's rows in order, on the words the
 /// frame keeps.
 #[inline(always)]
-fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,

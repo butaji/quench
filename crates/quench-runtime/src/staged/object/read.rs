@@ -1,7 +1,8 @@
 //! Slot reads of an object layout: the value of a slot, its narrow decoding, and the interpreter's
 //! read of an exact-shape object's own slot.
 
-use super::super::Concrete;
+#[cfg(not(stencil_build))]
+use super::super::{Arenas, Concrete};
 use super::*;
 use crate::typed_ir::Representation;
 use crate::value::NarrowLayout;
@@ -293,20 +294,21 @@ pub fn decode_narrow_through<S: Stage>(
     )
 }
 
+#[cfg(not(stencil_build))]
 /// The value at `slot` of the live object `object`, whose exact shape (no dictionary) holds
-/// it, through the arena whose values start at `property_values`: the interpreter's reading
-/// of `own_layout` and `read_slot`.
+/// it, through the property tables of `arenas`: the interpreter's reading of `own_layout` and
+/// `read_slot`.
 ///
 /// # Safety
-/// `object` is a live record whose exact shape covers `slot`, and `property_values` is the
-/// base of the arena that holds its run.
+/// `object` is a live record whose exact shape covers `slot`, and `arenas` are the bases of the
+/// live heap the object belongs to.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,
-    property_values: *const crate::Value,
+    mut stage: Concrete<Arenas>,
     slot: usize,
 ) -> crate::Value {
-    let mut stage = Concrete::new(property_values);
     let record = object as *const crate::heap::Object as u64;
     let word = header_u32(
         &mut stage,

@@ -11,9 +11,11 @@ use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::abstract_stage::{Abstract, Site};
+use quench_runtime::staged::lifetime::{self, AllocationPlan};
 use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
+use std::collections::HashMap;
 use quench_runtime::vm::native_code::NativeTarget;
 
 const WORD: ir::Type = types::I64;
@@ -107,11 +109,28 @@ pub(super) struct Module<'a> {
     /// The storage proved by the rows and the data index of the environment, if any.
     pub(super) storage: Storage,
     pub(super) cells: Option<u32>,
+    /// The lifetime each site's records have, proven from the solve, indexed by site (`lifetime::plans`).
+    pub(super) plans: Vec<AllocationPlan>,
     /// The image's data: the entry's path, then each string constant a function reads, by first read.
     data: std::cell::RefCell<(Vec<NativeData>, Vec<Option<u32>>)>,
+    /// The data index of each `Lifetime::Static` site's record, declared at its first make.
+    statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
 
 impl Module<'_> {
+    /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and writable,
+    /// so the collector scans its words as the image's writable records.
+    pub(super) fn static_record(&self, site: Site, bytes: usize) -> u32 {
+        if let Some(&known) = self.statics.borrow().get(&site) {
+            return known;
+        }
+        let mut data = self.data.borrow_mut();
+        let at = data.0.len() as u32;
+        data.0.push(word_data(format!("quench_site_{site}"), vec![0; bytes], true));
+        self.statics.borrow_mut().insert(site, at);
+        at
+    }
+
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
         let mut abi = ir::Signature::new(self.call_conv);
@@ -227,6 +246,7 @@ pub(super) fn object(
     };
     let (entry, solved) = solve(&mut stage, program, context);
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
+    let plans = lifetime::plans(&stage, &solved);
     let facts = std::cell::RefCell::new(stage);
     let mut module = Module {
         program,
@@ -239,10 +259,12 @@ pub(super) fn object(
         call_conv: isa.default_call_conv(),
         context,
         frontend: isa.frontend_config(),
+        plans,
         data: std::cell::RefCell::new((
             vec![string_value(ENTRY_PATH.to_owned(), entry_path)],
             Vec::new(),
         )),
+        statics: std::cell::RefCell::new(HashMap::new()),
     };
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
@@ -329,6 +351,6 @@ fn function_name(module: &Module<'_>, index: u32) -> Option<String> {
     function
         .name
         .or(function.inferred_name)
-        .and_then(|atom| program.atoms.get(atom as usize))
+        .and_then(|atom| program.atoms.get(atom.index()))
         .map(ToString::to_string)
 }

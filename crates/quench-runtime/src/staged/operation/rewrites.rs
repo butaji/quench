@@ -26,7 +26,7 @@ impl<W, P> Operation<W, P> {
     pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
         use crate::staged::abstract_frame::Effect;
         match (self, effect) {
-            (_, Some(Effect::Virtual)) => Self::Nop,
+            (_, Some(Effect::Virtual | Effect::LocalBytes { .. })) => Self::Nop,
             (Self::Call(CallOperation::Site(_)), Some(Effect::Pack(Some(_)))) => Self::Nop,
             (Self::Call(CallOperation::Site(site)), Some(Effect::Literal(index))) => Self::LoadConst {
                 destination: site.result,

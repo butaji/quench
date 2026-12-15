@@ -1,7 +1,7 @@
 //! The host dispatch order and the library fields that expose each callback.
 
 use super::super::{
-    base as b, base_load as bl, coroutine as co, helpers as h, helpers_num as hn, math as m,
+    base as b, base_load as bl, coroutine as co, helpers as h, math as m,
     os_io_utf8 as o, package as pk, string as s, string_arith as sa,
     table_co as tc,
 };
@@ -27,8 +27,6 @@ quench_runtime::host_functions! {
         global "__qlua_pack_spread" (0, beside) => h::host_pack_spread ["\0host:qlua_pack_spread"];
         global "__qlua_append_tail" (0, beside) => h::host_append_tail ["\0host:qlua_append_tail"];
         global "__qlua_append_spread" (0, beside) => h::host_append_spread ["\0host:qlua_append_spread"];
-        global "__qlua_for_prep" (3, beside) => hn::host_for_prep ["\0host:qlua_for_prep"];
-        global "__qlua_close_var" (2, beside) => h::host_close_var ["\0host:qlua_close_var"];
         global "print" (0, beside) => b::host_print;
         global "tostring" (1, beside) => b::host_tostring;
         global "tonumber" (1, beside) => b::host_tonumber;
@@ -142,5 +140,6 @@ quench_runtime::host_functions! {
     _ {
         global "__qlua_take_extra1" (0, beside) => h::host_take_extra1 ["\0host:qlua_take_extra1"], TakeFirstExtraReturn;
         global "require" (1, beside) => pk::host_require;
+        method "library_initialize" (0, beside) => super::host_library_initialize;
     }
 }

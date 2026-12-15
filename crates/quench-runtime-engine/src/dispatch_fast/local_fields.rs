@@ -15,7 +15,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // A function's `name` or `length` is prepared only by the general read; a string's or an array's
     // `length` is no function's.
     let lengthy = vm.heap_reads().is_string(local) || vm.array_length_value(local).is_some();
-    if vm.is_private_name(i.imm()) || (vm.reads_function_info(i.imm()) && !lengthy) {
+    if vm.is_private_name(Atom::from_raw(i.imm())) || (vm.reads_function_info(Atom::from_raw(i.imm())) && !lengthy) {
         return None;
     }
     let object = local.direct_object_index().is_some();
@@ -24,9 +24,9 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // entered directly rather than through a row that always misses.
     Some(match field_site_tier_in_lane(vm, code, i) {
         FieldSiteTier::Own if object => lane_row!(generated_row;
-            quench_runtime::staged::GET_FIELD_ROW,
+            quench_runtime::bytecode::index::GET_FIELD,
             ACC_NONE,
-            LOCAL_FIELD_SITE
+            LOCAL_FIELD_SITE, false
         ),
         _ => lane_row!(local_field_miss),
     })
@@ -34,7 +34,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
 
 /// Binds the own-field hint of the local `GetField` record at `ip` to the primary own entry of `site`
 /// as `object` holds it, so the local-field row reads that field (`set_field_hint`). Only a direct
-/// object whose primary entry is an own one binds; the object records are bound on the first bind.
+/// object whose primary entry is an own one binds, and only where the heap has object records.
 pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value, site: u16) {
     // SAFETY: the context's program outlives the lane run.
     let vm = unsafe { vm(cx) };
@@ -43,21 +43,18 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
     {
         return;
     }
-    if unsafe { (*cx).binding.object_base }.is_null() {
-        let Some(base) = vm.heap_reads().object_record_base() else {
-            return;
-        };
-        // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
-        unsafe { (*cx).binding.object_base = base };
+    if vm.heap_reads().object_record_base().is_none() {
+        return;
     }
-    set_field_hint(cx, ip, vm.form_hint(entry, object));
+    crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, vm.form_hint(entry, object));
     requicken(
         cx,
         ip,
         lane_row!(generated_row;
-            quench_runtime::staged::GET_FIELD_ROW,
+            quench_runtime::bytecode::index::GET_FIELD,
             ACC_NONE,
-            LOCAL_FIELD_SITE
+            LOCAL_FIELD_SITE, false
         ),
+        crate::dispatch_fast::rewrite::Why::INSTALL,
     );
 }

@@ -43,7 +43,7 @@ pub struct DirectCallee {
     /// An arrow, which binds no receiver: its body reads its environment's `this`, so a call
     /// passes the deleted marker (`body_call_helper`). Only BaseJIT's direct rows call one.
     pub lexical: bool,
-    /// The callee's dense capture slots (`EnvironmentSlots::native_dense_view`).
+    /// The callee's dense capture slots (`EnvironmentRuns::native_storage_view`).
     pub capture_values: *const Value,
     pub capture_len: usize,
     /// Whether those slots admit every direct store (`dispatch_fast::capture_stores`).
@@ -191,7 +191,7 @@ pub struct CallOperand {
 #[derive(Clone, Copy)]
 pub struct IndirectSlot {
     pub next: Ip,
-    pub register: u16,
+    pub register: Register,
     pub reference: u64,
     pub entry: u32,
     pub instance: u64,

@@ -55,6 +55,9 @@ pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_half;
 pub mod abstract_stage;
+/// The lifetime each allocation site's records have, proven from the solve (`plans`).
+#[cfg(not(stencil_build))]
+pub mod lifetime;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
@@ -92,6 +95,9 @@ pub mod native_record_layouts;
 pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
+pub(crate) mod element_run_layout;
+/// The environment run's header layout, shared with the stencils (`stencils/layout.rs`).
+pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
@@ -151,7 +157,6 @@ pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
 #[cfg(not(stencil_build))]
-pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
@@ -176,7 +181,7 @@ pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
-pub use concrete::Concrete;
+pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
@@ -319,6 +324,8 @@ pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
+mod strictness;
+pub use strictness::{Sloppy, Strict, Strictness};
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
@@ -327,13 +334,14 @@ pub use steps::{
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
 };
-pub(crate) mod effects;
+pub(crate) mod operation_effects;
 pub mod region;
 pub mod wasm;
 pub(crate) mod wasm_access;
 pub mod wasm_float;
 pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
+pub(crate) mod counted_loop;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;
@@ -348,7 +356,9 @@ pub mod wasm_flow;
 pub mod wasm_gc;
 pub mod wasm_instance;
 pub mod wasm_invoke;
+pub(crate) mod wasm_lists;
 pub mod wasm_machine;
+pub mod wasm_access_check;
 pub mod wasm_memory;
 #[cfg(not(stencil_build))]
 mod wasm_memory_direct;
@@ -356,6 +366,7 @@ pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;
 pub mod wasm_roots;
+pub(crate) mod wasm_scalar_lists;
 pub mod wasm_simd;
 pub(crate) mod wasm_simd_concrete;
 pub mod wasm_simd_lanes;
@@ -371,7 +382,8 @@ pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,
-    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_read,
+    concrete_site_store,
 };
 #[allow(unused_imports)]
 pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
@@ -380,8 +392,10 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, CallKind, ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, family_base,
+    fill_by_rows, word_bytes, word_offset,
 };
+pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]
@@ -430,12 +444,6 @@ mod meaning_queries;
 pub use meaning_queries::*;
 
 // Row constants of the opcodes the lane's tables name by index.
-/// The opcode whose row increments or decrements a Number (`IncDec`).
-pub const INC_DEC_ROW: u16 = Op::IncDec as u16;
-/// The opcode whose row reads an element by index (`GetIndex`).
-pub const ELEMENT_READ_ROW: u16 = Op::GetIndex as u16;
-/// The opcode whose row writes a capture (`StoreCapture`).
-pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
 
 #[doc(hidden)]
 pub mod alias_pin_tests;

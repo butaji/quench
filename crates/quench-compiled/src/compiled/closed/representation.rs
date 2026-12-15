@@ -33,6 +33,7 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
 
 fn held(stage: &Abstract, slot: Slot) -> bool {
     closure(stage, slot).is_some() || stage.host_value(slot).is_some() || stage.realm_held(slot)
+        || stage.virtual_view(slot)
 }
 
 /// Leaves of the prototype proof. The runtime visits prototype edges itself.

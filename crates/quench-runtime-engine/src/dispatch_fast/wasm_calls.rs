@@ -71,7 +71,7 @@ impl LaneCall<'_> {
         unsafe { (*self.cx).wasm_table.indirect.next = std::ptr::null() };
         if slot.next != self.ip
             || slot.register != self.i.b
-            || slot.reference != self.r.get(self.i.b).to_bits()
+            || slot.reference != self.r.get(Register::from_raw(self.i.b)).to_bits()
         {
             return None;
         }
@@ -179,7 +179,7 @@ impl WasmNativeEntry for LaneCall<'_> {
 
     #[inline(always)]
     fn left(&mut self) -> Resumed {
-        Resumed::Exit(exit(self.ip))
+        Resumed::Exit(exit(self.cx, LaneExit::At((self.ip) as usize)))
     }
 
     #[inline(always)]
@@ -201,7 +201,7 @@ impl WasmNativeEntry for LaneCall<'_> {
             (*self.cx).memory = memory;
             (*self.cx).registers
         };
-        r.set(self.i.a, Value::from_bits(word));
+        r.set(Register::from_raw(self.i.a), Value::from_bits(word));
         let view = Carried {
             memory,
             integers: quench_runtime::value::IntegerEncoding::TAG,
@@ -214,7 +214,7 @@ impl WasmNativeEntry for LaneCall<'_> {
 impl WasmActivation for LaneCall<'_> {
     type Shape = (ActivationShape, Ip);
     type Full = LaneStackFull;
-    type Guard = quench_runtime::stack::GuestCallGuard;
+    type Pushed = (FrameHandle<Live>, quench_runtime::stack::GuestCallGuard);
 
     #[inline(always)]
     fn caller_registers(&mut self) -> u64 {
@@ -231,19 +231,18 @@ impl WasmActivation for LaneCall<'_> {
             unsafe { (*self.cx).program },
             Some(instance_env_in_lane(self.cx)),
         );
-        match vm.function_record(self.r.get(self.i.b)) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, function),
-                env,
-                ..
-            }) if (*program, Some(*env)) == running => u16::try_from(*function)
-                .map_or(CallTarget::Other, |function| {
-                    CallTarget::Function(u32::from(function))
-                }),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmHost),
-                ..
-            }) => CallTarget::Import,
+        match vm.function_record(self.r.get(Register::from_raw(self.i.b))) {
+            Some(record) => match record.kind() {
+                FunctionKind::User(program, function)
+                    if (program, Some(record.env)) == running =>
+                {
+                    u16::try_from(function).map_or(CallTarget::Other, |function| {
+                        CallTarget::Function(u32::from(function))
+                    })
+                }
+                FunctionKind::Native(Native::WasmHost) => CallTarget::Import,
+                _ => CallTarget::Other,
+            },
             _ => CallTarget::Other,
         }
     }
@@ -358,10 +357,7 @@ impl WasmActivation for LaneCall<'_> {
         unsafe { (*self.cx).frame() }
     }
 
-    fn push_callee_frame(
-        &mut self,
-        caller: usize,
-    ) -> Option<quench_runtime::stack::GuestCallGuard> {
+    fn push_callee_frame(&mut self, caller: usize) -> Option<Self::Pushed> {
         let vm = unsafe { vm(self.cx) };
         let code = unsafe { &*(*self.cx).code };
         let window = quench_runtime::bytecode::RegisterWindow {
@@ -372,20 +368,23 @@ impl WasmActivation for LaneCall<'_> {
             .ok()
     }
 
-    fn push_pending_call(&mut self, caller: usize, guard: quench_runtime::stack::GuestCallGuard) {
+    fn push_pending_call(&mut self, caller: usize, (callee, guard): Self::Pushed) {
         // SAFETY: `ip` is a record of the active view.
         let call_pc = unsafe { record_pc(self.cx, self.ip) };
         let vm = unsafe { vm(self.cx) };
         resume_at_call_site(&mut vm.frames[caller], call_pc);
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
-            caller,
-            caller_cursor: None,
-            call_pc: call_pc as u32,
-            destination: self.i.a,
-            completion: CallCompletion::Value,
-            returns: false,
-            call_guard: Some(guard),
-            caller_program: None,
+            callee,
+            record: CallRecord {
+                caller,
+                caller_cursor: None,
+                call_pc: call_pc as u32,
+                destination: self.i.a,
+                completion: CallCompletion::Value,
+                returns: false,
+                call_guard: Some(guard),
+                caller_program: None,
+            },
         });
     }
 
@@ -414,7 +413,7 @@ impl WasmActivation for LaneCall<'_> {
         if i.returns_from_frame() {
             return None;
         }
-        let plan = js_import_of(vm, r.get(i.b))?;
+        let plan = js_import_of(vm, r.get(Register::from_raw(i.b)))?;
         if plan.realm != vm.realm.globals || callee_claimed_by_tier(vm, cx, plan.callee) {
             return None;
         }
@@ -429,7 +428,7 @@ impl WasmActivation for LaneCall<'_> {
     #[inline(always)]
     fn import_native(&mut self) -> NativeCall {
         let vm = unsafe { vm(self.cx) };
-        let callee = self.r.get(self.i.b);
+        let callee = self.r.get(Register::from_raw(self.i.b));
         let Some((target, capture, signature)) = vm.host_import_js_target(callee) else {
             return NativeCall::Declined;
         };
@@ -463,26 +462,28 @@ impl WasmActivation for LaneCall<'_> {
     }
 }
 
-lane_handler! {
-    /// A Wasm call to a function of the same program, through the one call step.
-    fn lane_call_known<>(cx, r, ip, i, view) {
-        let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-        match quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
-            Some(resumed) => resume!(cx, resumed),
-            None => return exit(ip),
-        }
-    }
+/// The call of a known function of the program, or `None` where the lane leaves.
+fn call_known_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
+    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut read_stage(cx), &mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
-lane_handler! {
+/// The reference call of a function of the running program, or `None` where the lane leaves.
+fn call_reference_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
+    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut read_stage(cx), &mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+}
+
+miss_projection! { @lane
+    /// A Wasm call to a function of the same program, through the one call step.
+    fn lane_call_known<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = call_known_step(cx, r, ip, i, view), else exit; resume resumed ]
+}
+
+miss_projection! { @lane
     /// A Wasm reference call (`call_ref`, or `call_indirect` past its target check) of a
     /// function of the running program and instance, entered as `lane_call_known` enters its
     /// callee. Validation proved the callee's type. Any other callee leaves for the general loop.
-    fn lane_call_wasm_reference<>(cx, r, ip, i, view) {
-        let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-        match quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
-            Some(resumed) => resume!(cx, resumed),
-            None => return exit(ip),
-        }
-    }
+    fn lane_call_wasm_reference<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = call_reference_step(cx, r, ip, i, view), else exit; resume resumed ]
 }

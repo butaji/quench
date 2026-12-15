@@ -2,7 +2,7 @@
 //! each emitting the forward or the backward (lookbehind) form of its instructions.
 use super::matcher::AssertionTest;
 use super::{
-    class_max_width, merge_flags, nullable, Backreference, Compiler, Expr, Flags, Inst, Lookaround,
+    class_max_width, merge_flags, nullable, Backreference, Compiler, Expr, RegExpFlags, Inst, Lookaround,
     StringClass, Unsupported, NO_START, UNBOUNDED,
 };
 use crate::ClassExpr;
@@ -25,7 +25,7 @@ fn bound(value: usize) -> u32 {
 }
 
 impl Compiler {
-    pub(super) fn compile(&mut self, expr: &Expr, flags: Flags) -> Result<(), Unsupported> {
+    pub(super) fn compile(&mut self, expr: &Expr, flags: RegExpFlags) -> Result<(), Unsupported> {
         if let Some(test) = self.unit_test(expr, flags)? {
             self.emit(if self.backward {
                 Inst::UnitBack(test)
@@ -65,7 +65,7 @@ impl Compiler {
         body: &Expr,
         (min, max, greedy): (usize, Option<usize>, bool),
         captures: &[usize],
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         let (first, count) = self.list(captures.iter().copied())?;
         let max = max.map_or(UNBOUNDED, bound);
@@ -81,13 +81,13 @@ impl Compiler {
 
     /// The atoms that are not a single unit: assertions, lookarounds, backreferences and
     /// classes of strings.
-    fn atom(&mut self, expr: &Expr, flags: Flags) -> Result<(), Unsupported> {
+    fn atom(&mut self, expr: &Expr, flags: RegExpFlags) -> Result<(), Unsupported> {
         match expr {
             Expr::Assertion(assertion) => {
-                let word_ignore_case = flags.ignore_case && flags.unicode;
+                let word_ignore_case = flags.contains(RegExpFlags::IGNORE_CASE) && flags.contains(RegExpFlags::UNICODE);
                 self.emit(Inst::Assert(AssertionTest {
                     assertion: *assertion,
-                    multiline: flags.multiline,
+                    multiline: flags.contains(RegExpFlags::MULTILINE),
                     word_ignore_case,
                 }));
             }
@@ -101,7 +101,7 @@ impl Compiler {
 
     /// A group: its start into a temporary (joined with a group opening at the same pc), its
     /// body, then both bounds at its close.
-    fn capture(&mut self, index: usize, body: &Expr, flags: Flags) -> Result<(), Unsupported> {
+    fn capture(&mut self, index: usize, body: &Expr, flags: RegExpFlags) -> Result<(), Unsupported> {
         let capture = u32::try_from(index).map_err(|_| Unsupported)?;
         let temporary = self.register();
         let restores = self.repeated > 0;
@@ -134,7 +134,7 @@ impl Compiler {
         &mut self,
         body: &Expr,
         quantifier: Quantifier,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         let Quantifier {
             min,
@@ -163,7 +163,7 @@ impl Compiler {
         min: u32,
         max: u32,
         greedy: bool,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<bool, Unsupported> {
         let Some(test) = self.unit_test(body, flags)? else {
             return Ok(false);
@@ -198,7 +198,7 @@ impl Compiler {
             count,
             ..
         }: Quantifier,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         // A body that always consumes a unit never ends where it began, so only a nullable
         // one keeps the iteration's start for the empty check.
@@ -230,7 +230,7 @@ impl Compiler {
         split: u32,
         skip: Option<u32>,
         body_start: u32,
-        (body, flags): (&Expr, Flags),
+        (body, flags): (&Expr, RegExpFlags),
         exit: u32,
     ) {
         match skip {
@@ -252,7 +252,7 @@ impl Compiler {
         &mut self,
         body: &Expr,
         quantifier: Quantifier,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         let Quantifier {
             min, max, greedy, ..
@@ -320,7 +320,7 @@ impl Compiler {
         &mut self,
         kind: Lookaround,
         body: &Expr,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         let (negative, backward) = match kind {
             Lookaround::Ahead => (false, false),
@@ -344,7 +344,7 @@ impl Compiler {
     fn backreference(
         &mut self,
         reference: &Backreference,
-        flags: Flags,
+        flags: RegExpFlags,
     ) -> Result<(), Unsupported> {
         // Backreferences count captures from one; the registers from zero.
         let register = |index: &usize| index.checked_sub(1).ok_or(Unsupported);
@@ -357,7 +357,7 @@ impl Compiler {
                     .collect::<Result<Vec<_>, _>>()?,
             )?,
         };
-        let (ignore_case, unicode) = (flags.ignore_case, flags.unicode);
+        let (ignore_case, unicode) = (flags.contains(RegExpFlags::IGNORE_CASE), flags.contains(RegExpFlags::UNICODE));
         self.emit(if self.backward {
             Inst::BackreferenceBack {
                 first,
@@ -377,12 +377,12 @@ impl Compiler {
     }
 
     /// A class that can match strings of several units.
-    fn string_class(&mut self, class: &ClassExpr, flags: Flags) {
+    fn string_class(&mut self, class: &ClassExpr, flags: RegExpFlags) {
         let max_width = class_max_width(class);
         self.classes.push(StringClass {
             class: class.clone(),
-            ignore_case: flags.ignore_case,
-            unicode: flags.unicode,
+            ignore_case: flags.contains(RegExpFlags::IGNORE_CASE),
+            unicode: flags.contains(RegExpFlags::UNICODE),
             max_width,
         });
         let class = self.classes.len() as u32 - 1;

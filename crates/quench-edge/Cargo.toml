@@ -11,3 +11,7 @@ doctest = false
 
 [lints]
 workspace = true
+
+[features]
+# Declared for `value_encoding.rs`, which this crate mounts by `#[path]` and whose test hooks name it.
+test-support = []

@@ -204,8 +204,10 @@ impl Compiler<'_> {
         // A function finished during the load has only its header left; the passes below
         // finish the others.
         let mut released = ReleasedFunctions::default();
-        let functions = std::mem::take(&mut self.functions)
+        let entries = std::mem::take(&mut self.functions)
             .into_entries()
+            .unwrap_or_else(|id| panic!("function {id} was never compiled"));
+        let functions = entries
             .into_iter()
             .enumerate()
             .map(|(id, entry)| match entry {
@@ -214,7 +216,6 @@ impl Compiler<'_> {
                     released.insert(id as u32, function);
                     None
                 }
-                replay::FunctionEntry::Reserved => unreachable!("function {id} was never compiled"),
             })
             .collect();
         (functions, released)
@@ -251,7 +252,7 @@ impl Compiler<'_> {
             inputs.split_root = true;
             inputs.captured.extend(
                 root.module_environment_slots(plan, &module.imports, |atom| {
-                    self.atoms.get(atom as usize)
+                    self.atoms.get(atom.index())
                 }),
             );
             inputs.captured.sort_unstable();

@@ -318,6 +318,30 @@ fn vm_context_lexicals_survive_collection_and_prototypes_end_in_the_context() {
     matches_node(VM_CONTEXT_LEXICALS_SURVIVE_COLLECTION_AND_PROTOTYPES_END_IN_THE_CONTEXT_SOURCE);
 }
 
+#[test]
+fn primitive_number_reads_follow_the_running_realm() {
+    matches_node(
+        r#"
+const vm = require("node:vm");
+Number.prototype.tag = "main";
+const a = vm.createContext({outer: Number});
+const b = vm.createContext({outer: Number});
+vm.runInContext('Number.prototype.tag = "a"', a);
+vm.runInContext('Number.prototype.tag = "b"', b);
+const probe = new vm.Script(`
+  [1, 1.75].map(n => [
+    n.constructor === Number, n.constructor === outer,
+    Object.getPrototypeOf(n) === Number.prototype, n.tag, n["ta" + "g"]
+  ].join(":")).join(" ")
+`);
+for (const realm of [a, a, b, a]) console.log(probe.runInContext(realm));
+vm.runInContext('Object.defineProperty(Number.prototype, "tag", {get() { return this + 1 }})', a);
+for (const realm of [a, b, a]) console.log(probe.runInContext(realm));
+console.log((1).constructor === Number, (1).tag);
+"#,
+    );
+}
+
 const PROMISE_RESOLUTION_WITH_PROMISES_KEEPS_JOB_ORDER_AND_SPECIES_READS_SOURCE: &str = r#"
 const log = [];
 const a = Promise.resolve(1);
@@ -443,4 +467,27 @@ console.log(lines.join("\n"));
 #[test]
 fn integer_typed_array_set_across_kinds_matches_node() {
     matches_node(INTEGER_TYPED_ARRAY_SET_ACROSS_KINDS_MATCHES_NODE_SOURCE);
+}
+
+/// A shape describes named fields. Dense and sparse keys can change without a shape transition.
+#[test]
+fn for_in_rechecks_indexed_storage_on_the_same_shape() {
+    matches_node(r#"
+function keys(o) {
+  const seen = [];
+  for (const k in o) seen.push(k);
+  return seen.join(',');
+}
+for (const index of [0, 2, 1000000]) {
+  const receiver = {};
+  receiver[index] = true;
+  console.log(keys({}), keys(receiver));
+  const named = { a: 1 };
+  console.log(keys(named));
+  named[index] = 2;
+  console.log(keys(named));
+  delete named[index];
+  console.log(keys(named));
+}
+"#);
 }

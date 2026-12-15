@@ -57,9 +57,9 @@ impl<'a> BinaryReader<'a> {
         Ok(crate::bytecode::SourcePositions::from_encoded(bytes, last))
     }
     #[inline]
-    pub(crate) fn atom(&mut self) -> Result<u32, String> {
+    pub(crate) fn atom(&mut self) -> Result<Atom, String> {
         let encoded = self.u32()?;
-        self.atom_id(encoded)
+        Ok(Atom::from_raw(self.atom_id(encoded)?))
     }
     /// The reader's id for the atom `encoded` names (`BinaryWriter::atom`).
     #[inline]
@@ -90,16 +90,13 @@ impl<'a> BinaryReader<'a> {
         Ok((op, a, b, c, imm))
     }
     #[inline]
-    pub(crate) fn option_atom(&mut self) -> Result<Option<u32>, String> {
+    pub(crate) fn option_atom(&mut self) -> Result<Option<Atom>, String> {
         let encoded = self.u32()?;
         if encoded == u32::MAX { return Ok(None); }
-        match &self.atoms {
-            None => Ok(Some(encoded)),
-            Some(ids) => ids.get(encoded as usize).copied().map(Some).ok_or_else(|| "residual atom outside its table".into()),
-        }
+        Ok(Some(Atom::from_raw(self.atom_id(encoded)?)))
     }
     #[inline]
-    pub(crate) fn atom_pair(&mut self) -> Result<(u32, u16), String> { Ok((self.atom()?, self.u16()?)) }
+    pub(crate) fn atom_pair(&mut self) -> Result<(Atom, u16), String> { Ok((self.atom()?, self.u16()?)) }
     /// Bindings are kept sorted by atom (`NameBindings`, `BindingSite`); ids a compact
     /// encoding maps to its reader's VM keep no order, so they are sorted again.
     #[inline]
@@ -107,7 +104,7 @@ impl<'a> BinaryReader<'a> {
         if self.atoms.is_some() { EvalBinding::sort_by_atom(bindings); }
     }
     #[inline]
-    pub(crate) fn optional_atom_pair(&mut self) -> Result<Option<(u32, u16)>, String> {
+    pub(crate) fn optional_atom_pair(&mut self) -> Result<Option<(Atom, u16)>, String> {
         match self.u8()? { 0 => Ok(None), 1 => Ok(Some(self.atom_pair()?)), _ => Err("invalid residual option".into()) }
     }
     /// The immediate of an instruction of `op` with field `b`, an atom when it names one.

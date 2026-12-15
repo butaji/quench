@@ -8,7 +8,6 @@ pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::{Register, WideInstruction};
-use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 
 mod operands;
 mod value_body;
@@ -22,167 +21,130 @@ pub(crate) fn is_compare_jump(instruction: WideInstruction) -> bool {
 
 /// Whether the decoded `operation` is a comparison jump (`CompareJump`).
 pub fn is_compare_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::CompareJump { .. }))
+    operation.is_some_and(|op| op.as_compare_jump().is_some())
 }
 
 /// Whether the decoded `operation` loads a constant (`LoadConst`).
 pub fn is_load_const_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::LoadConst { .. }))
+    operation.is_some_and(|op| op.as_load_const().is_some())
 }
 
 /// Whether the decoded `operation` copies a register (`Move`).
 pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::Move { .. }))
+    operation.is_some_and(|op| op.as_move().is_some())
 }
 
 /// Whether the decoded `operation` is a Number increment or decrement (`IncDec`).
 pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Number(NumberOperation::IncDec(
-            IncDecOperation { .. }
-        )))
-    )
+    operation
+        .and_then(|op| op.as_number())
+        .is_some_and(|number| matches!(number.0, NumberOperation::IncDec(_)))
 }
 
 /// Whether the decoded `operation` is a Number conversion to a numeric value (`ToNumeric`).
 pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Number(NumberOperation::ToNumeric(
-            ToNumericOperation { .. }
-        )))
-    )
+    operation
+        .and_then(|op| op.as_number())
+        .is_some_and(|number| matches!(number.0, NumberOperation::ToNumeric(_)))
 }
 
 /// Whether the decoded `operation` throws its operand (`Throw`).
 pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::Throw { .. }))
+    operation.is_some_and(|op| op.as_throw().is_some())
 }
 
 /// Whether the decoded `operation` suspends its activation on an `await`.
 pub fn is_await_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Suspend {
-            kind: super::Suspension::Await,
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_suspend())
+        .is_some_and(|fields| matches!(fields.kind, super::Suspension::Await))
 }
 
 /// Whether the decoded `operation` drops a loop's iterator cleanup entry (`IteratorCleanupPop`).
 pub fn is_iterator_cleanup_pop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::IteratorCleanupPop))
+    operation.is_some_and(|op| op.as_iterator_cleanup_pop().is_some())
 }
 
 /// Whether the decoded `operation` checks a register is not `null` or `undefined` (`RequireObjectCoercible`).
 pub fn is_require_object_coercible_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::RequireObjectCoercible { .. }))
+    operation.is_some_and(|op| op.as_require_object_coercible().is_some())
 }
 
 /// Whether the decoded `operation` reads or writes a named field (`GetField`, `SetField`).
 pub fn is_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::GetField { .. } | Operation::SetField { .. })
-    )
+    operation.is_some_and(|op| op.as_get_field().is_some() || op.as_set_field().is_some())
 }
 
 /// Whether the decoded `operation` keeps every object shape it touches: a `this` or capture load, or an
 /// element read or write.
 pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::LoadThis { .. }
-                | Operation::LoadCapture { .. }
-                | Operation::ElementRead { .. }
-                | Operation::ElementReadOperand { .. }
-                | Operation::ElementWrite { .. }
-        )
-    )
+    operation.is_some_and(|op| op.as_load_this().is_some() || op.as_load_capture().is_some() || op.as_element_read().is_some() || op.as_element_read_operand().is_some() || op.as_element_write().is_some())
 }
 
 /// Whether the decoded `operation` is an unconditional jump (`Jump`).
 pub fn is_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::Jump))
+    operation.is_some_and(|op| op.as_jump().is_some())
 }
 
 /// Whether the decoded `operation` stores a named field (`SetField`).
 pub fn is_set_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::SetField { .. }))
+    operation.is_some_and(|op| op.as_set_field().is_some())
 }
 
 /// Whether the decoded `operation` stores an element (`ElementWrite`).
 pub fn is_element_write_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::ElementWrite { .. }))
+    operation.is_some_and(|op| op.as_element_write().is_some())
 }
 
 /// Whether the decoded `operation` loads a capture (`LoadCapture`).
 pub fn is_load_capture_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::LoadCapture { .. }))
+    operation.is_some_and(|op| op.as_load_capture().is_some())
 }
 
 /// Whether the decoded `operation` stores a capture (`StoreCapture`).
 pub fn is_store_capture_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::StoreCapture { .. }))
+    operation.is_some_and(|op| op.as_store_capture().is_some())
 }
 
 /// Whether the decoded `operation` is a call spreading a rest parameter (`SpreadCall` with `Passing::Rest`).
 pub fn is_rest_spread_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::SpreadCall {
-            passing: Passing::Rest,
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_spread_call())
+        .is_some_and(|fields| matches!(fields.passing, Passing::Rest))
 }
 
 /// Whether the decoded `operation` names a function (`SetFunctionName`, a class protocol step).
 pub fn is_set_function_name_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Class(ClassStep::SetFunctionName { .. }),
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_protocol())
+        .is_some_and(|fields| matches!(fields.step, Protocol::Class(ClassStep::SetFunctionName { .. })))
 }
 
 /// Whether the decoded `operation` defines a named class field (`DefineField`).
 pub fn is_define_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Class(ClassStep::DefineField { .. }),
-            ..
-        })
-    )
+    operation.and_then(|op| op.as_protocol()).is_some_and(|fields| {
+        matches!(fields.step, Protocol::Class(ClassStep::DefineField { .. }))
+    })
 }
 
 /// Whether the decoded `operation` reads a named field (`GetField`).
 pub fn is_get_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::GetField { .. }))
+    operation.is_some_and(|op| op.as_get_field().is_some())
 }
 
 /// Whether the decoded `operation` is a local increment or decrement (`IncDecLocal`).
 pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::IncDecLocal { .. }))
+    operation.is_some_and(|op| op.as_inc_dec_local().is_some())
 }
 
 /// Whether the decoded `operation` branches: an unconditional jump, a truthiness jump or a comparison jump.
 pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. })
-    )
+    operation.is_some_and(|op| op.as_jump().is_some() || op.as_jump_if().is_some() || op.as_compare_jump().is_some() || op.as_counted_loop().is_some())
 }
 
 /// Whether the decoded `operation` is a `super(...)` call (`SuperCall`).
 pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::SuperCall { .. }))
+    operation.is_some_and(|op| op.as_super_call().is_some())
 }
 
 /// Whether `instruction` is an operator or a comparison jump, whose B and C operands it reads as values
@@ -303,63 +265,51 @@ pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
 /// Whether the decoded `operation` is a named field store a loop region admits: every `SetField` but a strict
 /// one to `this`.
 pub fn is_admitted_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::SetField { base, strict, .. }) if !(*strict && base.is_none())
-    )
+    operation
+        .and_then(|op| op.as_set_field())
+        .is_some_and(|fields| !(fields.strict && fields.base.is_none()))
 }
 
 /// Whether the decoded `operation` is a by-name read with no receiver (`LoadName`).
 pub fn is_bare_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::LoadName { receiver: None, .. }))
+    operation
+        .and_then(|op| op.as_load_name())
+        .is_some_and(|fields| fields.receiver.is_none())
 }
 
 /// Whether the decoded `operation` stores a binding: a capture store, or a global write that does not initialize.
 pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::StoreCapture { .. }
-                | Operation::GlobalWrite {
-                    initialize: false,
-                    ..
-                }
-        )
-    )
+    operation.is_some_and(|op| {
+        op.as_store_capture().is_some()
+            || op.as_global_write().is_some_and(|write| !write.initialize)
+    })
 }
 
 /// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).
 pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
-    )
+    operation.is_some_and(|op| op.as_load_capture().is_some() || op.as_store_capture().is_some())
 }
 
 /// Whether the decoded `operation` reads an element of a register base (`ElementRead`).
 pub fn is_element_read_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::ElementRead { .. }))
+    operation.is_some_and(|op| op.as_element_read().is_some())
 }
 
 /// Whether the decoded `operation` reads a global name's `typeof` (`GlobalTypeof`).
 pub fn is_global_typeof_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::GlobalTypeof { .. }))
+    operation.is_some_and(|op| op.as_global_typeof().is_some())
 }
 
 /// Whether the decoded `operation` does nothing (`Nop`).
 pub fn is_nop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::Nop))
+    operation.is_some_and(|op| op.as_nop().is_some())
 }
 
 /// Whether the decoded `operation` is a by-name read of a call's receiver (`LoadName` with a receiver).
 pub fn is_receiver_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::LoadName {
-            receiver: Some(_),
-            ..
-        })
-    )
+    operation
+        .and_then(|op| op.as_load_name())
+        .is_some_and(|fields| fields.receiver.is_some())
 }
 
 /// Whether the decoded `operation` returns (`Return`).
@@ -371,12 +321,5 @@ pub fn is_return_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// plain locals (`LoadLocalChecked`, `StoreLocalChecked`, `InitializeLocal`).
 #[inline(always)]
 pub fn needs_plain_locals<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::LoadLocalChecked { .. }
-                | Operation::StoreLocalChecked { .. }
-                | Operation::InitializeLocal { .. }
-        )
-    )
+    operation.is_some_and(|op| op.as_load_local_checked().is_some() || op.as_store_local_checked().is_some() || op.as_initialize_local().is_some())
 }

@@ -3,7 +3,6 @@
 //! are kept in `StringParts`, keyed by its record id, so the record itself stays 24 bytes. The
 //! texts they make are copied into the string arenas (`string_arena`), and the record takes them
 //! in place.
-use super::records::{ParallelRecordMarks, StringRecordSpace};
 use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
@@ -55,100 +54,6 @@ pub(super) fn for_each_held(
         each(left);
         each(right);
     }
-}
-
-/// The strings the just-marked string `record_id` is made of, pushed onto `work`.
-pub(super) fn trace_parts(
-    records: &mut StringRecordSpace,
-    parts: &StringParts,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller just marked the record, so it is occupied.
-    let record = *unsafe { records.get_live(record_id) };
-    for_each_held(parts, record_id, &record, |part| {
-        if !mark_leaf_part(|id| mark_flat(records, id), part) {
-            work.push(Value::direct_string(part))
-        }
-    });
-}
-
-/// `trace_parts` through a parallel view.
-pub(super) fn trace_parts_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    parts: &StringParts,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller's view just marked the occupied record.
-    let record = *unsafe { records.get(record_id) };
-    for_each_held(parts, record_id, &record, |part| {
-        if !mark_leaf_part(|id| mark_flat_if_new(records, id), part) {
-            work.push(Value::direct_string(part))
-        }
-    });
-}
-
-/// Marks the string `record_id` that an object property holds where the trace finds it
-/// (`Heap::object_children_marking`), and traces its held records as its visit would: a flat
-/// part is marked in place and any other goes to `work`, so the string itself never enters it.
-/// A small string is marked in its own space (`small_strings::mark_leaf_small_if_new`). Out of
-/// line, so the property loop that calls it stays small.
-#[inline(never)]
-pub(super) fn mark_leaf_string_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    parts: &StringParts,
-    small: &ParallelRecordMarks<'_, super::SmallParts>,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) -> bool {
-    if let Some(local) = super::small_strings::small_string_local(record_id) {
-        return super::small_strings::mark_leaf_small_if_new(small, records, local, work);
-    }
-    if records.mark_if_new(record_id) {
-        trace_parts_if_new(records, parts, record_id, work);
-    }
-    true
-}
-
-/// Marks a flat part where the trace finds it, as an array's flat string elements are
-/// (`Heap::mark_leaf`): a flat string holds no edges, so pushing it would only pop a value
-/// already marked or one whose mark is the whole visit (V8-v7 Splay: three parts per leaf
-/// string, about two fifths of a full collection's pops). Profiling builds push every part,
-/// so each visit is counted.
-#[inline(always)]
-fn mark_leaf_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32) -> bool {
-    mark_flat(part)
-}
-
-/// Marks the string `record_id` of an array element if it is flat, which a leaf visit would
-/// skip; answers whether it did. A small string (`super::small_strings`) is left to its visit.
-pub(super) fn mark_flat(records: &mut StringRecordSpace, record_id: RecordId) -> bool {
-    if super::is_small_string(record_id) {
-        return false;
-    }
-    // SAFETY: an array holds live strings.
-    let flat = unsafe { records.get_live(record_id) }.is_flat();
-    if flat {
-        records.mark(record_id);
-    }
-    flat
-}
-
-/// `mark_flat` through a parallel view.
-pub(super) fn mark_flat_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    record_id: RecordId,
-) -> bool {
-    if super::is_small_string(record_id) {
-        return false;
-    }
-    // SAFETY: an array holds live strings.
-    let flat = unsafe { records.get(record_id) }.is_flat();
-    if flat {
-        records.mark_if_new(record_id);
-    }
-    flat
 }
 
 impl Heap {
@@ -245,50 +150,34 @@ impl Heap {
         unsafe { self.set_record(record_id, StringRecord::flat(stored, ascii)) };
     }
 
-    /// Flattens the rope `record_id`: first each rope it holds, then the rope itself, whose
-    /// record takes the flat text in place. Ropes form a DAG of records, so the walk ends.
+    /// Materialize only the requested root. A concatenation chain otherwise stores
+    /// every prefix, even when no caller ever asks for an intermediate string.
     ///
     /// # Safety
     /// As `record_units`.
     #[cold]
     #[inline(never)]
     unsafe fn flatten_rope(&self, record_id: u32) {
-        let mut pending = vec![record_id];
-        while let Some(&top) = pending.last() {
-            // SAFETY: the caller's contract; every id here is a live rope half.
-            let halves = unsafe { self.string_records.get_live(top) }.rope_halves();
-            let Some((left, right)) = halves else {
-                pending.pop();
-                continue;
-            };
-            if let Some(child) = [left, right].into_iter().find(|&id| self.is_rope_record(id)) {
-                pending.push(child);
-                continue;
+        // SAFETY: the caller retains the root and therefore every reachable half.
+        let root = *unsafe { self.string_records.get_live(record_id) };
+        let mut pending = smallvec::SmallVec::<[u32; 8]>::new();
+        pending.push(record_id);
+        let leaves = std::iter::from_fn(move || {
+            while let Some(id) = pending.pop() {
+                // SAFETY: only the root and the live halves of its ropes enter the stack.
+                let record = unsafe { self.string_records.get_live(id) };
+                if let Some((left, right)) = record.rope_halves() {
+                    pending.push(right);
+                    pending.push(left);
+                } else {
+                    return Some(record.text());
+                }
             }
-            pending.pop();
-            // SAFETY: as above; both halves are flat now.
-            unsafe { self.flatten_one(top, left, right) };
-        }
-    }
-
-    /// Whether the record `record_id` holds a rope.
-    fn is_rope_record(&self, record_id: u32) -> bool {
-        // SAFETY: a rope names live halves only.
-        unsafe { self.string_records.get_live(record_id) }.is_rope()
-    }
-
-    /// Flattens the rope `rope_id` whose halves `left` and `right` are flat.
-    ///
-    /// # Safety
-    /// As `flatten_rope`.
-    unsafe fn flatten_one(&self, rope_id: u32, left: u32, right: u32) {
-        // SAFETY: the caller's contract.
-        let rope = *unsafe { self.string_records.get_live(rope_id) };
-        let left = unsafe { self.string_records.get_live(left) }.text();
-        let right = unsafe { self.string_records.get_live(right) }.text();
-        let flat = self.string_arenas.flatten(rope.text(), left, right);
-        // SAFETY: the record is live and holds no parts.
-        unsafe { self.set_record(rope_id, StringRecord::flat(flat, rope.ascii())) };
+            None
+        });
+        let flat = self.string_arenas.flatten(root, leaves);
+        // SAFETY: the traversal is over, the root is live and owns no flat run.
+        unsafe { self.set_record(record_id, StringRecord::flat(flat, root.ascii())) };
     }
 
     /// Overwrites the record `record_id` with `record`, which needs no drop.
@@ -296,6 +185,9 @@ impl Heap {
     /// # Safety
     /// `record_id` names a live record; no reference to it is held across this.
     unsafe fn set_record(&self, record_id: u32, record: StringRecord) {
+        // A rope or parts record owned no flat units. Account for its new run
+        // before a sweep can subtract it, including nested ropes.
+        crate::vm::wtf16::charge_materialized_units(record.payload_bytes());
         let base = self
             .string_records
             .base_ptr()

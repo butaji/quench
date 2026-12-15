@@ -1,5 +1,6 @@
 //! Vm object get: species diagnostics.
 
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -41,16 +42,13 @@ impl Vm {
             .filter(|proof| proof.shape == shape)
             .map(|proof| proof.slot);
         let getter = match slot {
-            Some(slot) => self.heap.property_get(data, slot),
+            Some(slot) => self.heap.property_get(data, slot.index()),
             None => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {
             matches!(
                 self.heap.function(getter),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(native),
-                    ..
-                }) if native.is_intrinsic_species_getter()
+                Some(record) if matches!(record.kind(), FunctionKind::Native(native) if native.is_intrinsic_species_getter())
             )
         })
     }
@@ -134,7 +132,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn module_binding_value(&self, object: Value, atom: Atom) -> Option<Value> {
-        let (program, slot) = self.object_data(object)?.module_binding(self.heap.extras_arena(), atom)?;
+        let (program, slot) = self.object_data(object)?.module_binding(&self.heap.extras_arena, atom)?;
         if let Some(value) =
             self.module_import_value(program, super::super::ROOT_FUNCTION_ID, usize::from(slot))
         {

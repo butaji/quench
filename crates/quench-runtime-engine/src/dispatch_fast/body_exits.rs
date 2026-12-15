@@ -14,35 +14,6 @@ pub(super) fn leave_counts_in_lane(cx: *mut LaneContext, exit: crate::compiled::
         || !unsafe { std::mem::take(&mut (*cx).callee_warming) }
 }
 
-/// With diagnostics, counts a leave of `own`'s body into a warming callee, which
-/// `leave_counts_in_lane` keeps from its feedback, in the view's report.
-pub(super) fn note_warming_leave_in_lane(cx: *mut LaneContext, own: &LaneView) {
-    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
-        own.tier()
-            .body_stats
-            .warming_leaves
-            .set(own.tier().body_stats.warming_leaves.get() + 1);
-    }
-}
-
-/// Counts a run of `own`'s body that ended at `exit` in the diagnostics leave table.
-#[inline(always)]
-pub(super) fn record_end_in_lane(
-    cx: *mut LaneContext,
-    own: &LaneView,
-    method: &crate::compiled::LaneMethod,
-    exit: crate::compiled::LaneExit,
-) {
-    if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
-        own.tier().body_stats.ended(
-            exit,
-            &method.exits,
-            &method.inlined,
-            crate::compiled::take_lane_exit_line(),
-        );
-    }
-}
-
 /// `LaneView::note_lane_body_end`, counting the retirement it makes in the VM's tier events.
 #[inline(always)]
 pub(super) fn note_body_end_in_lane(
@@ -59,19 +30,6 @@ pub(super) fn note_body_end_in_lane(
     }
 }
 
-/// Counts an entry whose body the lane could not leave inside of (`body_admits_in_lane`): in the VM's
-/// tier events and, with diagnostics, the view's report.
-#[cold]
-pub(super) fn body_refused_in_lane(vm: &Vm, own: &LaneView) {
-    vm.programs.tier_events().record(Event::Refused);
-    if vm.programs.js_jit_diagnostics_enabled() {
-        own.tier()
-            .body_stats
-            .refused
-            .set(own.tier().body_stats.refused.get() + 1);
-    }
-}
-
 pub(super) fn body_left_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -79,7 +37,6 @@ pub(super) fn body_left_in_lane(
     method: &crate::compiled::LaneMethod,
     exit: crate::compiled::LaneExit,
 ) -> (LaneBodyLeft, crate::compiled::LaneExit) {
-    record_end_in_lane(cx, own, method, exit);
     if exit == crate::compiled::LaneExit::Terminated {
         // A fault can bypass the native exit's register snapshots. Discard its
         // native frames instead of materializing stale homes for guest execution.
@@ -241,7 +198,7 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
         vm.defer_lane_call(cx, call_pc);
         vm.materialize_deferred_lane();
     }
-    exit(record)
+    exit(cx, LaneExit::At((record) as usize))
 }
 
 /// Where the lane continues an activation whose body was retired during its call at record `pc` (`LaneExit::Retired`):

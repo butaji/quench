@@ -1,10 +1,12 @@
+use quench_rows::ShapeId;
+
 use super::*;
 use crate::Value;
 use crate::heap::{Heap, Object};
 use crate::vm::NATIVE_FIELD_CACHE_LAYOUT as ENTRY;
 
 /// A field cache entry as the site table stores it: each word complemented.
-fn stored(shape: u32, holder: u32, slot: u32) -> [u32; 4] {
+fn stored(shape: ShapeId, holder: u32, slot: u32) -> [u32; 4] {
     let mut words = [0; 4];
     words[ENTRY.receiver_offset / 4] = shape ^ ENTRY.receiver_complement;
     words[ENTRY.holder_offset / 4] = holder ^ ENTRY.holder_complement;
@@ -14,7 +16,7 @@ fn stored(shape: u32, holder: u32, slot: u32) -> [u32; 4] {
 
 fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
     for shape in 1..=count as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let object = heap.alloc_object(Object::new(Value::NULL));
     for shape in 1..=count as u32 {
@@ -35,7 +37,7 @@ fn an_entry_read_matches_the_hinted_read_in_both_storage_forms_and_misses_on_the
         let by_entry = concrete_read_entry(&heap, object, &entry);
         // SAFETY: the hint's shape and slot are the record's own.
         let by_hint = unsafe {
-            crate::staged::concrete_own_field_hit(record, heap.arena_values_base(), shape, slot)
+            crate::staged::concrete_own_field_hit(record, &heap, shape, slot)
         };
         assert_eq!(by_entry, by_hint, "slot {slot}");
         assert_eq!(by_entry, Some(Value::integer(10 * (i32::from(slot) + 1))));
@@ -62,7 +64,7 @@ fn a_site_read_follows_a_holder_entry_to_the_prototype_and_misses_on_any_other()
     let mut heap = Heap::new();
     let wide = crate::value_vec::INLINE_PROPERTY_COUNT + 2;
     for shape in 1..=wide as u32 {
-        heap.register_property_shape(shape, shape as usize, None);
+        heap.register_property_shape(shape, shape.index(), None);
     }
     let stray = heap.alloc_object(Object::new(Value::NULL));
     for count in [crate::value_vec::INLINE_PROPERTY_COUNT, wide] {
@@ -78,19 +80,16 @@ fn prototype_and_receiver(heap: &mut Heap, count: usize) -> (Value, Value) {
     for shape in 1..=count as u32 {
         heap.property_add(prototype, Value::integer(70 + shape as i32), shape);
     }
-    heap.object_record_mut(prototype)
-        .unwrap()
-        .mark_as_prototype();
+    heap.mark_prototype(prototype);
     (prototype, heap.alloc_object(Object::new(prototype)))
 }
 
 /// Reads `object` through the cache entry `entry`, as a site read does.
 fn read_through(heap: &Heap, object: Value, entry: [u32; 4]) -> Option<Value> {
-    let records = heap.object_record_base().expect("object records exist") as u64;
-    let mut stage = crate::staged::Concrete::new(heap.arena_values_base());
+    let mut stage = crate::staged::Concrete::reading(heap);
     site_read(
         &mut stage,
-        (entry.as_ptr() as u64, records, 0),
+        (entry.as_ptr() as u64, 0),
         object.to_bits(),
         0u64,
         (),
@@ -171,12 +170,11 @@ fn a_site_chain_reads_the_second_field_of_the_first_value() {
         stored(shape, ENTRY.own_holder, 0),
         stored(shape, ENTRY.own_holder, 0),
     ];
-    let records = heap.object_record_base().expect("object records exist") as u64;
     let read = |object: Value| {
-        let mut stage = crate::staged::Concrete::new(heap.arena_values_base());
+        let mut stage = crate::staged::Concrete::reading(&heap);
         site_chain(
             &mut stage,
-            (entries.as_ptr() as u64, records, 0),
+            (entries.as_ptr() as u64, 0),
             object.to_bits(),
             (0u64, ENTRY.entry_size as u64),
             (),
@@ -202,11 +200,10 @@ fn a_site_store_writes_the_entry_slot_and_leaves_without_writing_on_any_miss() {
 
 /// Stores `value` through the cache entry `entry` of `object` (`site_store`), whether it wrote.
 fn store_through(heap: &Heap, object: Value, entry: [u32; 4], value: Value) -> bool {
-    let records = heap.object_record_base().expect("object records exist") as u64;
     let mut stage = crate::staged::Concrete::storing(heap);
     site_store(
         &mut stage,
-        (entry.as_ptr() as u64, records),
+        entry.as_ptr() as u64,
         object.to_bits(),
         0u64,
         (value.to_bits(), true, None),
@@ -271,16 +268,15 @@ fn assert_slot_store(heap: &Heap, object: Value, count: usize, (shape, slot): (u
 #[test]
 fn the_site_read_has_one_per_site_hole() {
     let mut stage = crate::staged::trace::Trace::default();
-    let (entries, records, object, functions) = (
+    let (entries, object, functions) = (
         stage.constant(0),
-        stage.constant(1),
         stage.constant(2),
         stage.constant(3),
     );
     let offset = stage.site(ENTRY.entry_size as u64);
     site_read(
         &mut stage,
-        (entries, records, functions),
+        (entries, functions),
         object,
         offset,
         (),

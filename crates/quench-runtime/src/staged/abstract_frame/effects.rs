@@ -1,4 +1,5 @@
 //! Effects proved by running one staged row.
+use crate::bytecode::Atom;
 use super::{Operand, Register, Slot};
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
@@ -9,6 +10,12 @@ pub enum Effect {
     Abrupt,
     /// A fresh clock sample still held in a record until all uses are known.
     TimeRecord(Slot),
+    /// A fixed fresh view until all consumers have been checked.
+    FreshView(crate::staged::abstract_stage::Site),
+    /// A fresh zero backing retained within one activation.
+    LocalBytes { backing: crate::staged::abstract_stage::Site, bytes: u32 },
+    /// A typed access whose entire index range is inside that backing.
+    LocalElement(crate::staged::abstract_objects::ViewAccess),
     /// The row only transports a time value or uses its numeric conversion.
     TimeValue,
     /// The record has no remaining observers. Preserve the clock read.
@@ -33,7 +40,10 @@ pub enum Effect {
     Alias(Register),
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
-    ReturnWindow { primary: Register, second: Register },
+    ReturnWindow {
+        primary: Register,
+        second: Register,
+    },
     /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
     /// A transient argument array whose only use applies this window.
@@ -67,7 +77,7 @@ pub enum Effect {
     },
     Field {
         base: Slot,
-        atom: u32,
+        atom: Atom,
         access: Access,
     },
 }
@@ -105,5 +115,31 @@ impl LiteralChoice {
     ) -> S::Word {
         let same = stage.eq(input, literal);
         stage.select(same, equal, other)
+    }
+}
+
+/// Only resolved, non-throwing rows enter this set. A line writer
+/// guarantees normal completion without claiming a specific result count.
+pub(in crate::staged) enum NormalResults {
+    One,
+    Window(Register),
+    Line,
+}
+
+impl Effect {
+    pub(in crate::staged) fn normal_results(self) -> Option<NormalResults> {
+        Some(match self {
+            Effect::Line => NormalResults::Line,
+            Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
+            Effect::LocalBytes { .. } | Effect::LocalElement(_) | Effect::Virtual
+            | Effect::Alias(_)
+            | Effect::Constant(_)
+            | Effect::Choice(_)
+            | Effect::Recognize { .. }
+            | Effect::Literal(_)
+            | Effect::Math { .. }
+            | Effect::FreshView(_) => NormalResults::One,
+            _ => return None,
+        })
     }
 }

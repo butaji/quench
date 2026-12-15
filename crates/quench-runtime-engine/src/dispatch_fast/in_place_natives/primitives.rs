@@ -54,7 +54,7 @@ fn conversion_value(
 /// `String(value)`: a string itself, a number's decimal text, or an immediate's text. Without an
 /// argument it makes no conversion.
 fn string_conversion(vm: &mut Vm, argument: Value, args: &[Value]) -> Option<Value> {
-    if vm.heap_reads().string(argument).is_some() {
+    if vm.heap_reads().is_string(argument) {
         return Some(argument);
     }
     if let Some(number) = argument.as_number() {

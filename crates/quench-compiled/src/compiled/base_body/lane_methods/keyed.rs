@@ -6,6 +6,7 @@ use crate::compiled::base_region::arg_facts::ArgFacts;
 use crate::compiled::base_region::keyed_calls::KeyedCalls;
 use crate::compiled::entry_cell::EntryCell;
 use crate::compiled_ext_traits::*;
+use quench_runtime::jit_mode::Tier;
 use quench_runtime::vm::engine_types::KeyedBody;
 use std::rc::Rc;
 

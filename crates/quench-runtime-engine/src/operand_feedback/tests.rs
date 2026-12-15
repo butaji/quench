@@ -11,7 +11,7 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
+                .is_some_and(|name| &program.atoms[name.index()] == "run")
         })
         .unwrap();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
@@ -34,7 +34,8 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
     sites
         .into_iter()
         .map(|pc| OperandKinds::of_specialization(&specializations[pc]))
-        .collect()
+        .collect::<Option<Vec<_>>>()
+        .expect("every operand fact of the sites fits the feedback byte")
 }
 
 const DRIVER: &str = "let r = 0; for (let k = 0; k < 64; k++) r = run(50, ARGUMENT); print(r);";

@@ -127,7 +127,6 @@ impl<V: View> Frame<Concrete> for Places<V> {
         self.heap_array_append(stage, array, value)
     }
 
-
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
     fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> {
@@ -159,7 +158,7 @@ impl<V: View> Frame<Concrete> for Places<V> {
     /// A pending interrupt or due collection leaves the row (`numeric::interrupted`).
     #[inline(always)]
     fn safepoint(&mut self, _stage: &mut Concrete, _proof: ()) -> Option<()> {
-        (!crate::numeric::interrupted(&self.s)).then_some(())
+        (!crate::places_guard::interrupted(&self.s)).then_some(())
     }
     #[inline(always)]
     fn realm_globals(&mut self, _stage: &mut Concrete) -> Option<u64> {
@@ -194,16 +193,12 @@ impl<V: View> Frame<Concrete> for Places<V> {
         Some((word_at(locals, 0), Representation::Tagged))
     }
 
-    /// The array and object record tables and the collection epoch the dispatch payload holds, where
-    /// both tables are reserved (the lane frame's `heap_records`); `None` where one is absent.
+    /// The for-in valid-flag table the dispatch payload holds (the lane frame's `for_in_valid_flags`).
     #[inline(always)]
-    fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
+    fn for_in_valid_flags(&mut self, stage: &mut Concrete) -> Option<u64> {
         let payload = payload(&self.s);
-        let (arrays, objects) = (
-            word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-            word_at(payload, JS_STEP_OBJECT_RECORD_BASE),
-        );
-        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_EPOCH)))
+        stage.bind_dispatch(payload);
+        Some(word_at(payload, JS_STEP_FOR_IN_FLAGS))
     }
 
     #[inline(always)]

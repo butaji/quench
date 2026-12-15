@@ -150,9 +150,7 @@ impl Vm {
     fn loose_equal_of_non_nullish(&self, left: Value, right: Value) -> Option<bool> {
         match (self.heap.get(left), self.heap.get(right)) {
             // Operands of one type compare as `===` does.
-            _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => {
-                Some(l == r)
-            }
+            _ if let Some(equal) = self.heap.strings_equal(left, right) => Some(equal),
             (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => Some(left == right),
             (Some(Cell::ExactInt64(left)), Some(Cell::ExactInt64(right))) => Some(left == right),
             _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => Some(false),

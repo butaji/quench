@@ -8,8 +8,8 @@ use super::CallOrigin;
 use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
 use crate::Value;
+use crate::bytecode::Register;
 use crate::compile::liveness::RegisterSet;
-use crate::heap::EnvironmentSlots;
 use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS};
 use crate::vm::program_store::ProgramId;
 use crate::vm::register_file::RegisterFile;
@@ -97,9 +97,9 @@ impl FrameRecord {
 
     /// The value the instruction the frame suspended at evaluates to, which a resume sends: it
     /// goes to `register`, where the suspension left one.
-    pub(in crate::vm) fn receive(&mut self, register: Option<u16>, sent: Value) {
+    pub(in crate::vm) fn receive(&mut self, register: Option<Register>, sent: Value) {
         if let Some(slot) =
-            register.and_then(|register| self.registers.get_mut(usize::from(register)))
+            register.and_then(|register| self.registers.get_mut(register.index()))
         {
             *slot = sent;
         }
@@ -114,7 +114,7 @@ impl FrameRecord {
     pub fn open_environment_window(
         &mut self,
         captured: u64,
-        own_slots: Option<*const EnvironmentSlots>,
+        own_slots: Option<*const usize>,
     ) {
         let count = self.registers.len();
         self.registers.reserve(
@@ -140,17 +140,17 @@ impl FrameRecord {
         &self,
         entries: *mut Value,
         captured: u64,
-        own_slots: Option<*const EnvironmentSlots>,
+        own_slots: Option<*const usize>,
     ) {
         match own_slots {
             None => crate::staged::call_environment::lay_out_entries(
-                &mut crate::staged::Concrete::new(std::ptr::null()),
+                &mut crate::staged::Concrete::new(),
                 entries.expose_provenance() as u64,
                 captured,
                 self.locals.len() as u16,
             ),
             Some(slots) => crate::staged::call_environment::write_entries(
-                &mut crate::staged::Concrete::new(std::ptr::null()),
+                &mut crate::staged::Concrete::new(),
                 entries.expose_provenance() as u64,
                 self.env.to_bits(),
                 slots.expose_provenance() as u64,
@@ -352,16 +352,16 @@ impl FrameRecord {
     /// The suspended frame, ready to push: it continues after its suspending instruction,
     /// every register holds a value, and the state a run derives for itself starts anew.
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize) -> Box<Frame> {
+    pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize, region_base: usize) -> Box<Frame> {
         #[cfg(any(test, feature = "test-support"))]
         note_frame_made();
         self.settle_registers(u64::MAX);
-        self.into_buffers(with_base)
+        self.into_buffers(with_base, region_base)
     }
 
     /// The finished activation's buffers as a frame for the pool (`Vm::pool_finished_frame`):
     /// no run reads its values again.
-    pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize) -> Box<Frame> {
+    pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize, region_base: usize) -> Box<Frame> {
         let this = self.this();
         let cold = FrameCold::unbox(self.cold);
         Box::new(Frame {
@@ -386,6 +386,7 @@ impl FrameRecord {
             with_objects: cold.with_objects,
             with_base,
             fixed_this: self.fixed_this,
+            region_base,
         })
     }
 

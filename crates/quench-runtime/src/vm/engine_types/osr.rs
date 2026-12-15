@@ -16,7 +16,7 @@ pub struct Block {
 #[derive(Clone, Copy)]
 pub enum Step {
     Unbox {
-        register: u16,
+        register: Register,
         at: u32,
         leave: Leave,
     },
@@ -239,19 +239,11 @@ pub struct OsrDiagnostics {
     pub plain_backward_jump_sites: usize,
     pub admitted_sites: usize,
     pub promotion_only_sites: usize,
-    pub compile_attempts: u64,
-    pub compile_successes: u64,
     pub currently_compiled_sites: usize,
-    pub native_entry_attempts: u64,
-    pub native_region_runs: u64,
-    pub tier_ups: u64,
-    pub body_runs: u64,
-    pub entry_guard_misses: u64,
-    pub exits: u64,
-    pub widenings: u64,
+    /// The native runs of every site's code, each one's back-edge count in `iterations`.
+    pub runs: u64,
     /// The attempts that entered no region code, by why, over all sites.
     pub declines: [u64; RegionDecline::COUNT],
-    pub analysis_rejections: Vec<(RegionRejection, usize)>,
     pub sites: Vec<OsrSiteDiagnostics>,
 }
 
@@ -264,16 +256,12 @@ pub struct OsrSiteDiagnostics {
     pub admitted: bool,
     pub deferred_call: bool,
     pub tier_threshold_reached: bool,
-    pub lane_backedge_count: u64,
+    /// The back-edges the site's native runs took (`LoopTier::iterations`).
+    pub iterations: u64,
+    /// The native runs of the site's code (`LoopTier::runs`).
+    pub runs: u64,
     pub analysis_rejection: Option<RegionRejection>,
     pub call_boundary_pcs: Vec<u32>,
-    pub compile_attempts: u64,
-    pub compile_successes: u64,
-    pub native_entry_attempts: u64,
-    pub native_region_runs: u64,
-    pub entry_guard_misses: u64,
-    pub exits: u64,
-    pub widenings: u64,
     /// The attempts that entered no region code, by why.
     pub declines: [u64; RegionDecline::COUNT],
 }

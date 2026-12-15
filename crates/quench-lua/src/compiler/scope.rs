@@ -5,7 +5,7 @@ use super::capture_scan::FnScan;
 use crate::ast::Span;
 use quench_runtime::bytecode::{
     Atom, CodeBuffer, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, LocalRegister,
-    ProgramBuilder, Register, ThrownValueSlot,
+    Pc, ProgramBuilder, Register, ThrownValueSlot,
 };
 use rustc_hash::FxHashSet;
 
@@ -20,9 +20,7 @@ pub(super) const HELPER_PACK_TAIL: &str = "\0host:qlua_pack_tail";
 pub(super) const HELPER_PACK_SPREAD: &str = "\0host:qlua_pack_spread";
 pub(super) const HELPER_APPEND_TAIL: &str = "\0host:qlua_append_tail";
 pub(super) const HELPER_APPEND_SPREAD: &str = "\0host:qlua_append_spread";
-pub(super) const HELPER_FOR_PREP_CHECK: &str = "\0host:qlua_for_prep";
-pub(super) const HELPER_CLOSE_VAR: &str = "\0host:qlua_close_var";
-pub(super) const HELPER_NAMES: [&str; 11] = [
+pub(super) const HELPER_NAMES: [&str; 9] = [
     HELPER_RET,
     HELPER_RET_TAIL,
     HELPER_RET_SPREAD,
@@ -32,8 +30,6 @@ pub(super) const HELPER_NAMES: [&str; 11] = [
     HELPER_PACK_SPREAD,
     HELPER_APPEND_TAIL,
     HELPER_APPEND_SPREAD,
-    HELPER_FOR_PREP_CHECK,
-    HELPER_CLOSE_VAR,
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -74,7 +70,7 @@ impl LexScope {
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
             loop_scope: false,
-            saved_next_reg: promoted + 1,
+            saved_next_reg: Register::from_raw(promoted + 1),
         }
     }
 }
@@ -89,7 +85,7 @@ pub(super) struct LoopFrame {
 
 #[derive(Clone, Debug)]
 pub(super) struct LabelDef {
-    pub(super) pc: u32,
+    pub(super) pc: Pc,
     pub(super) scope_path: Vec<u32>,
     pub(super) active_var_count: usize,
     pub(super) close_slots_len: usize,
@@ -97,7 +93,7 @@ pub(super) struct LabelDef {
 
 #[derive(Clone, Debug)]
 pub(super) struct PendingGoto {
-    pub(super) jump_pc: usize,
+    pub(super) jump_pc: Pc,
     pub(super) name: String,
     pub(super) scope_path: Vec<u32>,
     pub(super) active_var_count: usize,
@@ -201,7 +197,7 @@ impl FnState {
     }
 
     pub(super) fn promoted_parameters(&self) -> Register {
-        self.scopes[0].saved_next_reg - 1
+        Register::from_raw(self.scopes[0].saved_next_reg.raw() - 1)
     }
 
     /// Only functions that use the receiver ask frame entry to initialize it.
@@ -217,7 +213,7 @@ impl FnState {
 
     pub(super) fn alloc_regs(&mut self, count: u16) -> Register {
         let base = self.next_reg;
-        self.next_reg += count;
+        self.next_reg = self.next_reg.offset(count);
         if self.next_reg > self.max_reg {
             self.max_reg = self.next_reg;
         }
@@ -290,14 +286,14 @@ impl FnState {
     }
 
     pub(super) fn mark_close_slot(&mut self, slot: u16) {
-        let pc = self.code.pc() as u32;
+        let pc = usize::from(self.code.pc()) as u32;
         let top = self.scopes.last_mut().expect("at least one scope");
         top.close_slots.push(slot);
         top.close_try_starts.push(pc);
     }
 
-    pub(super) fn record_pc_offset(&mut self, pc: usize, offset: u32) {
-        let pc = pc as u32;
+    pub(super) fn record_pc_offset(&mut self, pc: Pc, offset: u32) {
+        let pc = usize::from(pc) as u32;
         match self.source_offsets.last_mut() {
             Some(last) if last.0 == pc => last.1 = offset,
             Some(last) if last.0 > pc => {}
@@ -351,7 +347,7 @@ impl FnState {
             name: None,
             params: self.params,
             locals: self.locals,
-            registers: self.max_reg,
+            registers: self.max_reg.raw(),
             undefined_register: self.undefined_register,
             rest: self.rest,
             strict: true,

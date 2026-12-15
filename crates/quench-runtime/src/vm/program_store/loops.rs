@@ -1,11 +1,7 @@
-//! Whether a function loops, kept beside its view-less runs in its `lane_deferred` cell: a lane
-//! return into a caller without a view derives one only for a caller that loops
-//! (`completes_return_in_lane`).
+//! Whether a function loops, kept in its `loop_flags` cell: a lane return into a caller without
+//! a view derives one only for a caller that loops (`completes_return_in_lane`).
 use super::{ProgramId, ProgramStore};
 
-/// The bits of a function's `lane_deferred` cell that count its view-less runs; the others
-/// keep whether it loops (`ProgramStore::function_loops`).
-pub(super) const DEFERRED_RUNS: u8 = 0x3f;
 /// Set once whether the function loops is known, and with it `LOOPS` where it does.
 const LOOP_KNOWN: u8 = 0x80;
 const LOOPS: u8 = 0x40;
@@ -16,7 +12,7 @@ impl ProgramStore {
         let Some(entry) = self.entry_in_lane(id) else {
             return false;
         };
-        let Some(cell) = entry.lane_deferred.get(function as usize) else {
+        let Some(cell) = entry.loop_flags.get(function as usize) else {
             return false;
         };
         let held = cell.get();

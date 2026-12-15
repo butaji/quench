@@ -114,7 +114,7 @@ impl Vm {
             self.js_tail_call_allowed(p, f, i, pc)
         };
         tail_call
-            && !p.function(function_index).is_async
-            && !p.function(function_index).is_generator
+            && !p.function(function_index).kind.is_async()
+            && !p.function(function_index).kind.is_generator()
     }
 }

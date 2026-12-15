@@ -1,5 +1,7 @@
 //! Which shapes native code may hold across a call: the shape table's own record of departures.
 
+use quench_rows::ShapeId;
+
 use super::*;
 use quench_edge::ShapeId;
 

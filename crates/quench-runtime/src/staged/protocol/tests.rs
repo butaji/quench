@@ -7,7 +7,7 @@ use crate::staged::{Arguments, CallFacts, Callee, Receiver};
 const RETURNED: u32 = 7;
 
 fn run(operation: CallOperation<u64>) -> Option<u64> {
-    match step::<Concrete, ()>(&mut Concrete::new(std::ptr::null()), (), operation) {
+    match step::<Concrete, ()>(&mut Concrete::new(), (), operation) {
         Step::Value(word) => Some(word),
         _ => None,
     }
@@ -108,7 +108,7 @@ fn the_object_family_is_the_values_own() {
     let mut heap = crate::heap::Heap::new();
     let object = heap.alloc_object(crate::heap::Object::new(Value::NULL));
     let text = heap.alloc_string("x".into());
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for value in [
         object,
         text,

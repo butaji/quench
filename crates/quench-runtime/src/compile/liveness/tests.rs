@@ -1,11 +1,11 @@
 use super::*;
-use crate::bytecode::Instr;
+use crate::bytecode::{Body, FunctionKind, Instr};
 
 #[test]
 fn fixed_transfers_match_the_general_uses() {
     // Every op with a fixed transfer, over field values in and past the set's width and
     // every result flag combination the A field can carry.
-    let values: [u16; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4];
+    let values: [Register; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4].map(Register::from_raw);
     let mut checked = 0;
     for (index, transfer) in FIXED_TRANSFERS.iter().enumerate() {
         let op = Op::from_index(index).unwrap();
@@ -14,8 +14,8 @@ fn fixed_transfers_match_the_general_uses() {
         }
         for &a in values.iter().chain(&[
             crate::bytecode::RETURN_REGISTER,
-            crate::bytecode::NUMERIC_LOCAL_TARGET,
-            5 | crate::bytecode::RETURN_REGISTER,
+            Register::from_raw(crate::bytecode::NUMERIC_LOCAL_TARGET),
+            Register::from_raw(5 | crate::bytecode::RETURN_REGISTER),
         ]) {
             for &b in &values {
                 for &c in &values {
@@ -42,9 +42,13 @@ fn register_ranges_are_their_registers_bits() {
             let expected = (0..count)
                 .filter_map(|offset| base.checked_add(offset))
                 .fold(RegisterSet::default(), |mask, register| {
-                    mask | register_bit(register)
+                    mask | register_bit(Register::from_raw(register))
                 });
-            assert_eq!(range(base, count), expected, "base {base} count {count}");
+            assert_eq!(
+                range(Register::from_raw(base), count),
+                expected,
+                "base {base} count {count}"
+            );
         }
     }
 }
@@ -60,7 +64,7 @@ macro_rules! function_literal {
             parent: None,
             name: None,
             inferred_name: None,
-            is_arrow: false,
+            kind: FunctionKind::Ordinary(Body::Plain),
             self_binding_slot: None,
             source_span: None,
             params: 0,
@@ -71,14 +75,8 @@ macro_rules! function_literal {
             declared_functions: Default::default(),
             declared_captures: Default::default(),
             rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
             constant_fields: Default::default(),
             super_home_atom: None,
-            constructible: true,
-            class_initializer: false,
             parameter_eval_arguments_error: false,
             unaliased_arguments: false,
             rest_alias: false,
@@ -128,10 +126,34 @@ fn function_of(
 fn branch_roots_are_derived_from_successor_uses() {
     let function = function_of(
         vec![
-            Instr::new(Op::LoadConst, 0, 0, 0, 0),
-            Instr::new(Op::Jump, 0, 0, 0, 3),
-            Instr::new(Op::Return, 0, 0, 0, 0),
-            Instr::new(Op::Return, 1, 0, 0, 0),
+            Instr::new(
+                Op::LoadConst,
+                0,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Jump,
+                0,
+                0,
+                0,
+                3,
+            ),
+            Instr::new(
+                Op::Return,
+                0,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                1,
+                0,
+                0,
+                0,
+            ),
         ],
         2,
         vec![],
@@ -157,10 +179,34 @@ fn a_register_only_the_catch_reads_is_live_in_the_covered_code() {
     };
     let function = function_of(
         vec![
-            Instr::new(Op::LoadConst, 1, 0, 0, 0),
-            Instr::new(Op::LoadConst, 1, 0, 0, 0),
-            Instr::new(Op::Return, 0, 0, 0, 0),
-            Instr::new(Op::Return, 1, 0, 0, 0),
+            Instr::new(
+                Op::LoadConst,
+                1,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::LoadConst,
+                1,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                0,
+                0,
+                0,
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                1,
+                0,
+                0,
+                0,
+            ),
         ],
         2,
         vec![handler],
@@ -190,14 +236,32 @@ fn operand_windows_root_every_pending_input() {
         Op::WasmExceptionNew,
         Op::WasmAtomicAccess,
     ] {
-        let instruction = Instr::new(op, 0, 1, 3, 0);
+        let instruction = Instr::new(
+            op,
+            0,
+            1,
+            3,
+            0,
+        );
         assert_eq!(
             uses(instruction.as_wide(), NO_METHODS, &[], &[]),
             register_bit(1) | register_bit(2) | register_bit(3)
         );
         assert_eq!(definitions(instruction.as_wide(), &[]), register_bit(0));
         assert_eq!(
-            uses(Instr::new(op, 0, 0, 0, 0).as_wide(), NO_METHODS, &[], &[]),
+            uses(
+                Instr::new(
+                    op,
+                    0,
+                    0,
+                    0,
+                    0
+                )
+                .as_wide(),
+                NO_METHODS,
+                &[],
+                &[]
+            ),
             0
         );
     }
@@ -209,7 +273,7 @@ fn optional_registers_read_or_write_by_their_layout() {
     let append = Instr::new(
         Op::AppendArray,
         1,
-        crate::bytecode::encode_optional_register(Some(2)),
+        crate::bytecode::encode_optional_register(Some(2)).raw(),
         1,
         0,
     );
@@ -222,7 +286,7 @@ fn optional_registers_read_or_write_by_their_layout() {
     let store = Instr::new(
         Op::StoreLocalPlain,
         1,
-        crate::bytecode::encode_optional_register(Some(3)),
+        crate::bytecode::encode_optional_register(Some(3)).raw(),
         0,
         0,
     );

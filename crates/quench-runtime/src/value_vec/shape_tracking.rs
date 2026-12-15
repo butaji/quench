@@ -3,6 +3,7 @@
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Lattice;
+use quench_edge::{Proven, SlotClass, class_of};
 
 /// The referent of `values[index]` where the caller passed `referents`: the heap names the
 /// referents of a slice only when some value is a direct object, and an empty slice means every
@@ -90,7 +91,7 @@ impl ValueArena {
         // heap never registered at that length) lends no owners, and the child owns its slots.
         let covered = parent.filter(|(parent, parent_length)| {
             self.shape_chains
-                .getparent.index()
+                .get(parent.index())
                 .is_some_and(|base| *base as usize + parent_length <= self.chain_owners.len())
         });
         match covered {
@@ -236,6 +237,19 @@ impl ValueArena {
             .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
     }
 
+    /// Observe the next departure from this shape, not the contents of its slots.
+    /// The caller must establish its target-shape assumption before subscribing.
+    pub(crate) fn subscribe_shape(
+        &mut self,
+        shape: ShapeId,
+        code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
+    ) -> bool {
+        if shape.index() >= self.shape_lengths.len() {
+            return false;
+        }
+        deps::subscribe(space::SHAPE, shape.raw(), code)
+    }
+
     #[inline(always)]
     pub(crate) fn note_shape_transition(&mut self, previous: ShapeId, next: ShapeId) {
         if previous != next {
@@ -258,9 +272,22 @@ impl ValueArena {
         value: Value,
         referent: Referent,
     ) -> bool {
+        self.tracking && self.note_slot_class(shape, slot, &class_of(value.to_bits()), referent)
+    }
+
+    /// `note_slot_value` of a value whose class `class` is proved (`class_of`): the store edge
+    /// proves it once and every join and admission reads the proof.
+    #[inline(always)]
+    pub(crate) fn note_slot_class(
+        &mut self,
+        shape: ShapeId,
+        slot: usize,
+        class: &Proven<SlotClass>,
+        referent: Referent,
+    ) -> bool {
         self.tracking && {
             let owner = self.slot_owner(shape, slot);
-            self.join_slot_owner(owner, value, referent)
+            self.join_slot_owner(owner, class, referent)
         }
     }
 

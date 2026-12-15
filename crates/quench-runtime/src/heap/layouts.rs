@@ -200,6 +200,49 @@ fn intern_slow(word: u64, slot: usize) -> LayoutId {
     LayoutId::from_raw(raw)
 }
 
+/// The rows a snapshot keeps: the header word of every id from 1 up to the next unused one, in id
+/// order. A row holds no address: its halves are the prototype index, the flags, the shape and the
+/// storage form, all integers. Taken under `MAP`, so no id is handed out meanwhile.
+pub(crate) fn snapshot_rows() -> Vec<u64> {
+    let _map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let next = NEXT.load(Ordering::Acquire) as usize;
+    (1..next).map(|id| word(id as u32)).collect()
+}
+
+/// Installs a snapshot's rows (`snapshot_rows`), so id `index + 1` names `rows[index]`: the ids are
+/// the snapshot's, and nothing is re-interned. An id this process already handed out must hold the
+/// same row, and a row interned under another id refuses the install (`None`), since equal ids must
+/// mean equal headers. Runs before any record is read.
+pub(crate) fn install_rows(rows: &[u64]) -> Option<()> {
+    if rows.len() + 1 > LAYOUT_CAPACITY {
+        return None;
+    }
+    let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let map = map.get_or_insert_with(FxHashMap::default);
+    let next = NEXT.load(Ordering::Acquire) as usize;
+    for (index, &row) in rows.iter().enumerate() {
+        install_row(map, next, (index + 1) as u32, row)?;
+    }
+    NEXT.store(next.max(rows.len() + 1) as u32, Ordering::Release);
+    Some(())
+}
+
+/// Writes `row` at `id`, unless the process holds it under `id` already. An unused id is written
+/// under `MAP`'s lock before any reader can name it; a used id holding another row refuses.
+fn install_row(map: &mut FxHashMap<u64, u32>, next: usize, id: u32, row: u64) -> Option<()> {
+    match map.get(&row) {
+        Some(&held) => (held == id).then_some(()),
+        None if (id as usize) < next => None,
+        None => {
+            // SAFETY: `id` is a fresh id below the capacity, and no reader can name it yet (`Table`).
+            unsafe { *table_base().cast_mut().add(id as usize) = row };
+            std::sync::atomic::fence(Ordering::Release);
+            map.insert(row, id);
+            Some(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

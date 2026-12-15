@@ -20,19 +20,23 @@ fn read_operands(kind: u8, dst: u8, a: u8, b: u8) -> (u8, u8, u8) {
         _ if is_copy(kind) => (dst, a, MEM),
         _ if is_compare(kind) => (MEM, a, b),
         JUMP | JUMP_POLL | JUMP_WATCH | POLL | TAG_INIT => (MEM, MEM, MEM),
-        GUARD | UNBOX | UNBOX_INT | NOT | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, MEM),
-        JUMP_TRUE | JUMP_FALSE | SPILL => (MEM, a, MEM),
+        GUARD | UNBOX | UNBOX_INT | NOT | NOT_NF | NEG | CLZ32 | MATH_FIRST..=MATH_LAST => (dst, a, MEM),
+        JUMP_TRUE | JUMP_FALSE | JUMP_TRUE_NF | JUMP_FALSE_NF | SPILL => (MEM, a, MEM),
         BIT_TEST => (MEM, a, b),
         NULLISH_EQ | NULLISH_NE | BOOL_TRUE | BOOL_FALSE => (MEM, a, MEM),
         _ => (dst, a, b),
     }
 }
 
+/// Bitwise operations consume even a pinned double through ToInt32.
+pub(super) fn double_row(kind: u8, [d, a, b]: [u8; 3]) -> bool {
+    kind <= NE && !is_bitwise(kind) && any_double(d, a, b)
+}
+
 /// Whether the row speculates: double rows never do (a bitwise row reading a pinned double
 /// still speculates its int32 side), a copy or control row always does.
 fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
-    let floats = places.iter().any(|&place| place >= PINF);
-    if floats && kind <= NE && !is_bitwise(kind) {
+    if double_row(kind, places) {
         false
     } else if is_copy(kind) || kind >= JUMP {
         true
@@ -189,8 +193,9 @@ fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
         .chain(double_pins())
         .collect();
     for &a in &tested {
-        rows.extend([JUMP_TRUE, JUMP_FALSE].map(|kind| canonical((kind, MEM, a, MEM, true))));
-        rows.insert(canonical((NOT, MEM, a, MEM, true)));
+        for kind in [JUMP_TRUE, JUMP_FALSE, NOT, JUMP_TRUE_NF, JUMP_FALSE_NF, NOT_NF] {
+            rows.insert(canonical((kind, MEM, a, MEM, true)));
+        }
     }
     let dsts: Vec<u8> = places
         .ints_dst

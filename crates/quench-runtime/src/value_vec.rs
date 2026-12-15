@@ -1,3 +1,5 @@
+use quench_rows::ShapeId;
+
 use crate::Value;
 use crate::bitset::BitSet;
 use quench_edge::ShapeId;
@@ -161,6 +163,7 @@ const FREE_PAGES_MIN_BYTES: usize = 16 << 20;
 /// rather than per run. A range keeps its size across collections, so it grows to the largest
 /// cycle of new runs. Large (1 MB of values) because allocations of ordinary runs end the arena and strand a small range: raytrace then took the slow path on 150k of 164k constructs (0 now).
 const NURSERY_GROWTH: usize = 1 << 17;
+
 /// The runs of new objects (`ValueArena::young_run_padded`), bumped from one range of the
 /// arena, `[floor, end)`: those taken since the last collection are `[floor, top)`. A dead
 /// young object releases nothing; its collection moves the few young runs whose owners

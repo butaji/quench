@@ -1,5 +1,6 @@
 //! Polymorphic and megamorphic field lookups and the uncached get paths.
 
+use quench_rows::SlotIndex;
 use super::*;
 
 impl Vm {
@@ -28,7 +29,7 @@ impl Vm {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(hint.slot))
+                    .property_get_flat(receiver, hint.slot.index())
             };
             return Some((value, PolymorphicHit::Hint));
         }
@@ -77,17 +78,17 @@ impl Vm {
             // SAFETY: as for `cached_field_hit`.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(entry.slot))
+                    .property_get_flat(receiver, entry.slot.index())
             };
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
-        debug_assert!(cached_holder_matches(holder, entry.holder));
+        debug_assert!(cached_holder_matches(holder, &self.heap.extras_arena, entry.holder));
         // SAFETY: as for the inline holder entries below.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(entry.slot))
+                .holder_property_get_flat(holder, entry.slot.index())
         };
         Some((value, PolymorphicHit::Holder(entry)))
     }
@@ -108,20 +109,20 @@ impl Vm {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe {
                     self.heap
-                        .property_get_flat(receiver, usize::from(entry.slot))
+                        .property_get_flat(receiver, entry.slot.index())
                 };
                 return Some((value, PolymorphicHit::own(receiver, entry.slot)));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
-            if !cached_holder_matches(holder, entry.holder) {
+            if !cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) {
                 continue;
             }
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe {
                 self.heap
-                    .holder_property_get_flat(holder, usize::from(entry.slot))
+                    .holder_property_get_flat(holder, entry.slot.index())
             };
             return Some((value, PolymorphicHit::Holder(*entry)));
         }
@@ -168,7 +169,7 @@ impl Vm {
     /// An own-data slot from a site's inline megamorphic entries; the hashed overflow is
     /// left to `cached_field_value`.
     #[inline(always)]
-    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: u32) -> Option<u16> {
+    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: u32) -> Option<SlotIndex> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
@@ -196,7 +197,7 @@ impl Vm {
         &self,
         site: usize,
         receiver: u32,
-    ) -> Option<u16> {
+    ) -> Option<SlotIndex> {
         // SAFETY: as for `inline_megamorphic_field_slot`.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
         if table_index == NO_MEGAMORPHIC_FIELD {
@@ -327,7 +328,7 @@ impl Vm {
         site: u16,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if !(self.specialized && p.specialized && !receiver.is_module_namespace(self.heap.extras_arena())) {
+        if !(self.specialized && p.specialized && !receiver.is_module_namespace(&self.heap.extras_arena)) {
             return None;
         }
         let index = self.field_cache_index(site);

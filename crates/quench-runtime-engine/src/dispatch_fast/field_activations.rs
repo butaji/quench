@@ -1,7 +1,7 @@
 //! dispatch_fast: field activations.
 #![allow(unused_imports)]
+use quench_rows::SlotIndex;
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "field_activations/private_names.rs"]
@@ -118,10 +118,10 @@ fn cross_getter_in_lane(
         .map(|target| unsafe { *target })
         .filter(|target| target.entry.activates() && !constructing_in_lane(vm, getter))
     else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     activate_kept_in_lane::<true>(cx, r, ip, &target, &[], this)
 }
@@ -141,7 +141,7 @@ fn kept_getter_in_lane(
         return Ok(entered);
     }
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     activate_kept_in_lane::<false>(cx, r, ip, &target, &[], this)
 }
@@ -166,10 +166,10 @@ fn environment_getter_in_lane(
             target.entry == CallEntry::Environment && !constructing_in_lane(vm, getter)
         })?;
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Some(Err(exit(ip)));
+        return Some(Err(exit(cx, LaneExit::At((ip) as usize))));
     };
     Some(step_activation_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut LaneEnvironmentCall {
             cx,
             r,
@@ -269,7 +269,7 @@ pub(super) fn private_field_slot_at_in_lane(
     code: &ResidualProgram,
     object: Value,
     atom: quench_runtime::bytecode::Atom,
-) -> Option<usize> {
+) -> Option<SlotIndex> {
     {
         let vm = unsafe { vm(cx) };
         if vm.private.classes.unique_name(atom)

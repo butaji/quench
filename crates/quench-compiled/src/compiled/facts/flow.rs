@@ -98,7 +98,7 @@ pub(super) fn compare_jump(
     let operand_types = operands.map(|operand| {
         operand_type(constants, operand, |register| {
             types
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Type::ANY)
         })

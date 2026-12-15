@@ -80,8 +80,8 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn import_native(&mut self) -> NativeCall;
     /// Which of the lane stack's arrays lack room for a frame call's window.
     type Full;
-    /// The guard of a callee's frame.
-    type Guard;
+    /// The callee's frame as its push returned it: the handle that push minted, with the frame's guard.
+    type Pushed;
     /// The room a frame call's window takes: the callee's registers, in the lane's fill blocks.
     fn frame_window_room(&mut self) -> usize;
     /// Which arrays of the lane stack lack room for a window of `room` values and one activation.
@@ -93,9 +93,9 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     /// The frame that makes the call, before its frame is pushed.
     fn caller_frame(&mut self) -> usize;
     /// Pushes the callee's frame for `caller`'s call, or `None` where the call cannot.
-    fn push_callee_frame(&mut self, caller: usize) -> Option<Self::Guard>;
+    fn push_callee_frame(&mut self, caller: usize) -> Option<Self::Pushed>;
     /// Records the call as `caller`'s pending general call, which resumes past the call.
-    fn push_pending_call(&mut self, caller: usize, guard: Self::Guard);
+    fn push_pending_call(&mut self, caller: usize, pushed: Self::Pushed);
     /// Refreshes the activations the thread admits, after a frame is pushed.
     fn refresh_activation_limit(&mut self);
     /// Enters `frame` at its first record.
@@ -116,10 +116,10 @@ pub(crate) fn push_frame<S: WasmActivation>(stage: &mut S) -> S::Resume {
     stage.materialize_activations();
     stage.grow_stack(full, room);
     let caller = stage.caller_frame();
-    let Some(guard) = stage.push_callee_frame(caller) else {
+    let Some(pushed) = stage.push_callee_frame(caller) else {
         return stage.left();
     };
-    stage.push_pending_call(caller, guard);
+    stage.push_pending_call(caller, pushed);
     stage.refresh_activation_limit();
     stage.enter_frame(caller + 1)
 }
@@ -331,7 +331,7 @@ pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Opt
     let (completes, result) = stage.innermost()?;
     if completes
         || super::call_complete::returns_callee_completion(
-            &mut super::Concrete::new(core::ptr::null()),
+            &mut super::Concrete::new(),
             result,
         )
     {

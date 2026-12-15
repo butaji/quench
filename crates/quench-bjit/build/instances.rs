@@ -23,11 +23,7 @@ pub(super) fn instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Insta
         )
     });
     let regexp = regexp_rows(arch);
-    base.into_iter()
-        .map(|(row, weight)| (row, weight, Family::Js))
-        .chain(wasm)
-        .chain(regexp)
-        .collect()
+    base.into_iter().chain(wasm).chain(regexp).collect()
 }
 
 /// The compile weight of a numeric row of kind `kind`.
@@ -67,30 +63,26 @@ pub(super) fn heap_unit(kind: u8) -> usize {
 
 /// A composition costs the sum of its constituent rows to compile. Its holes
 /// and places were selected by the same library that supplies single rows.
-fn stencil(nodes: &[supernode_rules::Node]) -> (String, (usize, usize)) {
+fn stencil(nodes: &[supernode_rules::Node]) -> Instance {
     use supernode_rules::{Node, constituent, name};
-    let mut weight = 0;
-    let mut units = 0;
-    for node in nodes {
-        let (w, u) = match node {
-            Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
-            Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
-        };
-        weight += w;
-        units += u;
-    }
+    let (weight, units, family) = nodes
+        .iter()
+        .map(|node| match node {
+            Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER, Family::Numeric),
+            Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0), Family::Heap),
+        })
+        .reduce(|(weight, units, family), (w, u, step)| (weight + w, units + u, family.join(step)))
+        .expect("a stencil contains at least one step");
     let steps = nodes.iter().map(constituent).collect::<Vec<_>>().join(", ");
     (
-        format!("stencil_row!({}, {steps});\n", name(nodes)),
+        format!("stencil_row!({}, s, {steps});\n", name(nodes)),
         (weight, units),
+        family,
     )
 }
 
 /// Preserve library order so sharding and patch identities stay stable.
-pub(super) fn base_rows(
-    listed: &[supernodes::Variant],
-    arch: Arch,
-) -> Vec<(String, (usize, usize))> {
+pub(super) fn base_rows(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
     use supernode_rules::Node;
     if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
         return Vec::new();
@@ -139,4 +131,24 @@ pub(super) fn all_instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<I
         )
     }));
     instances
+}
+
+#[test]
+fn fusion_and_packing_require_the_same_sources() {
+    use supernode_rules::Node;
+    let number = Node::Number(library::library()[0]);
+    let heap = Node::Heap(library::heap_library()[0]);
+    for (pair, required) in [
+        ([number, number], Family::Numeric),
+        ([number, heap], Family::Js),
+        ([heap, number], Family::Js),
+        ([heap, heap], Family::Heap),
+    ] {
+        assert_eq!(stencil(&pair).2, required);
+        let rows = pair.map(|node| stencil(&[node]));
+        let parts = shard_parts(&rows);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].0, Family::Fixed);
+        assert_eq!(parts[1].0, required);
+    }
 }

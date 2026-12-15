@@ -1,8 +1,40 @@
 use super::*;
+use crate::heap::BufferState;
 use crate::units::HEXADECIMAL_RADIX;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64_URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// The value a byte outside an alphabet decodes to.
+const NOT_IN_ALPHABET: u8 = u8::MAX;
+
+/// Each character's value by its byte, derived from the alphabet's characters at compile time.
+const fn decode_values(characters: &[u8; 64]) -> [u8; 256] {
+    let mut values = [NOT_IN_ALPHABET; 256];
+    let mut value = 0;
+    while value < characters.len() {
+        values[characters[value] as usize] = value as u8;
+        value += 1;
+    }
+    values
+}
+
+/// One base64 alphabet: its characters by value, and the value of each byte (`NOT_IN_ALPHABET` if none).
+#[derive(Clone, Copy)]
+struct Alphabet {
+    characters: &'static [u8; 64],
+    values: &'static [u8; 256],
+}
+
+const BASE64_VALUES: [u8; 256] = decode_values(BASE64);
+const BASE64_URL_VALUES: [u8; 256] = decode_values(BASE64_URL);
+const STANDARD_ALPHABET: Alphabet = Alphabet {
+    characters: BASE64,
+    values: &BASE64_VALUES,
+};
+const URL_ALPHABET: Alphabet = Alphabet {
+    characters: BASE64_URL,
+    values: &BASE64_URL_VALUES,
+};
 /// Bits carried by one alphabet character: the alphabet has `2^CHARACTER_BITS` entries.
 const CHARACTER_BITS: u32 = BASE64.len().ilog2();
 /// Mask of one character's bits, once shifted down to the bottom of a word.
@@ -28,7 +60,7 @@ enum LastChunk {
 
 #[derive(Clone, Copy)]
 struct DecodeOptions {
-    alphabet: &'static [u8; 64],
+    alphabet: Alphabet,
     last_chunk: LastChunk,
 }
 
@@ -194,7 +226,7 @@ impl Vm {
         if matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {
@@ -268,7 +300,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<(&'static [u8; 64], bool), JsError> {
+    ) -> Result<(Alphabet, bool), JsError> {
         let alphabet = self.base64_alphabet(p, options)?;
         let omit = self.base64_option(p, options, "omitPadding")?;
         Ok((alphabet, self.truthy(omit)))
@@ -279,14 +311,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<&'static [u8; 64], JsError> {
+    ) -> Result<Alphabet, JsError> {
         let alphabet = self.base64_option(p, options, "alphabet")?;
         if alphabet.is_undefined() {
-            return Ok(BASE64);
+            return Ok(STANDARD_ALPHABET);
         }
         match self.base64_option_string(p, alphabet)?.as_str() {
-            "base64" => Ok(BASE64),
-            "base64url" => Ok(BASE64_URL),
+            "base64" => Ok(STANDARD_ALPHABET),
+            "base64url" => Ok(URL_ALPHABET),
             _ => Err(self.type_error(p, "Invalid Uint8Array alphabet option".into())),
         }
     }
@@ -303,11 +335,11 @@ impl Vm {
     }
 }
 
-fn alphabet_value(alphabet: &[u8; 64], byte: u8) -> Option<u32> {
-    alphabet
-        .iter()
-        .position(|&entry| entry == byte)
-        .map(|index| index as u32)
+fn alphabet_value(alphabet: &Alphabet, byte: u8) -> Option<u32> {
+    match alphabet.values[usize::from(byte)] {
+        NOT_IN_ALPHABET => None,
+        value => Some(u32::from(value)),
+    }
 }
 
 fn is_whitespace(byte: u8) -> bool {
@@ -350,7 +382,7 @@ fn decode_hex(input: &str, limit: usize) -> Decoded {
     decoded
 }
 
-fn encode_base64(bytes: &[u8], alphabet: &[u8; 64]) -> String {
+fn encode_base64(bytes: &[u8], alphabet: Alphabet) -> String {
     let mut output = String::new();
     for chunk in bytes.chunks(BYTES_PER_GROUP) {
         let word = chunk
@@ -361,7 +393,8 @@ fn encode_base64(bytes: &[u8], alphabet: &[u8; 64]) -> String {
         for index in 0..CHARS_PER_GROUP {
             if index < sextets {
                 let shift = PACKED_GROUP_BITS - CHARACTER_BITS * (index as u32 + 1);
-                output.push(alphabet[((word >> shift) & CHARACTER_MASK) as usize] as char);
+                let sextet = ((word >> shift) & CHARACTER_MASK) as usize;
+                output.push(alphabet.characters[sextet] as char);
             } else {
                 output.push(PADDING);
             }

@@ -17,8 +17,6 @@ impl Heap {
         })
     }
 
-    /// A new function record of `function`, with no payload or external bytes. The function
-    /// space holds `FUNCTION_RECORD_CAPACITY` (2^30) records, so a full space is a panic.
     /// Stores `realm` as `function`'s creation realm override. A narrow property run is widened
     /// first: an object with extras may not keep one (`Object::extras_mut`).
     #[inline]
@@ -31,6 +29,20 @@ impl Heap {
         function.object.set_function_realm_override(&mut self.extras_arena, &mut self.element_arena, realm);
     }
 
+    /// Allocate a fixture with an explicit creation realm, including a null override.
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn alloc_function_with_realm(
+        &mut self,
+        mut function: FunctionRecord,
+        realm: Value,
+    ) -> Value {
+        self.set_function_realm_override(&mut function, realm);
+        self.alloc_function(function)
+    }
+
+    /// A new function record of `function`, with no payload or external bytes. The function
+    /// space holds `FUNCTION_RECORD_CAPACITY` (2^30) records, so a full space is a panic.
     #[quench_macros::test_visible]
     pub(crate) fn alloc_function(&mut self, function: FunctionRecord) -> Value {
         self.mark_prototype(function.object.proto());

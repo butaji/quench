@@ -1,6 +1,7 @@
 //! The frame-local rows: the arguments, the environment slots, the for-in and enumeration state, and
 //! the iterator cleanup stack. Each is one definition every tier runs, answered by the frame or
 //! left to the VM's callout.
+use crate::staged::ArenaStage;
 use super::super::environment::environment_slot;
 use super::super::iteration::for_in_keyed_get;
 use super::*;
@@ -133,7 +134,7 @@ pub(super) fn iterator_cleanup_pop<S: NumericStage, F: NumericFrame<S>>(
 /// `LoadEnvLocal`: the slot of the frame's dense environment storage, read once through the
 /// shared row (`environment::environment_slot`); the VM's binding rules where the frame holds none.
 #[inline(always)]
-pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn load_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -243,18 +244,18 @@ pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `EnumeratedGet`: where the frame reads live records (`Frame::heap_records`), the key's listed
+/// `EnumeratedGet`: where the frame reads live records (`Frame::for_in_valid_flags`), the key's listed
 /// slot under the state's memo (`iteration::for_in_keyed_get`); any other read, and a frame that
 /// reads none, take the element read the VM makes.
 #[inline(always)]
-pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
     stage.heap_read();
-    if let Some((arrays, objects, epoch)) = frame.heap_records(stage) {
+    if let Some(epoch) = frame.for_in_valid_flags(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),
@@ -263,7 +264,6 @@ pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
         let miss = frame.miss();
         if let Some(value) = for_in_keyed_get(
             stage,
-            (arrays, objects),
             state_word,
             base_word,
             key_word,

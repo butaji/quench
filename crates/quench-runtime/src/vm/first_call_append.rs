@@ -23,7 +23,7 @@ impl Vm {
         // The names the chunk adds take the ids it compiled them under.
         for index in delta.first_atom..delta.atoms.len() {
             let atom = self.intern_atom(&delta.atoms[index]);
-            debug_assert_eq!(atom as usize, index, "a chunk's names follow the VM's");
+            debug_assert_eq!(atom.index(), index, "a chunk's names follow the VM's");
         }
         let first_constant = delta.base.constants;
         let target = p.append_chunk(delta);

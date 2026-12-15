@@ -182,7 +182,6 @@ crate::vm::layer_hooks::engine_hooks! {
         pending: &mut Vec<PendingGeneralCall>,
     ) -> Result<JobEnd, JobResume>;
     safe fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) -> ();
     safe fn quench_engine_vm_finish_lane_callback(
         this: &mut Vm,
         prepared: PreparedLaneCallback,
@@ -241,12 +240,18 @@ crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_fn_in_place_in_loop(native: Native) -> bool;
     safe fn quench_engine_fn_note_int_speculation_retired() -> bool;
     safe fn quench_engine_fn_retire_running_lane_context() -> ();
+    safe fn quench_engine_fn_retire_read_memos(memos: &mut Vec<ReadMemo>) -> ();
+    safe fn quench_engine_fn_retire_linked_calls(calls: &mut Vec<LinkedCall>) -> ();
     safe fn quench_engine_fn_names_dead_callee(
         inlined: &[InlinedCall],
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
     safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
+    safe fn quench_engine_fn_candidate_rejection_reason(
+        program: &ResidualProgram,
+        function_id: u32,
+    ) -> &'static str;
     safe fn quench_engine_fn_settle_name_record(
         view: &LaneView,
         pc: usize,
@@ -292,6 +297,18 @@ pub fn retire_running_lane_context() {
     quench_engine_fn_retire_running_lane_context()
 }
 
+/// Requickens every call site a read memo names back to its full row, and empties the table.
+#[inline(always)]
+pub fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
+    quench_engine_fn_retire_read_memos(memos)
+}
+
+/// Requickens every linked call record back to its unlinked row, and empties the list.
+#[inline(always)]
+pub fn retire_linked_calls(calls: &mut Vec<LinkedCall>) {
+    quench_engine_fn_retire_linked_calls(calls)
+}
+
 #[inline(always)]
 pub fn names_dead_callee(
     inlined: &[InlinedCall],
@@ -304,6 +321,10 @@ pub fn names_dead_callee(
 #[inline(always)]
 pub fn jit_wasm_selective_enabled() -> bool {
     quench_engine_fn_jit_wasm_selective_enabled()
+}
+
+pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str {
+    quench_engine_fn_candidate_rejection_reason(program, function_id)
 }
 
 #[inline(always)]

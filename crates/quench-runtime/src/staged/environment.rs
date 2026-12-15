@@ -1,9 +1,23 @@
 //! Environment storage as staged reads: a function's dense run of captured values. The
 //! interpreter reads it on `Concrete`; a specializer emits it.
 
+use super::environment_run_layout::{
+    ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
+    ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
+};
 use super::region::Region;
+use super::stage::{Family, id_of_index};
 use super::value::{Kind, is_kind};
-use super::{Concrete, Stage};
+use super::{Arenas, ArenaStage, Concrete, Stage, Table};
+
+/// The environment arena's runs: the family of the ids a tagged environment storage word names.
+#[derive(Clone, Copy)]
+struct EnvironmentRuns;
+
+impl Family for EnvironmentRuns {
+    const TABLE: Table = Table::EnvironmentRuns;
+    const STRIDE: u64 = ENVIRONMENT_RUN_STRIDE;
+}
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
 /// the run.
@@ -109,27 +123,29 @@ pub fn dense_immediate_capture_store<S: Stage>(
 ///
 /// # Safety
 /// As `concrete_environment_slot_store`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) unsafe fn concrete_environment_slot_open(
-    storage: *mut crate::heap::EnvironmentSlots,
+    stage: &mut Concrete<Arenas>,
+    storage: u64,
     slot: u16,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    environment_slot_open(&mut stage, storage as u64, slot, ()).is_some()
+    environment_slot_open(stage, storage, slot, ()).is_some()
 }
 
 /// The interpreter's `environment_slot_define` over the storage at `storage`: whether it wrote.
 ///
 /// # Safety
 /// As `concrete_environment_slot_store`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_environment_slot_define(
-    storage: *mut crate::heap::EnvironmentSlots,
+    stage: &mut Concrete<Arenas>,
+    storage: u64,
     slot: u16,
     value: crate::Value,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    environment_slot_define(&mut stage, storage as u64, slot, value.to_bits(), ()).is_some()
+    environment_slot_define(stage, storage, slot, value.to_bits(), ()).is_some()
 }
 
 /// The interpreter's reading of `dense_capture` over a run whose elements start at `values`.
@@ -142,7 +158,7 @@ pub(crate) unsafe fn concrete_dense_capture(
     len: usize,
     slot: u16,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     dense_capture(&mut stage, values as u64, len as u64, slot, ()).map(crate::Value::from_bits)
 }
 
@@ -159,7 +175,7 @@ pub(crate) unsafe fn concrete_dense_capture_store(
     slot: u16,
     value: crate::Value,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     dense_capture_store(
         &mut stage,
         (values as u64, len as u64, u64::from(true)),
@@ -170,33 +186,46 @@ pub(crate) unsafe fn concrete_dense_capture_store(
     .is_some()
 }
 
-/// The values and length of the dense run of the environment storage whose word `storage` holds: the header
-/// pointer, a header whose sparse mark is clear. Any other storage leaves at `miss` for the general read
-/// (`EnvironmentSlots::dense` then `dense_plain`; `heap.environment_slot`).
+/// The header of the environment storage `storage` names: an arena run (its id tagged,
+/// `ENVIRONMENT_RUN_TAG`, its header at the `Table::EnvironmentRuns` base plus the id times the stride)
+/// or an in-place storage's header, whose address `storage` is (`staged::call_environment`). Both
+/// headers read through `staged::environment_run_layout`.
 #[inline(always)]
-fn storage_run<S: Stage>(
+fn storage_header<S: ArenaStage>(stage: &mut S, storage: S::Word) -> S::Word {
+    let tag = stage.and_imm(storage, ENVIRONMENT_RUN_TAG);
+    let tagged = stage.ne_imm(tag, 0u64);
+    let run = stage.shr_imm(storage, 1u64);
+    let in_arena = id_of_index::<_, EnvironmentRuns>(run).resolve(stage);
+    stage.select(tagged, in_arena, storage)
+}
+
+/// The values and length of the dense environment storage `storage` names (`storage_header`): a
+/// sparse run, which the general read takes, leaves at `miss`.
+#[inline(always)]
+fn storage_run<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let layout = crate::heap::NATIVE_ENVIRONMENT_LAYOUT;
-    let header_pointer = stage.load_u64(
+    let header = storage_header(stage, storage);
+    let flags = stage.load_u32(
         Region::Cells.mutable(),
-        storage,
-        layout.header_pointer_offset,
+        header,
+        ENVIRONMENT_RUN_FLAGS_OFFSET as i32,
     );
-    let header = stage.load_u64(Region::Cells.mutable(), header_pointer, 0);
-    let marks = stage.and_imm(header, layout.sparse_mark);
-    let dense = stage.eq_imm(marks, 0u64);
+    let dense = stage.eq_imm(flags, 0u64);
     stage.guard(dense, miss)?;
-    let len = stage.and_imm(header, !layout.sparse_mark);
-    Some((stage.add_imm(header_pointer, layout.slots_offset), len))
+    let len = stage.load_u32(Region::Cells.mutable(), header, ENVIRONMENT_RUN_LEN_OFFSET as i32);
+    Some((
+        stage.add_imm(header, ENVIRONMENT_RUN_HEADER_BYTES as u64),
+        len,
+    ))
 }
 
 /// Value `slot` of the dense environment storage whose word `storage` holds (`storage_run`): an ordinary value,
 /// else a leave at `miss`.
 #[inline(always)]
-pub fn environment_slot<S: Stage>(
+pub fn environment_slot<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -210,7 +239,7 @@ pub fn environment_slot<S: Stage>(
 /// (`storage_run`), a leave at `miss` otherwise with nothing written. The caller owns the write barrier: a storage the
 /// window holds in place has none, and an environment's takes none for a value that is no heap reference.
 #[inline(always)]
-pub fn environment_slot_store<S: Stage>(
+pub fn environment_slot_store<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -230,7 +259,7 @@ pub fn environment_slot_store<S: Stage>(
 /// has no barrier of its own, as `environment_slot_store`'s: an activation's environment lives only within a lane run,
 /// which collects nothing, so it is young or remembered (`dispatch_fast::window_records`'s `FLAG_WINDOW` store asserts it).
 #[inline(always)]
-pub fn environment_slot_define<S: Stage>(
+pub fn environment_slot_define<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -251,7 +280,7 @@ pub fn environment_slot_define<S: Stage>(
 /// Opens the dead zone of slot `slot` of the dense environment storage whose word `storage` holds (`InitializeTdz`):
 /// the hole defined as its value (`environment_slot_define`).
 #[inline(always)]
-pub fn environment_slot_open<S: Stage>(
+pub fn environment_slot_open<S: ArenaStage>(
     stage: &mut S,
     storage: S::Word,
     slot: u16,
@@ -295,34 +324,37 @@ pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot
 /// The interpreter's `environment_slot` over the storage at `storage`.
 ///
 /// # Safety
-/// `storage` addresses a live `EnvironmentSlots`.
+/// `storage` addresses a live environment storage.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) unsafe fn concrete_environment_slot(
-    storage: *const crate::heap::EnvironmentSlots,
+    stage: &mut Concrete<Arenas>,
+    storage: u64,
     slot: u16,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
-    environment_slot(&mut stage, storage as u64, slot, ()).map(crate::Value::from_bits)
+    environment_slot(stage, storage, slot, ()).map(crate::Value::from_bits)
 }
 
 /// The interpreter's `environment_slot_store` over the storage at `storage`: whether it wrote.
 ///
 /// # Safety
-/// `storage` addresses a live `EnvironmentSlots` no other reference reads, and the caller owns the store's barrier.
+/// `storage` addresses a live environment storage no other reference reads, and the caller owns the store's barrier.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_environment_slot_store(
-    storage: *mut crate::heap::EnvironmentSlots,
+    stage: &mut Concrete<Arenas>,
+    storage: u64,
     slot: u16,
     value: crate::Value,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
-    environment_slot_store(&mut stage, storage as u64, slot, value.to_bits(), ()).is_some()
+    environment_slot_store(stage, storage, slot, value.to_bits(), ()).is_some()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Value;
+    use crate::heap::{ElementArena, EnvironmentRun, EnvironmentRuns};
 
     #[test]
     fn a_dense_capture_reads_ordinary_values_and_leaves_past_the_run_or_at_a_marker() {
@@ -359,93 +391,113 @@ mod tests {
         assert_eq!((first.holes, second.holes), (vec![2, 16], vec![9, 72]));
     }
 
-    /// The store writes where `dense_plain_mut` finds a place, and leaves a marker or a slot past the run as it is.
-    #[test]
-    fn an_environment_slot_store_writes_initialized_slots_only() {
-        use crate::heap::EnvironmentSlots;
-        let mut slots =
-            EnvironmentSlots::from_values([Value::number(7.0), Value::DELETED].into_iter());
-        // SAFETY: `slots` is live and unborrowed.
-        let store = |slots: &mut EnvironmentSlots, slot| unsafe {
-            concrete_environment_slot_store(slots, slot, Value::number(9.0))
-        };
-        assert!(store(&mut slots, 0));
-        assert!(!store(&mut slots, 1), "a dead zone is the helper's");
-        assert!(!store(&mut slots, 2), "past the run leaves");
-        let dense = slots.dense().expect("a new storage is dense");
-        assert_eq!(
-            dense.dense_plain(0).map(Value::to_bits),
-            Some(Value::number(9.0).to_bits())
+    /// A stage over the environment runs of `runs` alone. The other bases are of arenas this stage
+    /// never reads: an environment read touches the environment base only.
+    fn environment_stage(runs: &EnvironmentRuns) -> Concrete<Arenas> {
+        let (values, extras, elements) = (
+            crate::value_vec::ValueArena::default(),
+            crate::heap::extras_arena::ExtrasArena::default(),
+            ElementArena::default(),
         );
-        assert_eq!(dense.dense_plain(1).map(Value::to_bits), None);
+        Concrete::over(Arenas::of(&values, 0, 0, &extras, &elements, runs, 0, (0, 0, 0), (0, 0)))
     }
 
-    /// The layout constants and the row read what `EnvironmentSlots::dense_plain` reads.
+    fn runs_of(values: impl ExactSizeIterator<Item = Value>) -> (EnvironmentRuns, EnvironmentRun) {
+        let mut runs = EnvironmentRuns::default();
+        let run = runs.from_values(values);
+        (runs, run)
+    }
+
+    /// The store writes where the owned slot is, and leaves a marker or a slot past the run as it is.
+    #[test]
+    fn an_environment_slot_store_writes_initialized_slots_only() {
+        let (runs, run) = runs_of([Value::number(7.0), Value::DELETED].into_iter());
+        let store = |slot| unsafe {
+            concrete_environment_slot_store(
+                &mut environment_stage(&runs),
+                runs.header_address(run) as u64,
+                slot,
+                Value::number(9.0),
+            )
+        };
+        assert!(store(0));
+        assert!(!store(1), "a dead zone is the helper's");
+        assert!(!store(2), "past the run leaves");
+        assert_eq!(
+            runs.dense_plain(run, 0).map(Value::to_bits),
+            Some(Value::number(9.0).to_bits())
+        );
+        assert_eq!(runs.dense_plain(run, 1).map(Value::to_bits), None);
+    }
+
+    /// The layout constants and the row read what `EnvironmentRuns::dense_plain` reads.
     #[test]
     fn an_environment_slot_reads_as_the_dense_storage_does() {
-        use crate::heap::EnvironmentSlots;
-        let slots = EnvironmentSlots::from_values(
+        let (runs, run) = runs_of(
             [Value::number(7.0), Value::DELETED, Value::UNDEFINED].into_iter(),
         );
-        let dense = slots.dense().expect("a new storage is dense");
-        for slot in 0..4u16 {
-            // SAFETY: `slots` is live.
-            let read = unsafe { concrete_environment_slot(&slots, slot) };
-            assert_eq!(
-                read.map(Value::to_bits),
-                dense.dense_plain(usize::from(slot)).map(Value::to_bits),
-                "slot {slot}"
-            );
+        let header = runs.header_address(run) as u64;
+        let tagged = (u64::from(run.raw()) << 1) | ENVIRONMENT_RUN_TAG;
+        for storage in [header, tagged] {
+            for slot in 0..4u16 {
+                // SAFETY: both forms name the same live run in this arena.
+                let read = unsafe {
+                    concrete_environment_slot(&mut environment_stage(&runs), storage, slot)
+                };
+                assert_eq!(
+                    read.map(Value::to_bits),
+                    runs.dense_plain(run, usize::from(slot)).map(Value::to_bits),
+                    "slot {slot}"
+                );
+            }
         }
     }
 
     /// An iteration's copy of three slots: slot 2 is shared with the environment it was copied from,
     /// slots 0 and 1 are the copy's own.
-    fn iteration_copy_with_a_shared_slot() -> crate::heap::EnvironmentSlots {
-        use crate::heap::EnvironmentSlots;
-        let source = EnvironmentSlots::from_values(
+    fn iteration_copy_with_a_shared_slot() -> (EnvironmentRuns, EnvironmentRun) {
+        let (mut runs, source) = runs_of(
             [Value::DELETED, Value::number(7.0), Value::number(1.0)].into_iter(),
         );
         let owner = Value::from_bits(crate::value::ValueLayout::HEAP_TAG | 1);
-        source
-            .iteration_copy(
+        let plan = runs
+            .iteration_copy_plan(
+                source,
                 owner,
                 &[0, 1],
                 crate::bytecode::Resets::listed(&[]),
                 #[inline(always)]
                 |_, _| None,
             )
-            .expect("a copy")
+            .expect("a copy");
+        let copy = runs.commit(plan);
+        (runs, copy)
     }
 
-    /// A binding's first value defines over its dead zone or an earlier iteration's value; a slot another environment shares
-    /// or past the run leaves, nothing written; opening the dead zone writes the hole.
+    /// A binding's first value defines over its dead zone or an earlier iteration's value; a slot another
+    /// environment shares or past the run leaves, nothing written; opening the dead zone writes the hole.
     #[test]
     fn an_environment_slot_defines_over_a_hole_or_a_value_and_opens_its_dead_zone() {
-        use crate::heap::EnvironmentSlots;
-        let mut slots = iteration_copy_with_a_shared_slot();
-        // SAFETY: `slots` is live and unborrowed.
-        let define = |slots: &mut EnvironmentSlots, slot| unsafe {
-            concrete_environment_slot_define(slots, slot, Value::number(9.0))
+        let (mut runs, run) = iteration_copy_with_a_shared_slot();
+        let define = |runs: &EnvironmentRuns, slot| unsafe {
+            concrete_environment_slot_define(
+                &mut environment_stage(&runs),
+                runs.header_address(run) as u64,
+                slot,
+                Value::number(9.0),
+            )
         };
-        assert!(define(&mut slots, 0), "a dead zone takes the first value");
-        assert!(
-            define(&mut slots, 1),
-            "an earlier iteration's value is replaced"
-        );
-        assert!(!define(&mut slots, 2), "a shared slot is the helper's");
-        assert!(!define(&mut slots, 3), "past the run leaves");
+        assert!(define(&runs, 0), "a dead zone takes the first value");
+        assert!(define(&runs, 1), "an earlier iteration's value is replaced");
+        assert!(!define(&runs, 2), "a shared slot is the helper's");
+        assert!(!define(&runs, 3), "past the run leaves");
         // SAFETY: as above.
-        assert!(unsafe { concrete_environment_slot_open(&mut slots, 0) });
-        let dense = slots.dense().expect("a new storage is dense");
+        assert!(unsafe { concrete_environment_slot_open(&mut environment_stage(&runs), runs.header_address(run) as u64, 0) });
+        assert_eq!(runs.dense_plain(run, 0).map(Value::to_bits), None, "the dead zone is open");
         assert_eq!(
-            dense.dense_plain(0).map(Value::to_bits),
-            None,
-            "the dead zone is open"
-        );
-        assert_eq!(
-            dense.dense_plain(1).map(Value::to_bits),
+            runs.dense_plain(run, 1).map(Value::to_bits),
             Some(Value::number(9.0).to_bits())
         );
+        runs.unlink(run);
     }
 }

@@ -113,6 +113,8 @@ pub struct LaneContext {
     /// Wasm program in a loop that allows inline calls. A compiled callee
     /// runs from the general path, which raises its traps.
     pub inline_calls: bool,
+    /// The exit the lane's last handler left by (`dispatch_fast::exit`), which `exited` reads.
+    pub exit: LaneExit,
     /// The view handlers start from when the lane loop dispatches.
     pub memory: MemoryView,
     /// The last memory binding resolved in this lane run and its view. No
@@ -336,12 +338,12 @@ impl WindowScope {
 
     /// The register file's `register`.
     #[inline]
-    pub fn register(&self, register: u16) -> Value {
+    pub fn register(&self, register: Register) -> Value {
         self.registers.get(register)
     }
 
     #[inline]
-    pub fn set_register(&self, register: u16, value: Value) {
+    pub fn set_register(&self, register: Register, value: Value) {
         self.registers.set(register, value);
     }
 

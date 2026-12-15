@@ -1,15 +1,16 @@
 //! The lane frame as the staged `WasmFrame` over `Concrete`: Wasm scalars, vectors, globals and memory.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE> {
+impl<const ACC: u8> WasmFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// A Wasm scalar read straight from the register file (never the carried accumulator, which
     /// stands for one operand only). An i32 or f32 is its encoded integer; a 64-bit payload is held
     /// in place where untagged; a raw f64 is its word.
     #[inline(always)]
     fn wasm_read(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         rep: WasmRep,
     ) -> Option<u64> {
@@ -22,7 +23,7 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
     #[inline(always)]
     fn wasm_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         word: u64,
         rep: WasmRep,
@@ -33,41 +34,41 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
     /// A raw register's word, read as it is: a raw i64 or f64 record's operand (`raw_representation`)
     /// is its machine word, so no tag is checked and nothing is unboxed.
     #[inline(always)]
-    fn raw_read(&mut self, _stage: &mut Concrete, register: Register) -> Option<u64> {
+    fn raw_read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<u64> {
         Some(self.registers.get(register).to_bits())
     }
 
     /// Define `register` with the raw machine word `word`, as the raw record's result: stored as the
     /// register's bits, with no boxing (a word a tag claims is stored as it is).
     #[inline(always)]
-    fn raw_write(&mut self, _stage: &mut Concrete, register: Register, word: u64) -> Option<u64> {
+    fn raw_write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, word: u64) -> Option<u64> {
         self.registers.set(register, Value::from_bits(word));
         Some(word)
     }
 
     /// The VM's load of the global bound in `binding`, where the frame holds the rules (`globals`).
     #[inline(always)]
-    fn wasm_global_load(&mut self, _stage: &mut Concrete, binding: u64) -> Option<u64> {
+    fn wasm_global_load(&mut self, _stage: &mut Concrete<Arenas>, binding: u64) -> Option<u64> {
         self.frame_wasm_global_load(_stage, binding)
     }
 
     /// The VM's store of `value` to the mutable global bound in `binding`, where the frame holds the
     /// rules (`globals`); a binding that is no such global leaves the row to its miss.
     #[inline(always)]
-    fn wasm_global_store(&mut self, _stage: &mut Concrete, binding: u64, value: u64) -> Option<()> {
+    fn wasm_global_store(&mut self, _stage: &mut Concrete<Arenas>, binding: u64, value: u64) -> Option<()> {
         self.frame_wasm_global_store(_stage, binding, value)
     }
 
     /// The running instance's slot `slot`, as its register encoding, where the lane holds the
     /// instance-state rules (`globals`).
     #[inline(always)]
-    fn wasm_instance_slot(&mut self, _stage: &mut Concrete, slot: u32) -> Option<u64> {
+    fn wasm_instance_slot(&mut self, _stage: &mut Concrete<Arenas>, slot: u32) -> Option<u64> {
         self.frame_wasm_instance_slot(_stage, slot)
     }
 
     /// The 16 bytes of the vector `register` holds, where the lane holds the vector rules (`vectors`).
     #[inline(always)]
-    fn vector(&mut self, _stage: &mut Concrete, register: Register) -> Option<[u8; 16]> {
+    fn vector(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<[u8; 16]> {
         let vectors = self.vectors?;
         // SAFETY: the context is the running lane's, which `row_frame` took it from.
         unsafe {
@@ -80,7 +81,7 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
 
     /// The 16 bytes of the vector constant `constant` names: the constant's word, read as a vector.
     #[inline(always)]
-    fn vector_constant(&mut self, stage: &mut Concrete, constant: Constant) -> Option<[u8; 16]> {
+    fn vector_constant(&mut self, stage: &mut Concrete<Arenas>, constant: Constant) -> Option<[u8; 16]> {
         self.frame_vector_constant(stage, constant)
     }
 
@@ -88,7 +89,7 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
     #[inline(always)]
     fn set_vector(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         bytes: [u8; 16],
     ) -> Option<u64> {
@@ -106,7 +107,7 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
     #[inline(always)]
     fn wasm_memory(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
     ) -> Option<(&mut [u8], bool)> {
         self.frame_wasm_memory(_stage, register)
@@ -114,7 +115,7 @@ impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE>
 
     /// The page size of the Wasm memory value in `register`, through the lane context.
     #[inline(always)]
-    fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete, register: Register) -> Option<u32> {
+    fn wasm_memory_page_bits(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<u32> {
         self.frame_wasm_memory_page_bits(_stage, register)
     }
 }

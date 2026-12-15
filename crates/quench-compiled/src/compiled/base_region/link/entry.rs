@@ -1,5 +1,6 @@
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::declared::EntryGuard;
 use crate::compiled::base_region::arg_facts::{ArgFact, ArgFacts, ExactShape, direct_object};
 use crate::compiled::region_facts::parameter_register;
 use quench_rows::guard::{Assumes, Shape, Unassumed};
@@ -50,8 +51,8 @@ impl EntryRow {
 
 /// The bit of a guard of `register` in a guard mask (`INT32_BIT`).
 fn guard_bit(register: Register, int32: bool) -> u64 {
-    let at = (if int32 { INT32_BIT } else { 0 }) + u32::from(register);
-    if usize::from(register) < INT32_BIT as usize {
+    let at = (if int32 { INT32_BIT } else { 0 }) + u32::from(register.raw());
+    if register.index() < INT32_BIT as usize {
         1 << at
     } else {
         u64::MAX
@@ -119,11 +120,18 @@ fn number_guard(
 /// they check. The loop receivers' shape checks (`loop_shape_rows`) come before the stores and identities of a body, but
 /// lead a loop region's rows, so its proven entry starts past exactly them (`loop_shape_count`).
 /// `at` is the row the entry enters at (0 for the body's entry, a stub's PC for a resume stub): a Mem
-/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value.
-pub fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
+/// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value. `key` is the argument
+/// facts the object tests may drop: the layout's for the body's entry, none for a resume stub, which the interpreter enters.
+pub fn entry_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
     let shapes = loop_shape_rows(layout)?;
     let mut others = realm_row(layout)?;
-    others.extend(number_rows(layout, entered, at)?);
+    others.extend(number_rows(layout, entered, at, &key)?);
+    others.extend(guard_object_rows(layout, &key)?);
     let (numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = others.into_iter().partition(EntryRow::guards);
     let stores = stores_identity_rows(layout)?;
     Ok(match layout.ending {
@@ -161,74 +169,134 @@ fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
 
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
 /// (`number_guard`), and the entered webs the entry reads as guarded.
-fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = pin_rows(layout, entered)?;
-    rows.extend(slot_rows(layout, entered)?);
-    rows.extend(memory_rows(layout, entered, at)?);
+fn number_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: &ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = pin_rows(layout, entered, key)?;
+    rows.extend(slot_rows(layout, entered, key)?);
+    rows.extend(memory_rows(layout, entered, at, key)?);
     Ok(rows)
 }
 
+/// The argument position `register` is a parameter's, where the body's parameter enters in it (`Layout::param_registers`).
+fn argument_of(layout: &Layout, register: Register) -> Option<usize> {
+    layout.param_registers.iter().position(|param| *param == register)
+}
+
+/// Whether the key proves the entry value of `register` a Number (an int32, where `int32`): an argument its callers
+/// observed as such, so the entry need not test it (`ArgFacts::guarantees_number`, `ArgFacts::guarantees_int32`).
+fn held_by_key(layout: &Layout, key: &ArgFacts, register: Register, int32: bool) -> bool {
+    argument_of(layout, register).is_some_and(|k| {
+        if int32 {
+            key.guarantees_int32(k)
+        } else {
+            key.guarantees_number(k)
+        }
+    })
+}
+
+/// The entry row of a pinned guard the key proves: its unboxing row alone, which loads the pin without the tag test
+/// (`number_guard`'s `unbox`, whose holes the guard row shares).
+fn proven_pin_row(dst: Place, offset: u64) -> Result<EntryRow, Refusal> {
+    let kind = match dst {
+        Place::Pin(_) => Kind::UnboxInt,
+        _ => Kind::Unbox,
+    };
+    let row = numeric::Row {
+        kind,
+        dst,
+        a: Place::Mem,
+        b: Place::Mem,
+        speculate: true,
+    };
+    Ok(EntryRow {
+        stencil: numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
+        holes: padded_holes([0, offset, 0]),
+        declared: false,
+        number: None,
+        int32: None,
+        unbox: None,
+    })
+}
+
 /// The guards of the entered pinned integer and float homes, in pin order.
-fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
+fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for (pin, web) in layout
         .homes
         .pins
         .iter()
-        .filter(|(_, web)| entered.contains(&usize::from(*web)))
+        .filter(|(_, web)| entered.contains(&web.index()))
     {
-        rows.push(number_guard(
-            Kind::Guard,
-            Place::Pin(*pin as u8),
-            home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
-        )?);
+        let register = layout.homes.orig[web.index()];
+        let dst = Place::Pin(*pin as u8);
+        if held_by_key(layout, key, register, true) {
+            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+        } else {
+            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+        }
     }
     for (pin, web) in layout
         .homes
         .floats
         .iter()
-        .filter(|(_, web)| entered.contains(&usize::from(*web)))
+        .filter(|(_, web)| entered.contains(&web.index()))
     {
-        rows.push(number_guard(
-            Kind::Guard,
-            Place::PinF(*pin as u8),
-            home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
-        )?);
+        let register = layout.homes.orig[web.index()];
+        let dst = Place::PinF(*pin as u8);
+        if held_by_key(layout, key, register, false) {
+            rows.push(proven_pin_row(dst, home_slot(layout, *web))?);
+        } else {
+            rows.push(number_guard(Kind::Guard, dst, home_slot(layout, *web), register)?);
+        }
     }
     Ok(rows)
 }
 
 /// The guards, or tag initialisers for the unentered ones, of the body's integer slot homes.
-fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
+fn slot_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in &layout.homes.slots {
-        let live = entered.contains(&usize::from(*web));
+        let live = entered.contains(&web.index());
+        let register = layout.homes.orig[web.index()];
+        // A proven int32 slot writes nothing, and its check is what the key already settles.
+        if live && held_by_key(layout, key, register, true) {
+            continue;
+        }
         rows.push(number_guard(
             if live { Kind::Guard } else { Kind::TagInit },
             Place::MemInt,
             home_slot(layout, *web),
-            layout.homes.orig[usize::from(*web)],
+            register,
         )?);
     }
     Ok(rows)
 }
 
 /// The guards of the entered memory homes that the body's entry reads check at `at`.
-fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
+fn memory_rows(
+    layout: &Layout,
+    entered: &[usize],
+    at: usize,
+    key: &ArgFacts,
+) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
-    for web in entered.iter().map(|web| *web as Register) {
+    for web in entered.iter().map(|web| Register::from_raw(*web as u16)) {
+        let register = layout.homes.orig[web.index()];
         if layout.homes.place(web) == Place::Mem
             && layout
                 .entry_reads
-                .guards(at, usize::from(layout.homes.orig[usize::from(web)]))
+                .guards(at, usize::from(layout.homes.orig[web.index()]))
+            && !held_by_key(layout, key, register, false)
         {
             rows.push(number_guard(
                 Kind::Guard,
                 Place::Mem,
                 home_slot(layout, web),
-                layout.homes.orig[usize::from(web)],
+                layout.homes.orig[web.index()],
             )?);
         }
     }
@@ -237,7 +305,7 @@ fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<Entr
 
 /// The slot of the home of the register `web`, in the entry's numbering.
 fn home_slot(layout: &Layout, web: Register) -> u64 {
-    u64::from(layout.homes.orig[usize::from(web)]) * SLOT
+    u64::from(layout.homes.orig[web.index()]) * SLOT
 }
 
 /// The facts the body's entry assumes of its registers: each shape-checked receiver's exact shape and layout, whether the
@@ -274,6 +342,90 @@ pub fn key_facts(function: &Function, key: &ArgFacts) -> FrameFacts {
             .filter(|(_, fact)| **fact != ArgFact::UNKNOWN)
             .filter_map(|(index, fact)| Some((parameter_register(function, index)?, *fact))),
     )
+}
+
+/// The declared guards of the body's parameters, then the prototype checks and the shape checks of its argument receivers
+/// (the receivers that are no argument are `loop_shape_rows`'). `key` drops each test its arguments' facts guarantee
+/// (`ArgFacts::guarantees_languages`, `ArgFacts::guarantees_shape`).
+fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = Vec::new();
+    for EntryGuard {
+        register,
+        languages,
+        param,
+    } in &layout.guards
+    {
+        if key.guarantees_languages(*param, *languages) {
+            continue;
+        }
+        rows.push(object_row(
+            Heap::Declared,
+            [u64::from(register.raw()) * SLOT, u64::from(*languages), 0],
+        )?);
+    }
+    // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
+    let entry = Assumes::NONE;
+    rows.extend(prototype_rows(layout, key)?);
+    for proto in layout.shapes.iter().filter(|proto| proto.param.is_some()) {
+        let wanted = ExactShape { shape: proto.shape, link: None, flat: proto.flat };
+        if guaranteed(key, proto.param, wanted) {
+            continue;
+        }
+        let heap = if proto.flat {
+            Heap::ShapeFlat
+        } else {
+            Heap::Shape
+        };
+        rows.push(shape_row(
+            heap,
+            [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+            entry.check::<Shape>(),
+        )?);
+    }
+    Ok(rows)
+}
+
+/// Whether the key guarantees the parameter `param` (where a receiver is one) has the `wanted` exact shape.
+fn guaranteed(key: &ArgFacts, param: Option<usize>, wanted: ExactShape) -> bool {
+    param.is_some_and(|k| key.guarantees_shape(k, wanted))
+}
+
+/// The entry rows of the class-typed receivers: each prototype check (`Heap::Prototype`), then the flat form check
+/// (`Heap::ShapeFlat`) of an instance the observation found flat (`ClassProto::flat`), which the proofs seed as flat. `key`
+/// drops each check its argument's facts guarantee.
+fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
+    let mut rows = Vec::new();
+    for proto in &layout.prototypes {
+        let offset = u64::from(proto.register) * SLOT;
+        let param = Some(proto.param);
+        let linked = ExactShape {
+            shape: proto.shape,
+            link: Some(proto.link),
+            flat: false,
+        };
+        if !guaranteed(key, param, linked) {
+            let receiver =
+                u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
+            rows.push(shape_row(
+                Heap::Prototype,
+                [offset, receiver, 0],
+                Assumes::NONE.check::<Shape>(),
+            )?);
+        }
+        let flat = ExactShape {
+            shape: proto.shape,
+            link: None,
+            flat: true,
+        };
+        if proto.flat && !guaranteed(key, param, flat) {
+            rows.push(shape_row(
+                Heap::ShapeFlat,
+                [offset, u64::from(proto.shape), 0],
+                Assumes::NONE.check::<Shape>(),
+            )?);
+        }
+    }
+    Ok(rows)
 }
 
 /// The entry shape checks of the loop receivers (`Heap::Shape`, `Heap::ShapeFlat`): the receivers that are no argument

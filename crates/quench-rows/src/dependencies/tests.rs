@@ -7,6 +7,7 @@ use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
 use crate::specialization::{self, Observed, SiteFact, Specialization};
 use crate::testing::{Relabel, admitted, leaf, program};
+use crate::binding::ShapeId;
 
 const AT: Instr = Instr {
     function: FunctionId::from_raw(3),

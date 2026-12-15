@@ -1,3 +1,4 @@
+
 mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
@@ -133,7 +134,7 @@ fn collect_traced_heap(
     shape_trace: &ParallelShapeTrace<'_>,
     roots: Vec<Value>,
     full: bool,
-) -> (Vec<(Value, Value)>, Vec<u32>) {
+) -> (Vec<(Value, Value)>, Vec<ShapeId>) {
     let parallel_trace = |trace_kind: GcTraceKind,
                           owner: Value,
                           shape: ShapeId,
@@ -184,7 +185,7 @@ impl Vm {
         full: bool,
         owned_roots: &OwnedRoots,
         roots: Vec<Value>,
-    ) -> (Vec<(Value, Value)>, Vec<u32>) {
+    ) -> (Vec<(Value, Value)>, Vec<ShapeId>) {
         let (marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
         let shape_trace = shape_trace_of(
             &self.shapes,
@@ -215,6 +216,9 @@ impl Vm {
         // The heap's collection counter advanced inside that call, the only path into it: every
         // cache subscribed to the collection retires here, before any VM code reads one again.
         crate::code_dependencies::retire_collection();
+        super::for_in_valid::collected();
+        // The memos' and linked calls' sites name views the sweep and program reclamation below may free.
+        self.lane_stack.clear_script_targets();
         self.forget_capture_walks();
         self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();
@@ -251,7 +255,7 @@ impl Vm {
         // A swept function's id may go to another record (`RealmNativeProofs`).
         self.proof.realm_native.forget();
         crate::vm::engine_calls::retire_running_lane_context();
-        self.forget_dead_parked_lanes_and_hints();
+        self.forget_dead_parked_lanes();
     }
 
     fn queue_finalization_jobs(&mut self, finalization_jobs: Vec<(Value, Value)>) {

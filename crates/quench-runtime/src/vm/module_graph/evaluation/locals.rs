@@ -121,16 +121,13 @@ impl Vm {
             .promise_record(evaluation)
             .is_some_and(|record| record.state() == PromiseState::Pending);
         self.track_or_drain_module_evaluation(p, module, residual, evaluation, pending)?;
-        let Some(record) = self.promise_record(evaluation).cloned() else {
+        let Some((state, result)) = self.promise_settlement(evaluation) else {
             return Err(self.type_error(p, "module evaluation promise is unavailable".into()));
         };
-        match record.state() {
+        match state {
             PromiseState::Fulfilled => {}
             PromiseState::Rejected => {
-                return Err(JsError::thrown(
-                    record.result(),
-                    "module evaluation rejected".into(),
-                ));
+                return Err(JsError::thrown(result, "module evaluation rejected".into()));
             }
             PromiseState::Pending if self.module.deferred_dependency_batch => {}
             PromiseState::Pending => {
@@ -221,7 +218,7 @@ impl Vm {
                 header.parent == Some(0)
                     && header
                         .name
-                        .is_some_and(|name| residual.atoms[name as usize] == *local)
+                        .is_some_and(|name| residual.atoms[name.index()] == *local)
             })
             .and_then(|(id, _)| self.module_function(program_id, id as u32))
     }
@@ -300,7 +297,7 @@ impl Vm {
         if residual
             .functions
             .first()
-            .is_some_and(|function| function.is_async)
+            .is_some_and(|function| function.kind.is_async())
         {
             self.settle_async_module_evaluation(p, module, residual, evaluation)?;
         }

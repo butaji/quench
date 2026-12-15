@@ -4,6 +4,8 @@
 //! suspends the generator back into its record and awaits, a return finishes it, a throw fails
 //! the request. The call yields the request's promise. Where the activations became frames, the
 //! general loop stops the generator's frame the same way (`Vm::settle_materialized_request`).
+use quench_rows::ShapeId;
+
 use super::super::activation::{JobRoot, SuspendKind};
 use super::super::generator::MaterializedStop;
 use super::*;
@@ -14,7 +16,7 @@ impl Vm {
     pub fn requests_in_place(&mut self, generator: Value) -> bool {
         let async_generator = matches!(
             self.heap.iterator(generator),
-            Some(IteratorRecord { kind: IteratorKind::AsyncGenerator, ext, .. }) if ext.generator.is_some()
+            Some(record) if record.kind() == IteratorKind::AsyncGenerator && record.ext.has_generator()
         );
         async_generator
             && self.generator_record_mut(generator).is_some_and(|record| {
@@ -33,7 +35,7 @@ impl Vm {
     /// caller's lane (`requests_in_place`): suspended at a `yield` of its own, no `yield*`
     /// delegating. A generator that has not started completes without running, on the native's
     /// path.
-    pub fn throws_in_place(&mut self, generator: Value) -> Option<(u32, usize)> {
+    pub fn throws_in_place(&mut self, generator: Value) -> Option<(ShapeId, usize)> {
         if !self.requests_in_place(generator) || self.yield_star_iterator(generator).is_some() {
             return None;
         }

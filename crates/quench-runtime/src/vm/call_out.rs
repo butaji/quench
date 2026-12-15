@@ -267,10 +267,7 @@ impl Vm {
     /// runs (`elements::append_in_room`): the array's capacity word proves a slot, so nothing grows.
     #[inline(always)]
     fn appends_in_room(&mut self, array: Value, value: Value, holes: usize) -> bool {
-        holes == 0
-            && self.heap.array_record_base().is_some_and(|records| {
-                crate::staged::elements::concrete_append_in_room(records, array, value)
-            })
+        holes == 0 && crate::staged::elements::concrete_append_in_room(&mut self.heap, array, value)
     }
 
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running
@@ -357,6 +354,7 @@ impl Vm {
         row: Operation<u64, ()>,
         registers: &mut dyn HostRegisters,
     ) -> Result<Option<Edge>, Option<JsError>> {
+        let mut stage = self.heap_reads().reading_stage();
         let mut frame = HostFrame {
             vm: self,
             program: p,
@@ -364,7 +362,7 @@ impl Vm {
             registers,
             raised: None,
         };
-        match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
+        match crate::staged::step(&mut stage, &mut frame, row) {
             Step::Value(_) => Ok(None),
             Step::Control(HostControl::Edge(edge)) => Ok(Some(edge)),
             Step::Control(HostControl::Suspend(_)) => unreachable!("a host row does not suspend"),

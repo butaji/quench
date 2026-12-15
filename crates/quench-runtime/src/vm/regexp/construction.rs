@@ -1,6 +1,7 @@
 //! RegExp builtins: construction.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     /// The compiled matcher for `source` and `flags`, shared by every RegExp created from them.
@@ -11,17 +12,13 @@ impl Vm {
         flags: &str,
         pattern: PatternValidity,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
-        // Flags that do not compile (`uv`) are never entered, so their lookup only misses.
-        if let Some(matcher) =
-            RegExpFlags::of(flags).and_then(|key| self.regexp.matchers.find(source, key))
-        {
+        let flags = RegExpFlags::parse(flags)
+            .map_err(|error| JsError(format!("SyntaxError: {error}").into()))?;
+        if let Some(matcher) = self.regexp.matchers.find(source, flags) {
             return Ok(matcher);
         }
         let matcher = Rc::new(Self::compile_regexp(source, flags, pattern)?);
-        // Compilation validated `flags`, so the key exists.
-        self.regexp
-            .matchers
-            .insert(source, RegExpFlags::validated(flags), &matcher);
+        self.regexp.matchers.insert(source, flags, &matcher);
         Ok(matcher)
     }
 
@@ -83,7 +80,7 @@ impl Vm {
         if let Some(Cell::RegExp { meta, .. }) = self.heap.get(pattern_value) {
             return Ok(RegExpConstructorInput::Internal {
                 source: meta.source.clone(),
-                original_flags: flags_omitted.then(|| meta.flags.text()),
+                original_flags: flags_omitted.then(|| meta.flags.to_source_string()),
             });
         }
         let source = if pattern_is_regexp {
@@ -213,7 +210,7 @@ impl Vm {
         legacy_constructor: crate::heap::RegExpLegacyOwner,
     ) -> Result<Value, JsError> {
         let matcher = self.cached_regexp_matcher(&source, &flags, PatternValidity::Unchecked)?;
-        let flags = RegExpFlags::validated(&flags);
+        let flags = validated_flags(&flags);
         self.regexp_from_matcher(prototype, source, flags, matcher, legacy_constructor)
     }
 
@@ -343,7 +340,7 @@ impl Vm {
                     "flags cannot be supplied when pattern is a RegExp".into(),
                 ));
             }
-            return Ok((meta.source.clone(), meta.flags.text()));
+            return Ok((meta.source.clone(), meta.flags.to_source_string()));
         }
         self.regexp_initialization_strings(p, pattern, flags)
     }
@@ -374,10 +371,10 @@ impl Vm {
         // The record may be a literal site's, shared with its other objects.
         let meta = Rc::make_mut(meta);
         meta.source = source;
-        meta.flags = RegExpFlags::validated(&flags);
+        meta.flags = validated_flags(&flags);
         meta.matcher = crate::heap::RegExpMatcher::compiled(matcher);
         let last_index = self.atom.runtime.last_index;
-        self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
+        self.set_property_with_program_mode::<Strict>(p, receiver, last_index, Value::number(0.0))?;
         Ok(receiver)
     }
 
@@ -395,7 +392,7 @@ impl Vm {
             None => {
                 let matcher = Rc::new(Self::compile_regexp(
                     &meta.source,
-                    &meta.flags.text(),
+                    meta.flags,
                     PatternValidity::EarlyChecked,
                 )?);
                 matchers.insert_weak(&meta.source, meta.flags, &matcher);
@@ -417,9 +414,10 @@ impl Vm {
             .iter()
             .filter_map(|site| {
                 let (source, flags) = (text(site.pattern_constant)?, text(site.flags_constant)?);
+                let flags = RegExpFlags::parse(&flags).ok()?;
                 Self::compile_regexp(
                     &JsString::from(&*source),
-                    &flags,
+                    flags,
                     PatternValidity::EarlyChecked,
                 )
                 .ok()
@@ -429,13 +427,10 @@ impl Vm {
 
     pub(in crate::vm) fn compile_regexp(
         source: &JsString,
-        flags: &str,
+        flags: RegExpFlags,
         pattern: PatternValidity,
     ) -> Result<quench_regexp::Regex, JsError> {
-        quench_regexp::validate_flags(flags)
-            .map_err(|error| JsError(format!("SyntaxError: {error}").into()))?;
-        let parser_source =
-            regexp_parser_source(source, flags.contains('u') || flags.contains('v'))?;
+        let parser_source = regexp_parser_source(source, flags.unicode_mode())?;
         // The matcher's compilation parses the pattern with the checks
         // `validate_property_escapes` would parse it for.
         if pattern == PatternValidity::Unchecked {
@@ -443,7 +438,7 @@ impl Vm {
                 .map_err(|error| JsError(format!("SyntaxError: {error}").into()))?;
         }
         let regex = catch_unwind(AssertUnwindSafe(|| {
-            quench_regexp::Regex::with_flags(&parser_source, quench_regexp::Flags::from(flags))
+            quench_regexp::Regex::with_flags(&parser_source, flags)
         }))
         .map_err(|_| JsError("SyntaxError: invalid regular expression".into()))?
         .map_err(|error| {

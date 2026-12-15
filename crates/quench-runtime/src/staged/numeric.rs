@@ -1,6 +1,7 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
 use super::{AllocKind, CallKind, Frame, Stage, Step};
+use crate::staged::op_kind::KindGroup;
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
@@ -62,7 +63,7 @@ impl ArithmeticMode {
     #[inline(always)]
     pub const fn binary_operator(self, op: NumberArithmetic) -> u32 {
         match (self, op) {
-            (Self::Canonical, op) => op.binary_operator(),
+            (Self::Canonical, op) => op.code(),
             (Self::Exact, NumberArithmetic::Add) => BINARY_OP_EXACT_ADD,
             (Self::Exact, NumberArithmetic::Subtract) => BINARY_OP_EXACT_SUB,
             (Self::Exact, NumberArithmetic::Multiply) => BINARY_OP_EXACT_MUL,
@@ -79,7 +80,7 @@ impl ArithmeticMode {
             (Self::Exact, NumberBitwise::And) => BINARY_OP_INT64_AND,
             (Self::Exact, NumberBitwise::Or) => BINARY_OP_INT64_OR,
             (Self::Exact, NumberBitwise::Xor) => BINARY_OP_INT64_XOR,
-            (_, op) => op.binary_operator(),
+            (_, op) => op.code(),
         }
     }
 
@@ -183,8 +184,8 @@ fn constant_number(_value: crate::Value) -> Option<f64> {
 /// The `++`/`--` step: one, negated for a decrement.
 #[cfg(not(stencil_build))]
 #[inline]
-fn increment_delta(is_decrement: bool) -> f64 {
-    if is_decrement { -1.0 } else { 1.0 }
+pub(super) const fn increment_delta(is_decrement: bool) -> i32 {
+    if is_decrement { -1 } else { 1 }
 }
 
 /// `++`/`--` of a Number operand, staying an integer while the result fits; `None` for any
@@ -192,23 +193,20 @@ fn increment_delta(is_decrement: bool) -> f64 {
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate::Value> {
+    let delta = increment_delta(is_decrement);
     if let Some(integer) = input.as_int() {
-        let next = if is_decrement {
-            integer.checked_sub(1)
-        } else {
-            integer.checked_add(1)
-        };
+        let next = integer.checked_add(delta);
         return Some(match next {
             Some(next) => crate::Value::integer(next),
             None => {
                 std::hint::cold_path();
-                crate::Value::overflowed_integer(f64::from(integer) + increment_delta(is_decrement))
+                crate::Value::overflowed_integer(f64::from(integer) + f64::from(delta))
             }
         });
     }
     input
         .as_number()
-        .map(|number| crate::Value::number(number + increment_delta(is_decrement)))
+        .map(|number| crate::Value::number(number + f64::from(delta)))
 }
 
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.
@@ -220,32 +218,47 @@ pub(crate) fn step<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
     let operation = frame.number_by_facts(operation);
-    step_of::<{ kind::ANY }, S, F>(stage, frame, operation)
+    step_of::<kind::Any_, S, F>(stage, frame, operation)
 }
 
-/// The `NumberOperation` variants as numbers, for `step_of`'s compile-time choice of arm: `ANY` runs every arm.
+/// The `NumberOperation` variants as kind groups, for `step_of`'s compile-time choice of arm: `Any_` runs every arm.
+/// Each variant is one bit, as an operation kind is (`op_kind::KindGroup`).
 pub mod kind {
-    pub const ANY: u8 = 0;
-    pub const ARITHMETIC: u8 = 1;
-    pub(crate) const RELATION: u8 = 2;
-    pub const RELATION_VALUE: u8 = 3;
-    pub const BITWISE: u8 = 4;
-    pub const REMAINDER: u8 = 5;
-    pub(crate) const INC_DEC: u8 = 6;
-    pub(crate) const BITWISE_NOT: u8 = 7;
-    pub(crate) const TO_NUMERIC: u8 = 8;
-    pub const UNARY: u8 = 9;
-    pub(crate) const MATH: u8 = 10;
-    pub(crate) const EXTREME: u8 = 11;
-    pub(crate) const IMUL: u8 = 12;
-    pub(crate) const INT_CASE: u8 = 13;
+    pub use crate::staged::op_kind::Any_;
+    use crate::staged::op_kind::KindGroup;
+
+    /// One numeric kind, as the bit of its number.
+    macro_rules! number_kinds {
+        ($($name:ident = $bit:literal),* $(,)?) => {$(
+            pub struct $name;
+
+            impl KindGroup for $name {
+                const MASK: u128 = 1 << $bit;
+            }
+        )*};
+    }
+    number_kinds!(
+        Arithmetic_ = 1,
+        RelationValue_ = 3,
+        Bitwise_ = 4,
+        Remainder_ = 5,
+        Relation_ = 2,
+        IncDec_ = 6,
+        BitwiseNot_ = 7,
+        ToNumeric_ = 8,
+        Unary_ = 9,
+        Math_ = 10,
+        Extreme_ = 11,
+        Imul_ = 12,
+        IntCase_ = 13,
+    );
 }
 
 /// `step` where the caller knows the operation's variant `KIND` (`kind`) at compile time: every other arm is
 /// unresolved in a `const` test, which rustc drops before code generation, so a stencil row instantiates only its
-/// own arm. `kind::ANY` is `step`.
+/// own arm. `kind::Any_` is `step`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
+pub fn step_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
@@ -284,8 +297,8 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
 /// A macro, not a function taking a closure: a closure's body is a function of its own, which the optimizer keeps out
 /// of line in a lane row, so the row's operands and kinds never reach the step (a proven loop step's `i++` ran 64 instructions out of line).
 macro_rules! gated {
-    ($kind:ident, $variant:expr, $step:expr) => {
-        if const { $kind == kind::ANY || $kind == $variant } {
+    ($kind:ident, $variant:ty, $step:expr) => {
+        if const { crate::staged::op_kind::admits::<$kind, $variant>() } {
             $step
         } else {
             Step::Unresolved
@@ -295,31 +308,31 @@ macro_rules! gated {
 
 /// The two-operand Number operations (`step_of`'s first route); every other operation falls through to `unary_step`.
 #[inline(always)]
-fn binary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
+fn binary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::Arithmetic(op) => {
-            gated!(KIND, kind::ARITHMETIC, arithmetic(stage, frame, op))
+            gated!(KIND, kind::Arithmetic_, arithmetic(stage, frame, op))
         }
         NumberOperation::Relation(op) => {
-            gated!(KIND, kind::RELATION, relation(stage, frame, op))
+            gated!(KIND, kind::Relation_, relation(stage, frame, op))
         }
         NumberOperation::RelationValue(op) => {
-            gated!(KIND, kind::RELATION_VALUE, relation_value(stage, frame, op))
+            gated!(KIND, kind::RelationValue_, relation_value(stage, frame, op))
         }
         NumberOperation::Bitwise(op) => {
-            gated!(KIND, kind::BITWISE, bitwise_value(stage, frame, op))
+            gated!(KIND, kind::Bitwise_, bitwise_value(stage, frame, op))
         }
         NumberOperation::Remainder(op) => {
-            gated!(KIND, kind::REMAINDER, remainder(stage, frame, op))
+            gated!(KIND, kind::Remainder_, remainder(stage, frame, op))
         }
         NumberOperation::Extreme(op) => {
-            gated!(KIND, kind::EXTREME, extreme(stage, frame, op))
+            gated!(KIND, kind::Extreme_, extreme(stage, frame, op))
         }
-        NumberOperation::Imul(op) => gated!(KIND, kind::IMUL, imul(stage, frame, op)),
+        NumberOperation::Imul(op) => gated!(KIND, kind::Imul_, imul(stage, frame, op)),
         other => unary_step::<KIND, S, F>(stage, frame, other),
     }
 }
@@ -327,27 +340,27 @@ fn binary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
 /// The one-operand Number operations (`step_of`'s second route). The binary operations above never reach it, so
 /// any other value is unresolved: the general path decides it exactly.
 #[inline(always)]
-fn unary_step<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
+fn unary_step<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     match operation {
         NumberOperation::IncDec(op) => {
-            gated!(KIND, kind::INC_DEC, increment(stage, frame, op))
+            gated!(KIND, kind::IncDec_, increment(stage, frame, op))
         }
         NumberOperation::BitwiseNot(op) => {
-            gated!(KIND, kind::BITWISE_NOT, bitwise_not(stage, frame, op))
+            gated!(KIND, kind::BitwiseNot_, bitwise_not(stage, frame, op))
         }
         NumberOperation::ToNumeric(op) => {
-            gated!(KIND, kind::TO_NUMERIC, to_numeric(stage, frame, op))
+            gated!(KIND, kind::ToNumeric_, to_numeric(stage, frame, op))
         }
         NumberOperation::Unary(op) => {
-            gated!(KIND, kind::UNARY, unary(stage, frame, op))
+            gated!(KIND, kind::Unary_, unary(stage, frame, op))
         }
-        NumberOperation::Math(op) => gated!(KIND, kind::MATH, math(stage, frame, op)),
+        NumberOperation::Math(op) => gated!(KIND, kind::Math_, math(stage, frame, op)),
         NumberOperation::IntCase(op) => {
-            gated!(KIND, kind::INT_CASE, int_case(stage, frame, op))
+            gated!(KIND, kind::IntCase_, int_case(stage, frame, op))
         }
         NumberOperation::Arithmetic { .. } | NumberOperation::Relation { .. } |
         NumberOperation::RelationValue { .. } | NumberOperation::Bitwise { .. } |
@@ -401,14 +414,10 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             relation,
             ..
-        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
-        NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
-        NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
-        NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |
-        NumberOperation::Math { .. } | NumberOperation::Extreme { .. } |
-        NumberOperation::Imul { .. } | NumberOperation::IntCase { .. } => return None,
+        }) if !relation.is_equality() => (destination, left, right, relation.code()),
+        _ => return None,
     })
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

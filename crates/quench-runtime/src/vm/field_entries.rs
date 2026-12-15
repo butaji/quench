@@ -1,5 +1,7 @@
 //! Property read cache entries: the field and accessor entries, and their site tables.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::LayoutId;
 use quench_edge::ShapeId;
@@ -8,7 +10,7 @@ use quench_edge::ShapeId;
 pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
-    pub slot: u16,
+    pub slot: SlotIndex,
     /// The layout id (`Object::layout_id`) of the object the entry was recorded with, where that
     /// object was at hand, else `NO_FIELD_HOLDER_LAYOUT`. For a holder read it is the holder's,
     /// naming its exact shape `holder` (`layouts::auxiliary`), so a read may guard the holder's
@@ -18,9 +20,17 @@ pub struct FieldCache {
 }
 
 impl FieldCache {
+    /// The slot as the staged field reads take it, a `u16` word of the generated code's operand form. Every field
+    /// cache slot fits one (`FIELD_CACHE_SLOT_CAPACITY`).
+    #[inline(always)]
+    pub fn staged_slot(self) -> u16 {
+        debug_assert!(self.slot.index() <= usize::from(u16::MAX));
+        self.slot.word() as u16
+    }
+
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
             receiver: receiver.raw(),
             holder: NO_FIELD_HOLDER,
@@ -33,7 +43,7 @@ impl FieldCache {
     /// id beside its shape. The layout is left out where the receiver is not of its exact shape
     /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.
     #[inline(always)]
-    pub(in crate::vm) fn own_formed(receiver: &Object, slot: u16) -> Self {
+    pub(in crate::vm) fn own_formed(receiver: &Object, slot: SlotIndex) -> Self {
         let shape = receiver.shape();
         let holder_id = if receiver.exact_shape() == shape {
             receiver.layout_id()
@@ -41,7 +51,7 @@ impl FieldCache {
             NO_FIELD_HOLDER_LAYOUT
         };
         Self {
-            receiver: shape,
+            receiver: shape.raw(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id,
@@ -85,14 +95,14 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// The prototype holding the accessor, or `OWN_ACCESSOR` for the receiver itself, whose
     /// own slot each receiver of the shape fills with its own accessor.
     pub(in crate::vm) holder: Value,
-    pub(in crate::vm) slot: u16,
+    pub(in crate::vm) slot: SlotIndex,
     /// Where the holder's shape keeps the accessor at `slot` (`SlotAccessor`): the shape the
     /// entry proves (the receiver's for `OWN_ACCESSOR`, else the prototype holder's, which the
     /// cell covers) fixes it.
     pub(in crate::vm) slot_accessor: SlotAccessor,
-    /// The validity cell of the chain from `prototype` to `holder` (`Vm::chain_cell`); for an
-    /// own accessor, of no prototype.
-    pub(in crate::vm) cell: crate::heap::ChainCell,
+    /// The fact the entry rests on (`FieldFactTables::resting`): the holder's values and the chain
+    /// from `prototype` to `holder`. `None` for an own accessor, which rests on no prototype.
+    pub(in crate::vm) fact: Option<FieldKey>,
     /// The site's next older entry in `Vm::accessor_fields`, or `NO_ACCESSOR_FIELD`.
     pub(in crate::vm) next: u32,
     /// The accessor function whose call `answer` stands for, or undefined: a read site's
@@ -103,6 +113,20 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// What the call of `getter` on a receiver of the entry's layout does, without a call
     /// (getters-as-calls.md, trivial accessors).
     pub(in crate::vm) answer: AccessorForward,
+}
+
+impl AccessorFieldCache {
+    /// Whether this entry rests on `key`.
+    pub(in crate::vm) fn rests_on(&self, key: FieldKey) -> bool {
+        self.fact == Some(key)
+    }
+
+    /// Empties the entry once its fact retired: no receiver's layout is `NO_FIELD_RECEIVER`, so it answers nothing.
+    pub(in crate::vm) fn forget(&mut self) {
+        self.receiver = NO_FIELD_RECEIVER;
+        self.layout = NO_FIELD_RECEIVER;
+        self.fact = None;
+    }
 }
 
 /// What an accessor entry's function does for a receiver of its layout
@@ -123,6 +147,145 @@ pub enum AccessorForward {
 
 /// A cache site without an accessor entry (`Vm::accessor_field_indices`).
 pub(in crate::vm) const NO_ACCESSOR_FIELD: u32 = object::MRU_CHAIN_END;
+
+/// The fact a field entry rests on: the values of `holder_shape` (`NO_FIELD_RECEIVER` for an add, which proves the
+/// layouts of its chain alone), and the chain of `depth` prototypes from the receiver prototype `link`. Its dependent
+/// (`Vm::field_fact_dependent`) retires when any of them changes, and then empties the entries resting on it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::vm) struct FieldKey {
+    /// The holder shape whose values the fact holds; `None` for an add's chain alone.
+    holder_shape: Option<ShapeId>,
+    link: ProtoLink,
+    depth: u8,
+}
+
+impl FieldKey {
+    /// The fact of an add's prototype chain of `depth` shapes from `link`.
+    pub(in crate::vm) fn chain(link: ProtoLink, depth: u8) -> Self {
+        Self { holder_shape: None, link, depth }
+    }
+
+    /// The fact of an accessor on a holder of `holder_shape`, `depth` prototypes above a receiver whose prototype is `link`.
+    pub(in crate::vm) fn holder(holder_shape: ShapeId, link: ProtoLink, depth: u8) -> Self {
+        Self { holder_shape: Some(holder_shape), link, depth }
+    }
+
+    /// The holder shape whose values the fact holds, if it has one.
+    pub(in crate::vm) fn holder_shape(self) -> Option<ShapeId> {
+        self.holder_shape
+    }
+
+    /// The prototype link the fact's chain starts from.
+    pub(in crate::vm) fn link(self) -> ProtoLink {
+        self.link
+    }
+
+    /// The number of prototypes the fact's chain covers.
+    pub(in crate::vm) fn depth(self) -> u8 {
+        self.depth
+    }
+}
+
+/// What a field entry rests on, by where it sits: an add set (by index), a keyed add (by index), an accessor entry
+/// or an inherited entry (by index). Entries move within their tables, so a record names a place and the entry there is
+/// checked against the key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::vm) enum FieldRest {
+    Add(usize),
+    Keyed(usize),
+    Accessor(usize),
+    Inherited(usize),
+}
+
+impl InheritedFieldCache {
+    /// The fact the entry rests on: the chain of `depth` prototypes from `prototype`, and for a data answer the
+    /// holder shape's values as well.
+    pub(in crate::vm) fn fact(&self) -> FieldKey {
+        match self.answer {
+            InheritedFieldAnswer::Slot(_) => FieldKey::holder(self.constant_shape, self.prototype, self.depth),
+            InheritedFieldAnswer::Absent => FieldKey::chain(self.prototype, self.depth),
+        }
+    }
+
+    /// Whether this entry answers and rests on `key`.
+    pub(in crate::vm) fn rests_on(&self, key: FieldKey) -> bool {
+        self.receiver != NO_FIELD_RECEIVER && self.fact() == key
+    }
+
+    /// Empties the entry once its fact retired: no receiver's shape is `NO_FIELD_RECEIVER`, so it answers nothing.
+    pub(in crate::vm) fn forget(&mut self) {
+        self.receiver = NO_FIELD_RECEIVER;
+    }
+}
+
+/// The field tables a fact's dependent empties entries of. Behind one cell (`FieldSites::tables`), so the dependent holds
+/// it weakly and its clear reaches the entries without the site table.
+pub(in crate::vm) struct FieldFactTables {
+    pub(in crate::vm) add_sets: Vec<FieldAddCacheSet>,
+    /// Keyed adds, direct-mapped by source shape and atom (`shape_key_index`).
+    pub(in crate::vm) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
+    /// Accessor reads, each site's chain linked newest first through `next` (`FieldSites::accessor_indices`).
+    pub(in crate::vm) accessors: Vec<AccessorFieldCache>,
+    /// Inherited reads, each site's chain linked newest first through `next` (`FieldSites::inherited_indices`).
+    pub(in crate::vm) inherited: Vec<InheritedFieldCache>,
+    /// The places whose entries rest on each fact, each place once.
+    resting: FxHashMap<FieldKey, Vec<FieldRest>>,
+}
+
+impl FieldFactTables {
+    pub(in crate::vm) fn new() -> Self {
+        Self {
+            add_sets: Vec::new(),
+            keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
+            accessors: Vec::new(),
+            inherited: Vec::new(),
+            resting: FxHashMap::default(),
+        }
+    }
+
+    /// Appends an empty add set and returns its index.
+    pub(in crate::vm) fn new_add_set(&mut self) -> usize {
+        self.add_sets.push(FieldAddCacheSet::EMPTY);
+        self.add_sets.len() - 1
+    }
+
+    /// Records that the entry at `rest` rests on `key`.
+    pub(in crate::vm) fn rest(&mut self, key: FieldKey, rest: FieldRest) {
+        let places = self.resting.entry(key).or_default();
+        if !places.contains(&rest) {
+            places.push(rest);
+        }
+    }
+
+    /// Empties the entries resting on `key` (the dependent of `key` retired): each place named for it is visited once,
+    /// and the entries there that rest on `key` are emptied.
+    pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey) {
+        for rest in self.resting.remove(&key).unwrap_or_default() {
+            match rest {
+                FieldRest::Add(set) => {
+                    if let Some(set) = self.add_sets.get_mut(set) {
+                        set.forget_resting_on(key);
+                    }
+                }
+                FieldRest::Keyed(index) => {
+                    if self.keyed_adds[index].rests_on(key) {
+                        self.keyed_adds[index] = FieldAddCache::EMPTY;
+                    }
+                }
+                FieldRest::Accessor(index) => {
+                    if let Some(entry) = self.accessors.get_mut(index) && entry.rests_on(key) {
+                        entry.forget();
+                    }
+                }
+                FieldRest::Inherited(index) => {
+                    if let Some(entry) = self.inherited.get_mut(index) && entry.rests_on(key) {
+                        entry.forget();
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Receiver shapes one site's inherited entries remember: a method inherited from beyond the
 /// immediate prototype read on instances of several subclasses (DeltaBlue's constraints)
@@ -151,7 +314,7 @@ pub(in crate::vm) const NO_INHERITED_FIELD: u32 = object::MRU_CHAIN_END;
 // the streams' five with room and halves the sixteen an inherited read keeps.
 pub(in crate::vm) const FIELD_ADD_CACHE_MAX_PROTO_DEPTH: usize = 8;
 
-/// Bits of a keyed add's index into `Vm::keyed_adds`.
+/// Bits of a keyed add's index into `FieldFactTables::keyed_adds`.
 pub(in crate::vm) const KEYED_ADD_INDEX_BITS: u32 = 8;
 
 /// Keyed adds the VM remembers, direct-mapped by source shape and key: express's JSON body
@@ -166,7 +329,7 @@ pub(in crate::vm) const FIELD_ADD_CACHE_WAYS: usize = 4;
 pub(in crate::vm) const EMPTY_CACHE: FieldCache = FieldCache {
     receiver: field_cache_layout::EMPTY.receiver,
     holder: field_cache_layout::EMPTY.holder,
-    slot: field_cache_layout::EMPTY.slot as u16,
+    slot: SlotIndex::from_word(field_cache_layout::EMPTY.slot),
     holder_id: field_cache_layout::EMPTY.holder_id,
 };
 
@@ -178,7 +341,7 @@ impl site_table::SiteEntry for FieldCache {
         FieldCacheWords::encode(
             self.receiver,
             self.holder,
-            u32::from(self.slot),
+            self.slot.word(),
             self.holder_id,
         )
     }
@@ -188,7 +351,7 @@ impl site_table::SiteEntry for FieldCache {
         Self {
             receiver,
             holder,
-            slot: slot as u16,
+            slot: SlotIndex::from_word(slot),
             holder_id,
         }
     }

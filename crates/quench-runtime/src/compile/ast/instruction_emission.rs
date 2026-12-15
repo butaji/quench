@@ -1,6 +1,16 @@
 //! Function compiler core: instruction emission.
 
 use super::*;
+use crate::bytecode::{Emit, Pc};
+
+/// The JS frontend states its instructions through the shared `Emit` constructors, so the
+/// `Operations` combinators (`get_field`, `jump_if`) apply to it as they do to the Lua frontend.
+impl Emit for FunctionCompiler<'_, '_> {
+    #[inline]
+    fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
+        Pc::from(self.emit(op, a, b, c, imm))
+    }
+}
 
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn clear_statement_completion(&mut self) {
@@ -10,16 +20,16 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             StatementCompletion::Ignored | StatementCompletion::Suppress(_) => return,
         };
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, target, undefined, 0, 0);
+        self.emit(Op::Move, target, undefined, Register::from_raw(0), 0);
     }
 
     pub(super) fn record_statement_completion(&mut self, value: Register) {
         match self.statement_completion {
             StatementCompletion::Track(target) => {
-                self.emit(Op::Move, target, value, 0, 0);
+                self.emit(Op::Move, target, value, Register::from_raw(0), 0);
             }
             StatementCompletion::Finally { current, .. } => {
-                self.emit(Op::Move, current, value, 0, 0);
+                self.emit(Op::Move, current, value, Register::from_raw(0), 0);
             }
             StatementCompletion::Ignored | StatementCompletion::Suppress(_) => {}
         }
@@ -51,7 +61,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         imm: u32,
     ) -> usize {
         let c = self.owner.emitted_cache_site(op, b, c, imm);
-        let instruction = Instr::try_new(op, a, b, c, imm)
+        let instruction = Instr::try_new(op, a.raw(), b.raw(), c.raw(), imm)
             .unwrap_or_else(|| self.wide_instruction(op, a, b, c, imm));
         self.code.push(instruction);
         let at = self.code.len() - 1;
@@ -71,10 +81,16 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         c: Register,
         imm: u32,
     ) -> Instr {
-        self.store_wide_instruction(WideInstruction::new(op, a, b, c, imm))
+        self.store_wide_instruction(WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm))
             .unwrap_or_else(|| {
                 self.reject_packed_domain("wide instruction index exceeds its encoded domain");
-                Instr::new(Op::Nop, 0, 0, 0, 0)
+                Instr::new(
+                    Op::Nop,
+                    0,
+                    0,
+                    0,
+                    0,
+                )
             })
     }
 
@@ -171,7 +187,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn literal(&mut self, value: Constant) -> Register {
         let dst = self.reg();
         let id = self.owner.constant(value);
-        self.emit(Op::LoadConst, dst, 0, 0, id);
+        self.emit(
+            Op::LoadConst,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            id,
+        );
         dst
     }
 
@@ -218,7 +240,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         };
         let id = self.owner.compile_plain_function(function, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, id);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            id,
+        );
         if default_export {
             self.initialize_default_export(function, dst);
         } else if let Some(identifier) = &function.id {
@@ -228,7 +256,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
                 && self.active_lexical_binding(atom).is_none()
                 && let Some(slot) = self.regs.local_slots.get(&atom).copied()
             {
-                self.emit(Op::StoreVarBinding, dst, 0, 0, u32::from(slot));
+                self.emit(
+                    Op::StoreVarBinding,
+                    dst,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    u32::from(slot),
+                );
             } else {
                 self.initialize_atom(atom, dst);
             }

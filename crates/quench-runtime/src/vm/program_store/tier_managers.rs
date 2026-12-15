@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 
 /// A JavaScript function's memo entry: its depth, payload-free (`DepthState`). No JS residual is installed yet, so the
 /// entry reaches only depth zero and its compiling states.
@@ -74,6 +75,11 @@ impl Default for WasmModuleTier {
     }
 }
 
+/// Whether a Wasm function with `runs` entries is due its root compile (`Interpreter -> Stencil`).
+fn wasm_root_due(tiers: &Tiers, runs: u32) -> bool {
+    promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Stencil, tiers)
+}
+
 impl JitTierManager {
     /// Advance the Wasm call-hotness state. Both the lane handoff and the
     /// ordinary dispatcher call this transition owner, so the threshold and
@@ -81,22 +87,26 @@ impl JitTierManager {
     pub(super) fn note_wasm_entry(
         &mut self,
         tiers: &Tiers,
+        unit_runs: &[std::cell::Cell<u32>],
         function: u32,
         lane_handoff: bool,
     ) -> bool {
         let Some(state) = self.wasm_mut_or_default(function) else {
             return false;
         };
-        let WasmTierState::Counting(count) = *state else {
+        let Some(runs) = unit_runs.get(function as usize) else {
             return false;
         };
-        let count = count.saturating_add(1);
-        if lane_handoff && count >= tiers.wasm.promotion_entries {
-            return true;
-        }
-        if count < tiers.wasm.promotion_entries {
-            *state = WasmTierState::Counting(count);
+        if !matches!(state, WasmTierState::Counting) {
             return false;
+        }
+        let count = runs.get().saturating_add(1);
+        runs.set(count);
+        if !wasm_root_due(tiers, count) {
+            return false;
+        }
+        if lane_handoff {
+            return true;
         }
         *state = WasmTierState::Attempted;
         true
@@ -104,14 +114,22 @@ impl JitTierManager {
 
     /// `note_wasm_tier_backedges`'s transition: one more observation, held below the
     /// threshold.
-    pub(super) fn note_wasm_backedges(&mut self, tiers: &Tiers, function: u32) {
+    pub(super) fn note_wasm_backedges(
+        &mut self,
+        tiers: &Tiers,
+        unit_runs: &[std::cell::Cell<u32>],
+        function: u32,
+    ) {
         let Some(state) = self.wasm_mut_or_default(function) else {
             return;
         };
-        if let WasmTierState::Counting(count) = state {
-            *count = count
-                .saturating_add(1)
-                .min(tiers.wasm.promotion_entries - 1);
+        let Some(runs) = unit_runs.get(function as usize) else {
+            return;
+        };
+        // Credit one observation, held below the threshold: the entry that reaches it claims it.
+        let next = runs.get().saturating_add(1);
+        if matches!(state, WasmTierState::Counting) && !wasm_root_due(tiers, next) {
+            runs.set(next);
         }
     }
 

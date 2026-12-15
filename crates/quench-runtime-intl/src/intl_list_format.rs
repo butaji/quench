@@ -174,9 +174,8 @@ impl Vm {
             self.set_property(object, atom, value)?;
             values.push(object);
         }
-        Ok(
-            self.allocate_new_array(Self::empty_object(self.array_prototype_for_realm(self.realm.globals)), values),
-        )
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Ok(self.allocate_array_of(prototype, &values))
     }
 
     fn list_format_parts(

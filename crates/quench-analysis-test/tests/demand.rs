@@ -15,7 +15,8 @@ fn wrapping(source: &str, name: &str) -> usize {
     let context = DecodeContext::of(&program);
     let operation = |pc: usize| {
         let instruction = code[pc];
-        if let Some(Operation::Number(step @ NumberOperation::IncDec(_))) = Operation::<(), ()>::decode(instruction, context) {
+        let number = Operation::<(), ()>::decode(instruction, context).and_then(Operation::as_number);
+        if let Some(step @ NumberOperation::IncDec(_)) = number.map(|number| number.0) {
             return Some(step);
         }
         if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {

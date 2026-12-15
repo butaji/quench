@@ -68,7 +68,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> 
         let Some(register) = row.defined_register() else {
             continue;
         };
-        let at = usize::from(register);
+        let at = register.index();
         let op = instruction.op();
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
@@ -79,7 +79,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> 
     };
     let wrapped = wraps.wrapping.iter().map(|pc| code[pc]);
     for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
-        let at = usize::from(register);
+        let at = register.index();
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
     if index != module.entry {
@@ -93,7 +93,7 @@ fn parameter_reps(module: &Module<'_>, index: u32, reps: &mut [Reps]) -> Result<
     let function = module.program.function(solve.source as usize);
     if let Some(Some(entry)) = solve.before.first() {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
-            let at = usize::from(home);
+            let at = home.index();
             let rep = homes::rep_of(&module.stage(), entry.slots[at])
                 .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             reps[at] = reps[at].with(rep)?;
@@ -121,7 +121,7 @@ fn definition_reps(
         let Some(Some(after)) = solved.before.get(next) else {
             continue;
         };
-        let slot = after.slots[usize::from(register)];
+        let slot = after.slots[register.index()];
         let rep = homes::rep_of(&stage, slot).or_else(|why| {
             let masks = module.program.register_root_masks(solved.source);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
@@ -140,8 +140,8 @@ fn definition_reps(
 fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
     let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
         (Some(register), Some(Some(before))) => {
-            let slot = before.slots[usize::from(register)];
-            homes::int32_slot(slot) && reps[usize::from(register)].at(slot) == Some(Rep::Int32)
+            let slot = before.slots[register.index()];
+            homes::int32_slot(slot) && reps[register.index()].at(slot) == Some(Rep::Int32)
         }
         (Some(_), _) => false,
         (None, _) => homes::constant_is_int32(module.program, operand),
@@ -190,7 +190,7 @@ impl Signature {
             self.params.push(types::I64);
         }
         for (position, home) in homes {
-            let at = usize::from(home);
+            let at = home.index();
             let slot = entry.map_or(quench_runtime::staged::abstract_frame::Slot::UNSET, |row| row.slots[at]);
             let Some(rep) = self.reps[at].at(slot) else { continue };
             let Some(ty) = homes::machine(rep) else { continue };
@@ -264,7 +264,7 @@ impl<'f> Definer<'_, '_, 'f> {
         }
         for ((&(_, home), &rep), value) in self.signature.homes.iter().zip(&self.signature.passed).zip(params) {
             // A passed value is of its home's class, so no other class's home refuses it.
-            let _ = homes::define(self.builder, &self.vars[usize::from(home)], value, rep);
+            let _ = homes::define(self.builder, &self.vars[home.index()], value, rep);
         }
         if let Some(first) = self.blocks[0] {
             code::jump(self.builder, first, &[]);

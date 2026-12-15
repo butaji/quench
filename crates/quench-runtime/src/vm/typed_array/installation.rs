@@ -125,12 +125,7 @@ impl Vm {
 
     /// The `buffer`, `byteLength`, `byteOffset` and `length` accessors of `%TypedArray%.prototype`.
     fn install_typed_array_getters(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        for (name, native) in [
-            ("buffer", Native::TypedArrayBufferGetter),
-            ("byteLength", Native::TypedArrayByteLengthGetter),
-            ("byteOffset", Native::TypedArrayByteOffsetGetter),
-            ("length", Native::TypedArrayLengthGetter),
-        ] {
+        for (name, native) in super::accessors::GEOMETRY_GETTERS {
             let getter = self.native_with_realm(native, Value::NULL, self.realm.globals);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             let atom = self.intern_atom(name);

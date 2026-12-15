@@ -8,7 +8,6 @@ use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
 use quench_runtime::Value;
-use quench_runtime::vm::engine_types::Admission;
 use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
 use quench_runtime::compile::liveness::RegisterMasks;
 #[cfg(not(feature = "lane"))]
@@ -32,9 +31,12 @@ pub(crate) fn view_in_lane<'a>(
     code: &Function,
     constants: &[Value],
     kind: ProgramKind,
+    typed: bool,
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
+    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -45,9 +47,11 @@ pub(crate) fn view_in_lane<'a>(
         live,
         sites,
         crate::compiled::admission::record_plan(vm, kind),
-        vm.programs.js_jit_diagnostics_enabled(),
         vm.execution.proper_tail_calls,
+        typed,
         vm.programs.tiers(),
+        placement,
+        publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -67,9 +71,12 @@ pub(crate) fn view_in_lane<'a>(
     code: &Function,
     constants: &[Value],
     _kind: ProgramKind,
+    _typed: bool,
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
+    _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     ahead_lane_view(function, code, constants, vm.programs.tiers())
 }
@@ -107,10 +114,10 @@ fn ahead_lane_view(
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
         plain_backward_jump_sites: 0,
-        osr_rejections: None,
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        allocations: Box::new([]),
         speculative_registers: Box::new([]),
         keyed: Default::default(),
         keyed_retired: Default::default(),
@@ -139,7 +146,7 @@ fn body_records(function: &Function, constants: &[Value]) -> Box<[RecordDraft]> 
         .map(|(pc, instruction)| {
             let operand = crate::dispatch_fast::operand_in_lane(instruction, pc, constants)
                 .unwrap_or(LaneOperand { imm: 0 });
-            let c = if instruction.op() as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+            let c = if instruction.op() as u16 == quench_runtime::bytecode::index::ARGUMENT_GET {
                 function.registers
             } else {
                 instruction.c()

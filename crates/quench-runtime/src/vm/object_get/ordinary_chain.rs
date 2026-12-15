@@ -1,6 +1,8 @@
 //! The `[[Get]]` walk of a non-index string key along ordinary records, one shape lookup per
 //! link: the part of `get_property_with_receiver` that needs no exotic handling.
 
+use quench_rows::SlotIndex;
+
 use super::super::object::AtomClass;
 use super::super::{Atom, JsError, PropertyKey, ResidualProgram, Value, Vm};
 use std::ops::ControlFlow;
@@ -73,7 +75,7 @@ impl Vm {
                 {
                     return Some(self.chain_slot_read(object, data, slot));
                 }
-                _ if data.has_side_descriptors(self.heap.extras_arena()) || self.needs_meta_index_fallback(data) => {
+                _ if data.has_side_descriptors(&self.heap.extras_arena) || self.needs_meta_index_fallback(data) => {
                     return Some(ChainRead::Exotic(object));
                 }
                 _ => {}
@@ -101,7 +103,7 @@ impl Vm {
             return self.ordinary_chain_read(object, atom);
         }
         // A proof's shape is an ordinary one; side descriptors could name the key off it.
-        let inherits = !data.has_side_descriptors(self.heap.extras_arena()) && !self.needs_meta_index_fallback(data);
+        let inherits = !data.has_side_descriptors(&self.heap.extras_arena) && !self.needs_meta_index_fallback(data);
         if let Some(read) = self.proved_answer(data, key, inherits)? {
             return Some(read);
         }
@@ -158,7 +160,7 @@ impl Vm {
             // without the walk.
             Some(SymbolLoadAnswer::Getter { hops, slot }) if inherits || hops == 0 => {
                 let holder = self.proved_holder(data, key, hops)?;
-                self.slot_attributes(holder, slot as usize)
+                self.slot_attributes(holder, SlotIndex::from_word(slot))
                     .filter(|attributes| attributes.accessor)
                     .map(|attributes| ChainRead::Getter(attributes.getter))
             }
@@ -168,7 +170,7 @@ impl Vm {
     }
 
     /// What the shape-held property at `slot` of `data`, the record of `object`, reads as.
-    fn chain_slot_read(&self, object: Value, data: &crate::heap::Object, slot: usize) -> ChainRead {
+    fn chain_slot_read(&self, object: Value, data: &crate::heap::Object, slot: SlotIndex) -> ChainRead {
         if self.shape_may_have_accessors(data.shape())
             && let Some(attributes) = self.slot_attributes(data, slot)
             && attributes.accessor
@@ -201,14 +203,14 @@ impl Vm {
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
         if let Some(array) = self.heap.array(target)
-            && !array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+            && !array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
         {
             let index =
                 super::super::object_static::array_index(self.heap.string(key)?.host_string());
             if let Some(index) = index {
                 // A present dense element is an own data property; any other index is the general read's.
                 let element = array
-                    .element_at(index as usize, self.heap.extras_arena(), self.heap.element_arena())
+                    .element_at(index as usize, &self.heap.extras_arena, &self.heap.element_arena)
                     .filter(|element| !element.is_deleted());
                 return element.map(ChainRead::Value);
             }

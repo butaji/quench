@@ -2,6 +2,7 @@
 //! so the b-jit stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter
 //! and the specializers use.
 
+use crate::bytecode::Atom;
 use super::value::TypeofKind;
 use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
@@ -178,17 +179,10 @@ pub trait Frame<S: Stage> {
         None
     }
 
-    /// The heap's array and object record tables and its collection epoch, where the frame reads
-    /// live records (the interpreter's lane); `None` where it does not, leaving a row that needs
-    /// them to its call-out.
+    /// The heap's for-in valid-flag table, where the frame reads its live for-in states (the
+    /// interpreter's lane); `None` where it does not, leaving a row that needs it to its call-out.
     #[inline]
-    fn heap_records(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word, S::Word)> {
-        None
-    }
-
-    /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
-    #[inline]
-    fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+    fn for_in_valid_flags(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
@@ -211,7 +205,7 @@ pub trait Frame<S: Stage> {
         &mut self,
         _stage: &mut S,
         _object: S::Word,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: S::Word,
         _proof: S::Proof,

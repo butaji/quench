@@ -28,7 +28,7 @@ impl Vm {
         // A namespace answers by its bindings and a proxy by its handler: no tier below
         // records either, so neither walks them.
         if receiver.has_exotic_access()
-            && (receiver.is_module_namespace(self.heap.extras_arena()) || self.proxy_parts(object).is_some())
+            && (receiver.is_module_namespace(&self.heap.extras_arena) || self.proxy_parts(object).is_some())
         {
             return FieldCacheProbe::Ineligible;
         }
@@ -61,16 +61,13 @@ impl Vm {
     /// `primary_own_field_store_hit::<false>` makes first.
     #[inline(always)]
     pub(super) fn primary_site_store(&mut self, object: Value, value: Value, site: u16) -> bool {
-        let Some(records) = self.heap.object_record_base() else {
-            return false;
-        };
         let offset =
             usize::from(site) as u64 * super::super::NATIVE_FIELD_CACHE_LAYOUT.entry_size as u64;
         // SAFETY: as `primary_own_field_hit`, with the heap that owns the record table.
         unsafe {
             crate::staged::concrete_site_store(
                 &self.heap,
-                (self.active.field_entries as u64, records as u64),
+                self.active.field_entries as u64,
                 object,
                 offset,
                 value,
@@ -91,7 +88,7 @@ impl Vm {
         // SAFETY: as for `cached_field_hit`; the exact match rules out a dictionary.
         unsafe {
             self.heap
-                .own_field_hit(receiver, cache.receiver, cache.slot)
+                .own_field_hit(receiver, cache.receiver, cache.staged_slot())
         }
     }
 
@@ -106,7 +103,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint's shape is an own entry's.
         unsafe {
             self.heap
-                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.slot)
+                .own_field_hint_hit::<FORM>(receiver, hint.receiver, hint.staged_slot())
         }
     }
 
@@ -154,7 +151,7 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id))
         {
-            Some(holder) if cached_holder_matches(holder, entry.holder) => FieldCache {
+            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) => FieldCache {
                 receiver: receiver.hint_layout().raw(),
                 holder: holder.hint_layout().raw(),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,
@@ -196,7 +193,7 @@ impl Vm {
         // SAFETY: as for `record_field_entry_hit`: the holder's exact shape holds the slot.
         Some(unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(cache.slot))
+                .holder_property_get_flat(holder, cache.slot.index())
         })
     }
 
@@ -224,7 +221,7 @@ impl Vm {
         if attributes.accessor || (STORES && !attributes.writable) {
             return None;
         }
-        Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
+        (slot.index() < FIELD_CACHE_SLOT_CAPACITY).then(|| FieldCache::own(shape, slot))
     }
 
     /// The field cache entry of the active program's `site`.

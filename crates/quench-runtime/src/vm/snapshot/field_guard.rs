@@ -172,6 +172,9 @@ macro_rules! vm_field_guard {
                 program: _,
             },
             with_stack: _,
+            placements: _,
+            unpublished_placements: _,
+            region_records: _,
             startup_intrinsics: _,
             scope: ScopeState {
                 with_entered: _,
@@ -192,6 +195,7 @@ macro_rules! vm_field_guard {
                 typed_array_geometry: _,
                 array_iteration: _,
                 collection_iteration: _,
+                iteration_fuses: _,
                 for_in: _,
                 json_plain: _,
                 promise_then_memo: _,
@@ -246,6 +250,8 @@ macro_rules! vm_field_guard {
             method: MethodSites {
                 caches: _,
                 megamorphic: _,
+                owners: _,
+                resting: _,
             },
             descriptors: _,
             module: ModuleState {

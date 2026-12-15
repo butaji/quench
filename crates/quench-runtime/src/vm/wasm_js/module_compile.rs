@@ -1,6 +1,7 @@
 //! WebAssembly JS API: module compile.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     /// `WebAssembly.Module.exports(module)`: a descriptor array of the module's exports.
@@ -51,7 +52,7 @@ impl Vm {
         let mut values = Vec::with_capacity(sections.len());
         for bytes in sections {
             let length = bytes.len();
-            values.push(self.new_array_buffer_cell(bytes.into(), false, length, false, false));
+            values.push(self.new_array_buffer_cell(bytes.into(), BufferState::Fixed));
         }
         Ok(self.new_array(values))
     }
@@ -90,16 +91,13 @@ impl Vm {
         let Some((buffer, range)) = self.wasm_source_range(source) else {
             return Err(self.wasm_source_argument_error(p, consumer));
         };
-        let Some(Cell::ArrayBuffer {
-            bytes, detached, ..
-        }) = self.heap.get(buffer)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer) else {
             return Ok(f(&mut *self.host, &[]));
         };
         let read = bytes.read();
         Ok(f(
             &mut *self.host,
-            if *detached {
+            if state.detached() {
                 &[]
             } else {
                 read.get(range).unwrap_or_default()
@@ -110,7 +108,8 @@ impl Vm {
     /// The buffer and byte range a buffer source covers; `None` for any other value.
     fn wasm_source_range(&self, source: Value) -> Option<(Value, std::ops::Range<usize>)> {
         match self.heap.get(source) {
-            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
+            Some(Cell::ArrayBuffer { state, .. }) if state.shared() => None,
+            Some(Cell::ArrayBuffer { .. } | Cell::TypedArray { .. }) => {
                 self.embedding_buffer_range(source)
             }
             _ => None,

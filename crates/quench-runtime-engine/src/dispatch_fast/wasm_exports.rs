@@ -32,7 +32,7 @@ pub(super) struct LaneExportCall {
 impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall {
     type Resume = Resumed;
     type Export = LaneExport;
-    type Pending = PendingGeneralCall;
+    type Pending = CallRecord;
     type Value = Value;
     #[inline(always)]
     fn admits(&mut self) -> bool {
@@ -49,7 +49,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // SAFETY: the call's window is registers of the running function, read before any
         // activation becomes a frame.
         let args = unsafe { call_window_in_lane(r, i) };
-        self.call = vm.wasm_export_frame_call(r.get(i.b), args);
+        self.call = vm.wasm_export_frame_call(r.get(Register::from_raw(i.b)), args);
         let &Some((program, function, ..)) = &self.call else {
             return None;
         };
@@ -121,34 +121,38 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // one sets aside as a frame call into another program does (`push_frame_call_in_lane`).
         let caller_program = unsafe { (*cx).program };
         enter_program_in_lane(cx, program);
-        let call_guard = match vm.push_wasm_frame_over(&callee_code, function, env, encoded) {
-            Ok(guard) => guard,
+        let (callee, call_guard) = match vm.push_wasm_frame_over(&callee_code, function, env, encoded) {
+            Ok(pushed) => pushed,
             Err(error) => return trap_export_frame(vm, cx, ip, caller_program, error),
         };
         let saved = enter_export_program(cx, program, callee_code);
         // SAFETY: the general loop's pending calls outlive the lane run.
         unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-            caller,
-            caller_cursor: None,
-            call_pc: call_pc as u32,
-            destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
-            completion: CallCompletion::WasmExport(result),
-            returns,
-            call_guard: Some(call_guard),
-            caller_program: Some(saved),
+            callee,
+            record: CallRecord {
+                caller,
+                caller_cursor: None,
+                call_pc: call_pc as u32,
+                destination: quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK),
+                completion: CallCompletion::WasmExport(result),
+                returns,
+                call_guard: Some(call_guard),
+                caller_program: Some(saved),
+            },
         });
         // The pushed frame's guard narrows the activations the thread admits.
         vm.lane_stack.refresh_activation_limit();
         enter_frame_in_lane(cx, caller + 1, 0)
     }
     #[inline(always)]
-    fn retire_frame(&mut self) -> PendingGeneralCall {
+    fn retire_frame(&mut self) -> CallRecord {
         let (cx, vm) = (self.cx, unsafe { vm(self.cx) });
         // SAFETY: the general loop's pending calls outlive the lane run.
-        let mut call = unsafe { &mut *(*cx).pending }
+        let (callee, mut call) = unsafe { &mut *(*cx).pending }
             .pop()
-            .expect("the export's frame has its pending call");
-        vm.retire_wasm_frame();
+            .expect("the export's frame has its pending call")
+            .split();
+        vm.retire_wasm_frame(callee);
         let saved = call
             .caller_program
             .take()
@@ -166,25 +170,25 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         call
     }
     #[inline(always)]
-    fn export_value(&mut self, call: &PendingGeneralCall, value: Value) -> Value {
+    fn export_value(&mut self, call: &CallRecord, value: Value) -> Value {
         let CallCompletion::WasmExport(result) = call.completion else {
             unreachable!("the caller tested the completion")
         };
         unsafe { vm(self.cx) }.wasm_export_result(value, result)
     }
     #[inline]
-    fn caller_returns(call: &PendingGeneralCall) -> bool {
+    fn caller_returns(call: &CallRecord) -> bool {
         call.returns
     }
     #[inline(always)]
-    fn complete_caller(&mut self, call: PendingGeneralCall, value: Value) -> Resumed {
+    fn complete_caller(&mut self, call: CallRecord, value: Value) -> Resumed {
         // The caller completes too, at its call record, as a returning frame call's does
         // (`return_script_frame_in_lane`).
         let (_, call_ip, _) = frame_state_in_lane(self.cx, call.caller, call.call_pc as usize);
-        Resumed::Exit(return_script_frame_in_lane(self.cx, call_ip, value, true))
+        Resumed::Exit(return_script_frame_in_lane(self.cx, call_ip, value))
     }
     #[inline(always)]
-    fn resume_caller(&mut self, call: PendingGeneralCall, value: Value) -> Resumed {
+    fn resume_caller(&mut self, call: CallRecord, value: Value) -> Resumed {
         unsafe { vm(self.cx) }.write(call.caller, call.destination, value);
         enter_script_frame_in_lane(self.cx, call.caller)
     }
@@ -227,7 +231,7 @@ fn export_storage_admitted(vm: &Vm, frame_storage_bytes: usize) -> bool {
 fn export_activation_admitted(vm: &Vm, count: usize) -> bool {
     let stack = &vm.lane_stack;
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         stack.entry_room(0, 1, 0),
     ) && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
 }
@@ -368,5 +372,5 @@ fn trap_export_frame(
     // SAFETY: the context's program, the caller's again, outlives the lane run.
     let error = vm.trap_raised_in_javascript(unsafe { &*(*cx).code }, error);
     vm.lane.completion.raise(error);
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }

@@ -136,8 +136,7 @@ pub(super) struct FunctionFrame<'s> {
     pub(super) scopes: super::capture_scope::ScopeChain,
     pub(super) function_id: u32,
     pub(super) super_flags: (bool, bool),
-    pub(super) async_function: bool,
-    pub(super) generator: bool,
+    pub(super) kind: FunctionKind,
     pub(super) parameter_arguments_slot: Option<u16>,
     pub(super) parameter_local_count: usize,
     pub(super) with_depth: u16,
@@ -174,8 +173,8 @@ impl RegisterState {
             clobbered_locals.checked_insert(usize::from(slot));
         }
         // The register after the promoted locals holds `undefined` for plain-call receivers.
-        let shared_undefined = promoted_local_slots.len() as Register;
-        let local_register_count = shared_undefined + 1;
+        let shared_undefined = Register::from_raw(promoted_local_slots.len() as u16);
+        let local_register_count = shared_undefined.offset(1);
         Self {
             next_reg: local_register_count,
             max_reg: local_register_count,
@@ -352,7 +351,7 @@ pub(super) struct FunctionCompiler<'a, 'b> {
     pub(super) parameters: ParameterState,
     pub(super) modes: ScopeModes,
     pub(super) this_override: Option<Register>,
-    pub(super) class_initializer: bool,
+    pub(super) kind: FunctionKind,
     pub(super) statement_completion: StatementCompletion,
     /// What capture scopes and lexical slot sets are derived from (`capture::CaptureMemos`).
     capture_memo: capture::CaptureMemos,
@@ -364,8 +363,6 @@ pub(super) struct FunctionCompiler<'a, 'b> {
     pub(super) literal_singletons: Vec<u32>,
     pub(super) bookkeeping: Bookkeeping,
     pub(super) strict: bool,
-    pub(super) async_function: bool,
-    pub(super) generator: bool,
     pub(super) with_depth: u16,
     pub(super) owner: &'a mut Compiler<'b>,
 }
@@ -439,15 +436,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             supers: SuperState::new(frame.super_flags),
             modes: ScopeModes::new(frame.with_depth),
             this_override: None,
-            class_initializer: false,
+            kind: frame.kind,
             statement_completion: StatementCompletion::Ignored,
             capture_memo: Default::default(),
             capture_folds: std::rc::Rc::new([]),
             literal_singletons: Vec::new(),
             bookkeeping: Bookkeeping::new(),
             strict: false,
-            async_function: frame.async_function,
-            generator: frame.generator,
             with_depth: frame.with_depth,
             owner,
         }

@@ -53,7 +53,7 @@ fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::
         .and_then(program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics(&vm.specializations().borrow());
-    (thrown, osr.native_region_runs)
+    (thrown, osr.runs)
 }
 /// Runs `source` interpreted and compiled with lane OSR, and returns the compiled output,
 /// equal to the interpreter's, and the OSR diagnostics of the function named `function`.
@@ -73,7 +73,7 @@ pub fn osr_run(
         "compiled output matches the interpreter"
     );
     let osr = native_osr_diagnostics(&vm, &program, function);
-    assert!(osr.native_region_runs > 0, "the loop ran natively: {osr:?}");
+    assert!(osr.runs > 0, "the loop ran natively: {osr:?}");
     let lines = output.borrow().clone();
     (lines, osr)
 }
@@ -126,7 +126,7 @@ fn native_osr_diagnostics(
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == function)
+                .is_some_and(|name| &program.atoms[name.index()] == function)
         })
         .unwrap();
     let views = vm

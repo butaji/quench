@@ -1,6 +1,8 @@
 //! The VM's RegExp matching state (`RegExpState`).
 
 use super::*;
+use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 /// RegExp matching state and the layouts RegExp objects were verified in.
 #[quench_macros::test_visible]
@@ -16,7 +18,7 @@ pub struct RegExpState {
     pub(super) object_header: Option<(Value, crate::heap::InlineObjectHeader)>,
     /// A RegExp receiver shape verified to hold an own writable data `lastIndex` at the paired
     /// slot; derived from shapes, so field-cache invalidation clears it.
-    pub(super) last_index_layouts: Vec<(u32, u32)>,
+    pub(super) last_index_layouts: Vec<(ShapeId, SlotIndex)>,
     /// Derived from shapes, so field-cache invalidation clears it.
     pub(super) builtin_layouts: Vec<regexp::RegExpBuiltinLayout>,
     /// Derived from shapes, so field-cache invalidation clears it.

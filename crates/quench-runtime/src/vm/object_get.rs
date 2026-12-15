@@ -1,3 +1,5 @@
+use quench_rows::SlotIndex;
+
 use super::property_key::PropertyKey;
 use super::*;
 use crate::heap::PrivateBrand;
@@ -27,7 +29,7 @@ mod species_diagnostics;
 #[derive(PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
     shape: ShapeId,
-    slot: usize,
+    slot: SlotIndex,
 }
 
 pub(super) enum DiagnosticProperty {
@@ -370,7 +372,7 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && !self.heap.array(object).is_some_and(|array| array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()))
+            && !self.heap.array(object).is_some_and(|array| array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena))
         {
             return self
                 .heap

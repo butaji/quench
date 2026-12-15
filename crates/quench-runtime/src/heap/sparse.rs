@@ -57,14 +57,9 @@ impl Heap {
         let sparse = self
             .object_mutation(object)
             .and_then(|mut mutation| mutation.take_sparse());
-        self.grow_elements(object, |elements, arena| {
-            let dense_length = elements.values(arena).len();
-            elements.resize(arena, length, Value::DELETED);
-            for (index, value) in sparse.into_iter().flat_map(|elements| elements.values) {
-                if index < length && (index >= dense_length || elements.values(arena)[index].is_deleted()) {
-                    elements.set(arena, index, value);
-                }
-            }
+        let grown = self.object_mutation(object).map_or(0, |mut mutation| {
+            mutation.materialize_dense(length, sparse.into_iter().flat_map(|elements| elements.values))
         });
+        self.charge_grown_elements(grown);
     }
 }

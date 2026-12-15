@@ -1,14 +1,16 @@
 use super::*;
+use super::extras_arena::ExtrasReader;
 
 /// The accounts a serial sweep settles as it releases dead cells, borrowed apart from the
 /// slots and marks it walks.
 struct CellRelease<'heap> {
     properties: &'heap mut ValueArena,
     extras: &'heap mut ExtrasArena,
-    element_arena: &'heap mut ElementArena,
+    elements: &'heap mut ElementArena,
     external_bytes: &'heap mut usize,
     payload_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
+    promise_rare: &'heap mut PromiseRareTable,
 }
 
 /// The free-slot lists a serial sweep lists its released slots in.
@@ -23,17 +25,20 @@ struct FreeSlotLists<'heap> {
 struct SweepSettlement<'heap> {
     properties: &'heap mut ValueArena,
     extras: &'heap mut ExtrasArena,
+    elements: &'heap mut ElementArena,
     external_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
     free_by_slab: &'heap mut Vec<FreeSlotBitmap>,
     free_slabs: &'heap mut Vec<u32>,
+    promise_rare: &'heap mut PromiseRareTable,
 }
 
 impl<'slots> ParallelSweepSlab<'slots> {
     pub(super) fn sweep(
         &mut self,
         marks: &[AtomicU64],
-        extras: &ExtrasArena,
+        extras: &ExtrasReader<'_>,
+        promises: &PromiseRareTable,
         compacts: bool,
     ) -> ParallelSweepResult {
         let mut result = ParallelSweepResult {
@@ -52,7 +57,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
             if Heap::marked(marks, index) {
                 result.record_live(cell, index, compacts, extras);
             } else {
-                result.release_dead(slot, offset, extras);
+                result.release_dead(slot, offset, extras, promises);
             }
         }
         result
@@ -62,7 +67,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
 impl ParallelSweepResult {
     /// Counts a marked cell as live, and its object as an owner to compact when `compacts`
     /// and its property range compacts.
-    fn record_live(&mut self, cell: &Cell, index: usize, compacts: bool, extras: &ExtrasArena) {
+    fn record_live(&mut self, cell: &Cell, index: usize, compacts: bool, extras: &impl ExtrasRead) {
         self.live += 1;
         self.live_payload_bytes += cell.payload_bytes();
         if let Some(object) = cell.object()
@@ -78,11 +83,18 @@ impl ParallelSweepResult {
 
     /// Takes an unmarked cell out of its slot and counts what it held for the settlement; the
     /// slot is listed as free, and a cell that a reference count holds drops on its owner.
-    fn release_dead(&mut self, slot: &mut Slot, offset: usize, extras: &ExtrasArena) {
+    fn release_dead(
+        &mut self,
+        slot: &mut Slot,
+        offset: usize,
+        extras: &impl ExtrasRead,
+        promises: &PromiseRareTable,
+    ) {
         let cell = slot.cell.take().expect("occupied dead sweep slot");
         self.external_bytes = self.external_bytes.saturating_add(cell.external_bytes());
         if let Cell::Promise(promise) = &cell {
-            self.abandoned_contexts.abandon(&promise.record);
+            self.abandoned_contexts.abandon(&promise.record, promises);
+            self.released_promise_rare.extend(promise.record.rare_id());
         }
         if let Some(object) = cell.object() {
             self.released_properties.push(object.properties(extras));
@@ -115,14 +127,18 @@ impl SweepSettlement<'_> {
             external_bytes,
             live_payload_bytes,
             abandoned_contexts,
+            released_promise_rare,
         } = result;
         self.abandoned_contexts.append(abandoned_contexts);
+        for id in released_promise_rare {
+            self.promise_rare.remove(id.get());
+        }
         let freed_cells = free_slots.len();
         if freed_cells > 0 {
             self.list_free_slab(slab, &free_slots, released_properties, external_bytes);
         }
         for record in released_extras {
-            self.extras.release(record);
+            release_extras_record(record, self.extras, self.elements);
         }
         for cell in rc_cells {
             cell.drop_on_owner();
@@ -163,27 +179,30 @@ impl Heap {
             .map(|(base, slots)| ParallelSweepSlab::new(base, slots))
             .collect::<Vec<_>>();
         let mut output = SweepOutput::default();
-        let mut settlement = SweepSettlement {
-            properties: &mut self.properties,
-            extras: &mut self.extras_arena,
-            external_bytes: &mut self.external_bytes,
-            abandoned_contexts: &mut self.abandoned_contexts,
-            free_by_slab: &mut self.free_by_slab,
-            free_slabs: &mut self.free_slabs,
-        };
-
         for batch in slabs.chunks_mut(PARALLEL_SWEEP_SLAB_BATCH_SIZE) {
+            // The workers read the extras and marks; the reader's borrow ends before the
+            // settlement takes its own, so no worker writes an arena.
             let results = {
                 let marks = &self.marks;
-                let extras = &*settlement.extras;
+                let extras = self.extras_arena.reader();
+                let promises = &self.promise_rare;
                 pool.install(|| {
                     batch
                         .par_iter_mut()
-                        .map(|slab| slab.sweep(marks, extras, compacts))
+                        .map(|slab| slab.sweep(marks, &extras, promises, compacts))
                         .collect::<Vec<_>>()
                 })
             };
-
+            let mut settlement = SweepSettlement {
+                properties: &mut self.properties,
+                extras: &mut self.extras_arena,
+                elements: &mut self.element_arena,
+                external_bytes: &mut self.external_bytes,
+                abandoned_contexts: &mut self.abandoned_contexts,
+                free_by_slab: &mut self.free_by_slab,
+                free_slabs: &mut self.free_slabs,
+                promise_rare: &mut self.promise_rare,
+            };
             for result in results {
                 settlement.settle(result, &mut output);
             }
@@ -248,10 +267,11 @@ impl<'heap> SerialSweep<'heap> {
             release: CellRelease {
                 properties: &mut heap.properties,
                 extras: &mut heap.extras_arena,
-                element_arena: &mut heap.element_arena,
+                elements: &mut heap.element_arena,
                 external_bytes: &mut heap.external_bytes,
                 payload_bytes: &mut heap.payload_bytes,
                 abandoned_contexts: &mut heap.abandoned_contexts,
+                promise_rare: &mut heap.promise_rare,
             },
             free: FreeSlotLists {
                 free_by_slab: &mut heap.free_by_slab,
@@ -340,10 +360,10 @@ impl CellRelease<'_> {
         *self.external_bytes = self.external_bytes.saturating_sub(cell.external_bytes());
         *self.payload_bytes = self.payload_bytes.saturating_sub(cell.payload_bytes());
         if let Cell::Promise(promise) = cell {
-            self.abandoned_contexts.abandon(&promise.record);
+            promise.record.release(self.promise_rare, self.abandoned_contexts);
         }
         if let Some(object) = cell.object() {
-            object.release_storage(self.properties, self.extras, self.element_arena);
+            object.release_storage(self.properties, self.extras, self.elements);
         }
     }
 }
@@ -368,7 +388,7 @@ fn tally_live_serial_slot(
     index: usize,
     compacts: bool,
     properties: &ValueArena,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     output: &mut SweepOutput,
 ) {
     output.live += 1;

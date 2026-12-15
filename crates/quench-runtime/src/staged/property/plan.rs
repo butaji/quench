@@ -1,6 +1,9 @@
 //! The proved plans a named read or store site runs: `FieldPlan` and `StorePlan` as static data,
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
+use crate::bytecode::Atom;
+use quench_rows::ShapeId;
+
 use super::super::Form;
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
@@ -32,7 +35,7 @@ impl Owner {
 /// read from the record the shapes already matched.
 #[derive(Clone, Copy)]
 pub struct Arm<'a> {
-    pub shapes: &'a [u32],
+    pub shapes: &'a [ShapeId],
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).
@@ -95,7 +98,7 @@ pub enum FieldPlan<'a> {
     /// A receiver of exact `shape` whose prototype holds the values `constants` pair with the
     /// receiver's prototype link; `proof` says what holds that link to the folded holder.
     Inherited {
-        shape: u32,
+        shape: ShapeId,
         constants: &'a [(u32, u64)],
         proof: PrototypeProof,
     },
@@ -105,7 +108,7 @@ pub enum FieldPlan<'a> {
     /// The plan; where it misses, the VM's own read of `atom` through cache `site`.
     Probed {
         fast: &'a FieldPlan<'a>,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// The value an earlier read of this owner's field proved, which the frame holds
@@ -115,18 +118,18 @@ pub enum FieldPlan<'a> {
     Chain(&'a [FieldPlan<'a>]),
     /// The VM's own cached read of `atom` through cache `site`: a dictionary object, a
     /// deeper holder, an accessor, a proxy.
-    Host { atom: u32, site: u16 },
+    Host { atom: Atom, site: u16 },
     /// The intrinsic geometry getter of `atom` on the receiver, where the frame's VM read proves
     /// it (`PropertyFrame::geometry_read`): a typed view's, DataView's, Map's or Set's geometry.
     /// Its value is a host proof (a cache of the getter's native), so it is a frame callout, not
     /// an op of `staged::ic`, which runs over records.
-    Geometry { atom: u32 },
+    Geometry { atom: Atom },
     /// The `length` of a receiver that is no array or string: an arguments object's or a user
     /// function's own data `length`, or a typed view's geometry (`PropertyFrame::length_read`).
     Length,
     /// A private name's read of the frame's record (`PropertyFrame::private_field`): the
     /// object's private field under the name's brand, which no field cache records.
-    Private { atom: u32 },
+    Private { atom: Atom },
     /// A field of a sealed record (`staged::sealed`, a closed program's class): its place is a Static
     /// fact of the layout, so the read is the one load there, with no shape test.
     Sealed(Place),
@@ -139,7 +142,7 @@ pub enum FieldPlan<'a> {
 /// the VM, which joins the slot's type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
-    pub(crate) shape: u32,
+    pub(crate) shape: ShapeId,
     pub(crate) slot: u16,
     pub holds: Option<Type>,
     /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):
@@ -254,6 +257,10 @@ impl<'a> StorePlan<'a> {
 /// The plans a frame's tier proved, by site. A frame with none answers `None`, and the
 /// operation is left to the host path.
 pub trait PlanSource {
+    /// No instance can supply a read, a nested hop or a store. Fold this
+    /// before LLVM inlines the property protocol into each frame.
+    const ALWAYS_EMPTY: bool = false;
+
     /// The read plan of `lookup`.
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
     /// The store plan of cache site `site`.
@@ -269,6 +276,8 @@ pub trait PlanSource {
 }
 
 impl<P: PlanSource> PlanSource for &P {
+    const ALWAYS_EMPTY: bool = P::ALWAYS_EMPTY;
+
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         (**self).field_plan(lookup)
     }
@@ -286,6 +295,8 @@ impl<P: PlanSource> PlanSource for &P {
 pub struct NoPlans;
 
 impl PlanSource for NoPlans {
+    const ALWAYS_EMPTY: bool = true;
+
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         None
     }

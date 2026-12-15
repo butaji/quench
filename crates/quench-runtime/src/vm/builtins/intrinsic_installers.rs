@@ -7,11 +7,11 @@ impl Vm {
     pub(super) fn install_prototypes(&mut self) {
         self.proto.object = self.heap.alloc_object(Self::empty_object(Value::NULL));
         self.proto.function = self.alloc_function_in(
-            FunctionRecord {
-                object: Self::empty_object(self.proto.object),
-                kind: FunctionKind::Native(Native::FunctionPrototype),
-                env: Value::NULL,
-            },
+            FunctionRecord::new(
+                Self::empty_object(self.proto.object),
+                FunctionKind::Native(Native::FunctionPrototype),
+                Value::NULL,
+            ),
             self.realm.globals,
         );
         for (native, prototype) in [

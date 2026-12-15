@@ -3,6 +3,8 @@
 //! float operator is a stage primitive (`operate_float`, `operate_float_unary`).
 
 use super::wasm::{WasmStage, Width};
+#[cfg(not(stencil_build))]
+use crate::staged::Arenas;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 use crate::wasm::numeric::canonical_nan_bits;
@@ -255,8 +257,8 @@ mod operation {
 
     /// `Binary`: the operands in their representation, `float_binary`'s word (a comparison's flag).
     #[inline(always)]
-    fn computed_binary<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: WasmFloatOperation,
     ) -> Option<Computed> {
@@ -285,8 +287,8 @@ mod operation {
 
     /// `Unary`: the machine's float operator on its source.
     #[inline(always)]
-    fn computed_unary<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: WasmFloatOperation,
     ) -> Option<Computed> {
@@ -311,8 +313,8 @@ mod operation {
 
     /// `Convert`: the scalar conversion, a trap leaves at the miss edge.
     #[inline(always)]
-    fn computed_convert<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn computed_convert<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: WasmFloatOperation,
     ) -> Option<Computed> {
@@ -331,8 +333,8 @@ mod operation {
 
     /// `Select`: the condition's word chooses between the tagged values, copied as they are.
     #[inline(always)]
-    fn computed_select<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn computed_select<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: WasmFloatOperation,
     ) -> Option<Computed> {
@@ -359,8 +361,8 @@ mod operation {
     /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
     /// at the miss edge (`Step::Unresolved`), where the general path decides.
     #[inline(always)]
-    pub(crate) fn step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: WasmFloatOperation,
     ) -> Step<u64, F::Control> {

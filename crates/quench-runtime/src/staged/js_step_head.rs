@@ -54,9 +54,9 @@ pub struct JsStepHead<V> {
     pub lane_values_end: usize,
     pub lane_activations_top: usize,
     pub lane_frames_end: usize,
-    /// The heap's collection epoch as of the last refresh, which a for-in step compares to the
-    /// epoch its state's snapshot was listed in (`staged::iteration::for_in_next`).
-    pub epoch: u64,
+    /// The for-in valid-flag table's base, fixed for the thread, which a for-in step reads its state's memo
+    /// word at (`staged::iteration::for_in_next`, `vm::for_in_valid`).
+    pub for_in_flags: u64,
     /// The string record reservation, whose records' flat units a string row reads in place
     /// (`staged::strings::flat_string`); zero where absent. A callout may reserve it, so it is
     /// read again after one (`refresh_object_bases`).
@@ -64,8 +64,14 @@ pub struct JsStepHead<V> {
     /// The extras arena's record base, whose records a staged read of an object's extras takes
     /// (`staged::object::extras_record`); zero where absent. Read again after a callout (`refresh_object_bases`).
     pub extras_record_base: usize,
+    /// The element arena's run base, whose runs an array's header and values are read in
+    /// (`staged::elements::element_run`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub element_run_base: usize,
+    /// The environment arena's run base, whose runs an environment's header and slots are read in
+    /// (`staged::environment::run_header`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub environment_run_base: usize,
     /// The bases of the Latin-1 and wide string arenas, whose runs a string's units are read in
-    /// (`string_layout::StringBases`); refreshed with `string_record_base`.
+    /// (`Table::LatinUnits`, `Table::WideUnits`); refreshed with `string_record_base`.
     pub string_latin1_base: usize,
     pub string_wide_base: usize,
     /// The function records' mark blocks and their count, which a store into a function's own
@@ -139,6 +145,9 @@ pub struct JsStepHead<V> {
     /// record bases; zero where absent. A method read by name of a collection tests its record
     /// (`elements::plain_collection_link`).
     pub collection_record_base: usize,
+    /// The iterator record reservation (`Heap::iterator_record_base`), whose records a direct iterator's
+    /// step reads (`staged::iteration_steps`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub iterator_record_base: usize,
     /// The address of the lane stack's activation limit (`LaneStack::activation_limit`), which a body
     /// entry's room reads less the activation count (`activation_count` and `plain_depth`). The limit
     /// moves as the frames are bound (`refresh_activation_limit`), so it is read at every use, never bound.

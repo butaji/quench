@@ -1,6 +1,7 @@
 //! Prepared callbacks: the prepared shapes, callback trampolines and prepared entries.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(PreparedShapeOps1)]
@@ -91,13 +92,13 @@ impl CallbackTrampoline {
     fn bind(&mut self) -> (u64, u64) {
         let handler = lane_row!(callback_trampoline_returned).handler();
         for record in &mut self.records {
-            rewrite::detached::<rewrite::Install>(record, handler, rewrite::UNCONDITIONAL);
+            rewrite::detached(record, handler, Why::INSTALL.rule());
         }
         // The array steps' pair, bound with it: a step's header is its shape's with the call
         // record replaced (`step_call`).
         let stepping = lane_row!(array_step_returned).handler();
         for record in &mut self.steps {
-            rewrite::detached::<rewrite::Install>(record, stepping, rewrite::UNCONDITIONAL);
+            rewrite::detached(record, stepping, Why::INSTALL.rule());
         }
         (
             self.records.as_ptr().expose_provenance() as u64,
@@ -113,26 +114,29 @@ impl CallbackTrampoline {
     }
 }
 
-script_handler! {
+/// The native's caller's registers restored and the callback's value its completion, leaving the lane at its call.
+fn callback_trampoline_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let value = r.get(Register::from_raw(i.a));
+    let stack = &mut vm.lane_stack;
+    let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
+    // SAFETY: the running lane's context, which nothing else accesses.
+    unsafe { (*cx).registers = caller_registers };
+    // What the callback's loops and scopes owned completed with it.
+    stack.drop_owned_from(stack.activation_count());
+    vm.lane.completion.set(LaneCompletion::NativeReturned(value));
+    Resumed::Exit(exit(cx, LaneExit::At((call) as usize)))
+}
+
+miss_projection! {
     /// `records[1]` of the return trampoline (`CallbackTrampoline`): the callback's plain return
     /// wrote its value to the trampoline's result register and restored its caller's records
     /// and the values' top. The native's caller's registers are the context's again and the run
     /// ends with the value, which the native receives, as `complete_native_callback_in_lane` ends a
     /// callback's record.
-    pub(super) fn callback_trampoline_returned<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let value = r.get(i.a);
-        let stack = &mut vm.lane_stack;
-        let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
-        // SAFETY: the running lane's context, which nothing else accesses.
-        unsafe { (*cx).registers = caller_registers };
-        // What the callback's loops and scopes owned completed with it.
-        stack.drop_owned_from(stack.activation_count());
-        vm.lane.completion.set(LaneCompletion::NativeReturned(value));
-        exit(call)
-    }
+    pub(super) fn callback_trampoline_returned<>(cx, r, ip, i, view)
+        chain [ resume callback_trampoline_step(cx, r, i) ]
 }
-
 #[quench_macros::ext(PreparedEntryOps1)]
 impl PreparedEntry {
     /// The window layout the callback family's rows fill (`staged::call_callback::CallbackWindow`).

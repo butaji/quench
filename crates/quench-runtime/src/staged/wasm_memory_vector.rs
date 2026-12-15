@@ -8,7 +8,8 @@
 //! in the runtime, `MemoryLoadTag` in the stencils, both generated from `wasm_lists.rs`): the bytes
 //! the load reads, and how the value is made of them (`VectorShape`).
 
-use super::wasm_memory::{Access, WasmMemory, WasmMemoryWrite, check_access, load};
+use super::wasm_access_check::{ReservationProof, check_access};
+use super::wasm_memory::{Access, WasmMemory, WasmMemoryWrite, load};
 use super::wasm_simd_lanes::SimdOperator;
 use crate::WasmType;
 
@@ -96,9 +97,9 @@ pub fn load_vector<S: WasmMemory>(
     stage: &mut S,
     index: S::Word,
     offset: u32,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<S::Vector, S::Exit> {
-    check_access(stage, Access::VECTOR, index, offset, proven)?;
+    check_access(stage, Access::VECTOR, index, offset, proof)?;
     Ok(stage.memory_load_vector(index, offset))
 }
 
@@ -109,9 +110,9 @@ pub fn store_vector<S: WasmMemoryWrite>(
     index: S::Word,
     offset: u32,
     value: S::Vector,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<(), S::Exit> {
-    check_access(stage, Access::VECTOR, index, offset, proven)?;
+    check_access(stage, Access::VECTOR, index, offset, proof)?;
     stage.memory_store_vector(index, offset, value);
     Ok(())
 }
@@ -134,7 +135,7 @@ pub(crate) fn load_lane<S: WasmMemory>(
     bytes: usize,
     index: S::Word,
     offset: u32,
-    proven: bool,
+    proof: Option<ReservationProof>,
 ) -> Result<S::Word, S::Exit> {
-    load(stage, lane(bytes), index, offset, proven)
+    load(stage, lane(bytes), index, offset, proof)
 }

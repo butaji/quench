@@ -1,6 +1,7 @@
 //! iterator protocol: spread collection.
 
 use super::*;
+use crate::vm::intact_fuses::{MAP_ITERATION_MEMO, SET_ITERATION_MEMO, STRING_ITERATION_MEMO};
 
 impl Vm {
     /// ArrayAccumulation of a spread: each value `source` iterates is appended to literal `array`.
@@ -86,7 +87,7 @@ impl Vm {
     ) -> Option<Vec<Value>> {
         match kind {
             IterationSource::Array => {
-                let length = self.heap.array(source)?.element_len(self.heap.extras_arena(), self.heap.element_arena());
+                let length = self.heap.array(source)?.element_len(&self.heap.extras_arena, &self.heap.element_arena);
                 self.present_dense_elements(source, 0..length)
                     .map(|values| values.into_owned())
             }
@@ -134,23 +135,29 @@ impl Vm {
             return Some(IterationSource::Array);
         }
         if self.heap.is_string(source) {
-            return (self.fuse_intact(IntactFuse::StringIterator)
-                && self.fuse_intact(IntactFuse::StringIteratorNext))
-            .then_some(IterationSource::String);
+            let pair = [
+                (IntactFuse::StringIterator, self.fuse_holder(IntactFuse::StringIterator)),
+                (IntactFuse::StringIteratorNext, self.fuse_holder(IntactFuse::StringIteratorNext)),
+            ];
+            return self
+                .iteration_fuses_intact(STRING_ITERATION_MEMO, pair)
+                .then_some(IterationSource::String);
         }
         // The prototype holds `@@iterator`: the realm's own `Set.prototype` or `Map.prototype`,
         // or another realm's (a script loaded as its own realm makes its collections there),
         // whose intrinsic the fuse at that prototype proves. The iterators every realm makes
         // share one prototype, the realm's `next` fuse.
-        let (kind, holder, iterator, next) = match self.heap.object(source) {
-            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors(self.heap.extras_arena()) => (
+        let (kind, memo, holder, iterator, next) = match self.heap.object(source) {
+            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors(&self.heap.extras_arena) => (
                 IterationSource::Set,
+                SET_ITERATION_MEMO,
                 object.proto(),
                 IntactFuse::SetIterator,
                 IntactFuse::SetIteratorNext,
             ),
-            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors(self.heap.extras_arena()) => (
+            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors(&self.heap.extras_arena) => (
                 IterationSource::Map,
+                MAP_ITERATION_MEMO,
                 object.proto(),
                 IntactFuse::MapIterator,
                 IntactFuse::MapIteratorNext,
@@ -158,10 +165,9 @@ impl Vm {
             _ => return None,
         };
         self.collection_shape_intact(source)?;
-        (self.heap.object(holder).is_some()
-            && self.fuse_intact_at(iterator, holder)
-            && self.fuse_intact(next))
-        .then_some(kind)
+        let pair = [(iterator, holder), (next, self.fuse_holder(next))];
+        (self.heap.object(holder).is_some() && self.iteration_fuses_intact(memo, pair))
+            .then_some(kind)
     }
 
     /// Whether the shape of the collection `source` has no own `@@iterator`, and records the
@@ -211,14 +217,12 @@ impl Vm {
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
         let prototype = self.collection_iterator_prototype(source, kind)?;
-        let iterator = self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(prototype),
+        let iterator = self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(prototype),
             source,
-            kind,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        });
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ));
         let registered = self.heap.register_collection_iterator(source, iterator);
         // Finished and collected iterators stay registered until the collection compacts or
         // clears; pruning at each doubling bounds the registry by twice its running iterators

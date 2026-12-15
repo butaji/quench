@@ -1,17 +1,17 @@
 //! array index access: dense and sparse array and object element backing store helpers.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     /// The refusals of a store at `index` by a frozen or non-extensible object, and by an
     /// array's non-writable length. `Ok(false)` leaves the store to the element write.
-    pub(super) fn settle_refused_array_store(
+    pub(super) fn settle_refused_array_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         index: usize,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some(data) = self.heap.object(object) else {
             return Ok(false);
@@ -20,13 +20,13 @@ impl Vm {
         if self.integrity_refuses_store(object, existing) {
             let atom = self.index_key_atom(index);
             return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
+                .set_property_with_program_mode::<S>(p, object, atom, value)
                 .map(|()| true);
         }
         // An array cannot gain an index at or past a non-writable length
         // (ArrayDefineOwnProperty step 3.f), so the store fails.
         if !existing && self.index_past_read_only_length(object, index) {
-            return if strict {
+            return if S::STRICT {
                 Err(self.type_error(p, "array length is not writable".into()))
             } else {
                 Ok(true)
@@ -52,7 +52,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -62,7 +62,7 @@ impl Vm {
             value
         };
         let replaces = data
-            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
+            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
             .is_some_and(|present| !present.is_deleted());
         if replaces {
             self.replace_dense_element(object, slot, stored);
@@ -75,9 +75,9 @@ impl Vm {
     pub(super) fn element_present(&self, object: Value, data: &Object, index: usize) -> bool {
         let is_array = data.is_array();
         let dense_present = index
-            .checked_sub(usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena())))
-            .filter(|&slot| slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()))
-            .and_then(|slot| data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena()))
+            .checked_sub(usize::from(is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)))
+            .filter(|&slot| slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena))
+            .and_then(|slot| data.element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena))
             .is_some_and(|value| !value.is_deleted());
         dense_present
             || self
@@ -89,8 +89,8 @@ impl Vm {
     /// Whether a frozen object, or a non-extensible one that lacks the index, refuses a store.
     fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
         let integrity = self.object_data(object);
-        integrity.is_some_and(|object| object.is_frozen(self.heap.extras_arena()))
-            || integrity.is_some_and(|object| !object.is_extensible(self.heap.extras_arena())) && !existing
+        integrity.is_some_and(|object| object.is_frozen(&self.heap.extras_arena))
+            || integrity.is_some_and(|object| !object.is_extensible(&self.heap.extras_arena)) && !existing
     }
 
     /// The stores of index `index` needing no [[Set]] step past an object's own elements:
@@ -108,19 +108,19 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors(self.heap.extras_arena()) || data.is_frozen(self.heap.extras_arena()) {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
         if one_based && value.is_undefined() {
             return self.inherited_index_unclaimed(object, index);
         }
-        if slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()) {
-            !data.is_arguments_object(self.heap.extras_arena())
+        if slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena) {
+            !data.is_arguments_object(&self.heap.extras_arena)
                 && self.inherited_index_unclaimed(object, index)
                 && self.set_array_element(object, index, value)
         } else {
@@ -136,16 +136,16 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors(self.heap.extras_arena()) || data.is_frozen(self.heap.extras_arena()) {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
         if !data
-            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
+            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
             .is_some_and(|present| !present.is_deleted())
         {
             return false;
@@ -184,7 +184,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -193,7 +193,7 @@ impl Vm {
         } else {
             value
         };
-        let dense_len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
+        let dense_len = data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena);
         if slot < dense_len {
             self.store_in_dense_range(object, index, slot, stored);
             return true;
@@ -210,16 +210,17 @@ impl Vm {
     }
 
     fn store_in_dense_range(&mut self, object: Value, index: usize, slot: usize, stored: Value) {
-        if let Some(array_object) = self.heap.array_store_mut(object, stored)
-            && array_object.try_store_inline(slot, stored)
+        if self
+            .heap
+            .array_store_mutation(object, stored)
+            .is_some_and(|mut edge| edge.store_inline(slot, stored))
         {
             return;
         }
         let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        let (elements, arena) = edge.elements_and_arena();
-        set_dense_element(elements, arena, slot, stored);
+        edge.write_element(slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
 
@@ -240,15 +241,19 @@ impl Vm {
             if let Some(array_object) = self.heap.array(object)
                 && array_object.is_inline_elements()
                 && slot < crate::staged::object_encoding::INLINE_PROPERTY_COUNT
-                && let Some(array_object) = self.heap.array_store_mut(object, value)
-                && array_object.try_store_inline(slot, value)
+                && self
+                    .heap
+                    .array_store_mutation(object, value)
+                    .is_some_and(|mut edge| edge.store_inline(slot, value))
             {
                 return;
             }
-            self.heap.grow_elements(object, |elements, arena| {
-                elements.resize(arena, slot + 1, Value::DELETED);
-                elements.set(arena, slot, value);
+            let grown = self.heap.object_mutation(object).map_or(0, |mut edge| {
+                let grown = edge.resize_elements(slot + 1, Value::DELETED);
+                edge.write_element(slot, value);
+                grown
             });
+            self.heap.charge_grown_elements(grown);
         }
     }
 

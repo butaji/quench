@@ -19,7 +19,9 @@ mod type_checks;
 pub(super) struct ArraySpeciesProof {
     shape: ShapeId,
     prototype: Value,
-    constructor: Option<Value>,
+    /// The constructor `prototype` holds, with the dependent that clears the proof when a fuse breaks
+    /// (`hold_fuse`); `None` while the proof only records the shape's lack of a constructor.
+    constructor: Option<(Value, std::rc::Rc<crate::vm::cache_dependents::ClearOnRetire>)>,
 }
 
 impl Vm {
@@ -65,7 +67,7 @@ impl Vm {
         if self.slot_attributes(data, slot)?.accessor {
             return None;
         }
-        Some(Some(self.heap.property_get(data, slot)?))
+        Some(Some(self.heap.property_get(data, slot.index())?))
     }
 
     /// The length of a plain dense array whose `push` and `pop` reduce to appending to and

@@ -30,10 +30,10 @@ impl std::hash::Hash for PropertyKey {
     #[inline(always)]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(match *self {
-            Self::String(atom) => u64::from(atom),
+            Self::String(atom) => u64::from(atom.raw()),
             Self::Symbol(value) => value.to_bits().rotate_left(SYMBOL_HASH_ROTATE) ^ 1,
             Self::Private(home, atom) => {
-                home.to_bits() ^ (u64::from(atom) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG
+                home.to_bits() ^ (u64::from(atom.raw()) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG
             }
         });
     }
@@ -63,7 +63,7 @@ impl PropertyKey {
     pub(crate) fn key32(self) -> Option<u32> {
         const SYMBOL_CLASS: u32 = 1 << 30;
         match self {
-            Self::String(atom) => (atom < SYMBOL_CLASS).then_some(atom),
+            Self::String(atom) => (atom.raw() < SYMBOL_CLASS).then_some(atom.raw()),
             Self::Symbol(value) => value
                 .direct_symbol_index()
                 .filter(|index| *index < SYMBOL_CLASS)
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn namespaces_do_not_alias() {
-        let atom = Atom::from(7_u8);
+        let atom = Atom::from_raw(7);
         assert_ne!(
             PropertyKey::string(atom),
             PropertyKey::private(Value::NULL, atom)
@@ -113,6 +113,6 @@ mod tests {
     fn only_symbol_keys_project_back_to_values() {
         let symbol = Value::number(3.0);
         assert_eq!(PropertyKey::symbol(symbol).symbol_value(), Some(symbol));
-        assert_eq!(PropertyKey::string(Atom::from(3_u8)).symbol_value(), None);
+        assert_eq!(PropertyKey::string(Atom::from_raw(3)).symbol_value(), None);
     }
 }

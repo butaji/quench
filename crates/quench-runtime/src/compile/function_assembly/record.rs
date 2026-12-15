@@ -57,20 +57,15 @@ fn function_identity_record(
         name: source.name.map(|value| function.owner.atom(value)),
         self_binding_slot: plan.names.self_binding_slot,
         source_span: options.source_span,
-        is_async: options.async_function,
-        is_generator: options.generator,
-        is_class_constructor: options.class_constructor,
-        derived_constructor: options.derived_constructor,
+        kind: options.kind,
         // Only a base class constructor's receiver is made by its own [[Construct]].
-        constant_fields: if options.class_constructor && !options.derived_constructor {
+        constant_fields: if options.kind == FunctionKind::Constructor(Heritage::Base) {
             std::mem::take(&mut function.bookkeeping.constant_fields).into()
         } else {
             Default::default()
         },
         super_home_atom: options.super_home_atom,
-        constructible: !options.non_constructible && !options.async_function && !options.generator,
         prototype_unobservable: options.prototype_unobservable,
-        class_initializer: options.class_initializer,
         strict: plan.body.strict,
         inherited_with_scope: options.with_depth != 0,
         ..settled
@@ -108,7 +103,7 @@ fn parameter_record(
             || params.saturating_sub(usize::from(options.rest_override)),
             Compiler::formal_length,
         ) as u16,
-        parameter_end_pc: if options.generator {
+        parameter_end_pc: if options.kind.is_generator() {
             parameter_end_pc
         } else {
             0

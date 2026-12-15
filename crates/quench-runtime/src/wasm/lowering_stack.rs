@@ -22,12 +22,12 @@ impl Lowering<'_> {
         c: Register,
         imm: u32,
     ) -> Result<(), Diagnostic> {
-        let instruction = match Instr::try_new(op, a, b, c, imm) {
+        let instruction = match Instr::try_new(op, a.raw(), b.raw(), c.raw(), imm) {
             Some(instruction) => instruction,
             None => {
                 let marker = Instr::wide(self.wide.len())
                     .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm residual too large"))?;
-                self.wide.push(WideInstruction::new(op, a, b, c, imm));
+                self.wide.push(WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm));
                 marker
             }
         };
@@ -48,8 +48,8 @@ impl Lowering<'_> {
     }
 
     pub(super) fn push(&mut self) -> Result<Register, Diagnostic> {
-        let register = self.depth;
-        if register > crate::bytecode::REGISTER_MASK {
+        let position = self.depth;
+        if position > crate::bytecode::REGISTER_MASK {
             return Err(Diagnostic::unsupported(
                 self.name,
                 "Wasm operand stack exceeds register layout",
@@ -60,7 +60,8 @@ impl Lowering<'_> {
             .checked_add(1)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm operand stack too large"))?;
         self.registers = self.registers.max(self.depth);
-        if let Some(alias) = self.aliases.get_mut(usize::from(register)) {
+        let register = Register::from_raw(position);
+        if let Some(alias) = self.aliases.get_mut(register.index()) {
             *alias = None;
         }
         Ok(register)
@@ -87,7 +88,7 @@ impl Lowering<'_> {
     #[inline]
     pub(super) fn take_alias(&mut self, position: Register) -> Option<Alias> {
         self.aliases
-            .get_mut(usize::from(position))
+            .get_mut(position.index())
             .and_then(Option::take)
     }
 
@@ -113,13 +114,13 @@ impl Lowering<'_> {
     pub(super) fn top_alias(&self) -> Option<Alias> {
         let top = usize::from(self.depth.checked_sub(1)?);
         match self.aliases.get(top) {
-            Some(Some(alias)) if self.depth > self.control_base() => Some(*alias),
+            Some(Some(alias)) if self.depth > self.control_base().raw() => Some(*alias),
             _ => None,
         }
     }
 
     pub(super) fn pop_position(&mut self) -> Result<Register, Diagnostic> {
-        if self.depth <= self.control_base() {
+        if self.depth <= self.control_base().raw() {
             return Err(Diagnostic::unsupported(
                 self.name,
                 "Wasm operand stack underflow",
@@ -129,7 +130,7 @@ impl Lowering<'_> {
             .depth
             .checked_sub(1)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm operand stack underflow"))?;
-        Ok(self.depth)
+        Ok(Register::from_raw(self.depth))
     }
 
     /// Copy every aliased operand-stack position into its own register, so
@@ -138,13 +139,17 @@ impl Lowering<'_> {
         self.aliases.truncate(usize::from(self.depth));
         for position in 0..self.aliases.len() {
             match self.aliases[position].take() {
-                Some(Alias::Local(local)) => {
-                    self.emit_emission(wasm_emit::move_register(position as Register, local))?
+                Some(Alias::Local(local)) => self.emit_emission(wasm_emit::move_register(
+                    Register::from_raw(position as u16),
+                    local,
+                ))?,
+                Some(Alias::I32(value)) => {
+                    self.load_i32(Register::from_raw(position as u16), value)?
                 }
-                Some(Alias::I32(value)) => self.load_i32(position as Register, value)?,
-                Some(Alias::I64(value)) => {
-                    self.load_scalar(position as Register, WasmValue::I64(i64::from(value)))?
-                }
+                Some(Alias::I64(value)) => self.load_scalar(
+                    Register::from_raw(position as u16),
+                    WasmValue::I64(i64::from(value)),
+                )?,
                 None => {}
             }
         }
@@ -191,7 +196,8 @@ impl Lowering<'_> {
         for position in 0..usize::from(self.depth).min(self.aliases.len()) {
             if self.aliases[position] == Some(Alias::Local(local)) {
                 self.aliases[position] = None;
-                self.emit_emission(wasm_emit::move_register(position as Register, local))?;
+                let position = Register::from_raw(position as u16);
+                self.emit_emission(wasm_emit::move_register(position, local))?;
             }
         }
         Ok(())
@@ -199,7 +205,7 @@ impl Lowering<'_> {
 
     #[inline]
     pub(super) fn push_alias(&mut self, alias: Alias) -> Result<(), Diagnostic> {
-        let position = usize::from(self.push()?);
+        let position = self.push()?.index();
         if self.aliases.len() <= position {
             self.aliases.resize(position + 1, None);
         }
@@ -256,9 +262,9 @@ impl Lowering<'_> {
             self.code.pop();
             return self.emit(
                 instruction.op(),
-                instruction.a(),
-                instruction.b(),
-                instruction.c(),
+                Register::from_raw(instruction.a()),
+                Register::from_raw(instruction.b()),
+                Register::from_raw(instruction.c()),
                 instruction.imm(),
             );
         }
@@ -279,7 +285,7 @@ impl Lowering<'_> {
     #[inline]
     pub(super) fn is_local_register(&self, register: Register) -> bool {
         self.local_base
-            .is_some_and(|base| (base..base + self.locals).contains(&register))
+            .is_some_and(|base| (base..base.offset(self.locals)).contains(&register))
     }
 
     /// The shift of `(x >>> k) & m` when it was emitted last and its result
@@ -287,7 +293,7 @@ impl Lowering<'_> {
     pub(super) fn take_bit_field_shift(&mut self, shifted: Register) -> Option<(Register, u16)> {
         let (_, shift) = self.fusable_last()?;
         if !wasm_emit::is_immediate_of(shift, I32BinaryOperator::ShiftRightUnsigned)
-            || shift.a() != shifted
+            || shift.register_a() != shifted
             || self.is_local_register(shifted)
         {
             return None;
@@ -297,7 +303,7 @@ impl Lowering<'_> {
             .ok()
             .filter(|amount| u32::from(*amount) < i32::BITS)?;
         self.code.pop();
-        Some((shift.b(), amount))
+        Some((shift.register_b(), amount))
     }
 
     pub(super) fn i32_binary(&mut self, operator: I32BinaryOperator) -> Result<(), Diagnostic> {

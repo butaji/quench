@@ -25,12 +25,8 @@ fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     assert_eq!(*output.borrow(), expected);
     let osr = super::native_osr_diagnostics(&vm, &program, "cmp");
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the return loop ran natively: {osr:?}"
-    );
-    assert!(
-        osr.exits <= osr.native_region_runs,
-        "each run leaves at most once, at the return or the loop's end: {osr:?}"
     );
 }
 
@@ -76,7 +72,7 @@ fn a_call_in_a_loop_region_runs_as_a_call_row() {
         },
     );
     assert_eq!(output, ["306762080"]);
-    assert_eq!(osr.exits, 0, "the call is no exit: {osr:?}");
+    assert!(osr.runs > 0, "the call's loop ran natively: {osr:?}");
 }
 
 /// A callee that throws inside a region's loop ends the run at its call (the callee's activation

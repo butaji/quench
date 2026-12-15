@@ -1,5 +1,6 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
+use crate::bytecode::Atom;
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
 use crate::staged::{Constant, Invocation, call_native};
@@ -7,7 +8,7 @@ use crate::{ResidualProgram, Value};
 
 /// Rebox only an exact numeric word, using its proven representation.
 /// An int32 carries the low bits, while -0 must keep its binary64 sign.
-pub(super) fn exact_number(slot: Slot) -> Option<Value> {
+pub(in crate::staged) fn exact_number(slot: Slot) -> Option<Value> {
     let bits = slot.value.word.as_constant()?;
     if slot.ty.is_int32() {
         return Some(Value::number(f64::from(bits as i32)));
@@ -144,7 +145,7 @@ fn immediate(value: Value) -> Slot {
 /// Compare the result bits to preserve signed zero and subtype distinctions.
 #[cold]
 fn fold_literals(
-    indices: &[u32],
+    indices: &[Atom],
     parse: impl Fn(u32) -> Option<Value>,
 ) -> Option<Fold> {
     let (&first, rest) = indices.split_first()?;

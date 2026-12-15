@@ -3,6 +3,7 @@
 //! call keeps the generic callee and records the demand for the keyed body (`LaneView::demand_keyed`).
 
 use super::super::{DirectCallee, LaneMethod, PublishedLaneMethod};
+use crate::compiled::lane_method_facts::*;
 use super::arg_facts::ArgFacts;
 use super::call_plan::DirectFacts;
 use crate::compiled::lane_interface::LaneView;

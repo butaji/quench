@@ -21,7 +21,7 @@ pub fn is_ecma_whitespace_char(character: char) -> bool {
 /// The ECMAScript WhiteSpace and LineTerminator code units that `trim` strips: the staged test
 /// (`strings::is_trim_space`) on `Concrete`.
 pub(crate) fn is_ecma_whitespace(unit: u16) -> bool {
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     super::strings::is_trim_space(
         &mut stage,
         super::builtins::UnitWidth::Wide,
@@ -41,7 +41,7 @@ pub(crate) fn trim_range<T: Copy + Into<u16>>(
     } else {
         super::builtins::UnitWidth::Narrow
     };
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     let (start, end) = super::strings::trim_bounds(
         &mut stage,
         width,
@@ -65,7 +65,7 @@ pub(crate) fn ascii_case_byte(byte: u8, upper: bool) -> u8 {
 /// it changes none: the staged row (`Stage::case_first_change_span`) on `Concrete`.
 pub(crate) fn ascii_case_first_change(bytes: &[u8], upper: bool) -> usize {
     use super::Stage;
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     stage.case_first_change_span(bytes.as_ptr() as u64, bytes.len() as u64, upper) as usize
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn ascii_case_from_raw(bytes: &[u8], from: usize, upper: bool, out: *
     // SAFETY: `from` is within `bytes`, so the prefix is readable; the caller's `out` holds
     // `bytes.len()` writable bytes apart from `bytes`, so the prefix copy stays inside it.
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, from) };
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     stage.case_span(
         out.wrapping_add(from) as u64,
         bytes.as_ptr().wrapping_add(from) as u64,
@@ -98,7 +98,7 @@ pub(crate) fn pad_length(len: usize, target: usize) -> Option<usize> {
 /// end when `at_end` (`padEnd`), else at its start (`padStart`).
 pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: bool) {
     assert!(out.len() > text.len() && !fill.is_empty() && size_of::<T>() <= WIDE_UNIT_BYTES);
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     super::strings::pad_into_row(
         &mut stage,
         size_of::<T>() == WIDE_UNIT_BYTES,
@@ -116,7 +116,7 @@ pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: b
 /// byte writer of a `repeat` over flat ASCII units.
 pub(crate) fn repeat_into(out: &mut [u8], unit: &[u8]) {
     assert!(!unit.is_empty() && out.len().is_multiple_of(unit.len()));
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     super::strings::repeat_into_row(
         &mut stage,
         out.as_mut_ptr() as u64,

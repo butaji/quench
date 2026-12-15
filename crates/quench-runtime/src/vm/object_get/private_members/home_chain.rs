@@ -1,5 +1,6 @@
 //! The search for the home object of a private name along the environment chain, and its memo.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 
 impl Vm {
@@ -32,9 +33,9 @@ impl Vm {
                 self.push_visible_homes(
                     environment,
                     p,
-                    scope.program(),
+                    self.heap.scope_view(*scope).program(),
                     *function,
-                    slots.len(),
+                    self.heap.environment_runs.len(*slots),
                     &home_atoms,
                     &mut homes,
                 )?;

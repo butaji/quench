@@ -119,7 +119,7 @@ pub(crate) mod value {
     };
     pub(crate) use super::operations::WORD32_SHIFT_MASK;
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, Kind, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
+        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
         TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
     impl NarrowLayout {
@@ -142,10 +142,13 @@ pub(crate) mod value_vec {
 
 pub(crate) mod heap {
     pub(crate) use crate::layout::{
-        DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, LENGTH_FROM_VALUES,
-        NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
-        NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT,
-        Origin, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
+        DOUBLE_LEN, ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_HEADER_BYTES, ELEMENT_RUN_LEN_OFFSET,
+        ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE, ENCODED_LEN,
+        ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
+        ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
+        LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+        NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
+        NATIVE_TYPED_ARRAY_LAYOUT, Origin, OTHERS_UNKNOWN,
         SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TypedArrayKind,
     };
     #[derive(Clone, Copy)]
@@ -155,8 +158,15 @@ pub(crate) mod heap {
     }
     pub(crate) struct Object;
     pub(crate) struct ArrayObject;
-    pub(crate) struct EnvironmentSlots;
+    /// The environment arena's runs, which the stencils address by base and id (`Table::EnvironmentRuns`).
+    pub(crate) struct EnvironmentRuns;
     pub(crate) struct Heap;
+    /// The property arena's bases the interpreter's property reads take (`heap::PropertyTables`).
+    #[derive(Clone, Copy)]
+    pub(crate) struct PropertyTables {
+        pub(crate) values: *const crate::Value,
+        pub(crate) extras: *const u8,
+    }
     /// The object layout table (`heap::layouts`) at its fixed address (`LAYOUT_TABLE_BASE`).
     pub(crate) mod layouts {
         use crate::layout::LAYOUT_CAPACITY;
@@ -212,10 +222,13 @@ mod operands;
 #[allow(dead_code)]
 mod register_list;
 
+/// The interned id newtypes (`bytecode/ids.rs`): a register and an atom are distinct types here too.
+#[path = "../../quench-runtime/src/bytecode/ids.rs"]
+mod ids;
+
 /// The register, atom and operand names the staged rows take.
 pub(crate) mod bytecode {
-    pub(crate) type Register = u16;
-    pub(crate) type Atom = u32;
+    pub(crate) use super::ids::{Atom, Register};
     pub(crate) use super::operands::{
         ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
         RegisterWindow, SET_THIS_REGISTER,

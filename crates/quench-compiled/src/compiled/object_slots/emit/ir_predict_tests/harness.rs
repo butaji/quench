@@ -27,7 +27,7 @@ fn defined(
     frame: &mut EmitNumberFrame,
     operation: NumberOperation,
 ) -> Result<ir::Value, String> {
-    match staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
+    match staged::step_of::<staged::op_kind::kind_types::Number_, _, _>(
         stage,
         frame,
         staged::Operation::Number(operation),

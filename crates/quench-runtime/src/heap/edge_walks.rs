@@ -1,6 +1,7 @@
 //! The edges a record contributes to a mark walk: object, environment, array and function children.
 
-use super::collection_entries::CollectionArenas;
+use super::collection_entries::CollectionReader;
+use super::trace_walk::VisitParts;
 use super::*;
 
 impl Heap {
@@ -12,52 +13,52 @@ impl Heap {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
+        let mut parts = VisitParts {
+            work,
+            object_roots,
+            trace_kind,
+            last_proto,
+            shape_roots: None,
+        };
         Self::object_children_marking(
             owner,
             object,
             properties,
             extras,
-            element_arena,
-            |_, _, _| false,
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
+            elements,
+            &mut parts,
+            |_, _| false,
         );
     }
 
-    /// `object_children`, marking each inline string value through `mark_string` where the
-    /// trace finds it (`Heap::mark_leaf`), as an array's string elements are: a string's only
-    /// edges are its parts, which `mark_string` marks too, so it never enters the work list
-    /// (V8-v7 Splay: a string per leaf object, a sixth of a full collection's pops).
-    #[allow(clippy::too_many_arguments)]
+    /// `object_children`, with each child `mark_leaf` may mark where the trace finds it
+    /// (`TraceSpace::mark_leaf`): a string's only edges are its parts, which the leaf marks
+    /// too, so it never enters the work list (V8-v7 Splay: a string per leaf object, a sixth
+    /// of a full collection's pops).
     #[inline(always)]
     pub(super) fn object_children_marking(
         owner: Value,
         object: &Object,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
-        mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
+        parts: &mut VisitParts<'_>,
+        mut mark_leaf: impl FnMut(Value, &mut VisitParts<'_>) -> bool,
     ) {
         // The common object: inline values, no extras, tested by link and narrow code before any
         // decoding. One loop takes either kind of inline values, so `mark_leaf` is inlined once.
         let inline = if let Some((link, narrows)) = object.plain_inline_trace() {
-            if last_proto.first_link(link) {
-                Self::push_fresh_prototype(last_proto, link.prototype(), work);
+            if parts.last_proto.first_link(link) {
+                Self::push_fresh_prototype(parts.last_proto, link.prototype(), parts.work);
             }
-            object_roots(trace_kind, owner, object.shape(), false, work);
+            (parts.object_roots)(parts.trace_kind, owner, object.shape(), false, parts.work);
             Some(narrows.map(|narrow| {
                 if Value::narrow_is_heap(narrow) {
                     Value::from_narrow(narrow)
@@ -66,13 +67,13 @@ impl Heap {
                 }
             }))
         } else {
-            Self::push_extras_roots(owner, object, extras, element_arena, work, object_roots, trace_kind, last_proto);
+            Self::push_extras_roots(owner, object, extras, elements, parts);
             object.inline_properties(extras)
         };
         if let Some(values) = inline {
-            Self::push_inline_values(values, work, &mut mark_leaf, last_proto);
+            Self::push_inline_values(values, parts, &mut mark_leaf);
         } else {
-            properties.append_heap_references(object.properties(extras), work);
+            properties.append_heap_references(object.properties(extras), parts.work);
         }
     }
 
@@ -81,26 +82,23 @@ impl Heap {
     pub(super) fn push_extras_roots(
         owner: Value,
         object: &Object,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
+        parts: &mut VisitParts<'_>,
     ) {
-        Self::push_fresh_prototype(last_proto, object.proto(), work);
-        object_roots(
-            trace_kind,
+        Self::push_fresh_prototype(parts.last_proto, object.proto(), parts.work);
+        (parts.object_roots)(
+            parts.trace_kind,
             owner,
             object.shape(),
             object.was_used_as_prototype(extras),
-            work,
+            parts.work,
         );
-        object.visit_extras_roots(extras, |value| work.push(value));
+        object.visit_extras_roots(extras, |value| parts.work.push(value));
         // An array's elements are its walk's own (`array_children`); any other object keeps
         // its indexed store in its extras, so only this branch reaches one.
         if !object.is_array() {
-            Self::push_heap_elements(object.elements(extras), element_arena, work, &mut |value, work| {
+            Self::push_heap_elements(object.elements(extras), elements, parts.work, &mut |value, work| {
                 work.push(value);
             });
         }
@@ -122,13 +120,12 @@ impl Heap {
     /// `mark_leaf` marks it where the trace finds it (`object_children_marking`).
     pub(super) fn push_inline_values(
         values: impl IntoIterator<Item = Value>,
-        work: &mut Vec<Value>,
-        mark_leaf: &mut impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
-        last_proto: &mut PushedProtos,
+        parts: &mut VisitParts<'_>,
+        mark_leaf: &mut impl FnMut(Value, &mut VisitParts<'_>) -> bool,
     ) {
         for value in values {
-            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, work, last_proto) {
-                work.push(value);
+            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, parts) {
+                parts.work.push(value);
             }
         }
     }
@@ -138,20 +135,17 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn environment_children(
         environment: &EnvironmentRecord,
+        scope: ScopeView<'_>,
+        runs: &impl EnvironmentRead,
         work: &mut Vec<Value>,
         last_proto: &mut PushedProtos,
     ) {
-        let EnvironmentRecord {
-            parent,
-            slots,
-            scope,
-            ..
-        } = environment;
+        let EnvironmentRecord { parent, slots, .. } = environment;
         if last_proto.first_shared(*parent) {
             work.push(*parent);
         }
         // Only heap values are edges: a slot's number or `undefined` costs a pop.
-        slots.extend_heap_roots(work);
+        runs.extend_heap_roots(*slots, work);
         let (dynamic_bindings, with_objects) = (scope.dynamic_bindings(), scope.with_objects());
         match dynamic_bindings {
             EnvironmentBindings::Owned(bindings) => {
@@ -170,8 +164,8 @@ impl Heap {
         owner: Value,
         array: &ArrayObject,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -183,7 +177,7 @@ impl Heap {
             array,
             properties,
             extras,
-            element_arena,
+            elements,
             work,
             object_roots,
             trace_kind,
@@ -196,14 +190,14 @@ impl Heap {
             }
             last = value;
         };
-        Self::push_array_elements(array, extras, element_arena, work, &mut push);
+        Self::push_array_elements(array, extras, elements, work, &mut push);
     }
 
     #[inline]
     fn push_array_elements(
         array: &ArrayObject,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         mut push: impl FnMut(Value, &mut Vec<Value>),
     ) {
@@ -211,15 +205,14 @@ impl Heap {
             Self::push_inline_heap_elements(array, work, &mut push);
             return;
         }
-        let elements = array.elements(extras);
+        let backing = array.elements(extras);
         // The count of non-int32 values is kept per backing: none means no element to scan.
-        if elements.holds_only_int32(element_arena) || elements.double_values(element_arena).is_some()
-        {
+        if backing.holds_only_int32(elements) || backing.double_values(elements).is_some() {
             return;
         }
         // A run of one value (an array filled with one object or function) pushes it once:
         // a pushed value is marked before the collection ends, and each repeat cost a pop.
-        Self::push_heap_elements(elements, element_arena, work, &mut push);
+        Self::push_heap_elements(backing, elements, work, &mut push);
     }
 
     fn push_inline_heap_elements(
@@ -237,24 +230,24 @@ impl Heap {
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
     pub(super) fn push_heap_elements(
         elements: &ArrayElements,
-        element_arena: &ElementArena,
+        arena: &impl ElementRead,
         work: &mut Vec<Value>,
         push: &mut impl FnMut(Value, &mut Vec<Value>),
     ) {
-        if let Some(values) = elements.wide_values(element_arena) {
+        if let Some(values) = elements.wide_values(arena) {
             for &value in values {
                 if value.is_heap() {
                     push(value, work);
                 }
             }
-        } else if let Some(words) = elements.narrow_words(element_arena) {
+        } else if let Some(words) = elements.narrow_words(arena) {
             for &word in words {
                 if Value::narrow_is_heap(word) {
                     push(Value::from_narrow(word), work);
                 }
             }
         } else {
-            for value in elements.iter(element_arena) {
+            for value in elements.iter(arena) {
                 if value.is_heap() {
                     push(value, work);
                 }
@@ -277,47 +270,19 @@ impl Heap {
     /// A Map's or Set's edges besides its object: its keys and values, or its values.
     #[inline]
     pub(super) fn collection_edges(
-        arenas: &CollectionArenas,
-        entries: &CollectionStorage,
+        arenas: CollectionReader,
+        collection: &CollectionRecord,
         work: &mut Vec<Value>,
     ) {
-        match entries {
-            CollectionStorage::Map(entries) => work.extend(
-                EntriesView::<(Value, Value)>::new(arenas, *entries)
+        let entries = *collection.entries();
+        if collection.is_map() {
+            work.extend(
+                EntriesView::<(Value, Value)>::from_reader(arenas, entries)
                     .iter()
                     .flat_map(|(key, value)| [key, value]),
-            ),
-            CollectionStorage::Set(entries) => {
-                work.extend(EntriesView::<Value>::new(arenas, *entries).iter())
-            }
+            );
+        } else {
+            work.extend(EntriesView::<Value>::from_reader(arenas, entries).iter());
         }
-    }
-    /// A function's edges: its object (with any realm override), and its closure environment.
-    // Inlined into each mark visit, as `array_children`.
-    #[inline(always)]
-    pub(super) fn function_children(
-        owner: Value,
-        function: &FunctionRecord,
-        properties: &ValueArena,
-        extras: &ExtrasArena,
-        element_arena: &ElementArena,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        Self::object_children(
-            owner,
-            &function.object,
-            properties,
-            extras,
-            element_arena,
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
-        );
-        // The environment edge is the caller's (`EnvironmentTrace::closure`). The realm edge is
-        // the object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
     }
 }

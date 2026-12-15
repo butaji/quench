@@ -1,7 +1,16 @@
 //! dispatch_fast: lane context.
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::{vm, capture_reads, capture_stores, capture_view};
+use quench_runtime::staged::Arenas;
 use super::*;
+
+/// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,
+/// extras or environment id reads its bases through.
+#[inline(always)]
+pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
+    // SAFETY: `cx` is the running lane's context, and its VM is live for the lane's run.
+    unsafe { vm(cx) }.heap_reads().reading_stage()
+}
 
 /// The hash multiplier of `row_shard`'s pick within a family's shards.
 const SHARD_HASH_MULTIPLIER: u64 = 31;
@@ -18,7 +27,7 @@ macro_rules! shard_type {
 row_shards!(shard_type);
 
 /// Drops the storage pointers a lane context resolved before a collection, as
-/// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
+/// the collector's retirement of the running context does after a collection: the run's
 /// capture storage (whose `CAPTURE_STORES` tag let stores skip the barrier until the next
 /// collection), its last outer capture walk, a frame's captured-locals storage and a Wasm
 /// instance's slots. Each is found again by the path that found it first. The context's
@@ -43,19 +52,8 @@ pub(crate) fn retire_running_lane_context() {
     if cx.is_null() {
         return;
     }
-    // SAFETY: every active context has the repr(C) `LaneBinding` prefix, whose callback
-    // owns its actual Host type.
-    unsafe { (cx.cast::<LaneBinding>().as_ref().unwrap_unchecked().retire)(cx) };
-}
-
-pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
-    let cx = context.cast::<LaneContext>();
-    // SAFETY: the prefix's callback was installed for this context's Host.
-    let base = unsafe { vm(cx) }
-        .heap_reads()
-        .object_record_base()
-        .unwrap_or(std::ptr::null());
-    unsafe { (*cx).binding.object_base = base };
+    // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
+    unsafe { ((*cx.cast::<LaneContext>()).binding.retire)(cx) };
 }
 
 /// Whether the running frame of `function` keeps its local `slot` as the binding itself (any slot where
@@ -84,7 +82,7 @@ pub(super) unsafe fn frame_binds_slot(
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
     slot: Option<u16>,
-) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
+) -> Option<*mut usize> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
@@ -107,14 +105,12 @@ pub(super) fn find_frame_storage_in_lane(
     cx: *mut LaneContext,
     frame: usize,
     env: Value,
-) -> *mut quench_runtime::tier_surface::EnvironmentSlots {
+) -> *mut usize {
     let vm = unsafe { vm(cx) };
-    let slots = match vm.environment_mut(env) {
-        Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) => {
-            std::ptr::from_mut(slots)
-        }
-        _ => std::ptr::null_mut(),
-    };
+    let slots = vm
+        .heap_reads()
+        .environment_storage(env)
+        .map_or(std::ptr::null_mut(), |storage| storage.cast_mut());
     unsafe { (*cx).walks.frame_storage = FrameStorage { frame, env, slots } };
     slots
 }
@@ -319,19 +315,27 @@ pub(super) fn context_in_lane() -> *mut LaneContext {
     tls_lane_context().cast()
 }
 
-/// The general path executes the instruction at `ip`.
+/// The handler's result that leaves the lane by `at` (`LaneExit::At`): the exit is stored in the running
+/// lane's context, which `exited` reads, and the result is the marker `EXIT_TAG` tags. The general path
+/// executes the record `at` names. A marker is consumed before another exit is made.
 #[inline(always)]
-pub(super) fn exit(ip: Ip) -> Ip {
-    ip.map_addr(|address| address | EXIT_TAG)
+pub(super) fn exit(cx: *mut LaneContext, at: crate::compiled::LaneExit) -> Ip {
+    // SAFETY: the running lane's context.
+    unsafe { (*cx).exit = at };
+    std::ptr::without_provenance(EXIT_TAG)
 }
 
 /// The record a handler's result names, and whether the result leaves the lane there (`exit`).
 #[inline(always)]
-pub(super) fn exited(ip: Ip) -> (Ip, bool) {
-    (
-        ip.map_addr(|address| address & !EXIT_TAG),
-        ip.addr() & EXIT_TAG != 0,
-    )
+pub(super) fn exited(cx: *mut LaneContext, next: Ip) -> (Ip, bool) {
+    if next.addr() & EXIT_TAG == 0 {
+        return (next, false);
+    }
+    // SAFETY: the running lane's context; the marker's exit is the one stored last.
+    let crate::compiled::LaneExit::At(at) = (unsafe { (*cx).exit }) else {
+        unreachable!("a lane exit names its record")
+    };
+    (std::ptr::with_exposed_provenance(at), true)
 }
 
 

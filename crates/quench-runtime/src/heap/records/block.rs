@@ -1,6 +1,7 @@
 //! The occupancy and mark bits of one record block (`RecordBlock`).
 
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 impl RecordBlock {
     #[inline]
@@ -8,7 +9,7 @@ impl RecordBlock {
         Self {
             occupied: [0; BLOCK_WORDS],
             withheld: [0; BLOCK_WORDS],
-            marked: [0; BLOCK_WORDS],
+            marked: std::array::from_fn(|_| AtomicU64::new(0)),
             aged: [0; BLOCK_WORDS],
         }
     }
@@ -70,23 +71,20 @@ impl RecordBlock {
         self.occupied[word_index] &= !(1_u64 << bit);
     }
 
+    /// Sets record `index`'s mark bit when the bit is clear: `true` for the one caller that set
+    /// it. The caller checks occupancy (`mark_in`).
     #[inline(always)]
-    pub(super) fn mark(&mut self, index: usize) -> bool {
+    pub(super) fn mark_if_new(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
-        let bit = index % OCCUPANCY_WORD_BITS;
-        let mask = 1_u64 << bit;
-        if self.marked[word_index] & mask != 0 {
-            return false;
-        }
+        let mask = 1_u64 << (index % OCCUPANCY_WORD_BITS);
         debug_assert!(self.occupied[word_index] & mask != 0);
-        self.marked[word_index] |= mask;
-        true
+        super::super::mark_word_if_new(&self.marked[word_index], mask)
     }
 
     #[inline]
     pub(super) fn is_marked(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
-        self.marked[word_index] & (1_u64 << bit) != 0
+        self.marked[word_index].load(Ordering::Relaxed) & (1_u64 << bit) != 0
     }
 }

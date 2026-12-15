@@ -1,6 +1,8 @@
 //! How an object's shape changes: a property added, redefined or deleted moves it along the shape
 //! transition tree (`transition_shape`), and deleting the property it just added returns it to the
 //! shape it had.
+use quench_rows::SlotIndex;
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -58,14 +60,19 @@ impl Vm {
     /// when deleting `key` can return the object to it: a plain add from an ordinary shape,
     /// then only redefinitions of that slot (an accessor is added as data, then given its
     /// descriptor).
-    fn shape_before_last_add(&self, shape: ShapeId, key: PropertyKey, slot: usize) -> Option<ShapeId> {
+    fn shape_before_last_add(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+        slot: SlotIndex,
+    ) -> Option<ShapeId> {
         let mut added_shape = shape;
         while let ShapeTransition::Descriptor {
             slot: redefined, ..
         } = self.shapes[added_shape.index()].transition
         {
-            let parent = self.shapes[added_shape.index()].parent;
-            if redefined as usize != slot
+            let parent = self.shapes[added_shape.index()].parent()?;
+            if redefined != slot.word()
                 || self.shapes[parent.index()].storage_len()
                     != self.shapes[added_shape.index()].storage_len()
             {
@@ -81,16 +88,16 @@ impl Vm {
         else {
             return None;
         };
-        let parent = self.shapes[added_shape.index()].parent;
+        let parent = self.shapes[added_shape.index()].parent()?;
         (added == key
-            && added_slot as usize == slot
+            && added_slot == slot.word()
             && self.shape_appends_one_slot(parent, added_shape))
         .then_some(parent)
     }
 
     /// Returns `object` to the shape `parent` it had before its last add of `key`: transient keys
     /// added and deleted in turn (an object used as a stack of entries) fork no shapes.
-    fn return_to_shape_before_add(&mut self, object: Value, key: PropertyKey, parent: u32) {
+    fn return_to_shape_before_add(&mut self, object: Value, key: PropertyKey, parent: ShapeId) {
         let data = self
             .object_data(object)
             .expect("object survived property deletion");
@@ -116,6 +123,11 @@ impl Vm {
     }
 
     pub(in crate::vm) fn delete_shape_property(&mut self, object: Value, key: PropertyKey) {
+        self.delete_shape_key(object, key);
+    }
+
+    /// The delete `delete_shape_property` makes, which settles the prototype changes it queues.
+    fn delete_shape_key(&mut self, object: Value, key: PropertyKey) {
         let Some(shape) = self.object_data(object).map(Object::shape) else {
             return;
         };
@@ -129,7 +141,7 @@ impl Vm {
             shape,
             ShapeTransition::Delete {
                 key,
-                slot: slot as u32,
+                slot: slot.word(),
             },
         );
         self.heap.set_object_shape(object, next_id);

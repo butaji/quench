@@ -201,6 +201,32 @@ fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
 }
 
+/// The effects `seq`, `branch` and `loop_` join from their parts: the union, with control for a choice or a loop.
+#[test]
+fn a_composites_effects_are_the_join_of_its_parts() {
+    for a in samples() {
+        for b in samples() {
+            let whole = Combinator::seq(a.clone(), b.clone());
+            assert_eq!(whole.effects(&Table), a.effects(&Table).union(b.effects(&Table)));
+        }
+    }
+    let (test, taken, otherwise) = (leaf(1), leaf(3), leaf(4));
+    let branch = Combinator::branch(test.clone(), taken.clone(), otherwise.clone());
+    let join = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
+    assert_eq!(branch.trace(&Table).steps(), &[Step::Atom(Effects::PURE), Step::Branch(join)]);
+    assert_eq!(branch.effects(&Table), test.effects(&Table).union(join));
+}
+
+/// A branch costs its test then its dearer arm: the arms are alternatives, so only one of them runs.
+#[test]
+fn a_branch_costs_its_test_and_its_dearer_arm() {
+    let branch = Combinator::branch(leaf(1), leaf(3), leaf(4));
+    assert_eq!(branch.cost(&Table), Cost::ir(1 + 4));
+    let mut rows = Vec::new();
+    branch.rows(&mut rows);
+    assert_eq!(rows.len(), 3);
+}
+
 #[test]
 fn a_guard_exit_comes_before_its_row() {
     let guarded = Combinator::guard(9, leaf(3)).trace(&Table);
@@ -281,4 +307,26 @@ fn classify_keeps_a_residual_exact_only_without_exits() {
 #[test]
 fn effects_are_a_bounded_lattice() {
     assert_laws(&[Effects::PURE, Effects::READS_HEAP, Effects::WRITES_HEAP, Effects::MAY_THROW, Effects::CONTROL]);
+}
+
+#[test]
+fn effects_join_is_a_semilattice_and_commuting_is_symmetric() {
+    let rows = [
+        Effects::PURE,
+        Effects::READS_HEAP,
+        Effects::WRITES_HEAP,
+        Effects::MAY_EXIT,
+        Effects::read_region(Effects::FRAME),
+        Effects::write_region(5),
+        Effects::ANY,
+    ];
+    for a in rows {
+        assert_eq!(a.union(a), a);
+        for b in rows {
+            assert_eq!(a.commutes_with(b), b.commutes_with(a));
+            for c in rows {
+                assert_eq!(a.union(b).union(c), a.union(b.union(c)));
+            }
+        }
+    }
 }

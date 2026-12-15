@@ -5,27 +5,32 @@
 /// The layouts emitted code addresses records by: offsets, record sizes and arena tables, checked
 /// against the records themselves (`staged::layout_offset_checks`).
 pub use crate::heap::{
-    DOUBLE_LEN, ENCODED_LEN, IN_PLACE_SLOTS_WORDS, LENGTH_FROM_VALUES, NATIVE_ARRAY_LAYOUT,
+    DOUBLE_LEN, ENCODED_LEN, IN_PLACE_SLOTS_WORDS, NATIVE_ARRAY_LAYOUT,
     NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
     NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT,
-    OTHERS_FROM_VALUES, OTHERS_UNKNOWN, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TYPED_ARRAYS,
+    OTHERS_UNKNOWN, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TYPED_ARRAYS,
     armed_proofs_address, buffer_relocations_address, index_free_chain_link,
     index_free_chain_link_address, layouts,
 };
 
+/// The for-in states' valid-flag table, at which a for-in step reads its state's flag.
+pub use crate::vm::for_in_valid::base as for_in_valid_base;
+
 /// The records a tier reads through `HeapReads` and the kinds it matches on.
 pub use crate::heap::{
     ArrayObject, AwaitKind, CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CellKind,
-    CollectionStorage, FunctionKind, FunctionRecord, GcTraceKind, InlineObjectHeader,
+    FunctionKind, FunctionRecord, GcTraceKind, InlineObjectHeader,
     IteratorConsumer, IteratorHelper, IteratorKind, IteratorRecord, Native, Object,
     PlainPropertyStorage, PrivateBrand, PromiseState, ProtoLink, ProxyKind, RootId, StackData,
     TableTarget, TableWords, TypedArrayKind, WasmGcRecord, WeakHandle,
 };
 
-/// Environment storage, which a lane addresses in place.
+/// Environment storage, which a lane addresses in place: a storage is its run's header address
+/// (`EnvironmentRuns::header_address`), or an in-place window's header, read by `EnvironmentRuns`'s
+/// storage functions.
 pub use crate::heap::{
-    EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef, EnvironmentSlots,
-    absent_environment_storage,
+    DecodedScope, EnvironmentRecord, EnvironmentRun, EnvironmentRuns, EnvironmentScope,
+    EnvironmentScopeRef, ScopeView, absent_environment_storage,
 };
 
 /// Proofs and facts: what compiled code holds, the subscriptions that invalidate it, and the stores

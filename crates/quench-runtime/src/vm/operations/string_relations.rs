@@ -3,24 +3,18 @@
 use super::*;
 
 impl Vm {
-    /// A relational operator (`<`, `<=`, `>`, `>=`) of two strings: IsLessThan orders them by
-    /// code units, which runs no guest code. Identical Values name the same string, so they
-    /// are equal without reading either; otherwise `order` compares them (in place when flat).
+    /// IsLessThan orders string operands by their UTF-16 code units.
     pub fn string_relation(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         let relation = NumberRelation::from_operator(op)?;
-        let (left_string, right_string) = (self.heap.string(left)?, self.heap.string(right)?);
-        if left == right {
-            return relation.of_ordering(std::cmp::Ordering::Equal);
-        }
-        relation.of_ordering(left_string.order(&right_string))
+        relation.of_ordering(self.heap.string_order(left, right)?)
     }
 
-    /// An equality `op` of two strings, by their words, else their texts; `None` unless both are strings.
+    /// Equality of two string operands, without guest conversion.
     #[inline(always)]
     pub(in crate::vm) fn string_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        let equal = self.heap.strings_equal(left, right)?;
         let negated = op == BINARY_OP_VALUE_NOT_EQUAL || equality_operator(op).is_some_and(|(_, negated)| negated);
-        let (left_string, right_string) = (self.heap.string(left)?, self.heap.string(right)?);
-        Some((left == right || left_string == right_string) != negated)
+        Some(equal != negated)
     }
 
     #[inline(never)]

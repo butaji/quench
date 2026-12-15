@@ -59,20 +59,22 @@ impl Vm {
         }
     }
 
-    /// Counts a backward jump of `cursor`'s activation in the general path over `span`
-    /// instructions; at `HOT_LOOP_BACK_EDGES` of them, once their spans repay a view
-    /// (`HotLoop`), its function's lane view is derived, which the lane enters at the loop's
-    /// next instruction.
+    /// Counts a backward jump of `cursor`'s activation in the general path to `header`, over `span`
+    /// instructions. Once the loop's back edges are due (`ProgramStore::loop_back_edge_due`) and
+    /// their spans repay a view (`HotLoop`), its function's lane view is derived, which the lane
+    /// enters at the loop's next instruction.
     #[inline(always)]
-    pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, span: usize) {
+    pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, header: usize, span: usize) {
         let Some(hot) = cursor.back_edges.as_mut() else {
             return;
         };
-        hot.taken = hot.taken.saturating_add(1);
         hot.work = hot
             .work
             .saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
-        if hot.taken >= HOT_LOOP_BACK_EDGES && hot.work >= hot.due {
+        let due = self
+            .programs
+            .loop_back_edge_due(cursor.program, cursor.function, header as u32);
+        if due && hot.work >= hot.due {
             cursor.back_edges = None;
             cursor.lane = self.hot_loop_lane_view(cursor.program, cursor.function);
         }
@@ -147,14 +149,21 @@ impl Vm {
         caller: usize,
         id: u32,
         arguments: crate::bytecode::RegisterWindow,
-    ) -> Result<crate::stack::GuestCallGuard, JsError> {
+    ) -> Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError> {
         let caller = &self.frames[caller];
-        let arguments_base = usize::from(arguments.base);
+        let arguments_base = arguments.base.index();
         let arguments: *const [Value] =
             &caller.registers[arguments_base..arguments_base + usize::from(arguments.count)];
         let env = caller.env;
         // SAFETY: the caller's registers stay in place while the callee's frame is filled.
         self.push_wasm_frame_over(p, id, env, unsafe { &*arguments })
+    }
+
+    /// Pushes `frame` on the frame stack and mints the handle of the frame it pushed. The push is the only
+    /// place a live handle is minted; every push returns its handle to the caller.
+    pub fn push_frame(&mut self, frame: Box<Frame>) -> FrameHandle<Live> {
+        self.frames.push(frame);
+        FrameHandle::pushed(self.frames.len() - 1)
     }
 
     /// Activate Wasm function `id` of the active program `p` over instance environment
@@ -168,7 +177,7 @@ impl Vm {
         id: u32,
         env: Value,
         arguments: &[Value],
-    ) -> Result<crate::stack::GuestCallGuard, JsError> {
+    ) -> Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError> {
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget.
         let function = &p.function(id as usize);
@@ -181,11 +190,10 @@ impl Vm {
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
-        self.frames.push(frame);
-        Ok(call_guard)
+        Ok((self.push_frame(frame), call_guard))
     }
 
     /// Activate a Wasm function whose registers and locals already hold `registers` and `locals`:
@@ -196,7 +204,7 @@ impl Vm {
         env: Value,
         id: u32,
         (registers, locals): (&[Value], &[Value]),
-    ) -> crate::stack::GuestCallGuard {
+    ) -> (FrameHandle<Live>, crate::stack::GuestCallGuard) {
         let function = p.function(id as usize);
         debug_assert_eq!(usize::from(function.locals), locals.len());
         let frame_storage_bytes = (usize::from(function.registers) + locals.len())
@@ -213,11 +221,10 @@ impl Vm {
         frame.registers.extend_from_slice(registers);
         frame.locals.extend_from_slice(locals);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallOrigin::Internal;
         frame.fixed_this = false;
-        self.frames.push(frame);
-        call_guard
+        (self.push_frame(frame), call_guard)
     }
 
     /// Cold: allocates a frame only when the frame pool is empty, which happens once per
@@ -225,7 +232,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(self.active.program, self.with_stack.len()))
+        Box::new(Frame::empty(self.active.program, self.with_stack.len(), self.enter_region()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -241,11 +248,12 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallOrigin,
-    ) -> Result<crate::stack::GuestCallGuard, JsError> {
-        self.activate_user_frame(p, id, parent, this, args, context)?;
+    ) -> Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError> {
+        let callee = self.activate_user_frame(p, id, parent, this, args, context)?;
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget rather than a native transition.
         crate::stack::GuestCallGuard::enter()
+            .map(|call_guard| (callee, call_guard))
             .map_err(|crate::stack::StackExhausted| self.unwind_exhausted_push(p))
     }
 
@@ -281,22 +289,35 @@ impl Vm {
         // `--stack_size` cannot exhaust the native worker stack first.
         let _call_guard = crate::stack::GuestCallGuard::enter()
             .map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
-        let result = self.with_coroutine_host_depth(|vm| {
-            let frame_index = vm.activate_user_frame(p, id, parent, this, args, context)?;
-            let view = if capture_constructor_this {
-                std::ptr::null()
-            } else {
-                vm.entered_lane_view(p, id)
-            };
-            // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
-            if unsafe { Self::runs_call_in_lane(view) } {
-                let cursor = vm.entry_cursor(p, id, view);
-                vm.run_frame_from_lane(p, frame_index, &cursor, 0)
-            } else {
-                vm.run_frame_general(p, frame_index)
-            }
-        });
-        self.complete_user_frame(result, capture_constructor_this)
+        let (frame, result) = self.with_coroutine_host_depth(|vm| {
+            let frame = vm.activate_user_frame(p, id, parent, this, args, context)?;
+            let result = vm.run_activated_frame(p, id, &frame, capture_constructor_this);
+            Ok((frame, result))
+        })?;
+        self.retire_user_frame(frame, result, capture_constructor_this)
+    }
+
+    /// Runs the activation `frame` of function `id` to completion: in its lane when the lane runs the call, else in
+    /// the general loop. A constructor that captures its receiver runs in the general loop only.
+    fn run_activated_frame(
+        &mut self,
+        p: &ResidualProgram,
+        id: u32,
+        frame: &FrameHandle<Live>,
+        capture_constructor_this: bool,
+    ) -> Result<FrameOutcome, JsError> {
+        let view = if capture_constructor_this {
+            std::ptr::null()
+        } else {
+            self.entered_lane_view(p, id)
+        };
+        // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
+        if unsafe { Self::runs_call_in_lane(view) } {
+            let cursor = self.entry_cursor(p, id, view);
+            self.run_frame_from_lane(p, frame.index(), &cursor, 0)
+        } else {
+            self.run_frame_general(p, frame.index())
+        }
     }
 
     /// The cursor of a call of function `id` of the active program `p` that enters `view`, a
@@ -334,7 +355,20 @@ impl Vm {
         result: Result<FrameOutcome, JsError>,
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
-        let mut frame = self.frames.pop().unwrap();
+        // The lane callback sites reach the innermost frame without a push result in hand.
+        let live = FrameHandle::pushed(self.frames.len() - 1);
+        self.retire_user_frame(live, result, capture_constructor_this)
+    }
+
+    /// Retires the live activation `live`, the innermost frame, which ran to `result` on the native stack. Its
+    /// handle is consumed here, so the frame is popped and pooled exactly once.
+    pub fn retire_user_frame(
+        &mut self,
+        live: FrameHandle<Live>,
+        result: Result<FrameOutcome, JsError>,
+        capture_constructor_this: bool,
+    ) -> Result<FrameOutcome, JsError> {
+        let mut frame = live.retire(&mut self.frames);
         self.deactivate_frame(&mut frame, &result);
         match result? {
             FrameOutcome::Complete(value) => {
@@ -413,18 +447,16 @@ impl Vm {
         context: CallOrigin,
         passed: &[Value],
         registers: &[Value],
-    ) {
+    ) -> FrameHandle<Live> {
         #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
         // The receiver is already coerced and the body binds no `arguments` object, so
         // activation cannot fail; the registers below replace what it placed in them.
-        self.activate_user_frame(p, id, env, this, passed, context)
+        let callee = self
+            .activate_user_frame(p, id, env, this, passed, context)
             .expect("a frameless activation's frame activates without error");
-        let frame = self
-            .frames
-            .last_mut()
-            .expect("the activation pushed a frame");
-        frame.registers.copy_from_slice(registers);
+        self.frames[callee.index()].registers.copy_from_slice(registers);
+        callee
     }
 
     /// The frame `push_script_frame_with_registers` would push for a plain activation of `id`
@@ -447,7 +479,8 @@ impl Vm {
         }
         #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
-        self.promote_tier0_if_due(p, id);
+        self.promote_tier0_if_due(self.active.program, p, id);
+        self.count_activation(p, id);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
@@ -467,7 +500,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(id, self.active.program, env, this, self.with_stack.len());
+        frame.place(id, self.active.program, env, this, self.with_stack.len(), self.enter_region());
         frame.fixed_this = this_is_fixed(false, this);
     }
 

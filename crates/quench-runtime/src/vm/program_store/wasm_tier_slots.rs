@@ -33,7 +33,11 @@ impl ProgramStore {
     pub fn note_wasm_root_entry(&mut self, id: ProgramId, function: u32, handoff: bool) -> bool {
         let tiers = self.tiers;
         self.entry_mut(id)
-            .is_some_and(|entry| entry.jit_tiers.note_wasm_entry(tiers, function, handoff))
+            .is_some_and(|entry| {
+                entry
+                    .jit_tiers
+                    .note_wasm_entry(tiers, &entry.unit_runs, function, handoff)
+            })
     }
 
     /// Credit `function` with one interpreter entry's worth of loop work, short of the
@@ -44,7 +48,9 @@ impl ProgramStore {
         if let Some(entry) = self.entry_mut(id) {
             entry.jit_tiers.note_wasm_module_work(1, policy);
             if entry.jit_tiers.wasm_promotes_roots(policy) {
-                entry.jit_tiers.note_wasm_backedges(tiers, function);
+                entry
+                    .jit_tiers
+                    .note_wasm_backedges(tiers, &entry.unit_runs, function);
             }
         }
     }
