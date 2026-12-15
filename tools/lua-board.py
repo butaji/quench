@@ -10,7 +10,8 @@ from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV, launcher, run
+from board import CLEAN_ENV
+from proc import launcher, run
 from tiers import modes
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
@@ -166,6 +167,7 @@ def measure(engine, runs, startup=False):
             return failed(reason)
         if done.peak <= 0:
             return failed("FAIL (peak RSS unavailable)")
+        sizes.append(done.peak / KIB_PER_MB)
         # The RSS launcher and tracer take longer than a small script. Time a
         # separate fresh process directly for startup and validate both runs.
         if startup:
@@ -174,7 +176,6 @@ def measure(engine, runs, startup=False):
             if reason := engine.check(done.out, done.status):
                 return failed(reason)
         walls.append(done.seconds)
-        sizes.append(done.peak / KIB_PER_MB)
     return {"ok": True, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": None}
 
 
