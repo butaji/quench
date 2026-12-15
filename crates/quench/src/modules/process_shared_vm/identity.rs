@@ -111,7 +111,7 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
     Ok(())
 }
 
-/// `process.hrtime` with its `bigint`, and `process.__irMark` under `QUENCH_DEV=ir-mark`.
+/// `process.hrtime` with its `bigint`, and `process.__irMark` under `--ir-mark`.
 pub(super) fn install_clocks(
     context: &mut NativeContext<'_>,
     process: RootId,
@@ -126,7 +126,7 @@ pub(super) fn install_clocks(
     )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;
-    if quench_runtime::trace::Dev::IrMark.on() {
+    if quench_runtime::experiments::get().ir_mark {
         let mark = context.host_function(crate::host::shared_vm::operation!("processIrMark"))?;
         install(context, process, "__irMark", mark)?;
     }
@@ -325,7 +325,7 @@ pub extern "C" fn quench_ir_mark() {
     std::hint::black_box(());
 }
 
-/// `process.__irMark()` (`QUENCH_DEV=ir-mark`): one profiling boundary, `quench_ir_mark`.
+/// `process.__irMark()` (`--ir-mark`): one profiling boundary, `quench_ir_mark`.
 pub(crate) fn ir_mark(
     context: &mut NativeContext<'_>,
     _: RootId,

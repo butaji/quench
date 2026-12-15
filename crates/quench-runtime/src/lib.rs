@@ -102,6 +102,7 @@ mod entry_runtime;
 pub use entry_runtime::{EntryRuntime, Teardown};
 pub use jit_mode::DepthCap;
 pub mod clock;
+pub mod experiments;
 mod const_text;
 #[doc(hidden)]
 pub mod host;

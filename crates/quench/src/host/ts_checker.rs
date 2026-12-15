@@ -7,8 +7,8 @@
 //! installs them before compiling. A file's facts depend on the files it imports too, so a
 //! cached answer can be stale; a stale fact costs a fallback at entry, never a wrong result.
 //!
-//! Opt-in: `QUENCH_TS_CHECKER=<worker binary>`. `QUENCH_TS_FACTS_DIR` sets the cache folder
-//! (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`).
+//! Opt-in: `--ts-checker=<worker binary>`, chosen once by the CLI through `choose`. `--ts-facts-dir`
+//! sets the cache folder (default `$XDG_CACHE_HOME/quench/ts-facts`, else `~/.cache/quench/ts-facts`).
 
 mod protocol;
 
@@ -55,19 +55,19 @@ fn cache_home() -> Option<PathBuf> {
         .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".cache")))
 }
 
-fn checker() -> Option<&'static Checker> {
-    static CHECKER: OnceLock<Option<Checker>> = OnceLock::new();
+static CHECKER: OnceLock<Option<Checker>> = OnceLock::new();
+
+/// Chooses the checker for this process: the worker binary, and the facts folder (`None` for the
+/// default). Returns false when a checker was already chosen or read.
+pub(crate) fn choose(worker: PathBuf, facts: Option<PathBuf>) -> bool {
+    let facts = facts.or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")));
     CHECKER
-        .get_or_init(|| {
-            let worker = PathBuf::from(
-                std::env::var_os("QUENCH_TS_CHECKER").filter(|value| !value.is_empty())?,
-            );
-            let facts = std::env::var_os("QUENCH_TS_FACTS_DIR")
-                .map(PathBuf::from)
-                .or_else(|| cache_home().map(|cache| cache.join("quench/ts-facts")))?;
-            Some(Checker { worker, facts })
-        })
-        .as_ref()
+        .set(facts.map(|facts| Checker { worker, facts }))
+        .is_ok()
+}
+
+fn checker() -> Option<&'static Checker> {
+    CHECKER.get_or_init(|| None).as_ref()
 }
 
 /// Install the checked parameter types of the TypeScript file at `path` for `compiled`, the

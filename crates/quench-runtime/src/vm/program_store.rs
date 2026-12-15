@@ -89,7 +89,7 @@ impl WasmModuleCompile {
         work: 4096,
         after: std::time::Duration::from_millis(20),
     };
-    /// Never compile whole: hot roots only (`QUENCH_DEV=wasm-selective`, for A/B runs).
+    /// Never compile whole: hot roots only (`--wasm-selective`, for A/B runs).
     const NEVER: Self = Self {
         work: u32::MAX,
         after: std::time::Duration::MAX,
@@ -353,7 +353,7 @@ fn next_context_epoch_base() -> u64 {
 /// candidates past the payback model so guarded exits can be tested independently of profitability
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
-    if crate::trace::Dev::WasmSelective.on() {
+    if crate::experiments::get().wasm.selective {
         WasmModuleCompile::NEVER
     } else {
         WasmModuleCompile::ADAPTIVE

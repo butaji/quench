@@ -92,11 +92,11 @@ fn traced_run(flag: &str, source: Source<'_>) -> Traced {
     std::fs::write(&path, source.text).expect("write program");
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .args(std::iter::once(flag).filter(|flag| !flag.is_empty()))
+        .arg("--compile=inline")
         .arg(&path)
         .arg(ARGUMENT)
         .env_remove("NODE_OPTIONS")
         .env("QUENCH_TRACE", "jones,laws")
-        .env("QUENCH_DEV", "sync-compile")
         .output()
         .expect("run quench");
     let stderr = String::from_utf8_lossy(&output.stderr);

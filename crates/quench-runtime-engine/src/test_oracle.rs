@@ -2,7 +2,6 @@
 //! must end alike (printed lines, completion or exception, the `answer` global). The tier's own
 //! `TierEvents` must also show that it engaged: a tier that never ran agrees with anything.
 
-use crate::compiled::forced_miss;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::tier_events::{Event, TierEvents};
@@ -19,8 +18,6 @@ pub(crate) enum Tier {
     UJit,
     /// Both tiers, as a process runs by default.
     Full,
-    /// Both tiers, with the guard of this index forced to leave (`forced_miss`).
-    Forced(usize),
 }
 
 impl Tier {
@@ -28,7 +25,7 @@ impl Tier {
         match self {
             Self::BJit => DepthCap::B_JIT,
             Self::UJit => DepthCap::U_JIT,
-            Self::Full | Self::Forced(_) => DepthCap::DEFAULT,
+            Self::Full => DepthCap::DEFAULT,
         }
     }
 }
@@ -68,8 +65,6 @@ impl Outcome {
 pub(crate) struct Run {
     pub(crate) outcome: Outcome,
     pub(crate) events: TierEvents,
-    /// The guards the run's compiles emitted (`forced_miss::emitted`).
-    pub(crate) guards: usize,
 }
 
 impl Run {
@@ -112,7 +107,6 @@ pub(crate) fn run(
             answer,
         },
         events: vm.tier_events().clone(),
-        guards: forced_miss::emitted(),
     }
 }
 
@@ -150,12 +144,7 @@ pub(crate) fn assert_outcomes_agree_after(
     tier: Tier,
 ) -> Run {
     let interpreted = run(source, scripts, ExecutionMode::Interpreted, DepthCap::DEFAULT);
-    forced_miss::arm(match tier {
-        Tier::Forced(guard) => Some(guard),
-        _ => None,
-    });
     let compiled = run(source, scripts, ExecutionMode::Compiled, tier.cap());
-    forced_miss::arm(None);
     assert_eq!(
         compiled.outcome, interpreted.outcome,
         "{tier:?} ended unlike the interpreter"
