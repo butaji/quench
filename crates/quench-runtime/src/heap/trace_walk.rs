@@ -227,25 +227,14 @@ fn trace_array<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: Recor
 }
 
 /// The walk of a direct function: its object children, its closure environment, then the weak
-/// entries.
+/// entries. The environment edge is the caller's (`MarkVisitor::closure`); the realm edge is the
+/// object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
 fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_function(id) {
         return;
     }
     let function = space.function(id);
-    v.with_parts(|parts| {
-        Heap::function_children(
-            value,
-            function,
-            space.properties(),
-            space.extras(),
-            space.elements(),
-            parts.work,
-            &mut parts.object_roots,
-            parts.trace_kind,
-            parts.last_proto,
-        );
-    });
+    v.with_parts(|mut parts| object_children_of(space, &mut parts, value, &function.object));
     v.closure(id, function);
     notify_marked(space, v, value);
 }

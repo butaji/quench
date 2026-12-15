@@ -21,7 +21,15 @@ impl Heap {
             | HeapReference::StringRecord(_) => {
                 trace_walk::trace_kind(self, value, reference, ctx)
             }
-            _ => self.mark_rare_value(value, reference, ctx),
+            HeapReference::SymbolRecord(_)
+            | HeapReference::V128Record(_)
+            | HeapReference::LegacySlot(_)
+            | HeapReference::IteratorRecord(_)
+            | HeapReference::CollectionRecord(_)
+            | HeapReference::PromiseRecord(_)
+            | HeapReference::AwaitRecord(_)
+            | HeapReference::EnvironmentRecord(_)
+            | HeapReference::WasmGcRecord(_) => self.mark_rare_value(value, reference, ctx),
         }
     }
 

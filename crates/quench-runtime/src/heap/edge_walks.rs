@@ -285,32 +285,4 @@ impl Heap {
             work.extend(EntriesView::<Value>::from_reader(arenas, entries).iter());
         }
     }
-    /// A function's edges: its object (with any realm override), and its closure environment.
-    // Inlined into each mark visit, as `array_children`.
-    #[inline(always)]
-    pub(super) fn function_children(
-        owner: Value,
-        function: &FunctionRecord,
-        properties: &ValueArena,
-        extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        Self::object_children(
-            owner,
-            &function.object,
-            properties,
-            extras,
-            elements,
-            work,
-            object_roots,
-            trace_kind,
-            last_proto,
-        );
-        // The environment edge is the caller's (`EnvironmentTrace::closure`). The realm edge is
-        // the object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
-    }
 }

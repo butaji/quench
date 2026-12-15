@@ -119,7 +119,14 @@ impl Heap {
                 HeapReference::CollectionRecord(record_id) => {
                     Some(&mut self.collection_records.get_live_mut(record_id).object)
                 }
-                _ => None,
+                HeapReference::SymbolRecord(_)
+                | HeapReference::V128Record(_)
+                | HeapReference::LegacySlot(_)
+                | HeapReference::ObjectRecord(_)
+                | HeapReference::StringRecord(_)
+                | HeapReference::AwaitRecord(_)
+                | HeapReference::EnvironmentRecord(_)
+                | HeapReference::WasmGcRecord(_) => None,
             }
         }
     }

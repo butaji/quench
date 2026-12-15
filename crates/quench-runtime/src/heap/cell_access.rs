@@ -28,7 +28,22 @@ impl Cell {
             Self::WasmGlobal { header, .. } => Some(&header.object),
             Self::WasmMemory { header, .. } => Some(&header.object),
             Self::TypedArray { object, .. } | Self::DataView { object, .. } => Some(&object.object),
-            _ => None,
+            Self::PromiseResolvingState { .. }
+            | Self::BindingReference { .. }
+            | Self::BigInt(_)
+            | Self::WasmElements(_)
+            | Self::WasmInstance(_)
+            | Self::ExactInt64(_)
+            | Self::WasmBits64(_)
+            | Self::WasmV128(_)
+            | Self::WasmExtern(_)
+            | Self::AccessorPair { .. }
+            | Self::WasmException { .. }
+            | Self::WasmHostFunction { .. }
+            | Self::Error(_)
+            | Self::ArrayFromAsyncState(_)
+            | Self::AwaitState(_)
+            | Self::Coroutine(_) => None,
         }
     }
 
@@ -61,7 +76,22 @@ impl Cell {
             Self::TypedArray { object, .. } | Self::DataView { object, .. } => {
                 Some(&mut object.object)
             }
-            _ => None,
+            Self::PromiseResolvingState { .. }
+            | Self::BindingReference { .. }
+            | Self::BigInt(_)
+            | Self::WasmElements(_)
+            | Self::WasmInstance(_)
+            | Self::ExactInt64(_)
+            | Self::WasmBits64(_)
+            | Self::WasmV128(_)
+            | Self::WasmExtern(_)
+            | Self::AccessorPair { .. }
+            | Self::WasmException { .. }
+            | Self::WasmHostFunction { .. }
+            | Self::Error(_)
+            | Self::ArrayFromAsyncState(_)
+            | Self::AwaitState(_)
+            | Self::Coroutine(_) => None,
         }
     }
 }
