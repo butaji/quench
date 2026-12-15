@@ -101,6 +101,12 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
     solve_ordered::<D, false>(analysis)
 }
 
+/// `solve` of a backward problem: the same driver, its queue visiting blocks from the last to the
+/// first, so a straight-line predecessor follows its successor. Block indices are unchanged.
+pub fn solve_backward<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
+    solve_ordered::<D, true>(analysis)
+}
+
 /// Reverse the queue indices for backward flows. This involution leaves state and edge
 /// indices unchanged and visits straight-line predecessors after their successors.
 fn solve_ordered<D: Dataflow, const BACKWARD: bool>(analysis: &mut D) -> Vec<Option<D::State>> {

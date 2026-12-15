@@ -45,6 +45,8 @@ pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
 pub(crate) mod append_vec;
 mod atoms;
 mod control_flow;
+mod fold;
+pub use fold::{Analysis, Backward, Cfg, Direction, Forward, fold_cfg};
 pub(crate) mod initialization;
 pub use initialization::{Initialized, InitializedSlot};
 mod initializer_stores;
