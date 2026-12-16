@@ -230,3 +230,44 @@ fn family_proofs_bind_order_paths_and_exact_content() {
     assert_ne!(first, fold([&other, &rust], false));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn expansion_requires_the_same_rule_input_and_output() {
+    let dir = std::env::temp_dir().join(format!("quench-expansion-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let output = dir.join("generated.rs");
+    let run = |rule, source, hit| {
+        let mut files = Sources::load(&dir);
+        let render: fn(&str) -> String = if rule == 1 {
+            str::to_owned
+        } else {
+            str::to_uppercase
+        };
+        let expand: fn(&str) -> String = if hit {
+            |_| panic!("expanded a proven input")
+        } else {
+            render
+        };
+        files
+            .generate(&output, Fnv128(rule), source, expand)
+            .unwrap();
+        let mut bound = Inputs::new();
+        files.bind(&mut bound, &output).unwrap();
+        let mut fresh = Inputs::new();
+        Sources::new().bind(&mut fresh, &output).unwrap();
+        assert_eq!(bound.0.0, fresh.0.0);
+        assert_eq!(fs::read_to_string(&output).unwrap(), render(source));
+        files.save(&dir);
+    };
+    run(1, "a", false);
+    run(1, "a", true);
+    run(1, "a", true);
+    fs::write(&output, "b").unwrap();
+    run(1, "a", false);
+    fs::remove_file(&output).unwrap();
+    run(1, "a", false);
+    run(2, "a", false);
+    run(2, "a // changed", false);
+    run(2, "a // changed", true);
+    fs::remove_dir_all(dir).unwrap();
+}
