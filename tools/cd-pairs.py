@@ -24,7 +24,7 @@ INDEXED = ("vector_index", "vector_slot", "vector_key", "vector_stored", "vector
 SCALE = {**dict.fromkeys(CAPACITY, 10), **dict.fromkeys(INCREMENTS, 2), "vector_pair": 12, **dict.fromkeys(INDEXED, 7), **dict.fromkeys(ADVANCING, 9)}
 SIZE_READS = {"vector_size": 0, "vector_size_method": 0, "vector_size_update": 7, "vector_size_loop": 0, "vector_size_call": 0, "vector_size_store": 0, "vector_size_index": 0, "vector_size_readback": 0}
 LOOKUPS = {"vector_lookup": 2, "vector_lookup_index": 7, "vector_untouched": 1, "vector_allocator": 1, "vector_allocator_protected": 1, "vector_return": 1, "vector_literal": 1, **SIZE_READS}
-INDEX_VALUES = ("vector_key_write", "vector_argument_write")
+INDEX_VALUES = ("vector_key_write", "vector_argument_write", "vector_capacity_write", "vector_index_guard")
 OBSERVED_WRITES = ("vector_first_write", "vector_bound_write", *INDEX_VALUES)
 VECTORS = (*LOOKUPS, *OBSERVED_WRITES, "vector_own", "vector_storage", "vector_empty", *SCALE)
 TIMED = ("xor", "guard", "field", "direct", "constant", "captured", "nested", *VECTORS)
@@ -326,6 +326,16 @@ def verify_vector(q, work, images, stem):
                 checked([image, *args], f"{seed + own * int(count)}\n")
 
 
+# A bare Wasm module import does not call its export. Invoke the same
+# scalar export through the CLI for untimed runtime parity checks only.
+WASM_ORACLE = """
+const bytes = require("fs").readFileSync(process.argv[1]);
+const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
+const [run] = Object.values(instance.exports);
+console.log(run(Number(process.argv[2])));
+"""
+
+
 def verify(q, stem, images, work, full, modes):
     cpp = work / f"{stem}-short"
     if not full:
@@ -338,8 +348,12 @@ def verify(q, stem, images, work, full, modes):
                 if seconds is None:
                     raise RuntimeError((image, "short image refused", reason))
     failures = []
+    module = work / f"{stem}.wasm"
     for (args, expected), (_, oracle) in zip(cases(stem), cases(stem, full), strict=True):
         checked([images["cpp"], *args], expected)
+        if module.exists():
+            for mode in modes:
+                checked([q, mode, "-e", WASM_ORACLE, module, *scalar_args(args)], expected)
         if "wasm" in images:
             checked([images["wasm"], *scalar_args(args)], expected)
         if not full:
@@ -503,6 +517,10 @@ def main():
         parser.error("--wasm requires a scalar lookup --primitive")
     modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
+    image = board.BenchmarkImage(args.quench)
+    image.require_combined_cli()
+    q = Path(image.path)
+    cli = {"path": image.path, "sha256": image.sha256}
     args.work.mkdir(parents=True)
     # Generated .js twins inherit the same module semantics as their originals.
     module_type = json.loads((ROOT / "package.json").read_text())["type"]
@@ -510,12 +528,15 @@ def main():
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
-        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
+        results[stem] = measure(q, stem, args.work, args.full_runtime or args.aot_only, modes, args.wasm)
+        image.check()
+        results[stem]["quench"] = cli
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
-    controls = [] if args.primitive else [verify_control(args.quench.resolve(), args.work, stem, scores, modes)
+    controls = [] if args.primitive else [verify_control(q, args.work, stem, scores, modes)
                 for stem, scores in CONTROLS.items()]
+    image.check()
     return int(not all(controls) or not all(map(passes, results.values())))
 
 

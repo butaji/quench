@@ -1907,3 +1907,49 @@ fn argument_write_projection_requires_exact_counter_and_seed() {
         ("last_idx: 1", "last_idx: 2", false),
     ]);
 }
+
+#[test]
+fn vector_capacity_write_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_capacity_write", js, lua, wasm, &cases));
+}
+
+#[test]
+fn capacity_write_projection_requires_capacity_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_capacity_write.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("elem > 18000", "elem > 17999", false),
+        ("elem > 18000", "elem >= 18000", false),
+        ("advance(i)", "advance(n)", false),
+    ]);
+}
+
+#[test]
+fn vector_index_guard_projection_requires_receiver_ceiling_and_exact_counter() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.lua");
+    check_index_forwarding(js, lua, &[
+        ("storage[n]", "storage[n]", true),
+        ("storage[n]", "storage[1]", true),
+        ("this.last_idx > 18000", "this.last_idx > 17999", false),
+        ("this.last_idx > 18000", "this.last_idx >= 18000", false),
+        ("last_idx + 1", "last_idx + 2", false),
+        ("this.last_idx > 18000", "this.first_idx > 0", false),
+        ("advance(i)", "advance(n)", false),
+    ]);
+}
+
+#[test]
+fn vector_index_guard_across_depths() {
+    let js = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.js");
+    let lua = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.lua");
+    let wasm = include_str!("../../../quench-bench/primitives/cd/vector_index_guard.wat");
+    let cases = [("", 0, 0), ("'run'", 18000, 80), ("'run','alt'", 9, 9)];
+    across_depths(|cap| check_reduction(cap, "vector_index_guard", js, lua, wasm, &cases));
+}

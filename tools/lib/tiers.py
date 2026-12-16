@@ -5,7 +5,6 @@
     QUENCH=BIN tiers.py flag MODE    the mode's command-line flag (prints an empty line for default)
 """
 import functools
-import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -24,11 +23,6 @@ def quench_path(binary):
     if path.name != "quench":
         raise ValueError(f"expected the unified quench CLI, got {path}")
     return str(path)
-
-
-def cli_digest(binary):
-    with open(quench_path(binary), "rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @functools.lru_cache(maxsize=None)

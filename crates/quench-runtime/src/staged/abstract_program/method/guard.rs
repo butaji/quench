@@ -8,7 +8,7 @@ enum Transfer {
     Jump,
     Absence,
     Equality([super::Register; 2]),
-    Integers([super::Register; 2]),
+    Integers([Option<super::Register>; 2]),
 }
 
 impl Transfer {
@@ -18,7 +18,14 @@ impl Transfer {
         if ins.op() != Op::JumpBinaryFalse { return None }
         let Operation::CompareJump { comparison, left, right, .. } = Operation::<(), ()>::decode(ins, context)? else { return None };
         match comparison {
-            Comparison::Relation { .. } => Some(Self::Integers([left.register_index()?, right.register_index()?])),
+            Comparison::Relation { .. } => {
+                let integer = |operand: crate::bytecode::Operand| {
+                    if let Some(reg) = operand.register_index() { return Some(Some(reg)) }
+                    context.constant(usize::from(operand.constant_index()?))?.immediate()?.as_int()?;
+                    Some(None)
+                };
+                Some(Self::Integers([integer(left)?, integer(right)?]))
+            }
             Comparison::Equality { .. } | Comparison::ValueEquality { .. } => {
                 let Some(index) = left.constant_index().or_else(|| right.constant_index()) else {
                     return Some(Self::Equality([left.register_index()?, right.register_index()?]))
@@ -36,7 +43,7 @@ impl Transfer {
             Self::Equality([a, b]) => row.slots[a.index()].ty.is_subtype(super::super::Type::NULLISH)
                 || row.slots[b.index()].ty.is_subtype(super::super::Type::NULLISH),
             Self::Absence => true,
-            Self::Integers([a, b]) => row.slots[a.index()].ty.is_int32() && row.slots[b.index()].ty.is_int32(),
+            Self::Integers(inputs) => inputs.into_iter().flatten().all(|r| row.slots[r.index()].ty.is_int32()),
         };
         let Effect::Branch(taken) = row.effect? else { return None };
         silent.then_some(taken)
@@ -50,6 +57,27 @@ impl Transfer {
 pub(in crate::staged) struct EntryPath { stop: usize, resume: usize }
 
 impl EntryPath {
+    /// A decided, silent entry transfer preserves both the receiver
+    /// and its arguments. Share the selected start with the exit proof.
+    pub(in crate::staged) fn start(stage: &super::Abstract, context: DecodeContext<'_>, rows: &[Option<Snapshot>],
+        code: impl Iterator<Item = WideInstruction>) -> Option<usize> {
+        let mut live = selected(context, rows, code);
+        let (pc, ins) = live.next()?;
+        // Only skip an own read into a temporary when the comparison
+        // consuming it was decided. The payload argument must survive.
+        if pc == 0 && ins.op() == Op::GetField && ins.register_a().index() > usize::from(stage.bare.is_some())
+            && let Some(Effect::Field { base, atom, access: super::Access::Read(..) }) =
+                rows.first()?.as_ref()?.effect
+            && let Some(site) = super::views::single(stage, base)
+            && super::Store::own_literal(stage, site, atom).is_some()
+            && let Some((next, _)) = live.next()
+            && next > 1
+        {
+            return Some(next)
+        }
+        Some(pc)
+    }
+
     #[cold]
     pub(in crate::staged) fn prepare(blocks: &Blocks, code: &[WideInstruction], context: DecodeContext<'_>, handlers: bool) -> Self {
         let end = blocks.ranges.first().map_or(0, |entry| entry.end);

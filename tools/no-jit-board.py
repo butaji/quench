@@ -21,7 +21,8 @@ TOOLS = Path(__file__).resolve().parent
 BENCH = TOOLS.parent / "quench-bench"
 sys.path.insert(0, str(TOOLS / "lib"))
 import jetstream_board
-from tiers import cli_digest, quench_path
+from tiers import quench_path
+from board import BenchmarkImage
 
 LUA = runpy.run_path(str(TOOLS / "lua-board.py"))
 SIEVE = LUA["SIEVE_STEPS"]
@@ -268,7 +269,7 @@ def write(path, header, rows):
 def measure_step(opts):
     """Keep the executable fixed across the long Lua run and matched CLI twins."""
     cli = quench_path(opts.quench)
-    digest = cli_digest(cli)
+    image = BenchmarkImage(cli)
     opts.out.mkdir(parents=True, exist_ok=True)
     lua = opts.out / "lua"
     opts.twins = [opts.out / "twins.json"]
@@ -279,8 +280,8 @@ def measure_step(opts):
     twins_cmd = [sys.executable, TOOLS / "primitive-board.py", *args]
     subprocess.run([*twins_cmd, "--out", opts.twins[0]], check=True)
     subprocess.run([*twins_cmd, "--no-jit-timing", "--out", opts.timing], check=True)
-    check_image(cli, cli_digest(cli), digest)
-    check_image(cli, json.loads(opts.twins[0].read_text())["sha256"], digest)
+    image.check()
+    check_image(cli, json.loads(opts.twins[0].read_text())["sha256"], image.sha256)
 
 
 def main():

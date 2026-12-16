@@ -9,12 +9,13 @@ pub(super) fn rustc() -> PathBuf {
     env::var_os("RUSTC").map_or_else(|| "rustc".into(), PathBuf::from)
 }
 
-/// One shard compile for one cpu: the arguments of its optimized compile (`args`, beyond its output and source), its
+/// One shard compile for one cpu: the arguments of its optimized compile (shared base and per-job suffix), its
 /// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
 /// discovered from unoptimized IR when the input fingerprint changes.
-pub(super) struct Shard {
+pub(super) struct Shard<'a> {
     pub(super) family: Family,
-    pub(super) args: Vec<String>,
+    pub(super) base: &'a [String],
+    pub(super) suffix: Vec<String>,
     fingerprint: String,
     invocation: cache::Invocation,
     history: cache::History,
@@ -25,7 +26,7 @@ pub(super) struct Shard {
     pub(super) stem: PathBuf,
 }
 
-impl Shard {
+impl Shard<'_> {
     /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`quench_stencil_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
@@ -65,7 +66,8 @@ impl Shard {
         let run = |permit| {
             let mut command = shard_command();
             command
-                .args(unoptimized_args(&self.args))
+                .args(unoptimized_args(self.base))
+                .args(&self.suffix)
                 .args([
                     "--emit=llvm-ir",
                     "-C",
@@ -152,13 +154,13 @@ pub(super) fn base_args() -> Vec<String> {
 /// the same plan with its own rustc options and object store key.
 pub(super) type ShardPlan = Projection<cache::Inputs>;
 
-pub(super) fn shard_job(
+pub(super) fn shard_job<'a>(
     out: &Path,
     shard: usize,
     plan: &ShardPlan,
     cpu: Option<&str>,
-    base: &deps::Inputs,
-) -> Shard {
+    base: &'a deps::Inputs,
+) -> Shard<'a> {
     let Needs { family, weight, .. } = plan.needs;
     let name = cpu.unwrap_or("native");
     // Discard local debug info in both discovery and codegen. Only symbols
@@ -176,7 +178,7 @@ pub(super) fn shard_job(
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = generated_files(out, shard);
-    let (fingerprint, invocation, args) = base.specialize(plan.body, args);
+    let (fingerprint, invocation) = base.specialize(plan.body, &args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
         cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
@@ -185,7 +187,8 @@ pub(super) fn shard_job(
         fingerprint,
         invocation,
         family,
-        args,
+        base: base.args(),
+        suffix: args,
         envs,
         weight,
         stem,
@@ -227,13 +230,8 @@ fn shard_identity_binds_effective_flags_and_cpu() {
         needs: Needs::FIXED,
     };
     let keys = |flags: &str, cpu| {
-        let job = shard_job(
-            Path::new("."),
-            FIXED_ROWS_SHARD,
-            &plan,
-            cpu,
-            &deps::Inputs::standalone(parse_flags(flags)),
-        );
+        let base = deps::Inputs::standalone(parse_flags(flags));
+        let job = shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base);
         (job.fingerprint, job.invocation.object(""))
     };
     let baseline = VARIANTS[0].1;
@@ -352,13 +350,8 @@ fn shared_plan_requires_intact_matching_stamps() {
         body: cache::Inputs::new(),
         needs: Needs::FIXED,
     };
-    let mut jobs = [shard_job(
-        Path::new("."),
-        FIXED_ROWS_SHARD,
-        &plan,
-        None,
-        &deps::Inputs::default(),
-    )];
+    let base = deps::Inputs::standalone(Vec::new());
+    let mut jobs = [shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, None, &base)];
     let key = cache::digest(fnv::Fnv128::new());
     let input = jobs[0].fingerprint.clone();
     let seal = |body: &str| format!("{}\n{body}", SharedPlan::checksum(body));
@@ -387,8 +380,9 @@ fn recent_plan_checks_every_stamp_before_reusing_matching_jobs() {
         body: cache::Inputs::new(),
         needs: Needs::FIXED,
     };
+    let base = deps::Inputs::standalone(Vec::new());
     let mut jobs =
-        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &deps::Inputs::default()));
+        VARIANTS.map(|(_, cpu)| shard_job(Path::new("."), FIXED_ROWS_SHARD, &plan, cpu, &base));
     let first = &jobs[0].fingerprint;
     let second = &jobs[1].fingerprint;
     let key = cache::digest(fnv::Fnv128::new());

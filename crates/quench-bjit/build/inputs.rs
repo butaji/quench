@@ -78,7 +78,7 @@ impl Discovery {
         let deps = out.join(format!("rows_{name}.d"));
         let generated = generated_files(out, FIXED_ROWS_SHARD);
         let mut command = Command::new(rustc());
-        command.args(base.args().filter(|arg| !arg.starts_with("--emit")))
+        command.args(base.args().iter().filter(|arg| !arg.starts_with("--emit")))
             .args(flags)
             .args([SOURCE, "--emit=dep-info", "-o"])
             .arg(&deps)

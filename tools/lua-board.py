@@ -10,9 +10,9 @@ from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV
+from board import CLEAN_ENV, BenchmarkImage
 from proc import launcher, run
-from tiers import cli_digest, modes, quench_path
+from tiers import modes, quench_path
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
@@ -444,7 +444,9 @@ def main():
     if a.suite == "primitives" and a.iterations != 1:
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
-    a.quench = quench_path(a.quench)
+    cli = BenchmarkImage(quench_path(a.quench))
+    cli.require_combined_cli(no_jit=a.quench_mode == "no-jit")
+    a.quench = cli.path
     if a.trace_core:
         if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
             ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
@@ -479,10 +481,12 @@ def main():
     uname = os.uname()
     header = (f"Quench `{a.quench}` (checkout {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
+    header += f"\nCLI SHA-256 `{cli.sha256}`"
     print(header, flush=True)
     exported = {}
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp, exported)
     (startup_line, startup_ok), startup_res = run_startup(a, suite, hello)
+    cli.check()
     print(startup_line, flush=True)
     table = board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok)
     print("\n".join(table), flush=True)
@@ -492,7 +496,7 @@ def main():
         results = {name: export_result(res, cold or startup_res) for name, (res, cold) in exported.items()}
         with open(os.path.join(WORK, "board.json"), "w") as f:
             json.dump({"suite": a.suite, "mode": a.quench_mode, "commit": commit, "runs": a.runs,
-                       "binary": a.quench, "sha256": cli_digest(a.quench), "results": results}, f, indent=2, allow_nan=False)
+                       "binary": a.quench, "sha256": cli.sha256, "results": results}, f, indent=2, allow_nan=False)
             f.write("\n")
     print(f"written: {os.path.join(WORK, 'board.md')}")
 
