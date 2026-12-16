@@ -73,6 +73,7 @@ impl LaneView {
         self.tier().history.set(LaneBodyHistory {
             declined: false,
             pressure: BackPressure::default(),
+            completed_pressure: BackPressure::default(),
             ..self.tier().history.get()
         });
         tier_prologue

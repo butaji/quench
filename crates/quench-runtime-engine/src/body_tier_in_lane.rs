@@ -79,7 +79,7 @@ impl LaneView {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(&live.method);
+            return self.note_completed_run(codes, &live.method);
         }
         name_leave(&live.leaves_at, exit, &live.method, left_new);
         self.note_leave_pressure(codes)
