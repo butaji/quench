@@ -11,11 +11,12 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/lib"))
 import board
+import aot_metrics
 import proc
 
 FIXTURES = ROOT / "quench-bench/primitives/cd"
 MODES = ("--no-jit", "--b-jit", "--u-jit")
-TIMED = ("xor", "direct", "constant", "captured")
+TIMED = ("xor", "guard", "field", "direct", "constant", "captured")
 
 
 def cases(stem, full=True):
@@ -119,7 +120,7 @@ def verify_xor_remainders(q, work, images):
                 checked([image, *args], result)
 
 
-def verify(q, stem, images, work, full):
+def verify(q, stem, images, work, full, modes):
     cpp = work / f"{stem}-short"
     if not full:
         checked(["c++", "-O2", "-std=c++17", short_source(work, stem, "cpp"), "-o", cpp])
@@ -137,7 +138,7 @@ def verify(q, stem, images, work, full):
             checked([cpp, *args], oracle)
         for lang in ("js", "lua"):
             source = FIXTURES / f"{stem}.{lang}" if full else work / f"{stem}.{lang}"
-            for mode in MODES:
+            for mode in modes:
                 try:
                     checked([q, mode, source, *args], oracle)
                 except RuntimeError as error:
@@ -155,7 +156,7 @@ def verify(q, stem, images, work, full):
 CONTROLS = {"nested": (36, 270), "optional": (33, 37), "choice": (1, 0)}
 
 
-def verify_control(q, work, stem, expected_pair):
+def verify_control(q, work, stem, expected_pair, modes):
     """Check repeated activations separately from the timed two-million-step loops."""
     admitted = True
     for lang in ("cpp", "js", "lua"):
@@ -165,7 +166,7 @@ def verify_control(q, work, stem, expected_pair):
         for args, score in zip(((), ("run",)), expected_pair, strict=True):
             expected = f"{score}\n"
             if lang != "cpp":
-                for mode in MODES:
+                for mode in modes:
                     checked([q, mode, source, *args], expected)
             if seconds is not None:
                 checked([image, *args], expected)
@@ -179,7 +180,7 @@ def verify_control(q, work, stem, expected_pair):
 
 def compile_all(q, stem, work, samples):
     images, refused = {}, {}
-    for i in range(7):
+    for i in range(aot_metrics.COUNTS["compile"]):
         for lang in rotate(list(samples), i):
             image = work / f"{stem}-{lang}-{i}"
             seconds, reason = build(q, stem, lang, image)
@@ -198,14 +199,16 @@ def rotate(items, i):
     return items[at:] + items[:at]
 
 
-def measure(q, stem, work, full):
+def measure(q, stem, work, full, modes=MODES):
     samples = {lang: {k: [] for k in ("compile", "startup", "rss", "runtime")}
                for lang in ("cpp", "js", "lua")}
     sources = {lang: hashlib.sha256((FIXTURES / f"{stem}.{lang}").read_bytes()).hexdigest()
                for lang in samples}
     images, refused = compile_all(q, stem, work, samples)
-    failures = verify(q, stem, images, work, full)
-    for metric, count in (("startup", 31), ("rss", 9), ("runtime", 15)):
+    failures = verify(q, stem, images, work, full, modes)
+    for metric, count in aot_metrics.COUNTS.items():
+        if metric == "compile":
+            continue
         args, expected = cases(stem)[int(metric != "startup")]
         for i in range(count):
             for lang in rotate(list(images), i):
@@ -220,20 +223,20 @@ def measure(q, stem, work, full):
         if lang in refused:
             print(stem, lang, "refused", refused[lang], flush=True)
             continue
-        ratios = {k: median(v) / median(samples["cpp"][k]) for k, v in samples[lang].items()}
-        ratios["speed"] = 1 / ratios.pop("runtime")
+        ratios = aot_metrics.ratios(aot_metrics.medians(samples[lang]), aot_metrics.medians(samples["cpp"]))
         report = json.loads(Path(str(images[lang]) + ".report.json").read_text())
         size = report["residual"]["compiled"]["code_bytes"]
         edges = reachable_edges(report)
         metrics[lang] = dict(ratios, code_bytes=size, reachable_edges=edges)
         print(stem, lang, *(f"{k}={v:.4f}x" for k, v in ratios.items()), f"code={size}B",
               f"reachable_edges={edges}", flush=True)
-    return {"runtime_failures": failures, "sources": sources, "full_runtime": full, "refused": refused,
+    return {"runtime_modes": modes, "runtime_failures": failures, "sources": sources, "full_runtime": full, "refused": refused,
             "metrics": metrics, "seconds_and_KiB": samples}
 
 
 def compare(stem, old, new):
-    if old["sources"] != new["sources"] or old["full_runtime"] != new["full_runtime"]:
+    if (old["sources"] != new["sources"] or old["full_runtime"] != new["full_runtime"]
+            or tuple(old.get("runtime_modes", MODES)) != tuple(new["runtime_modes"])):
         raise ValueError(f"{stem} baseline used different sources or runtime checks")
     before, after = set(old["refused"]), set(new["refused"])
     if after - before:
@@ -255,7 +258,7 @@ def compare(stem, old, new):
 
 def passes(result):
     return not result["runtime_failures"] and not result["refused"] and all(
-        m["compile"] <= 1 and m["startup"] <= .75 and m["rss"] <= .25 and m["speed"] >= 2
+        all(aot_metrics.score(m))
         for m in result["metrics"].values()
     )
 
@@ -264,20 +267,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("quench", type=Path)
     parser.add_argument("work", type=Path, help="new directory for images, reports and samples")
-    parser.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--aot-only", action="store_true", help="verify only standalone images against C++")
+    mode.add_argument("--full-runtime", action="store_true", help="also use two million iterations in all runtime modes")
     parser.add_argument("--baseline", type=Path, help="samples.json from the previous binary")
     parser.add_argument("--primitive", choices=TIMED, help="measure one reduction in isolation")
     args = parser.parse_args()
+    modes = () if args.aot_only else MODES
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     args.work.mkdir(parents=True)
     proc.launcher(args.work)
     results = {}
     for stem in ((args.primitive,) if args.primitive else TIMED):
-        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime)
+        results[stem] = measure(args.quench.resolve(), stem, args.work, args.full_runtime or args.aot_only, modes)
         if baseline and stem in baseline:
             print(compare(stem, baseline[stem], results[stem]))
         (args.work / "samples.json").write_text(json.dumps(results, indent=2))
-    controls = [] if args.primitive else [verify_control(args.quench.resolve(), args.work, stem, scores)
+    controls = [] if args.primitive else [verify_control(args.quench.resolve(), args.work, stem, scores, modes)
                 for stem, scores in CONTROLS.items()]
     return int(not all(controls) or not all(map(passes, results.values())))
 
