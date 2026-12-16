@@ -347,19 +347,50 @@ fn stored_facts_intersect_by_identity_across_different_initialization_orders() {
     let mut stage = Abstract::default();
     for mask in 0..(1 << cells.len()) {
         let mut other = AbstractFrame::new(1, Slot::ANY);
-        other.stored = cells.iter().enumerate()
+        let mut incoming: Vec<_> = cells.iter().enumerate()
             .filter_map(|(i, &cell)| (mask & (1 << i) != 0).then_some(cell))
             .collect();
         for _ in 0..cells.len() {
             let mut frame = AbstractFrame::new(1, Slot::ANY);
-            frame.stored = cells.to_vec();
+            other.stored = incoming.iter().copied().collect();
+            frame.stored = cells.into_iter().collect();
+            let original = frame.stored.clone();
             let mut expected = cells.to_vec();
-            expected.retain(|cell| other.stored.contains(cell));
-            frame.join(&mut stage, &other);
-            assert_eq!(frame.stored, expected);
-            if !other.stored.is_empty() {
-                other.stored.rotate_left(1);
+            expected.retain(|cell| incoming.contains(cell));
+            let changed = frame.join(&mut stage, &other);
+            assert_eq!(&*frame.stored, expected);
+            assert_eq!(&*original, &cells);
+            assert_eq!(changed, expected.len() != cells.len());
+            if !changed {
+                assert!(std::ptr::eq(&*original, &*frame.stored));
+            }
+            if !incoming.is_empty() {
+                incoming.rotate_left(1);
             }
         }
     }
+}
+
+#[test]
+fn successor_facts_share_until_a_write_or_a_lost_guarantee() {
+    use quench_runtime::staged::abstract_bindings::Stored;
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+
+    let mut entry = AbstractFrame::new(1, Slot::ANY);
+    entry.stored.extend([Stored::Local(1)]);
+    let mut branch = entry.clone();
+    branch.stored.extend([]);
+    assert!(std::ptr::eq(&*entry.stored, &*branch.stored));
+    branch.stored.extend([Stored::Local(2)]);
+    assert_eq!(&*entry.stored, &[Stored::Local(1)]);
+    assert_eq!(&*branch.stored, &[Stored::Local(1), Stored::Local(2)]);
+    let mut stage = Abstract::default();
+    assert!(!entry.join(&mut stage, &branch));
+    assert!(branch.join(&mut stage, &entry));
+    assert_eq!(entry.stored, branch.stored);
+    let empty = AbstractFrame::new(1, Slot::ANY);
+    assert!(branch.join(&mut stage, &empty));
+    assert_eq!(branch.stored, empty.stored);
+    assert_eq!(&*entry.stored, &[Stored::Local(1)]);
 }

@@ -161,7 +161,7 @@ pub struct AbstractFrame {
     pub bounds: Vec<(Register, Reals, Edge)>,
     /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
     /// it, its callers' paths included: a read of one sees no `undefined` it started as.
-    pub stored: Vec<super::abstract_bindings::Stored>,
+    pub stored: super::abstract_bindings::StoredFacts,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -198,7 +198,7 @@ impl AbstractFrame {
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
-            stored: Vec::new(),
+            stored: Default::default(),
         }
     }
 

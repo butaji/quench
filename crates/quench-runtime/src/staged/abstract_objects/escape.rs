@@ -1,7 +1,7 @@
 //! A callback can be invoked at any time after creation. It inherits
 //! definite initialization from that point, but never a snapshot of the
 //! contents. Its reads still subscribe to the shared store.
-use super::super::abstract_bindings::{Binding, Stored};
+use super::super::abstract_bindings::{Binding, Stored, StoredFacts};
 use super::*;
 
 /// The fewest allocation sites of one callee whose captures a closure entry merges: one site has nothing to merge.
@@ -197,9 +197,9 @@ impl Abstract {
         &mut self,
         caller: u32,
         callee: Slot,
-        stored: &[Stored],
-    ) -> Vec<Stored> {
-        let mut facts: Vec<_> = Stored::shared(stored).collect();
+        stored: &StoredFacts,
+    ) -> StoredFacts {
+        let mut facts = stored.shared();
         if let &[site] = self.sites(callee.value) {
             // Watched before the first creation records its facts, so the call re-runs then.
             self.watch(Location::Object(site));
