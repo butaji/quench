@@ -119,3 +119,27 @@ fn forward_fold_preserves_parallel_edge_order_and_seeds_disconnected_nodes() {
     assert_eq!(trace.1.into_inner(), [Handler, Normal, Normal]);
     assert_eq!(states, [1u64, 3, 4, 9].map(RegisterSet::from));
 }
+
+#[test]
+fn transpose_preserves_parallel_edges_and_the_implicit_exit() {
+    use quench_runtime::bytecode::Backward;
+    let mut trace = Trace::default();
+    let states = fold_cfg::<_, Backward, _, _>(&Fork, &mut trace);
+    assert_eq!(trace.0, [3, 2, 1, 0]);
+    assert_eq!(trace.1.into_inner(), [Normal, Handler, Normal]);
+    assert_eq!(states, [11u64, 2, 4, 8].map(RegisterSet::from));
+}
+
+#[test]
+fn transpose_ignores_outside_targets_and_keeps_empty_rows() {
+    let empty = RegisterSet::default();
+    let bit = RegisterSet::bit(0);
+    let live = analyze_graph(
+        &[(empty, empty); 3],
+        &[0usize, 2, 2, 3],
+        &[2, usize::MAX, 3],
+        &[],
+        |pc| if pc == 3 { bit } else { empty },
+    );
+    assert_eq!(live, [bit, empty, bit, bit]);
+}
