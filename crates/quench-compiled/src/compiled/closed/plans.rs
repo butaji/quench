@@ -135,6 +135,13 @@ impl Absent {
             && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
     }
 
+    /// Whether a read of a boolean `element` (`Held::Byte`) that holds this word where its key names no element defines
+    /// the boolean-or-absent word (`Rep::MaybeByte`): the element's boolean where it reads one, this absent word else.
+    fn boolean(self, element: staged::sealed::Place) -> bool {
+        element.held == staged::sealed::Held::Byte
+            && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
+    }
+
     pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
@@ -466,6 +473,9 @@ impl ClosedPlans {
             | ElementAt::Stepped { element: place, .. } => Some((word, held_rep(place.held))),
             ElementAt::Optional { element, absent, .. } if absent.widens(element) => {
                 Some((word, Rep::Optional))
+            }
+            ElementAt::Optional { element, absent, .. } if absent.boolean(element) => {
+                Some((word, Rep::MaybeByte))
             }
             ElementAt::Optional {
                 absent: Absent::UndefinedNumber,

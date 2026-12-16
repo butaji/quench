@@ -151,6 +151,7 @@ fn possible_languages(rep: ClosedRep) -> Option<u16> {
         ClosedRep::Int32 | ClosedRep::Float64 => NUMBER,
         ClosedRep::Optional | ClosedRep::MaybeNumber => ABSENTABLE,
         ClosedRep::Byte => BOOLEAN,
+        ClosedRep::MaybeByte => BOOLEAN | NULL | UNDEFINED,
         ClosedRep::Word => NULL | UNDEFINED | RECORDS,
         ClosedRep::Static => return None,
     })
