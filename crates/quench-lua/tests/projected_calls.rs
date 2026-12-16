@@ -862,3 +862,30 @@ fn scalar_helper_requires_a_silent_body() {
     check_push(&src.replace("return 7", "print(1) return 7"), false);
     check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
 }
+
+#[test]
+fn scalar_calls_compose_only_through_proven_targets() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_chain.lua");
+    check_push(src, true);
+    check_push(&src.replace("return base()", "local x = base() return x"), true);
+    check_push(&src.replace("return base()", "local x = base() return base()"), true);
+    check_push(&src.replace("return 7", "return base()"), false);
+    let nested = src.replace("return 7", "return inner()");
+    check_push(&format!("local function inner() return 7 end\n{nested}"), true);
+    check_push(&src.replace("return 7", "print(1) return 7"), false);
+    check_push(&src.replace("return base()", "print(1) return base()"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}
+
+#[test]
+fn folded_arithmetic_keeps_the_producer_proof() {
+    let src = include_str!("../../../quench-bench/primitives/cd/vector_child_add.lua");
+    check_push(src, true);
+    check_push(&src.replace("return 5", "return 9").replace("base() + 2", "base() - 2"), true);
+    check_push(&src.replace("return 5", "print(1) return 5"), false);
+    check_push(&src.replace("return base()", "print(1) return base()"), false);
+    check_push(&src.replace("return 5", "return setmetatable({}, {__add = function() print(1) return 7 end})"), false);
+    check_push(&src.replace("base() + 2", "base() + base() - 3"), true);
+    check_push(&src.replace("return 5", "return 2147483647"), false);
+    check_push(&src.replace("v.storage[1]", "v.storage[2]"), false);
+}

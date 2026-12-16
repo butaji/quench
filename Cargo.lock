@@ -2114,6 +2114,7 @@ version = "0.1.0"
 dependencies = [
  "iced-x86",
  "quench-facts",
+ "quench-stack",
  "quench-stencils",
 ]
 
@@ -2134,6 +2135,7 @@ dependencies = [
  "quench-regexp",
  "quench-rows",
  "quench-runtime",
+ "quench-stack",
  "rustc-hash",
  "smallvec",
  "wasmparser",
@@ -2454,6 +2456,7 @@ dependencies = [
  "object",
  "proc-macro2",
  "quench-bjit",
+ "quench-stack",
  "quench-stencil-key",
  "quote",
  "rustc-hash",

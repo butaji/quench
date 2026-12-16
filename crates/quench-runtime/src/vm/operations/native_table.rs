@@ -109,6 +109,7 @@ impl Vm {
             Native::DataViewInitialize => {
                 Some(self.install_data_view(p).map(|()| Value::UNDEFINED))
             }
+            Native::DateInitialize => Some(self.install_date(p).map(|()| Value::UNDEFINED)),
             _ => None,
         }
     }

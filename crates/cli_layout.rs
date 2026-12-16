@@ -57,6 +57,7 @@ pub fn link<const EXAMPLES: bool>(binary: &str, mut inputs: BinaryInputs) -> Lin
     }
     if let Some(driver) = layout.driver() {
         inputs.track(driver);
+        inputs.track("../../tools/lib/layout-symbols.sh");
         if !link_layout::static_runtime()
             && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
         {

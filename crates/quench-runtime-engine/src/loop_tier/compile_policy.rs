@@ -119,6 +119,31 @@ fn string_registers(
         .collect()
 }
 
+/// What each by-name global access of `function` takes in a BaseJIT region (`Vm::global_table`).
+fn region_globals(
+    machine: &mut Vm,
+    program: &quench_runtime::bytecode::ResidualProgram,
+    function: u32,
+) -> quench_runtime::vm::global_facts::GlobalReads {
+    let unit = crate::compiled::osr_compile::loop_unit(program.function(function as usize));
+    machine.global_table(
+        program,
+        function,
+        &unit,
+        quench_runtime::vm::global_facts::GlobalTable::Base,
+    )
+}
+
+/// The loads field cache `site` proves now for a read (`Vm::native_field_read_descriptors`), which a region's rows
+/// read on demand (`LoopCompile::reads`).
+fn site_loads(machine: &Vm, site: u16) -> Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>> {
+    machine
+        .native_field_read_descriptors(site)
+        .into_iter()
+        .map(std::rc::Rc::new)
+        .collect()
+}
+
 /// Starts the BaseJIT compile from the observed facts.
 fn start_region(
     cx: *mut LaneContext,
@@ -137,6 +162,9 @@ fn start_region(
     }
     let calls = region_calls(cx, machine, program, function);
     let stores = machine.specialized && program.specialized;
+    let globals =
+        (region.inlining.is_none() && stores).then(|| region_globals(machine, program, function));
+    let reads = |site: u16| site_loads(machine, site);
     crate::compiled::start_osr_region(crate::compiled::LoopCompile {
         region,
         views: tier.views,
@@ -145,7 +173,8 @@ fn start_region(
         program,
         function_id: function,
         helpers: crate::compiled::process_lane_helpers(),
-        global_reads: &mut |unit, table| machine.global_table(program, function, unit, table),
+        globals,
+        reads: &reads,
         stores,
         calls,
     })

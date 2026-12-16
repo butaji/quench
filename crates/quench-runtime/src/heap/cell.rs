@@ -156,7 +156,7 @@ pub use object_record::PlainPropertyStorage;
 use object_record::header_word;
 pub use payload_cells::IsoDateTimeFields;
 pub(crate) use payload_cells::RegExpLegacyOwner;
-pub(crate) use payload_cells::RegExpMatcher;
+pub(crate) use payload_cells::{CompiledMatcher, RegExpMatcher};
 pub(crate) use payload_cells::RegExpMeta;
 pub use payload_cells::SymbolData;
 pub(crate) use payload_cells::SymbolKind;

@@ -77,23 +77,3 @@ pub(crate) enum ChildProcessEvent {
     ExtraStdoutEnd(usize),
     Exit(Option<i32>, Option<String>),
 }
-
-/// A module's state, made on the module's first use and dropped through its own vtable: a
-/// program that never uses the module links none of its code, and none of its dependencies'.
-#[derive(Default)]
-pub(crate) struct LazyState(Option<Box<dyn std::any::Any>>);
-
-impl LazyState {
-    /// The state, if the module has made it.
-    pub(crate) fn get<T: 'static>(&self) -> Option<&T> {
-        self.0.as_ref().and_then(|state| state.downcast_ref())
-    }
-
-    /// The state, made now if the module has not made it.
-    pub(crate) fn get_or_default<T: Default + 'static>(&mut self) -> &mut T {
-        self.0
-            .get_or_insert_with(|| Box::new(T::default()))
-            .downcast_mut()
-            .expect("a lazy state slot holds one module's state")
-    }
-}

@@ -8,6 +8,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use quench_stack::lazy::Block;
+
 use super::{Function, FunctionSlot, ProgramKind, RecordUse, RegisterRoots, ResidualProgram};
 use crate::vm::tier_policy::{Depth, Tiers, Unit, promotion_due};
 
@@ -26,55 +28,55 @@ impl Tier0 {
     }
 }
 
-/// A slot's `Tier0`, set once like a `OnceCell`, which a full collection also empties once
-/// the function has lowered and no frame runs the copy (`ResidualProgram::release_lowered_tier0`):
-/// a lowered function kept its unlowered copy beside its record for good (jsdom-d3-startup:
-/// 6K such copies).
-#[derive(Default)]
-pub(crate) struct Tier0Cell(std::cell::UnsafeCell<Option<Box<Tier0>>>);
+/// A slot's unlowered copy, materialized by its first run from the slot's unlowered record
+/// (`ResidualProgram::tier0_record`); empty where the function runs lowered only. A full collection
+/// also drops it once the function has lowered and no frame runs the copy
+/// (`ResidualProgram::release_lowered_tier0`): a lowered function kept its unlowered copy beside
+/// its record for good (jsdom-d3-startup: 6K such copies).
+pub(super) struct Tier0Block;
 
-impl Tier0Cell {
-    #[cfg_attr(not(quench_unoptimized), inline(always))]
-    pub(super) fn get(&self) -> Option<&Tier0> {
-        // SAFETY: the cell is written only while empty (`get_or_init`), or emptied when no
-        // reference from here is live (`release`).
-        unsafe { (*self.0.get()).as_deref() }
-    }
+impl Block for Tier0Block {
+    type Source = ();
+    type Ready = Box<Tier0>;
+    type Ctx<'c> = (&'c ResidualProgram, usize);
+    /// The function runs lowered: it has no unlowered copy.
+    type Error = ();
 
-    pub(super) fn get_or_init(&self, init: impl FnOnce() -> Box<Tier0>) -> &Tier0 {
-        if self.get().is_none() {
-            let tier0 = init();
-            // SAFETY: empty, so no reference from `get` exists; `init` does not reach the cell.
-            unsafe { *self.0.get() = Some(tier0) };
+    fn materialize((): &(), (program, index): Self::Ctx<'_>) -> Result<Box<Tier0>, ()> {
+        let slot = &program.functions[index];
+        if slot.header().kind.is_async() || slot.header().kind.is_generator() {
+            return Err(());
         }
-        self.get().expect("the cell was just set")
-    }
-
-    pub(super) fn take(&mut self) -> Option<Box<Tier0>> {
-        self.0.get_mut().take()
-    }
-
-    /// Drops the copy.
-    ///
-    /// # Safety
-    /// No reference `get` returned is live.
-    unsafe fn release(&self) {
-        // SAFETY: per the contract.
-        drop(unsafe { (*self.0.get()).take() });
-    }
-}
-
-impl Clone for Tier0Cell {
-    fn clone(&self) -> Self {
-        Self(std::cell::UnsafeCell::new(
-            self.get().map(|tier0| Box::new(tier0.clone())),
-        ))
-    }
-}
-
-impl std::fmt::Debug for Tier0Cell {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.get().fmt(f)
+        // Copied before any run derives facts into it (its call plan, its decoded form): the
+        // unlowered record stays as the load left it for the lowering.
+        let held = slot
+            .unlowered
+            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())));
+        let mut function = match held {
+            Some(function) if !runs_unlowered(program, index, &function) => {
+                // The lowering this read goes on to takes the record unpacked here, not again.
+                slot.unlowered
+                    .set(Some(super::Unlowered::Record(Rc::new(function))));
+                return Err(());
+            }
+            Some(function) => function,
+            None => {
+                let Some(function) = program
+                    .encoded_unlowered(index)
+                    .filter(|function| runs_unlowered(program, index, function))
+                else {
+                    return Err(());
+                };
+                function
+            }
+        };
+        // Every register is a root and starts `undefined`: no liveness runs for it.
+        function.register_roots = RegisterRoots::new(false);
+        function.decoded.prime_loop(&function.code, &function.wide);
+        Ok(Box::new(Tier0 {
+            record: Rc::new(function),
+            pinned: Cell::new(false),
+        }))
     }
 }
 
@@ -82,7 +84,7 @@ impl FunctionSlot {
     /// A change to a record still running unlowered makes it the compiled one.
     pub(super) fn settle_tier0(&mut self) {
         if self.record.get().is_none()
-            && let Some(tier0) = self.tier0.take()
+            && let Some(tier0) = self.tier0.release(())
         {
             let _ = self.record.set(tier0.record);
         }
@@ -101,40 +103,11 @@ impl ResidualProgram {
     /// The record function `index`'s first runs execute: a copy of the load's unlowered
     /// record where it may run unlowered.
     pub(super) fn tier0_record(&self, index: usize) -> Option<&Function> {
-        let slot = &self.functions[index];
-        if let Some(tier0) = slot.tier0.get() {
-            return Some(tier0.record());
-        }
-        if slot.header().kind.is_async() || slot.header().kind.is_generator() {
-            return None;
-        }
-        // Copied before any run derives facts into it (its call plan, its decoded form): the
-        // unlowered record stays as the load left it for the lowering.
-        let held = slot
-            .unlowered
-            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())));
-        let mut function = match held {
-            Some(function) if !runs_unlowered(self, index, &function) => {
-                // The lowering this read goes on to takes the record unpacked here, not again.
-                slot.unlowered
-                    .set(Some(super::Unlowered::Record(Rc::new(function))));
-                return None;
-            }
-            Some(function) => function,
-            None => self
-                .encoded_unlowered(index)
-                .filter(|function| runs_unlowered(self, index, function))?,
-        };
-        // Every register is a root and starts `undefined`: no liveness runs for it.
-        function.register_roots = RegisterRoots::new(false);
-        function.decoded.prime_loop(&function.code, &function.wide);
-        let tier0 = slot.tier0.get_or_init(|| {
-            Box::new(Tier0 {
-                record: Rc::new(function),
-                pinned: Cell::new(false),
-            })
-        });
-        Some(tier0.record())
+        self.functions[index]
+            .tier0
+            .demand((self, index))
+            .ok()
+            .map(|tier0| tier0.record())
     }
 
     /// The unlowered copy of function `index`, where it runs unlowered and no lane view pins it.
@@ -143,7 +116,10 @@ impl ResidualProgram {
         if slot.record.get().is_some() {
             return None;
         }
-        slot.tier0.get().filter(|tier0| !tier0.pinned.get())
+        slot.tier0
+            .peek()
+            .map(|tier0| &**tier0)
+            .filter(|tier0| !tier0.pinned.get())
     }
 
     /// Whether function `index` runs unlowered, unpinned, and with `runs` runs is due to move from
@@ -183,7 +159,7 @@ impl ResidualProgram {
     /// derives where the derivation may wait (`ProgramStore::entry_lane_view`).
     pub(crate) fn runs_tier0(&self, index: usize) -> bool {
         let slot = &self.functions[index];
-        slot.record.get().is_none() && slot.tier0.get().is_some()
+        slot.record.get().is_none() && slot.tier0.peek().is_some()
     }
 
     /// Keeps function `index` unlowered for good where it runs unlowered: a lane view of some
@@ -191,7 +167,7 @@ impl ResidualProgram {
     pub(crate) fn pin_tier0(&self, index: usize) {
         if let Some(tier0) = self.functions[index]
             .tier0
-            .get()
+            .peek()
             .filter(|_| self.runs_tier0(index))
         {
             tier0.pinned.set(true);
@@ -209,7 +185,7 @@ impl ResidualProgram {
             && slot.record.get().is_some()
         {
             // SAFETY: the caller's; a lowered record answers every read of the slot.
-            unsafe { slot.tier0.release() };
+            unsafe { slot.tier0.release_shared(()) };
         }
     }
 
@@ -218,7 +194,7 @@ impl ResidualProgram {
     /// record handed out earlier may still be read.
     pub(crate) fn promote_tier0(&self, index: usize) {
         let slot = &self.functions[index];
-        if slot.tier0.get().is_some() {
+        if slot.tier0.peek().is_some() {
             slot.record
                 .get_or_init(|| Rc::new(self.built_record(index, RecordUse::Kept)));
         }

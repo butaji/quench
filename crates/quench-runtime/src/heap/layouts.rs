@@ -116,7 +116,7 @@ unsafe impl Sync for Table {}
 )))]
 static TABLE: Table = unsafe { std::mem::zeroed() };
 static NEXT: AtomicU32 = AtomicU32::new(1);
-static MAP: Mutex<Option<FxHashMap<u64, u32>>> = Mutex::new(None);
+static MAP: Mutex<FxHashMap<u64, u32>> = Mutex::new(FxHashMap::with_hasher(rustc_hash::FxBuildHasher));
 
 const CACHE_BITS: u32 = 12;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
@@ -177,7 +177,6 @@ pub(crate) fn intern(word: u64) -> LayoutId {
 #[inline(never)]
 fn intern_slow(word: u64, slot: usize) -> LayoutId {
     let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let map = map.get_or_insert_with(FxHashMap::default);
     let raw = *map.entry(word).or_insert_with(|| {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         assert!((id as usize) < LAYOUT_CAPACITY, "object layout table full");
@@ -209,10 +208,9 @@ pub(crate) fn install_rows(rows: &[u64]) -> Option<()> {
         return None;
     }
     let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let map = map.get_or_insert_with(FxHashMap::default);
     let next = NEXT.load(Ordering::Acquire) as usize;
     for (index, &row) in rows.iter().enumerate() {
-        install_row(map, next, (index + 1) as u32, row)?;
+        install_row(&mut map, next, (index + 1) as u32, row)?;
     }
     NEXT.store(next.max(rows.len() + 1) as u32, Ordering::Release);
     Some(())

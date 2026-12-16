@@ -20,8 +20,6 @@ pub(crate) enum Root {
     Dirent,
     Dir,
     FileHandle,
-    /// The `Date` constructor stat times are made with.
-    Date,
     /// `Symbol('type')`, a `Dirent`'s type.
     DirentType,
     /// `Symbol('kFd')`, a `FileHandle`'s descriptor.
@@ -33,7 +31,7 @@ pub(crate) enum Root {
 }
 
 impl Root {
-    const COUNT: usize = 13;
+    const COUNT: usize = 12;
 }
 
 #[derive(Clone, Copy)]
@@ -253,9 +251,6 @@ fn build(c: &mut Context<'_>) -> Result<Roots, RootedError> {
     let mut values: [Option<(RootId, RootId)>; Root::COUNT] = [None; Root::COUNT];
     stats_classes(c, &mut values)?;
     let global = c.global_root()?;
-    let date = get(c, global, "Date")?;
-    let date_prototype = get(c, date, "prototype")?;
-    values[Root::Date as usize] = Some((date, date_prototype));
     let undefined = c.undefined();
     for (class, description) in [
         (Root::DirentType, "type"),

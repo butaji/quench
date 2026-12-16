@@ -2,7 +2,6 @@
 //! its handle, and `ipcEmit`, `ipcComplete` and listener counting reach the channel's target.
 use super::*;
 use crate::modules::node_errors_shared_vm::ErrorClass;
-use std::cell::RefCell;
 
 const INTERNAL_MESSAGE_PREFIX: &str = "NODE_";
 
@@ -24,7 +23,7 @@ pub(crate) fn decode(
         .pop_front()
         .ok_or_else(|| RootedError::host("IPC decode frame missing"))?;
     let undefined = context.undefined();
-    let message = decode_payload(context, &state, &received, undefined)?;
+    let message = decode_payload(context, &received, undefined)?;
     let has_handle = received.carries_handle;
     #[cfg(unix)]
     let handle = imported_handle(context, received)?;
@@ -42,18 +41,12 @@ pub(crate) fn decode(
 /// deserialization.
 fn decode_payload(
     context: &mut NativeContext<'_>,
-    state: &RefCell<SharedNodeState>,
     received: &ReceivedMessage,
     undefined: RootId,
 ) -> Result<RootId, RootedError> {
     Ok(match received.serialization {
         Serialization::Json => {
-            let parse = state
-                .borrow()
-                .process
-                .ipc
-                .parse
-                .ok_or_else(|| RootedError::host("IPC JSON parser missing"))?;
+            let parse = super::json_function(context, super::JsonFunction::Parse)?;
             let text = context.string_rooted(&String::from_utf8_lossy(&received.bytes));
             context.call_rooted(parse, undefined, &[text])?
         }

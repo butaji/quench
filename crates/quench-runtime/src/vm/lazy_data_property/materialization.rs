@@ -139,9 +139,9 @@ impl Vm {
             // The bindings standing for pending members receive their values once the
             // group is defined.
             let watched = vm
-                .lazy_data_properties(holder)
-                .filter(|(_, candidate)| *candidate == group)
-                .filter_map(|(key, _)| {
+                .lazy_group_keys(group)?
+                .into_iter()
+                .filter_map(|key| {
                     let member = vm.lazy_member(vm.lazy_data_accessor(holder, key)?)?;
                     let listeners = vm.member_slot(member, MemberSlot::Listeners);
                     (!listeners.is_undefined()).then_some((key, listeners))
@@ -172,10 +172,7 @@ impl Vm {
         initializer: Value,
     ) -> Result<(), JsError> {
         // Entering the startup intrinsics put back any member script had replaced.
-        let keys = self
-            .lazy_data_properties(holder)
-            .filter_map(|(key, candidate)| (candidate == group).then_some(key))
-            .collect::<Vec<_>>();
+        let keys = self.lazy_group_keys(group)?;
         // Last defined first: each removal of a redefined member then returns the
         // holder to the shape it had before adding it, where removing them front
         // first vacates slot after slot until the holder turns dictionary

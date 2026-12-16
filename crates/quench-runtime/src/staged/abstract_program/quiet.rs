@@ -1,6 +1,7 @@
 //! Summarize fresh record builders before their callers. A direct call
 //! inherits silence only from a completed proof at the solved target.
 use super::{Abstract, BitSet, DecodeContext, Effect, ResidualProgram, Solved, tails, views};
+use std::num::NonZeroU8;
 use crate::bytecode::{Op, WideInstruction};
 use crate::staged::abstract_stage::Site;
 use crate::staged::abstract_frame::{Access, Snapshot};
@@ -31,14 +32,12 @@ impl<'a> Quiet<'a> {
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
         if ins.returns_from_frame() || ins.writes_current_this() { return false }
         match (ins.op(), row.effect) {
-            (Op::Call | Op::LoadCapture, _) => inherits(ins, row, &self.builders),
             (Op::JumpTrue | Op::JumpFalse, Some(Effect::Branch(_))) | (Op::Jump, None) =>
                 ins.jump_target() as usize > pc,
             (Op::JumpBinaryFalse, Some(Effect::Branch(_))) =>
                 ins.jump_target() as usize > pc && self.numeric(ins, row).is_some(),
-            (Op::Binary, Some(Effect::Constant(_))) => true,
             (Op::Binary, None) => self.numeric(ins, row).is_some(),
-            _ => false,
+            _ => inherit(ins, row, |id| self.builds(id).then_some(())).is_some(),
         }
     }
 
@@ -112,8 +111,7 @@ fn prefix(program: &ResidualProgram, body: &Solved, at: usize) -> Option<()> {
     let f = program.function(body.source as usize);
     for pc in 0..at {
         let ins = f.instruction_at(pc);
-        if !matches!(ins.op(), Op::LoadConst | Op::Move) || ins.returns_from_frame()
-            || body.before[pc].as_ref()?.effect.is_some() { return None }
+        if ins.returns_from_frame() || !local(ins, body.before[pc].as_ref()?) { return None }
     }
     Some(())
 }
@@ -126,43 +124,63 @@ fn origin(stage: &Abstract, body: &Solved) -> Option<(Site, u32)> {
     Some((site, at))
 }
 
-fn inherits(ins: WideInstruction, row: &Snapshot, proven: &BitSet) -> bool {
+fn local(ins: WideInstruction, row: &Snapshot) -> bool {
+    matches!(ins.op(), Op::LoadConst | Op::Move) && row.effect.is_none()
+}
+
+fn inherit<T: Default>(ins: WideInstruction, row: &Snapshot, target: impl FnOnce(usize) -> Option<T>) -> Option<T> {
     match (ins.op(), row.effect) {
-        (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => true,
-        (Op::Call, Some(Effect::Direct(id))) => proven.contains(id as usize),
-        _ => false,
+        // A folded binary row already carries the interpreter's proof that
+        // the operation can be replaced by its constant. Its producers
+        // still have to pass the enclosing proof independently.
+        (Op::Binary, Some(Effect::Constant(_)))
+        | (Op::LoadCapture, Some(Effect::Environment { write: false, .. })) => Some(T::default()),
+        (Op::Call, Some(Effect::Direct(id))) => target(id as usize),
+        _ => None,
     }
 }
 
-/// Completed, single-result leaf proofs. The return lattice supplies the
-/// value independently. A constant result by itself says nothing about effects.
+/// A proof is strictly taller than each direct callee's proof. No cycle
+/// can sustain one. The return lattice supplies the value independently.
 #[derive(Default)]
-pub(super) struct Scalars(BitSet);
+pub(super) struct Scalars(Vec<Option<NonZeroU8>>);
 
 impl Scalars {
+    fn depth(&self, ins: WideInstruction, row: &Snapshot) -> Option<u8> {
+        if ins.writes_current_this() { return None }
+        inherit(ins, row, |id| self.0.get(id)?.map(NonZeroU8::get))
+    }
+
     pub(super) fn admits(&self, ins: WideInstruction, row: &Snapshot) -> bool {
-        if ins.returns_from_frame() || ins.writes_current_this() { return false }
-        inherits(ins, row, &self.0)
+        !ins.returns_from_frame() && self.depth(ins, row).is_some()
     }
 
     #[cold]
-    fn leaf(program: &ResidualProgram, body: &Solved) -> Option<()> {
+    fn prove(&self, program: &ResidualProgram, body: &Solved) -> Option<NonZeroU8> {
         if body.exits.abrupt.is_some() || !tails::transparent(program, body) { return None }
         super::fresh::exact_int(body.returned)?;
         let f = program.function(body.source as usize);
-        let at = body.before.iter().rposition(Option::is_some)?;
-        let ret = f.instruction_at(at);
-        if ret.op() != Op::Return || body.before[at].as_ref()?.effect.is_some() { return None }
-        prefix(program, body, at)
+        let mut deepest = 0;
+        for (ins, before) in f.instructions().zip(&body.before) {
+            let row = before.as_ref()?;
+            if ins.op() == Op::Return && row.effect.is_none() { break }
+            if !local(ins, row) {
+                deepest = deepest.max(self.depth(ins, row)?);
+            }
+            if ins.returns_from_frame() { break }
+        }
+        if usize::from(deepest) >= super::closed::CALL_DEPTH { return None }
+        NonZeroU8::new(deepest.checked_add(1)?)
     }
 }
 
 impl super::Calls {
     pub(super) fn summarize_scalar(&mut self, stage: &Abstract, set: &super::ProgramSet<'_>, id: usize, body: &Solved) {
         if !stage.closed() || set.programs().count() != 1 { return }
-        let proven = Scalars::leaf(set.function(body.source).0, body).is_some();
-        if self.scalars.0.contains(id) == proven { return }
-        if proven { self.scalars.0.insert_growing(id); } else { self.scalars.0.remove(id); }
+        let proven = self.scalars.prove(set.function(body.source).0, body);
+        if self.scalars.0.get(id).copied().flatten() == proven { return }
+        if self.scalars.0.len() <= id { self.scalars.0.resize(id + 1, None); }
+        self.scalars.0[id] = proven;
         self.wake_callers(id);
     }
 }

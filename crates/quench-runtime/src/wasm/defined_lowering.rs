@@ -263,5 +263,5 @@ fn solve_function(
     // the script rule, which finds no binding atoms for these slots and proves none plain.
     let plain = crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true);
     let words: crate::heap::ThinBoxSlice<u64> = plain.words().to_vec().into();
-    function.plain_locals = std::cell::OnceCell::from(words);
+    function.plain_locals = quench_stack::lazy::Lazy::ready(words);
 }

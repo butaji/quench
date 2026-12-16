@@ -19,9 +19,8 @@ impl Regex {
         // backtracking matcher (`backtrack::Program`) they cost more than they saved (V8-v7
         // RegExp, static x86_64, 2026-10-18: max RSS 9544 -> 8660 KiB and Score 869 -> 971
         // without them; up to 5 MiB more on the npm top 300), so they were removed.
-        let complete = lowered_cell(&parsed, &normalized_source, &names, flags);
         Ok(Self {
-            complete,
+            complete: Lazy::default(),
             source: normalized_source.as_ref().into(),
             flags,
             unicode: flags.unicode_mode(),
@@ -79,25 +78,11 @@ impl Regex {
 
     #[inline]
     pub(super) fn complete(&self) -> &CompleteMatcher {
-        self.complete.get_or_init(|| {
-            self.with_parsed_source(|parsed| {
-                CompleteMatcher::lower(parsed, &self.source, &self.capture_names, self.flags)
-            })
-        })
-    }
-
-    pub(super) fn with_parsed_source<R>(&self, lower: impl FnOnce(&ast::Pattern<'_>) -> R) -> R {
-        let allocator = Allocator::default();
-        let flags_text = self.flags.to_source_string();
-        let parsed = LiteralParser::new(
-            &allocator,
-            &self.source,
-            Some(&flags_text),
-            Options::default(),
-        )
-        .parse()
-        .expect("a constructed pattern parses again");
-        lower(&parsed)
+        self.complete.get((
+            self.source.as_ref(),
+            self.capture_names.as_slice(),
+            self.flags,
+        ))
     }
 
     #[inline]
@@ -288,16 +273,4 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
         },
     };
     start..end
-}
-
-/// The compiled matcher of `parsed`, held in a cell that is set once, here.
-fn lowered_cell(
-    parsed: &ast::Pattern<'_>,
-    source: &str,
-    names: &[String],
-    flags: RegExpFlags,
-) -> OnceCell<CompleteMatcher> {
-    let complete = OnceCell::new();
-    let _ = complete.set(CompleteMatcher::lower(parsed, source, names, flags));
-    complete
 }

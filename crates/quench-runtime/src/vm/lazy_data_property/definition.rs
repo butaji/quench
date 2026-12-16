@@ -38,6 +38,37 @@ impl Vm {
         }
     }
 
+    /// The keys of `group`'s members still pending on its holder, in definition order: the
+    /// group names its members, so materializing it reads them without scanning its holder,
+    /// which a group of the global object would otherwise walk whole on every materialization.
+    pub(super) fn lazy_group_keys(&mut self, group: Value) -> Result<Vec<PropertyKey>, JsError> {
+        let holder = self.group_slot(group, GroupSlot::Holder);
+        let count = self
+            .group_slot(group, GroupSlot::Members)
+            .as_number()
+            .map_or(0, |count| count as usize);
+        let mut keys = Vec::with_capacity(count);
+        for index in 0..count {
+            // The first member's key is the group's own member prefix.
+            let position = match index {
+                0 => MemberSlot::Key as usize,
+                _ => GroupSlot::COUNT + index - 1,
+            };
+            let slot = self
+                .heap
+                .environment_slot(group, position)
+                .unwrap_or(Value::UNDEFINED);
+            let key = match slot.as_number() {
+                Some(id) => PropertyKey::string(Atom::from_raw(id as u32)),
+                None => self.definition_key(slot)?,
+            };
+            if self.lazy_data_group(holder, key) == Some(group) {
+                keys.push(key);
+            }
+        }
+        Ok(keys)
+    }
+
     pub(super) fn member_slot(&self, member: Value, slot: MemberSlot) -> Value {
         self.heap
             .environment_slot(member, slot as usize)

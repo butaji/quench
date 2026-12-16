@@ -191,32 +191,36 @@ pub(super) unsafe fn forward_guard_fault(
 /// use; `None` where guard faults cannot be resumed.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub(super) fn guard_support() -> Option<&'static GuardSupport> {
-    static SUPPORT: std::sync::OnceLock<Option<GuardSupport>> = std::sync::OnceLock::new();
-    SUPPORT
-        .get_or_init(|| {
-            GUARD_OUT_OF_BOUNDS_STATUS.store(
-                trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
-                std::sync::atomic::Ordering::Release,
-            );
-            // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
-            let trampoline = unsafe {
-                std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline)
-            };
-            let landing = quench_guard_landing as *const () as usize;
-            let termination = quench_guard_termination as *const () as usize;
-            install_guard_signals(
-                &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
-                guard_fault as *const () as usize,
-                libc::SA_SIGINFO | libc::SA_NODEFER,
-            )?;
-            Some(GuardSupport {
-                _code: None,
-                trampoline,
-                landing,
-                termination,
-            })
+    use quench_stack::lazy::{Compute, SharedLazy};
+
+    fn install() -> Option<GuardSupport> {
+        // SAFETY: the assembled trampoline implements `Trampoline` for this ABI.
+        let trampoline = unsafe {
+            std::mem::transmute::<unsafe extern "C" fn(), Trampoline>(quench_guard_trampoline)
+        };
+        let landing = quench_guard_landing as *const () as usize;
+        let termination = quench_guard_termination as *const () as usize;
+        install_guard_signals(
+            &[(libc::SIGSEGV, &PREVIOUS_SEGV)],
+            guard_fault as *const () as usize,
+            libc::SA_SIGINFO | libc::SA_NODEFER,
+        )?;
+        Some(GuardSupport {
+            _code: None,
+            trampoline,
+            landing,
+            termination,
         })
-        .as_ref()
+    }
+
+    static SUPPORT: SharedLazy<Compute<Option<GuardSupport>>> = SharedLazy::computed(|| {
+        GUARD_OUT_OF_BOUNDS_STATUS.store(
+            trap_status(quench_runtime::WasmTrap::OutOfBoundsMemory) as u32,
+            std::sync::atomic::Ordering::Release,
+        );
+        install()
+    });
+    SUPPORT.get(()).as_ref()
 }
 
 #[cfg(any(
