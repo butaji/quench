@@ -303,3 +303,24 @@ fn optional_field_expires_on_an_alias_write() {
         .replace("v.last=v.last+1", "end v.last=v.last+1");
     assert_eq!(capacity_base(&project(&changed), 3), Type::language(ValueType::Object).join(NIL));
 }
+
+#[test]
+fn shared_capacity_reads_join_numeric_storage_only_for_their_own_sites() {
+    use super::super::{LuaHost, compiler, staged};
+    use staged::{closed_world, program_set::ProgramSet, proofs::ClosedRep};
+    let input = include_str!("../../../../../quench-bench/primitives/cd/choice.lua");
+    let fields = |src: &str| {
+        let program = compiler::compile_chunk(src.as_bytes(), "capacity.lua").unwrap();
+        let set = ProgramSet::new(vec![&program]).unwrap();
+        let stage = closed_world::Stage::bare_host(&LuaHost::new("capacity.lua", Vec::new()), "_G");
+        let world = closed_world::solve(stage, &set, &[0]).unwrap();
+        world.storage().sites().iter().flat_map(|s| s.fields())
+            .filter_map(|(_, rep)| *rep).collect::<Vec<_>>()
+    };
+    use ClosedRep::{Float64, Int32};
+    assert_eq!(fields(input), [Float64, Float64]);
+    assert_eq!(fields(&input.replace("10.5", "10")), [Int32, Int32]);
+    let distinct = input.replace("print(capacity(v))", "print(capacity(v)+a.n)");
+    let mixed = fields(&distinct);
+    assert!(mixed.contains(&Int32) && mixed.contains(&Float64), "{mixed:?}");
+}

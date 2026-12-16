@@ -103,6 +103,35 @@ impl SiteFacts {
     }
 }
 
+/// A read across several receiver sites needs the same machine word at each
+/// site. It cannot supply a missing store or change a different reader's ABI.
+#[derive(Clone, Copy)]
+enum FieldUse {
+    Place(Option<ClosedRep>),
+    SharedDouble,
+    Keep,
+}
+
+type FieldEntry = ((Site, Atom), FieldUse);
+
+impl FieldUse {
+    fn resolve(group: &[FieldEntry]) -> Result<Option<Option<ClosedRep>>, String> {
+        let mut places = group.iter().filter_map(|(_, access)| match access {
+            Self::Place(rep) => Some(*rep),
+            _ => None,
+        });
+        let Some(first) = places.next() else { return Ok(None) };
+        let rep = places.try_fold(first, join_reps)?;
+        if rep == Some(ClosedRep::Int32)
+            && group.iter().any(|(_, use_)| matches!(use_, Self::SharedDouble))
+            && !group.iter().any(|(_, use_)| matches!(use_, Self::Keep))
+        {
+            return join_reps(rep, Some(ClosedRep::Float64)).map(Some);
+        }
+        Ok(Some(rep))
+    }
+}
+
 impl StorageFacts {
     /// The storage the solve of `solved` proves, or why it refuses: a field whose stores join no one representation, a
     /// property with no ordinary data slot, or a capture no word holds.
@@ -141,12 +170,13 @@ impl StorageFacts {
     }
 
     /// Joins the representations each site's field takes over its stores and reads, in atom order per site.
-    fn join_fields(&mut self, mut fields: Vec<((Site, Atom), Option<ClosedRep>)>) -> Result<(), String> {
+    fn join_fields(&mut self, mut fields: Vec<FieldEntry>) -> Result<(), String> {
         fields.sort_unstable_by_key(|field| field.0);
         for group in fields.chunk_by(|a, b| a.0 == b.0) {
             let (site, atom) = group[0].0;
-            let rep = group.iter().try_fold(None, |known, &(_, rep)| join_reps(known, rep))?;
-            self.site_mut(site).fields.push((atom, rep));
+            if let Some(rep) = FieldUse::resolve(group)? {
+                self.site_mut(site).fields.push((atom, rep));
+            }
         }
         Ok(())
     }
@@ -193,8 +223,8 @@ impl StorageFacts {
 struct Collect {
     /// Each environment access, by slot, with the representation its value takes.
     captures: Vec<(usize, Option<ClosedRep>)>,
-    /// Each field store or number read, by the site and atom it names.
-    fields: Vec<((Site, Atom), Option<ClosedRep>)>,
+    /// Placement evidence and reader constraints, grouped by site and atom.
+    fields: Vec<FieldEntry>,
     /// Each element write's site, with the representation it stores.
     elements: Vec<(Site, Option<ClosedRep>)>,
     /// The sites an element write names no representation for: their elements keep no place.
@@ -242,7 +272,8 @@ impl Collect {
         Ok(())
     }
 
-    /// A field store, or a read the solve proves may observe a missing integer, which needs a distinct absent word.
+    /// Only stores and optional reads reserve a place. Ordinary reads constrain
+    /// existing places. The staged numeric store widens int32 exactly to binary64.
     fn field(
         &mut self,
         stage: &Abstract,
@@ -251,7 +282,16 @@ impl Collect {
     ) -> Result<(), (&'static str, String)> {
         let (kind, rep) = match access {
             Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(ClosedRep::Optional)),
-            Access::Read(..) => return Ok(()),
+            Access::Read(_, held) => {
+                let sites = stage.sites(base.value);
+                let demand = match held {
+                    Some(NumberHeld::Float64) if sites.len() > 1 => FieldUse::SharedDouble,
+                    Some(NumberHeld::Float64) => return Ok(()),
+                    _ => FieldUse::Keep,
+                };
+                self.fields.extend(sites.iter().map(|&site| ((site, atom), demand)));
+                return Ok(());
+            }
             Access::Store(value) => {
                 let slot = row.slots[value.index()];
                 ("store", representation(stage, slot).map_err(|why| ("store", why))?)
@@ -261,7 +301,7 @@ impl Collect {
             if !stage.data_field(site, atom) {
                 return Err((kind, "a property without an ordinary data slot".into()));
             }
-            self.fields.push(((site, atom), rep));
+            self.fields.push(((site, atom), FieldUse::Place(rep)));
         }
         Ok(())
     }
