@@ -321,7 +321,12 @@ def main():
     ap.add_argument("--benches", default=None, help="comma-separated NAMEs of the suite (default: all)")
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
+    ap.add_argument("--trace-core", action="store_true",
+                    help="trace paired JS/Lua primitives with the primitive_probe example instead of scoring")
+    ap.add_argument("--before-probe", help="also trace a baseline primitive_probe image")
     a = ap.parse_args()
+    if a.before_probe and not a.trace_core:
+        ap.error("--before-probe requires --trace-core")
     if a.extra and a.quench_mode == "default":
         ap.error("--extra is redundant with --quench-mode default")
     if a.runs < 1 or a.iterations < 1:
@@ -330,6 +335,14 @@ def main():
         ap.error("primitive workloads use fixed sizes")
     suite = comparison(a)
     a.quench = os.path.abspath(a.quench)
+    if a.trace_core:
+        if a.suite != "primitives" or a.quench_mode != "no-jit" or a.extra:
+            ap.error("--trace-core requires --suite primitives in no-jit mode without --extra")
+        import primitive_trace
+        names = a.benches.split(",") if a.benches else list(PRIMITIVES)
+        if set(names) - PRIMITIVES.keys():
+            ap.error("unknown primitive")
+        return primitive_trace.trace(a.quench, suite.dir, PRIMITIVES, names, a.before_probe)
     if a.quench_mode != "aot":
         a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
