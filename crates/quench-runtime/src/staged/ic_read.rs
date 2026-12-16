@@ -186,6 +186,36 @@ pub(super) fn guard_shape_formed<S: ArenaStage>(
     Some(Shaped::of_guard(at.record))
 }
 
+/// A direct receiver's shape and the storage accepted by a dynamic own
+/// read are projections of the same word. Only the inline bit can vary.
+/// When the stage knows a form, keep its full decoder (including extras).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(super) fn guard_either_layout<S: ArenaStage>(
+    stage: &mut S,
+    at: &Reached<S::Word, S::Cond>,
+    shape: ShapeId,
+    storage_len: usize,
+    miss: S::Miss,
+) -> Option<(Shaped<S::Word>, Layout<S::Word, S::Cond>)> {
+    use super::object::{either_layout, storage_form};
+    let word = at.auxiliary?;
+    let inline = storage_form(stage, word, OBJECT.inline_form);
+    let extras = storage_form(stage, word, OBJECT.extras_form);
+    if stage.known(inline).is_some() || stage.known(extras).is_some() {
+        let shaped = guard_shape(stage, at, shape, miss)?;
+        let layout = super::object::formed_own_layout(
+            stage, at.record, word, Form::Either, storage_len, miss,
+        )?;
+        return Some((shaped, layout));
+    }
+    let masked = stage.and_imm(word, u64::from(!OBJECT.inline_form));
+    let expected = stage.shape_site(shape);
+    let same = stage.eq_imm(masked, expected);
+    stage.guard(same, miss)?;
+    let shaped = Shaped::of_guard(at.record);
+    Some((shaped, either_layout(stage, at.record, inline, storage_len)))
+}
+
 /// `IcOp::GuardLayout`: continues where the reached record's layout id is `id`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn guard_layout<S: Stage>(

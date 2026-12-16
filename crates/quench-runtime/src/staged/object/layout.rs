@@ -70,12 +70,7 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
         let exceptional = storage_form(stage, word, OBJECT.extras_form | OBJECT.narrow_form);
         let plain = stage.not(exceptional);
         stage.guard(plain, miss)?;
-        let payload = payload_word(stage, record);
-        let flat = either_flat(stage, payload, inline);
-        return Some(Layout {
-            slots: Slots::Either { packed: Packed::Record(record), inline, flat },
-            storage_len,
-        });
+        return Some(either_layout(stage, record, inline, storage_len));
     }
     let payload = payload_word(stage, record);
     layout_of(
@@ -88,6 +83,23 @@ pub(crate) fn formed_own_layout<S: ArenaStage>(
         storage_len,
         miss,
     )
+}
+
+/// A plain record after excluding extras and narrow runs. The inline bit
+/// still selects between packed values and a wide arena run.
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+pub(crate) fn either_layout<S: ArenaStage>(
+    stage: &mut S,
+    record: S::Word,
+    inline: S::Cond,
+    storage_len: usize,
+) -> Layout<S::Word, S::Cond> {
+    let payload = payload_word(stage, record);
+    let flat = either_flat(stage, payload, inline);
+    Layout {
+        slots: Slots::Either { packed: Packed::Record(record), inline, flat },
+        storage_len,
+    }
 }
 
 /// A proved arena run needs just the low half of the payload. Its integrity
