@@ -65,10 +65,33 @@ pub struct Cont {
 }
 
 impl Cont {
-    /// The segment back, for the pool, when the continuation will never resume.
-    pub fn discard(self) -> Segment {
-        self.segment
+    /// The continuation will never resume: every segment it holds (its own, and those of
+    /// inner prompts it captured past) goes back to `stacks`.
+    pub fn discard(self, stacks: &mut Stacks) {
+        let Cont { segment, prompt, frame, .. } = self;
+        let mut inner = frame;
+        // SAFETY: the frames from `frame` up to `prompt` are the captured chain; every frame
+        // in it with a prompt tag heads a segment taken from a pool by `delimit`.
+        unsafe {
+            while inner != prompt {
+                if inner.prompt() != 0 {
+                    stacks.give(segment_at(inner));
+                }
+                inner = inner.caller();
+            }
+        }
+        stacks.give(segment);
     }
+}
+
+/// The segment headed by prompt frame `prompt`.
+///
+/// # Safety
+/// `prompt` is the base of a segment of [`SEGMENT_WORDS`] words whose ownership was moved
+/// into the frame chain by [`delimit`], and no one else reclaims it.
+unsafe fn segment_at(prompt: Frame) -> Segment {
+    // SAFETY: per the contract.
+    unsafe { Segment(Box::from_raw(core::ptr::slice_from_raw_parts_mut(prompt.raw(), SEGMENT_WORDS))) }
 }
 
 /// Enters `body` inside a new prompt `tag` delimited on `segment`, as a call from `parent`
@@ -99,9 +122,7 @@ pub unsafe fn capture(frame: Frame, next: Next, tag: Word) -> (Cont, Frame, Next
             prompt = prompt.caller();
         }
         let (caller, resume) = prompt.pop();
-        let words = core::slice::from_raw_parts_mut(prompt.raw(), SEGMENT_WORDS);
-        let segment = Segment(Box::from_raw(words));
-        (Cont { segment, prompt, frame, next }, caller, resume)
+        (Cont { segment: segment_at(prompt), prompt, frame, next }, caller, resume)
     }
 }
 
@@ -130,8 +151,7 @@ pub unsafe fn undelimit(prompt: Frame, stacks: &mut Stacks) -> Exit {
     // SAFETY: per the contract; the segment's ownership returns from the frame chain.
     unsafe {
         let (caller, next) = prompt.pop();
-        let words = core::slice::from_raw_parts_mut(prompt.raw(), SEGMENT_WORDS);
-        stacks.give(Segment(Box::from_raw(words)));
+        stacks.give(segment_at(prompt));
         Exit { frame: caller.raw(), next }
     }
 }

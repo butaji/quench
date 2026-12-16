@@ -129,7 +129,7 @@ unsafe extern "C" fn descend(frame: *mut Word, _run: *const Run, _at: Next) -> E
 unsafe extern "C" fn abort(frame: *mut Word, _run: *const Run, _at: Next) -> Exit {
     // SAFETY: ABORT runs three calls below the prompt of ABORT_TAG, which encloses it.
     let (cont, caller, at) = unsafe { capture(Frame::from_raw(frame), Next::enter(ABORT), ABORT_TAG) };
-    common::with_stacks(|s| s.give(cont.discard()));
+    common::with_stacks(|s| cont.discard(s));
     // SAFETY: the caller is the host frame, which has HOST_REGISTERS registers.
     unsafe { caller.set(R1, ERROR_VALUE) };
     Exit { frame: caller.raw(), next: at }
@@ -183,7 +183,7 @@ unsafe extern "C" fn nest_captured(frame: *mut Word, _run: *const Run, _at: Next
     visit(NEST_CAPTURED);
     let cont = common::take_parked().expect("the capture parked its continuation");
     if DISCARD_OUTER.get() {
-        common::with_stacks(|s| s.give(cont.discard()));
+        common::with_stacks(|s| cont.discard(s));
         return Exit { frame, next: Next::HOST };
     }
     // SAFETY: the host frame is live; the outer prompt now returns into NEST_FINISHED.
@@ -273,11 +273,10 @@ fn capturing_an_outer_prompt_from_inside_an_inner_one_resumes_and_finishes() {
     assert_eq!(common::pool_len(), 2, "both segments went back to the pool");
 }
 
-/// LIMITATION: `Cont` owns exactly one segment. Capturing the outer prompt from inside the
-/// inner one also detaches the inner prompt's frames, but only the outer segment is owned by
-/// the `Cont`. Discarding it returns one segment to the pool, and the inner segment is leaked.
+/// Capturing the outer prompt from inside the inner one detaches both segments; discarding
+/// the continuation returns both to the pool.
 #[test]
-fn discarding_an_outer_capture_leaks_the_inner_segment() {
+fn discarding_an_outer_capture_returns_every_segment() {
     TRACE.with_borrow_mut(Vec::clear);
     DISCARD_OUTER.set(true);
     let exec = common::executor(test_code);
@@ -287,7 +286,7 @@ fn discarding_an_outer_capture_leaks_the_inner_segment() {
     unsafe { enter(&exec, host, NEST_START) };
     DISCARD_OUTER.set(false);
     assert_eq!(trace().last(), Some(&NEST_CAPTURED), "the capture was discarded, not resumed");
-    assert_eq!(common::pool_len(), 1, "LIMITATION: only the outer segment returns; the inner one leaks");
+    assert_eq!(common::pool_len(), 2, "both the outer and the inner segment return");
 }
 
 #[test]
