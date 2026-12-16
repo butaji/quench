@@ -6,7 +6,7 @@ use crate::bytecode::{FieldLookup, Op, Register, WideInstruction};
 use crate::staged::abstract_frame::{Access, Registers, Snapshot};
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_keys::ANY_KEY;
-use crate::staged::abstract_objects::Position;
+use crate::staged::abstract_objects::{ELEMENTS, Position};
 use crate::staged::abstract_stage::Site;
 
 mod path;
@@ -62,13 +62,30 @@ impl Store {
         Some(Self { pc, site, cell: Cell::Named(atom), receiver, value })
     }
 
+    /// A singleton numeric key can already have been refined into a field.
+    /// Recheck that refinement against the current shape before forwarding.
+    fn element(stage: &Abstract, row: &Snapshot, index: i32) -> Option<(Site, Option<Slot>)> {
+        match row.effect? {
+            Effect::Element { base, write, .. } => Some((views::single(stage, base)?, write)),
+            Effect::Field { base, atom: ELEMENTS, access } => {
+                let site = views::single(stage, base)?;
+                if stage.single_element(site)? != i64::from(index) { return None }
+                let write = match access {
+                    Access::Store(src) => Some(*row.slots.get(src.index())?),
+                    Access::Read(..) => None,
+                };
+                Some((site, write))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn indexed(stage: &Abstract, pc: usize, ins: WideInstruction, row: &Snapshot) -> Option<Self> {
-        let Effect::Element { base, write: Some(value), .. } = row.effect? else { return None };
-        let site = views::single(stage, base)?;
         if !stage.closed() || stage.escaped() { return None }
+        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
+        let (site, Some(value)) = Self::element(stage, row, index)? else { return None };
         stage.plain_indexed_literal(site)?;
         super::fresh::exact_int(value)?;
-        let index = super::fresh::exact_int(row.slots[ins.register_c().index()])?.as_int()?;
         Some(Self { pc, site, cell: Cell::Indexed(index), receiver: ins.register_b(), value })
     }
 
@@ -142,9 +159,9 @@ impl Store {
 
     pub(super) fn matches(&self, stage: &Abstract, ins: WideInstruction, row: &Snapshot) -> Option<Register> {
         if let Cell::Indexed(index) = self.cell {
-            let Effect::Element { base, write: None, .. } = row.effect? else { return None };
-            if ins.op() != Op::GetIndex
-                || views::single(stage, base)? != self.site { return None }
+            if ins.op() != Op::GetIndex { return None }
+            let (site, None) = Self::element(stage, row, index)? else { return None };
+            if site != self.site { return None }
             let key = row.slots[ins.operand_c().register_index()?.index()];
             return (super::fresh::exact_int(key)?.as_int()? == index).then_some(ins.register_a());
         }

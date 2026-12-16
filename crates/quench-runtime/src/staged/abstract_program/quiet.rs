@@ -10,7 +10,12 @@ use crate::staged::{NumberOperation, Operation, compare::Comparison};
 
 pub(super) struct Quiet<'a> {
     pub(super) context: DecodeContext<'a>,
-    builders: BitSet,
+    builders: Builders<'a>,
+}
+
+enum Builders<'a> {
+    Live(&'a Proofs),
+    Solved(BitSet),
 }
 
 impl<'a> Quiet<'a> {
@@ -22,11 +27,18 @@ impl<'a> Quiet<'a> {
                 builders.insert(id);
             }
         }
-        Self { context, builders }
+        Self { context, builders: Builders::Solved(builders) }
+    }
+
+    pub(super) fn live(context: DecodeContext<'a>, proofs: &'a Proofs) -> Self {
+        Self { context, builders: Builders::Live(proofs) }
     }
 
     pub(super) fn builds(&self, id: usize) -> bool {
-        self.builders.contains(id)
+        match &self.builders {
+            Builders::Live(proofs) => matches!(proofs.0.get(id), Some(Some(Proof::Builder))),
+            Builders::Solved(builders) => builders.contains(id),
+        }
     }
 
     pub(super) fn admits(&self, pc: usize, ins: WideInstruction, row: &Snapshot) -> bool {
