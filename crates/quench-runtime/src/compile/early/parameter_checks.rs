@@ -44,9 +44,7 @@ impl<'a> Visit<'a> for DirectEvalFinder {
         walk::walk_unary_expression(self, expression);
     }
 
-    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
-
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+    stop_at_nested_scopes!(functions_and_arrows);
 }
 
 pub(super) struct ParameterEarlyErrors {

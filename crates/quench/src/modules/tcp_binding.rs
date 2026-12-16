@@ -2,11 +2,11 @@
 #[cfg(unix)]
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::illegal_invocation;
-use crate::modules::host_members::{define_data, define_table};
+use crate::modules::host_members::{define_constants, define_data, wrap_class};
 use crate::modules::handle_state::status;
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, node_state};
 use quench_runtime::{RootId, RootedError};
 use crate::host::shared_vm::operation;
 
@@ -41,27 +41,23 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let (tp, lp, hp) = native_prototypes(c, tcp)?;
     define_native_surface(c, tp, lp, hp)?;
     define_data(c, b, &[(Key::Name("TCP"), tcp)], Attrs::ENUMERABLE)?;
-    let connect = c.host_constructor_named(
-        operation!("nativeStreamConnectWrap"),
-        "TCPConnectWrap",
-    )?;
-    let connect_prototype = get(c, connect, "prototype")?;
-    let async_prototype = super::native_async_wrap::prototype(c)?;
-    c.set_prototype_rooted(connect_prototype, async_prototype)?;
-    define_data(c, b, &[(Key::Name("TCPConnectWrap"), connect)], Attrs::ENUMERABLE)?;
-    let constants = c.object_rooted()?;
-    define_table(
+    wrap_class(
         c,
-        constants,
+        b,
+        "TCPConnectWrap",
+        operation!("nativeStreamConnectWrap"),
+        super::native_async_wrap::prototype,
+    )?;
+    define_constants(
+        c,
+        b,
         &[
             ("SOCKET", SOCKET),
             ("SERVER", SERVER),
             ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
             ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
         ],
-        Attrs::ENUMERABLE,
     )?;
-    define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(b)
 }
 

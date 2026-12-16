@@ -3,6 +3,7 @@
 //! it to its fixpoint on the shared driver (`dataflow::solve`), in the direction its `Direction` says.
 //! Successors come from `control_flow`; a backward fold derives predecessors from them.
 
+use super::control_flow::Csr;
 use super::{ControlEdge, Successors};
 use crate::dataflow::{self, Dataflow};
 use quench_rows::Lattice;
@@ -93,7 +94,20 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
     cfg: &C,
     analysis: &mut A,
 ) -> Vec<L> {
-    let edges = Adjacency::of(cfg, BACKWARD);
+    let count = cfg.count();
+    let mut pairs = Vec::new();
+    for pc in 0..count {
+        cfg.successors(pc, &mut |successor, edge| {
+            if successor <= count {
+                pairs.push(if BACKWARD {
+                    (successor, pc, edge)
+                } else {
+                    (pc, successor, edge)
+                });
+            }
+        });
+    }
+    let edges = Csr::from_edges(count + 1, pairs);
     let mut flow = Flow::<L, A> {
         analysis,
         edges,
@@ -110,52 +124,11 @@ fn run<L: Lattice, C: Cfg + ?Sized, A: Analysis<L>, const BACKWARD: bool>(
         .collect()
 }
 
-/// The edges a fold's driver reads: for each node, the nodes its output flows to, with the edge kind.
-struct Adjacency {
-    starts: Vec<usize>,
-    targets: Vec<usize>,
-    kinds: Vec<ControlEdge>,
-}
-
-impl Adjacency {
-    fn of<C: Cfg + ?Sized>(cfg: &C, backward: bool) -> Self {
-        let count = cfg.count();
-        let mut pairs: Vec<(usize, usize, ControlEdge)> = Vec::new();
-        for pc in 0..count {
-            cfg.successors(pc, &mut |successor, edge| {
-                if successor <= count {
-                    pairs.push(if backward {
-                        (successor, pc, edge)
-                    } else {
-                        (pc, successor, edge)
-                    });
-                }
-            });
-        }
-        pairs.sort_by_key(|&(from, _, _)| from);
-        let mut starts = vec![0; count + 2];
-        for &(from, _, _) in &pairs {
-            starts[from + 1] += 1;
-        }
-        for node in 0..=count {
-            starts[node + 1] += starts[node];
-        }
-        Self {
-            starts,
-            targets: pairs.iter().map(|&(_, to, _)| to).collect(),
-            kinds: pairs.iter().map(|&(_, _, edge)| edge).collect(),
-        }
-    }
-
-    fn range(&self, node: usize) -> std::ops::Range<usize> {
-        self.starts[node]..self.starts[node + 1]
-    }
-}
-
 /// The driver's view of a fold: a node's state is the join of the outputs its edges carried in.
 struct Flow<'a, L, A> {
     analysis: &'a mut A,
-    edges: Adjacency,
+    /// The edges the driver reads: for each node, the nodes its output flows to, with the edge kind.
+    edges: Csr<ControlEdge>,
     lattice: PhantomData<L>,
 }
 
@@ -167,7 +140,7 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
     }
 
     fn edges(&self, block: usize) -> &[usize] {
-        &self.edges.targets[self.edges.range(block)]
+        self.edges.of(block)
     }
 
     fn entry_state(&self, block: usize) -> Option<L> {
@@ -176,9 +149,7 @@ impl<L: Lattice, A: Analysis<L>> Dataflow for Flow<'_, L, A> {
 
     fn join(&self, into: &mut L, incoming: &L) -> bool {
         let joined = into.clone().join(incoming.clone());
-        let changed = joined != *into;
-        *into = joined;
-        changed
+        dataflow::set_joined(into, joined)
     }
 
     fn transfer(&mut self, block: usize, state: &L) -> L {

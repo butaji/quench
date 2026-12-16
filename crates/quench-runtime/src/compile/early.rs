@@ -4,12 +4,11 @@ mod annex_b;
 pub(super) use annex_b::*;
 mod strict;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, BindingPattern, CallExpression, Expression,
-    FormalParameterKind, FormalParameters, Function, Program, SimpleAssignmentTarget, Statement,
-    UnaryExpression, UpdateExpression, VariableDeclarationKind,
+    AssignmentExpression, BindingPattern, CallExpression, Expression, FormalParameterKind,
+    FormalParameters, Program, SimpleAssignmentTarget, Statement, UnaryExpression,
+    UpdateExpression, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use strict::validate_strict_statements;
@@ -47,7 +46,7 @@ pub(super) fn class_eval_references_arguments(statements: &[Statement<'_>]) -> b
             self.0 |= identifier.name == ARGUMENTS;
         }
         // Ordinary functions introduce their own arguments binding; arrows inherit it.
-        fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+        stop_at_nested_scopes!(functions);
     }
     let mut arguments = Arguments(false);
     for statement in statements {

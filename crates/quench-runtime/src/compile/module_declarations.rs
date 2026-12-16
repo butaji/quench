@@ -180,14 +180,7 @@ pub(super) fn has_top_level_await(statements: &[Statement<'_>]) -> bool {
             oxc_ast_visit::walk::walk_variable_declaration(self, declaration);
         }
 
-        fn visit_function(
-            &mut self,
-            _: &oxc_ast::ast::Function<'a>,
-            _: oxc_syntax::scope::ScopeFlags,
-        ) {
-        }
-
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+        stop_at_nested_scopes!(functions_and_arrows);
     }
     let mut finder = Finder(false);
     for statement in statements {

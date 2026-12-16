@@ -222,9 +222,7 @@ impl<'a> oxc_ast_visit::Visit<'a> for TopLevelFunctions {
         }
     }
 
-    fn visit_arrow_function_expression(&mut self, _: &oxc_ast::ast::ArrowFunctionExpression<'a>) {}
-
-    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {}
+    stop_at_nested_scopes!(arrows_and_classes);
 }
 
 /// What a compilation knows of first-call stubs (`Compiler::first_call`).
