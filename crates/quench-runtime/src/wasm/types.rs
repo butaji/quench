@@ -8,7 +8,9 @@ use equivalence::Equivalence;
 mod fingerprint;
 
 use super::gc::ObjectLayout;
+use quench_stack::lazy::{Block, Lazy};
 use rustc_hash::FxHashSet;
+use std::convert::Infallible;
 use std::rc::Rc;
 use wasmparser::{
     CompositeInnerType, FieldType, FuncType, HeapType, RecGroup, SubType, UnpackedIndex, ValType,
@@ -40,7 +42,21 @@ struct Declarations {
 
 /// The module's object layouts, derived from the groups, so they never differ between equal modules.
 #[derive(Debug, Default)]
-struct Layouts(std::cell::OnceCell<Box<[Option<ObjectLayout>]>>);
+struct Layouts(Lazy<ObjectLayouts>);
+
+/// Every declaration's object layout, derived from the module's groups on first use.
+struct ObjectLayouts;
+
+impl Block for ObjectLayouts {
+    type Source = ();
+    type Ready = Box<[Option<ObjectLayout>]>;
+    type Ctx<'c> = &'c WasmTypes;
+    type Error = Infallible;
+
+    fn materialize((): &(), module: &WasmTypes) -> Result<Self::Ready, Infallible> {
+        Ok(ObjectLayout::of_module(module))
+    }
+}
 
 impl PartialEq for Layouts {
     fn eq(&self, _: &Self) -> bool {
@@ -103,11 +119,7 @@ impl WasmTypes {
 
     /// The payload layout of the struct or array declared at `index`, built once for the module.
     pub(crate) fn layout(&self, index: u32) -> Option<&ObjectLayout> {
-        let layouts = self
-            .0
-            .layouts
-            .0
-            .get_or_init(|| ObjectLayout::of_module(self));
+        let Ok(layouts) = self.0.layouts.0.demand(self);
         layouts.get(index as usize)?.as_ref()
     }
 

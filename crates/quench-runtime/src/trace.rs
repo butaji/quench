@@ -5,7 +5,8 @@
 //! Reports never change what a program computes. Development experiments are typed values
 //! (`experiments`), not environment switches.
 
-use std::sync::OnceLock;
+use quench_stack::lazy::{Block, SharedLazy};
+use std::convert::Infallible;
 
 /// The names a setting was given, as bits indexed by its enum, with their arguments.
 struct Named {
@@ -56,8 +57,21 @@ macro_rules! setting {
 
             fn named() -> &'static Named {
                 const _: () = assert!($setting::NAMES.len() <= u64::BITS as usize);
-                static NAMED: OnceLock<Named> = OnceLock::new();
-                NAMED.get_or_init(|| parse($variable, Self::NAMES))
+                struct Parse;
+                impl Block for Parse {
+                    type Source = ();
+                    type Ready = Named;
+                    type Ctx<'c> = ();
+                    type Error = Infallible;
+                    fn materialize((): &(), (): ()) -> Result<Named, Infallible> {
+                        Ok(parse($variable, $setting::NAMES))
+                    }
+                }
+                static NAMED: SharedLazy<Parse> = SharedLazy::new(());
+                match NAMED.demand(()) {
+                    Ok(named) => named,
+                    Err(never) => match *never {},
+                }
             }
 
             /// Whether the setting names this.

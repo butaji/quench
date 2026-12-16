@@ -4,6 +4,8 @@
 //! be read and written as a plain frame local.
 
 use crate::bitset::BitSet;
+use quench_stack::lazy::{Block, Lazy};
+use std::convert::Infallible;
 
 use super::control_flow::{Algebra, fold};
 use super::{
@@ -99,7 +101,7 @@ impl Function {
             &program.superinstructions,
             &candidates,
             &candidates,
-            &FlowCell::new(),
+            &FlowCell::default(),
         ))
     }
 
@@ -108,7 +110,21 @@ impl Function {
 /// The basic blocks of a function's control flow, built on the first analysis that needs them
 /// and shared by every later one over the same flow: a pass that renames operations without
 /// moving control (plain local specialization) keeps them.
-pub(crate) type FlowCell = std::cell::OnceCell<BasicBlocks>;
+pub(crate) type FlowCell = Lazy<FlowBlocks>;
+
+/// A function's control-flow blocks, derived by the first analysis that reads them (`FlowCell`).
+pub(crate) struct FlowBlocks;
+
+impl Block for FlowBlocks {
+    type Source = ();
+    type Ready = BasicBlocks;
+    type Ctx<'c> = (&'c Function, &'c [WideInstruction]);
+    type Error = Infallible;
+
+    fn materialize((): &(), (function, decoded): Self::Ctx<'_>) -> Result<BasicBlocks, Infallible> {
+        Ok(BasicBlocks::of(function, decoded))
+    }
+}
 
 /// Of `candidates`, the slots that no read can reach while maybe-uninitialized. Function
 /// entry leaves a slot initialized unless `uninitialized_at_entry` names it, as for a
@@ -130,7 +146,7 @@ pub(crate) fn initialized_before_reads(
     }
     let words = count.div_ceil(u64::BITS as usize);
     let decoded: Vec<WideInstruction> = function.instructions().collect();
-    let blocks = flow.get_or_init(|| BasicBlocks::of(function, &decoded));
+    let Ok(blocks) = flow.demand((function, decoded.as_slice()));
     let mut problem = Definite {
         inputs: SweepInputs {
             decoded: &decoded,

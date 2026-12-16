@@ -138,6 +138,39 @@ where
     }
 }
 
+impl<B: Block> Clone for Lazy<B>
+where
+    B::Source: Clone,
+    B::Ready: Clone,
+{
+    fn clone(&self) -> Self {
+        // SAFETY: no borrow of the state is live here: `materialize` never clones its own cell.
+        let state = match unsafe { &*self.state.get() } {
+            State::Cold(source) => State::Cold(source.clone()),
+            State::Ready(ready) => State::Ready(ready.clone()),
+            State::Materializing => panic!("a lazy block was cloned while it materialized"),
+        };
+        Self {
+            state: UnsafeCell::new(state),
+        }
+    }
+}
+
+impl<B: Block> std::fmt::Debug for Lazy<B>
+where
+    B::Source: std::fmt::Debug,
+    B::Ready: std::fmt::Debug,
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // SAFETY: no borrow of the state is live here.
+        match unsafe { &*self.state.get() } {
+            State::Cold(source) => formatter.debug_tuple("Lazy").field(source).finish(),
+            State::Materializing => formatter.write_str("Lazy(materializing)"),
+            State::Ready(ready) => formatter.debug_tuple("Lazy").field(ready).finish(),
+        }
+    }
+}
+
 /// The block a `Default` value materializes into: tables and side records allocated on first use.
 pub struct Fresh<T>(std::marker::PhantomData<T>);
 

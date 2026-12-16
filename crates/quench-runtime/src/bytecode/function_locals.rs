@@ -1,6 +1,8 @@
 //! Local slots, declared atoms, and the activation bindings a function reads.
 
 use super::*;
+use quench_stack::lazy::Block;
+use std::convert::Infallible;
 
 /// The set of `atoms`, one bit per atom.
 fn atom_set(atoms: &[Atom]) -> crate::bitset::BitSet {
@@ -155,7 +157,7 @@ impl Function {
         &self,
         superinstructions: &[Superinstruction],
     ) -> crate::bitset::BitSet {
-        self.plain_local_slots_in(superinstructions, &initialization::FlowCell::new())
+        self.plain_local_slots_in(superinstructions, &initialization::FlowCell::default())
     }
 
     /// `plain_local_slots` over the shared control-flow blocks `flow` (`initialization::FlowCell`).
@@ -197,38 +199,8 @@ impl Function {
     }
 
     pub(super) fn declared_atoms(&self) -> &DeclaredAtomSets {
-        self.caches().declared_atom_sets.get_or_init(|| {
-            let global_lexical = atom_set(self.global_lexical_atoms());
-            let global_var = atom_set(self.global_var_atoms());
-            let global_immutable = atom_set(self.global_immutable_atoms());
-            let slots = self
-                .local_atoms
-                .iter()
-                .map(|atom| SlotDeclaration {
-                    global_var: global_var.contains(atom.index()),
-                    global_lexical: global_lexical.contains(atom.index()),
-                    global_immutable: global_immutable.contains(atom.index()),
-                })
-                .collect();
-            Box::new(DeclaredAtomSets {
-                global_lexical,
-                global_var,
-                global_immutable,
-                environment: atom_set(&self.environment_atoms),
-                slots,
-                local_slots: (self.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {
-                    let mut slots: Vec<(Atom, u32)> = self
-                        .local_atoms
-                        .iter()
-                        .enumerate()
-                        .map(|(slot, atom)| (*atom, slot as u32))
-                        .collect();
-                    slots.sort_unstable();
-                    slots.dedup_by_key(|(atom, _)| *atom);
-                    slots.into_boxed_slice()
-                }),
-            })
-        })
+        let Ok(sets) = self.caches().declared_atom_sets.demand(self);
+        sets
     }
 
     /// The first local slot named `atom`: one probe in a function with many locals, where a
@@ -490,4 +462,49 @@ fn reads_implicit_binding(
     reads_hidden
         || instruction.op().updates_implicit_binding()
             && !crate::staged::strict_reference_step(instruction)
+}
+
+/// A function's declared atom sets, derived on its first call (`Function::declared_atoms`).
+pub(crate) struct DeclaredAtoms;
+
+impl Block for DeclaredAtoms {
+    type Source = ();
+    type Ready = Box<DeclaredAtomSets>;
+    type Ctx<'c> = &'c Function;
+    type Error = Infallible;
+
+    fn materialize((): &(), function: &Function) -> Result<Self::Ready, Infallible> {
+        Ok({
+            let global_lexical = atom_set(function.global_lexical_atoms());
+            let global_var = atom_set(function.global_var_atoms());
+            let global_immutable = atom_set(function.global_immutable_atoms());
+            let slots = function
+                .local_atoms
+                .iter()
+                .map(|atom| SlotDeclaration {
+                    global_var: global_var.contains(atom.index()),
+                    global_lexical: global_lexical.contains(atom.index()),
+                    global_immutable: global_immutable.contains(atom.index()),
+                })
+                .collect();
+            Box::new(DeclaredAtomSets {
+                global_lexical,
+                global_var,
+                global_immutable,
+                environment: atom_set(&function.environment_atoms),
+                slots,
+                local_slots: (function.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {
+                    let mut slots: Vec<(Atom, u32)> = function
+                        .local_atoms
+                        .iter()
+                        .enumerate()
+                        .map(|(slot, atom)| (*atom, slot as u32))
+                        .collect();
+                    slots.sort_unstable();
+                    slots.dedup_by_key(|(atom, _)| *atom);
+                    slots.into_boxed_slice()
+                }),
+            })
+        })
+    }
 }

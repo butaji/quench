@@ -121,15 +121,35 @@ fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
 /// The host's page size, which `madvise` ranges align to.
 #[cfg(target_os = "linux")]
 fn page_size() -> usize {
-    static PAGE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *PAGE.get_or_init(|| {
-        // SAFETY: a plain query.
-        let bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        usize::try_from(bytes)
-            .ok()
-            .filter(|bytes| bytes.is_power_of_two())
-            .unwrap_or(MAPPING_GRANULE_BYTES)
-    })
+    static PAGE: quench_stack::lazy::SharedLazy<HostPageSize> =
+        quench_stack::lazy::SharedLazy::new(());
+    match PAGE.demand(()) {
+        Ok(page) => *page,
+        Err(never) => match *never {},
+    }
+}
+
+/// The host's page size, queried once.
+#[cfg(target_os = "linux")]
+struct HostPageSize;
+
+#[cfg(target_os = "linux")]
+impl quench_stack::lazy::Block for HostPageSize {
+    type Source = ();
+    type Ready = usize;
+    type Ctx<'c> = ();
+    type Error = std::convert::Infallible;
+
+    fn materialize((): &(), (): ()) -> Result<usize, std::convert::Infallible> {
+        Ok({
+            // SAFETY: a plain query.
+            let bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+            usize::try_from(bytes)
+                .ok()
+                .filter(|bytes| bytes.is_power_of_two())
+                .unwrap_or(MAPPING_GRANULE_BYTES)
+        })
+    }
 }
 
 /// One entry per cache site. Entries at and past `len` are zero bits, so growth only
